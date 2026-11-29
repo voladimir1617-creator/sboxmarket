@@ -1852,7 +1852,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Loadout not found'),
         h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
           "This loadout doesn't exist, was deleted, or is private. Try Discover to browse public sets."),
-        h('button', { className: 'btn btn-accent', onClick: () => { setViewing(null); setTab('discover'); } },
+        h('button', { className: 'btn btn-accent', onClick: () => {
+          // Discover with its tab focused; opened at /loadout/:id, leave that
+          // URL too, as Back does, or the address bar and the browser tab
+          // still said "not found" and a reload or sign-in reopened it.
+          loadoutReturn = { tab: 'discover', id: null };
+          setViewing(null); setTab('discover');
+          if (loadoutId) navigate(loadoutsDiscoverPath());
+        } },
           'Browse public loadouts')
       )
     );
@@ -2956,12 +2963,12 @@ export function NotificationsModal({ onClose, me }) {
     source.forEach(n => {
       const d = new Date(n.createdAt);
       const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      if (!buckets[key]) buckets[key] = { label: dayLabel(d), items: [] };
+      if (!buckets[key]) buckets[key] = { day: d, items: [] };
       buckets[key].items.push(n);
     });
     return Object.entries(buckets)
       .sort(([a], [b]) => (a < b ? 1 : -1))
-      .map(([k, v]) => ({ key: k, label: v.label, items: v.items }));
+      .map(([k, v]) => ({ key: k, day: v.day, items: v.items }));
   }, [data.items, filter, typeFilter, search, mutedKey]);
 
   const count = groups.reduce((s, g) => s + g.items.length, 0);
@@ -3183,7 +3190,9 @@ export function NotificationsModal({ onClose, me }) {
       : h('div', { className: 'notif-feed' },
           groups.map(g => h('div', { key: g.key },
             // A heading per day, so a screen reader can jump between days.
-            h('div', { className: 'notif-feed-day', role: 'heading', 'aria-level': 2 }, g.label),
+            // Labelled at render, not in the memo: a page left open past
+            // midnight kept calling yesterday's rows "Today".
+            h('div', { className: 'notif-feed-day', role: 'heading', 'aria-level': 2 }, dayLabel(g.day)),
             g.items.map(n => h('div', {
               key: n.id,
               className: `notif-feed-row ${n.read ? '' : 'unread'}`,
