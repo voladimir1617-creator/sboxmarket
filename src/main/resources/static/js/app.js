@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=452'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=453'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1202,6 +1202,13 @@ function ShortcutsOverlay({ onClose }) {
   const panelRef = useRef(null);
   const gridRef = useRef(null);
   useDialogA11y(panelRef, onClose, true);
+  // The dialog takes Escape before any layer under it (the Save search
+  // drawer, a picker) sees it, so one press closes this dialog alone.
+  useEffect(() => {
+    const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [onClose]);
   return h('div', { className: 'shortcuts-backdrop', onClick: onClose },
     h('div', {
       className: 'shortcuts-card',
@@ -3821,10 +3828,13 @@ export function PreSigninModal({ onClose, onAccept }) {
 function SaveSearchDrawer({ initial, onCancel, onSave }) {
   const [name, setName] = useState(initial || '');
   const inputRef = useRef(null);
+  const drawerRef = useRef(null);
+  const openerRef = useRef(null);
   useEffect(() => {
     // The drawer unmounts on Cancel, Escape or Save; hand focus back to the
     // Save search button that opened it instead of dropping it to <body>.
     const opener = document.activeElement;
+    openerRef.current = opener;
     const id = requestAnimationFrame(() => {
       if (inputRef.current) {
         inputRef.current.focus({ preventScroll: true });
@@ -3838,7 +3848,11 @@ function SaveSearchDrawer({ initial, onCancel, onSave }) {
   }, []);
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onCancel(); }
+      if (e.key !== 'Escape') return;
+      // Escape in another menu (the sort picker, the bell) closes that one alone.
+      const a = e.target instanceof Element ? e.target : document.activeElement;
+      if (a && a !== document.body && a !== openerRef.current && !drawerRef.current?.contains(a)) return;
+      e.stopPropagation(); onCancel();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -3848,6 +3862,7 @@ function SaveSearchDrawer({ initial, onCancel, onSave }) {
   // server refuses it; keep Save off for it like a blank name.
   const canSave = trimmed.replace(/[\p{Cf}ᅟᅠㅤﾠ⠀]/gu, '').trim().length > 0 && trimmed.length <= 60;
   return h('div', {
+    ref: drawerRef,
     role: 'dialog',
     'aria-modal': 'false',
     'aria-labelledby': 'save-search-drawer-title',
