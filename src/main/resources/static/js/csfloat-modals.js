@@ -659,7 +659,12 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         // into the name ("Scarce Scarce — limited-supply items…").
         'aria-label': r.label,
         'aria-pressed': rarity === r.v,
-        onClick: () => setRar(rarity === r.v ? 'All' : r.v)
+        // It sits under the table: once the new rows land, bring their top
+        // into view, as Prev / Next do, when the results line is scrolled off.
+        onClick: () => {
+          if ((metaRef.current?.getBoundingClientRect().top ?? 0) < 0) pagerScrollRef.current = true;
+          setRar(rarity === r.v ? 'All' : r.v);
+        }
       },
         h('span', { className: `cf-rarity-swatch rarity-${r.v}`, 'aria-hidden': 'true' }),
         h('span', { className: 'cf-rarity-legend-name' }, r.label)
@@ -1431,6 +1436,15 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     }
     wasRenamingRef.current = renaming;
   }, [renaming]);
+  // Back / Forward to another loadout keeps this page mounted: the rename
+  // box opened on the last one showed its name here, and Save renamed this one.
+  const renameForIdRef = useRef(loadoutId);
+  useEffect(() => {
+    if (renameForIdRef.current === loadoutId) return;
+    renameForIdRef.current = loadoutId;
+    wasRenamingRef.current = false;
+    setRenaming(false); setRenameDraft('');
+  }, [loadoutId]);
   // A rename sent on an expired session reopens here after signing back in.
   const keepRenameIfExpired = (res) => {
     if (res && res.code === 'SESSION_EXPIRED') {
@@ -2255,7 +2269,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 )
               : h('div', { className: 'loadout-slot-empty' },
                   isOwner
-                    ? h(SlotPicker, { slot: slotName, allItems, poolErr, poolLoaded, onPick: (id) => handleSlot(slotName, id) })
+                    ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, allItems, poolErr, poolLoaded, onPick: (id) => handleSlot(slotName, id) })
                     : h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'empty')
                 )
           );
