@@ -332,7 +332,14 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   useEffect(() => {
     if (loading || !pagerScrollRef.current) return;
     pagerScrollRef.current = false;
-    metaRef.current?.scrollIntoView({ block: 'start' });
+    const el = metaRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: 'start' });
+    // The sticky site header sits over the page's top edge: move the line out from under it.
+    const gap = (document.querySelector('nav.nav')?.getBoundingClientRect().bottom || 0) + 8 - el.getBoundingClientRect().top;
+    if (gap <= 0) return;
+    const sc = el.closest('.modal-backdrop');
+    (sc && sc.scrollTop > 0 ? sc : window).scrollBy({ top: -gap, behavior: 'instant' });
   }, [loading]);
 
   // The header must not assert a catalogue size we could not read.
