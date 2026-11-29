@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=454'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=455'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -354,6 +354,12 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved }) {
   // the rails/stall refetch path is expensive (full page worth).
   const [helpfulCount, setHelpfulCount] = useState(Number(review.helpfulCount || 0));
   const [hasVoted, setHasVoted]         = useState(!!review.viewerHasVoted);
+  // A re-read list (sign-in or sign-out without a reload) carries the new
+  // viewer's vote and count; the row is kept by id, so take them from it.
+  useEffect(() => {
+    setHelpfulCount(Number(review.helpfulCount || 0));
+    setHasVoted(!!review.viewerHasVoted);
+  }, [review.helpfulCount, review.viewerHasVoted]);
   const [voteBusy, setVoteBusy]         = useState(false);
   // The server refuses votes on reviews of your own stall (SELF_VOTE) too.
   const canVote = !!me && !isAuthor && !isOwner;

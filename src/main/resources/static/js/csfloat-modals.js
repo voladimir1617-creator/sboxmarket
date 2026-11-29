@@ -1549,7 +1549,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
      }
     })();
     return () => { alive = false; };
-  }, [loadoutId, deepRetry]);
+    // A sign-in or sign-out without a reload re-reads it: Favorited and a
+    // private loadout belong to whoever is viewing.
+  }, [loadoutId, deepRetry, me?.id]);
   // Retry swaps the error panel for a spinner, which dropped focus to <body>:
   // once the loadout answers, focus its Back button (or the new Retry or
   // Browse button if it failed again or is gone).
@@ -2585,7 +2587,9 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
   const filtered = useMemo(() => {
     let pool = allItems;
     if (slot !== 'Wild') pool = pool.filter(i => i.category === slot);
-    if (q) pool = pool.filter(i => i.name.toLowerCase().includes(q.toLowerCase()));
+    // Trimmed: "coat " or a stray space listed nothing.
+    const t = q.trim().toLowerCase();
+    if (t) pool = pool.filter(i => i.name.toLowerCase().includes(t));
     // The list scrolls; a 20-row cap hid the rest of the catalogue (Wild
     // showed 20 of 39 items) with nothing saying more existed.
     return pool;
