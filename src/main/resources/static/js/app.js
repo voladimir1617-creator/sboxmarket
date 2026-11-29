@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=453'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=454'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -7370,7 +7370,10 @@ export function App() {
                 className: 'user-menu-backdrop',
                 onClick: (e) => { e.stopPropagation(); setMenuOpen(false); }
               }),
-              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', onClick: e => { e.stopPropagation(); followInternalLink(e); } },
+              // A laptop screen under ~900px tall cut Settings and Logout off below
+              // the fixed bar; the menu scrolls inside the window instead (phones
+              // keep their own, tab-bar-aware height).
+              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', style: { maxHeight: 'calc(100dvh - var(--nav-h, 56px) - 10px)' }, onClick: e => { e.stopPropagation(); followInternalLink(e); } },
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.profile(),       'aria-current': menuCur('profile'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'person', size: 18, fill: true, color: 'var(--ink-2)' }), 'Profile'),
                 h('div', { className: 'user-menu-divider' }),
                 h('button', { role: 'menuitem', className: 'user-menu-item', onClick: () => { setWalletInitialTab('deposit');  navigate(paths.wallet()); setMenuOpen(false); } }, h(MaterialIcon, { name: 'upload', size: 18, fill: true, color: 'var(--ink-2)' }), 'Deposit'),
