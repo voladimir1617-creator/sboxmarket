@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=457'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=458'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -9528,7 +9528,9 @@ export function App() {
               h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
                 'Something went wrong fetching this seller — it may be a temporary connection issue.'),
               h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: () => { if (stallRetryBusyRef.current) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
+                // Only the second click of a double-click is dropped while a retry is out: a
+                // separate press (Enter once the panel answered) must still ask again.
+                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
                 h('a', { className: 'btn btn-ghost', href: '/market', style: { minWidth: '150px', padding: '10px 22px' } }, 'Back to marketplace'))
             )
         : h('div', null,
