@@ -4467,6 +4467,9 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
           style: { border: '1px solid var(--border)', padding: '3px 10px', fontSize: 11 },
           title: 'Play the notification ding once (bypasses the mute toggle).',
           onClick: async () => {
+            // Empty the status first: the same result written over itself is
+            // not read out again, so a second press sounded silent.
+            setSoundTestStatus(null);
             try {
               const { playNotifyDing } = await import('./nav-widgets.js');
               // playNotifyDing is now async — it awaits AudioContext.resume()
@@ -7172,6 +7175,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 : (res.error || 'Could not sign out of all devices. Try again.'), 'err');
               return;
             }
+            // This browser's other tabs lost their session too; tell them.
+            try { localStorage.setItem('sb_signed_out', String(Date.now())); } catch (_) {}
             // Land on the marketplace — the SPA session-expired banner
             // will fire on the first /api/* fetch after this.
             location.href = '/';

@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=458'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=459'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -5717,11 +5717,16 @@ export function App() {
       setIsCsrRole(false);
       try { window.dispatchEvent(new CustomEvent('sb:toast', { detail: { text: 'You were signed out — sign in again to continue.', kind: 'warn' } })); } catch (_) {}
     };
+    // A sign-out in another tab: a tab left in view gets neither event, so
+    // its signed-in controls stayed up and sent requests that 401.
+    const onStorage = (e) => { if (e.key === 'sb_signed_out') recheck(); };
     document.addEventListener('visibilitychange', recheck);
     window.addEventListener('focus', recheck);
+    window.addEventListener('storage', onStorage);
     return () => {
       document.removeEventListener('visibilitychange', recheck);
       window.removeEventListener('focus', recheck);
+      window.removeEventListener('storage', onStorage);
     };
   }, [me, meLoaded, loadMe]);
 
@@ -5954,6 +5959,8 @@ export function App() {
     // A failed request left the server session alive while the page said
     // "Signed out"; a reload signed the user straight back in.
     if (!(await logoutSteam())) { showToast('Could not sign out. Try again.', 'err'); return; }
+    // Other open tabs share the ended session: tell them to re-check now.
+    try { localStorage.setItem('sb_signed_out', String(Date.now())); } catch (_) {}
     // Commit the signed-out state before navigate() below. navigate()
     // fires a popstate, which React renders at a higher priority than this
     // update, so /market used to mount with the old user still set; its
