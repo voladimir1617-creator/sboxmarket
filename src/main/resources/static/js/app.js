@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=459'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=460'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -5635,6 +5635,10 @@ export function App() {
     try {
       const m = await fetchMe();
       setMe(m);
+      // Tell other open tabs who is signed in now: a tab left open as a
+      // guest (or as another account) never re-asked until refocused.
+      // setItem with an unchanged id fires nothing elsewhere.
+      try { if (m) localStorage.setItem('sb_signed_in', String(m.id)); else localStorage.removeItem('sb_signed_in'); } catch (_) {}
       if (m) {
         // Check admin/csr role so we can show the right menu entries.
         const [a, c] = await Promise.all([adminCheck(), csrCheck()]);
@@ -5679,6 +5683,8 @@ export function App() {
       let fresh;
       try { fresh = await fetchMe({ throwOnFailure: true }); } catch (_) { return; }
       if (!fresh) {
+        // The session ended: a sign-in back as the same account must still reach other tabs.
+        try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
         setMe(null);
         setIsAdmin(false);
         setIsCsrRole(false);
@@ -5712,6 +5718,7 @@ export function App() {
       // merge) belongs to the old one, so start this tab over.
       if (was != null && now != null) { window.location.reload(); return; }
       if (now != null) { loadMe(); return; }
+      try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
       setMe(null);
       setIsAdmin(false);
       setIsCsrRole(false);
@@ -5719,7 +5726,8 @@ export function App() {
     };
     // A sign-out in another tab: a tab left in view gets neither event, so
     // its signed-in controls stayed up and sent requests that 401.
-    const onStorage = (e) => { if (e.key === 'sb_signed_out') recheck(); };
+    // A sign-in in another tab (sb_signed_in) is just as unseen.
+    const onStorage = (e) => { if (e.key === 'sb_signed_out' || e.key === 'sb_signed_in') recheck(); };
     document.addEventListener('visibilitychange', recheck);
     window.addEventListener('focus', recheck);
     window.addEventListener('storage', onStorage);
@@ -5961,6 +5969,9 @@ export function App() {
     if (!(await logoutSteam())) { showToast('Could not sign out. Try again.', 'err'); return; }
     // Other open tabs share the ended session: tell them to re-check now.
     try { localStorage.setItem('sb_signed_out', String(Date.now())); } catch (_) {}
+    // Forget who was signed in, so signing back in as the same account
+    // still reaches the other tabs.
+    try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
     // Commit the signed-out state before navigate() below. navigate()
     // fires a popstate, which React renders at a higher priority than this
     // update, so /market used to mount with the old user still set; its

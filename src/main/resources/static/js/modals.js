@@ -7177,6 +7177,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             }
             // This browser's other tabs lost their session too; tell them.
             try { localStorage.setItem('sb_signed_out', String(Date.now())); } catch (_) {}
+            try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
             // Land on the marketplace — the SPA session-expired banner
             // will fire on the first /api/* fetch after this.
             location.href = '/';
