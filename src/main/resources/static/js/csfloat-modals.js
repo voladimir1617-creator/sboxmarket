@@ -2121,7 +2121,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // Enter that ends an IME composition picks the word; it must not save the half-typed name.
             if (e.key === 'Enter' && !e.nativeEvent.isComposing && !renameBusy && !renameBusyRef.current) {
               e.preventDefault();
-              const trimmed = (renameDraft || '').trim();
+              // The server collapses runs of spaces too, so "My  kit" is the name "My kit".
+              const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
               if (!trimmed || trimmed === viewing.loadout.name) {
                 setRenaming(false); return;
               }
@@ -2161,10 +2162,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           className: 'btn btn-accent',
           style: { padding: '4px 12px', fontSize: 11 },
           // aria-disabled while saving keeps focus here on a refusal; the latch ignores clicks.
-          disabled: !renameDraft.trim() || renameDraft.trim() === viewing.loadout.name,
+          disabled: !renameDraft.trim() || renameDraft.replace(/\s+/g, ' ').trim() === viewing.loadout.name,
           'aria-disabled': renameBusy || undefined,
           onClick: async () => {
-            const trimmed = (renameDraft || '').trim();
+            const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
             if (!trimmed || trimmed === viewing.loadout.name || renameBusyRef.current) return;
             renameBusyRef.current = true;
             setRenameBusy(true);

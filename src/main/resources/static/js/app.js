@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=456'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=457'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1893,7 +1893,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   const bioBusyRef = useRef(false);
   // Nothing changed: Save would only re-send the same bio and toast "Bio updated."
   // The server trims the bio, so pasted leading/trailing spaces or blank lines change nothing.
-  const bioUnchanged = !!bio && draft.trim() === bio;
+  // It also collapses space runs inside each line and keeps at most one blank line in a row.
+  const bioUnchanged = !!bio && draft.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim() === bio;
   const save = async () => {
     if (bioBusyRef.current || bioUnchanged) return;
     bioBusyRef.current = true;
@@ -4798,6 +4799,10 @@ export function App() {
   // page's Retry: a full reload while offline lost the app altogether.
   const [stallRetry, setStallRetry] = useState(0);
   const stallRetryFocusRef = useRef(false);
+  // The error panel stays up while Retry asks again: aria-disabled and this
+  // latch stop a double-click sending a second request; the answer clears it.
+  const stallRetryBusyRef = useRef(false);
+  const [stallRetryBusy, setStallRetryBusy] = useState(false);
   useEffect(() => {
     if (!stallRetryFocusRef.current || !stallData || stallData.__error) return;
     stallRetryFocusRef.current = false;
@@ -4811,6 +4816,7 @@ export function App() {
   useEffect(() => {
     if (routeName !== 'stall' || !route.params?.id) {
       stallLoadedIdRef.current = null;
+      stallRetryBusyRef.current = false; setStallRetryBusy(false);
       setStallData(null); setStallReviews(null); setEligibleTrades([]); setStallSold([]); return;
     }
     // 2026-05-20 — reset per-stall ephemeral UI state on every stall id
@@ -4867,6 +4873,7 @@ export function App() {
       // Distinguish "still loading" (null) from "loaded but 404"
       // ({ __notFound: true }) so the render can show a friendly
       // empty-state instead of spinning forever on a bad id.
+      stallRetryBusyRef.current = false; setStallRetryBusy(false);
       setStallData(stall || { __notFound: true });
       try {
         const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -8273,7 +8280,8 @@ export function App() {
 
     /* MAIN LAYOUT (market grid + sidebar) — hidden on full-page routes
        AND on the home (`/`) marketing landing. */
-    !isFullPage && routeName !== 'home' && h('main', { id: 'main', className: 'layout', role: 'main' },
+    // Named by the page's h1, like the item page and the full-page routes' main regions.
+    !isFullPage && routeName !== 'home' && h('main', { id: 'main', className: 'layout', role: 'main', 'aria-labelledby': routeName === 'market' ? 'market-heading' : undefined },
       /* Mobile bottom-sheet drawer — backdrop + slide-up sidebar. Visible
          only via .mobile-filters-open body class set above. */
       mobileFiltersOpen && h('div', {
@@ -9017,7 +9025,7 @@ export function App() {
         // grid rises to the top like a normal marketplace. (MarketStatsStrip stays
         // defined for potential reuse as compact inline text later; the freshness
         // chip now rides inside the results-meta row below instead of its own band.)
-        routeName === 'market' && h('h1', { className: 'visually-hidden' }, category && category !== 'All' ? `Marketplace: ${category}` : 'Marketplace'),
+        routeName === 'market' && h('h1', { className: 'visually-hidden', id: 'market-heading' }, category && category !== 'All' ? `Marketplace: ${category}` : 'Marketplace'),
         marketView === 'buyorders'
           ? h(MarketBuyOrdersBoard, { me, search, category, rarity, sort })
           : h(React.Fragment, null,
@@ -9520,7 +9528,7 @@ export function App() {
               h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
                 'Something went wrong fetching this seller — it may be a temporary connection issue.'),
               h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-                h('button', { className: 'btn btn-accent', onClick: () => { stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
+                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: () => { if (stallRetryBusyRef.current) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
                 h('a', { className: 'btn btn-ghost', href: '/market', style: { minWidth: '150px', padding: '10px 22px' } }, 'Back to marketplace'))
             )
         : h('div', null,
