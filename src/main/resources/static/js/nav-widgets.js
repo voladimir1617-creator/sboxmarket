@@ -685,6 +685,16 @@ export function NotificationBell({ me }) {
         const bottom = Math.max(0, Math.round(nav.getBoundingClientRect().bottom));
         return { '--notif-top': (bottom + 8) + 'px' };
       })(),
+      // A short window ran the list past the screen bottom and under the
+      // phone tab bar; the stylesheet's max-height is !important, so cap it
+      // here the same way and let the panel scroll inside.
+      ref: el => {
+        if (!el) return;
+        const bar = document.querySelector('.csfloat-mobile-nav');
+        const barTop = bar && bar.getBoundingClientRect().height > 0 ? bar.getBoundingClientRect().top : window.innerHeight;
+        const room = Math.round(Math.min(window.innerHeight, barTop) - el.getBoundingClientRect().top - 8);
+        el.style.setProperty('max-height', Math.max(160, Math.min(480, room)) + 'px', 'important');
+      },
       onClick: e => e.stopPropagation(),
       // A role=menu promises arrow-key movement between its items:
       // Up/Down step through the rows, Home/End jump to the ends.
