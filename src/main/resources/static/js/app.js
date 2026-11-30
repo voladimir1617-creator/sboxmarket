@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=455'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=456'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1328,7 +1328,17 @@ function SortPicker({ value, options, onChange }) {
       h('span', { className: 'sort-picker-label' }, active ? active.label : 'Sort'),
       h('span', { className: 'sort-picker-caret', 'aria-hidden': true }, '▾')
     ),
-    open && h('div', { className: 'sort-picker-panel', id: panelId, role: 'listbox' },
+    open && h('div', { className: 'sort-picker-panel', id: panelId, role: 'listbox',
+      // A short window (200% zoom) ran the list past the screen bottom and
+      // under the phone tab bar: scroll inside the panel instead.
+      style: (() => {
+        const chip = chipRef.current;
+        if (!chip) return undefined;
+        const bar = document.querySelector('.csfloat-mobile-nav');
+        const barTop = bar && bar.getBoundingClientRect().height > 0 ? bar.getBoundingClientRect().top : window.innerHeight;
+        const room = Math.round(Math.min(window.innerHeight, barTop) - chip.getBoundingClientRect().bottom - 18);
+        return { maxHeight: Math.max(120, room) + 'px', overflowY: 'auto' };
+      })() },
       options.map(opt => h('button', {
         key: opt.value,
         type: 'button',
@@ -1882,7 +1892,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   // Double-click latch: the busy state lags a re-render, so a quick second click saved the bio twice.
   const bioBusyRef = useRef(false);
   // Nothing changed: Save would only re-send the same bio and toast "Bio updated."
-  const bioUnchanged = !!bio && draft === bio;
+  // The server trims the bio, so pasted leading/trailing spaces or blank lines change nothing.
+  const bioUnchanged = !!bio && draft.trim() === bio;
   const save = async () => {
     if (bioBusyRef.current || bioUnchanged) return;
     bioBusyRef.current = true;
