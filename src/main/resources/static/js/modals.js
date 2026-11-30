@@ -5571,7 +5571,15 @@ function FollowingListRow() {
   };
   // Mute / un-mute the new-listing pings for one seller without
   // unfollowing (batch 279). Optimistic flip with revert on error.
+  // Per-row latch: the optimistic flip relabels the button at once, so a
+  // double-click sent mute and then unmute and left the pings back on.
+  const muteBusyRef = useRef(new Set());
   const toggleMute = async (sellerId, currentlyMuted) => {
+    if (muteBusyRef.current.has(sellerId)) return;
+    muteBusyRef.current.add(sellerId);
+    try { await toggleMuteOnce(sellerId, currentlyMuted); } finally { muteBusyRef.current.delete(sellerId); }
+  };
+  const toggleMuteOnce = async (sellerId, currentlyMuted) => {
     const who = names[sellerId];
     const { setSellerMuted } = await import('./api.js');
     setRows(rs => (rs || []).map(r =>
@@ -5616,7 +5624,14 @@ function FollowingListRow() {
   // Keeps the follow rows alive — only the bell + email fan-out
   // changes. Optimistic flip with revert on error.
   const anyLoud = (rows || []).some(r => !r.notificationsMuted);
+  // Same latch for Mute all / Unmute all: its label flips before the PATCH lands.
+  const muteAllBusyRef = useRef(false);
   const doToggleMuteAll = async () => {
+    if (muteAllBusyRef.current) return;
+    muteAllBusyRef.current = true;
+    try { await toggleMuteAllOnce(); } finally { muteAllBusyRef.current = false; }
+  };
+  const toggleMuteAllOnce = async () => {
     const nextMuted = anyLoud; // mute if any are loud; unmute otherwise
     const snapshot = rows;
     setRows(rs => (rs || []).map(r => ({ ...r, notificationsMuted: nextMuted })));
@@ -5650,7 +5665,8 @@ function FollowingListRow() {
         title: anyLoud
           ? 'Mute new-listing pings from every followed seller (follow rows stay)'
           : 'Un-mute new-listing pings from every followed seller'
-      }, anyLoud ? '🔕 Mute all' : '🔔 Unmute all'),
+      // The bell is decoration: the name is "Mute all", not "bell with slash Mute all".
+      }, h('span', { 'aria-hidden': 'true' }, anyLoud ? '🔕 ' : '🔔 '), anyLoud ? 'Mute all' : 'Unmute all'),
       rows.length > 1 && h('button', {
         className: 'btn btn-ghost',
         style: { marginLeft: 6, padding: '2px 8px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
