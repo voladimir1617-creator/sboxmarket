@@ -1415,6 +1415,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // `null` = not loaded yet (spinner), `{ __notFound }` = real 404 so
   // we can surface a friendly empty-state instead of spinning forever.
   const [viewing, setViewing] = useState(null);
+  // A save answers for the loadout it was made on: after Back / Forward to
+  // another one, its reply must not paint that loadout's name, slots,
+  // favorite or visibility over the one on screen now.
+  const viewingIdRef = useRef(null);
+  viewingIdRef.current = viewing && viewing.loadout ? viewing.loadout.id : null;
+  const stillViewing = (id) => viewingIdRef.current != null && String(viewingIdRef.current) === String(id);
   const [allItems, setAllItems] = useState([]);
   const [budget, setBudget]   = useState('');
   // Batch 833 — inline rename state. Replaces the window.prompt on the
@@ -1686,7 +1692,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
 
   const handleSlot = async (slot, itemId) => {
     if (!viewing) return;
-    const res = await setLoadoutSlot(viewing.loadout.id, slot, itemId);
+    const id = viewing.loadout.id;
+    const res = await setLoadoutSlot(id, slot, itemId);
     // Pre-fix: error check only matched `res.error`, missing the
     // `code`-shaped errors (INVALID_PARAMETER, RATE_LIMITED, FORBIDDEN
     // when the user isn't the owner of the loadout). A rate-limited
@@ -1697,7 +1704,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       toast(res.message || res.error || 'Could not update slot', 'err');
       return;
     }
-    const fresh = await fetchLoadout(viewing.loadout.id);
+    const fresh = await fetchLoadout(id);
+    if (!stillViewing(id)) return;
     // A failed reload must not blank the open loadout into a spinner.
     if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
     // Clearing a slot unmounts its ✕ button; hand focus to the slot's + Add.
@@ -1722,12 +1730,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     try { await lockSlotOnce(slot); } finally { lockInFlight.delete(key); }
   };
   const lockSlotOnce = async (slot) => {
-    const res = await lockLoadoutSlot(viewing.loadout.id, slot);
+    const id = viewing.loadout.id;
+    const res = await lockLoadoutSlot(id, slot);
     if (res && (res.error || res.code)) {
       toast(res.message || res.error || 'Could not toggle lock', 'err');
       return;
     }
-    const fresh = await fetchLoadout(viewing.loadout.id);
+    const fresh = await fetchLoadout(id);
+    if (!stillViewing(id)) return;
     // A failed reload must not blank the open loadout into a spinner.
     if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
     setViewing(fresh);
@@ -1757,7 +1767,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     const b = Number.isFinite(parsed) && parsed > 0 ? (fxToUsd(parsed) || parsed) : 10000;
     setGeneratingLoadout(true);
     try {
-      const res = await generateLoadout(viewing.loadout.id, b);
+      const id = viewing.loadout.id;
+      const res = await generateLoadout(id, b);
       // Pre-fix: missed `code`-shaped errors (RATE_LIMITED on rapid
       // re-roll, FORBIDDEN if the user lost ownership, INVALID_PARAMETER
       // for a malformed budget). Same baseline as handleSlot/handleDelete.
@@ -1765,7 +1776,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         toast(res.message || res.error || 'Could not generate loadout', 'err');
         return;
       }
-      const fresh = await fetchLoadout(viewing.loadout.id);
+      const fresh = await fetchLoadout(id);
+      if (!stillViewing(id)) return;
       if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
       setViewing(fresh);
       // Count how many slots were actually filled for the success
@@ -1960,14 +1972,15 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             favBusyRef.current = true;
             setFavBusy(true);
             const wasFavorited = !!viewing.favorited;
+            const id = viewing.loadout.id;
             let res;
-            try { res = await favoriteLoadout(viewing.loadout.id); }
+            try { res = await favoriteLoadout(id); }
             finally { favBusyRef.current = false; setFavBusy(false); }
             if (res && (res.error || res.code)) {
               toast(res.message || res.error || 'Could not update favorite', 'err');
               return;
             }
-            setViewing(prev => prev ? {
+            if (stillViewing(id)) setViewing(prev => prev ? {
               ...prev,
               favorited: res?.favorited ?? !wasFavorited,
               loadout: { ...prev.loadout, favorites: res?.favorites ?? prev.loadout?.favorites ?? 0 }
@@ -2012,7 +2025,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             setVisBusy(true);
             try {
               const nextVis = viewing.loadout.visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
-              const res = await updateLoadout(viewing.loadout.id, { visibility: nextVis });
+              const id = viewing.loadout.id;
+              const res = await updateLoadout(id, { visibility: nextVis });
               if (res && (res.error || res.code)) { toast(res.message || res.error || 'Could not change visibility', 'err'); return; }
               toast(`Loadout is now ${nextVis}.`, 'ok');
               // 2026-05-20 audit fix — `load()` refetches the Discover/Mine
@@ -2021,7 +2035,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // nextVis from the old value (sending the wrong target).
               // Reflect the new visibility in `viewing` in place, matching
               // the favorite handler's optimistic-update pattern above.
-              setViewing(prev => prev ? {
+              if (stillViewing(id)) setViewing(prev => prev ? {
                 ...prev,
                 loadout: { ...prev.loadout, visibility: nextVis }
               } : prev);
@@ -2137,7 +2151,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               renameBusyRef.current = true;
               setRenameBusy(true);
               try {
-                const res = await updateLoadout(viewing.loadout.id, { name: trimmed });
+                const id = viewing.loadout.id;
+                const res = await updateLoadout(id, { name: trimmed });
                 if (res && (res.error || res.code)) {
                   keepRenameIfExpired(res);
                   toast(res.message || res.error || 'Rename failed', 'err');
@@ -2148,7 +2163,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 // the open loadout, so the modal title (viewing.loadout.name)
                 // and the Save-disabled comparison stayed on the old name
                 // despite the "renamed" toast. Update `viewing` in place.
-                setViewing(prev => prev ? {
+                if (stillViewing(id)) setViewing(prev => prev ? {
                   ...prev,
                   loadout: { ...prev.loadout, name: (res && res.name) || trimmed }
                 } : prev);
@@ -2178,7 +2193,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             renameBusyRef.current = true;
             setRenameBusy(true);
             try {
-              const res = await updateLoadout(viewing.loadout.id, { name: trimmed });
+              const id = viewing.loadout.id;
+              const res = await updateLoadout(id, { name: trimmed });
               if (res && (res.error || res.code)) {
                 keepRenameIfExpired(res);
                 toast(res.message || res.error || 'Rename failed', 'err');
@@ -2188,7 +2204,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // 2026-05-20 audit fix — see the Enter-key handler above:
               // `load()` doesn't refresh the open loadout, so the title
               // stayed stale. Update `viewing` in place.
-              setViewing(prev => prev ? {
+              if (stillViewing(id)) setViewing(prev => prev ? {
                 ...prev,
                 loadout: { ...prev.loadout, name: (res && res.name) || trimmed }
               } : prev);
