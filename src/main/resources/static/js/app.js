@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=462'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=463'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -663,7 +663,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved }) {
     isOwner && editing && h('div', { className: 'stall-review-reply-edit', onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } } } },
       h('textarea', {
         value: draft,
-        onChange: e => setDraft(e.target.value),
+        // The error was about the reply before this edit.
+        onChange: e => { setDraft(e.target.value); setErr(''); },
         maxLength: 300,
         'aria-label': 'Public reply to this review',
         'aria-invalid': err ? 'true' : undefined,
@@ -1950,7 +1951,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
       h('textarea', {
         value: draft,
         maxLength: CAP,
-        onChange: e => setDraft(e.target.value),
+        // The error was about the text before this edit.
+        onChange: e => { setDraft(e.target.value); setErr(''); },
         'aria-label': 'Stall bio',
         // The error below names this box, not just the page.
         'aria-invalid': err ? 'true' : undefined,
@@ -4961,13 +4963,16 @@ export function App() {
     setReviewBusy(true);
     try {
       const sid = route.params?.id;
+      // Named: the answer can land after another stall opened.
+      const who = stallData?.seller?.displayName || '';
       const res = await leaveReview(reviewTradeId, reviewStars, reviewText || '');
       if (res && res.code === 'SESSION_EXPIRED') {
         keepUnsent('sb_review_unsent', { seller: route.params?.id, tradeId: reviewTradeId, stars: reviewStars, text: reviewText });
       }
       if (res && !res.error && !res.code) {
         dropUnsent('sb_review_unsent');
-        setReviewTradeId(null); setReviewText(''); setReviewStars(5);
+        // A review form opened on the stall shown since keeps its draft.
+        if (String(stallLoadedIdRef.current) === String(sid)) { setReviewTradeId(null); setReviewText(''); setReviewStars(5); }
         // Refresh reviews + eligibility so the UI reflects the new state.
         const [reviews, eligible, stall] = await Promise.all([
           fetchReviewsForUser(sid, { fresh: true }),
@@ -4983,7 +4988,7 @@ export function App() {
           if (Array.isArray(eligible)) setEligibleTrades(eligible);
           if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
         }
-        showToast('Review posted.', 'ok');
+        showToast(who ? `Review posted for @${who}.` : 'Review posted.', 'ok');
       } else {
         // Pre-fix: a backend rejection (already-reviewed, validation failure,
         // network blip) silently left the form open with no feedback. The
