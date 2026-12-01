@@ -2733,13 +2733,18 @@ export function NotificationsModal({ onClose, me }) {
     retryFocusRef.current = false;
     (loadErr ? retryRef : allBtnRef).current?.focus();
   }, [loading, loadErr]);
+  // Only the latest reload may land: a slow one started before a delete or
+  // mark-read (the bell's reload) brought the old rows back after it.
+  const loadSeqRef = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoadErr(false);
     try {
       // fetchNotifications never throws — it returns {error:true} on an HTTP
       // error / network drop. Detect that explicitly so the error + Retry UI
       // shows instead of a deceptive "all caught up" empty state.
       const res = await fetchNotifications();
+      if (seq !== loadSeqRef.current) return;
       if (res && res.error) setLoadErr(true);
       else {
         setData(res);
@@ -2748,9 +2753,9 @@ export function NotificationsModal({ onClose, me }) {
         try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {}
       }
     } catch (_) {
-      setLoadErr(true);
+      if (seq === loadSeqRef.current) setLoadErr(true);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
   // Rows marked read from the nav bell (opening it, Mark all read, a

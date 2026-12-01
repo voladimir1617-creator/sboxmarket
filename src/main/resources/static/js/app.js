@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=461'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=462'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4694,6 +4694,8 @@ export function App() {
   // rating chip + "Recent reviews" block render together. Eligible trades
   // only populate when a signed-in viewer loads someone else's stall.
   const [stallData, setStallData] = useState(null);
+  // A stall refetch that lands after another stall opened must leave that one alone.
+  const isStallOf = (d, id) => !!(d && d.seller && String(d.seller.id) === String(id));
   // Batch 835 — inline drawer for "Report seller" on the stall hero.
   // Replaces the two-step window.prompt flow (pick reason by number,
   // type context) with a proper dialog. Same pattern as the trade-
@@ -4958,6 +4960,7 @@ export function App() {
     if (!reviewTradeId) return;
     setReviewBusy(true);
     try {
+      const sid = route.params?.id;
       const res = await leaveReview(reviewTradeId, reviewStars, reviewText || '');
       if (res && res.code === 'SESSION_EXPIRED') {
         keepUnsent('sb_review_unsent', { seller: route.params?.id, tradeId: reviewTradeId, stars: reviewStars, text: reviewText });
@@ -4967,16 +4970,19 @@ export function App() {
         setReviewTradeId(null); setReviewText(''); setReviewStars(5);
         // Refresh reviews + eligibility so the UI reflects the new state.
         const [reviews, eligible, stall] = await Promise.all([
-          fetchReviewsForUser(route.params.id, { fresh: true }),
-          fetchEligibleReviews(route.params.id),
+          fetchReviewsForUser(sid, { fresh: true }),
+          fetchEligibleReviews(sid),
           // The rating header comes from the stall payload; refresh it too.
-          fetchPublicStall(route.params.id, { fresh: true })
+          fetchPublicStall(sid, { fresh: true })
         ]);
         // A failed refetch keeps the list already on screen instead of
         // replacing it with "No reviews yet".
-        if (Array.isArray(reviews)) setStallReviews(reviews);
-        if (Array.isArray(eligible)) setEligibleTrades(eligible);
-        if (stall && !stall.__error) setStallData(stall);
+        // Not onto another stall opened while these loaded.
+        if (String(stallLoadedIdRef.current) === String(sid)) {
+          if (Array.isArray(reviews)) setStallReviews(reviews);
+          if (Array.isArray(eligible)) setEligibleTrades(eligible);
+          if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
+        }
         showToast('Review posted.', 'ok');
       } else {
         // Pre-fix: a backend rejection (already-reviewed, validation failure,
@@ -9627,10 +9633,12 @@ export function App() {
                     }
                     // Refresh stall so the banner disappears and the
                     // blockedByViewer flag flips back to false.
-                    const fresh = await fetchPublicStall(stallData.seller.id, { fresh: true });
+                    const sid = stallData.seller.id;
+                    const fresh = await fetchPublicStall(sid, { fresh: true });
                     // The unblock landed even if the refetch failed; drop the banner anyway.
-                    if (fresh && !fresh.__error) setStallData(fresh);
-                    else setStallData(s => s ? Object.assign({}, s, { blockedByViewer: false }) : s);
+                    // Only on this stall: a slow refetch must not replace another stall opened since.
+                    if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
+                    else setStallData(s => isStallOf(s, sid) ? Object.assign({}, s, { blockedByViewer: false }) : s);
                     const who = stallData.seller && (stallData.seller.displayName || stallData.seller.name);
                     showToast(`${who ? '@' + who : 'Seller'} unblocked. Their listings return to your grid.`, 'ok');
                   } finally { btn.disabled = false; }
@@ -9895,7 +9903,8 @@ export function App() {
               // click path nudges them to sign in if needed.
               me && me.id !== stallData.seller.id &&
                 h(FollowSellerButton, { sellerId: stallData.seller.id, sellerName: stallData.seller.displayName || stallData.seller.name, showToast,
-                  onCountChange: (n) => setStallData(d => (d && d.seller) ? { ...d, seller: { ...d.seller, followerCount: n } } : d) }),
+                  // sid is this render's stall: a count that lands after another stall opened is dropped.
+                  onCountChange: (n, sid = stallData.seller.id) => setStallData(d => isStallOf(d, sid) ? { ...d, seller: { ...d.seller, followerCount: n } } : d) }),
               // Block seller — only on someone else's stall (can't block
               // yourself). Silent for the blocked user; reversible at any
               // time from Profile → Personal → Blocked. Batch 344.
@@ -9904,10 +9913,11 @@ export function App() {
                   sellerId: stallData.seller.id, sellerName: stallData.seller.displayName || stallData.seller.name, showToast,
                   blockedByViewer: stallData.blockedByViewer,
                   onChanged: async (nowBlocked) => {
-                    const fresh = await fetchPublicStall(stallData.seller.id, { fresh: true });
-                    if (fresh && !fresh.__error) setStallData(fresh);
+                    const sid = stallData.seller.id;
+                    const fresh = await fetchPublicStall(sid, { fresh: true });
+                    if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
                     // A failed refetch must not leave the banner disagreeing with the button.
-                    else setStallData(d => d ? Object.assign({}, d, { blockedByViewer: !!nowBlocked }) : d);
+                    else setStallData(d => isStallOf(d, sid) ? Object.assign({}, d, { blockedByViewer: !!nowBlocked }) : d);
                   }
                 }),
               // Report button opens a FRAUD-category support ticket with the
@@ -9951,10 +9961,11 @@ export function App() {
               onSaved: (res) => {
                 // Show the bio the server saved at once: the stall kept the
                 // old one until the refetch landed, and for good if it failed.
-                if (res && 'stallBio' in res) setStallData(d => (d && d.seller ? { ...d, seller: { ...d.seller, stallBio: res.stallBio } } : d));
+                const sid = stallData.seller.id;
+                if (res && 'stallBio' in res) setStallData(d => (isStallOf(d, sid) ? { ...d, seller: { ...d.seller, stallBio: res.stallBio } } : d));
                 // Keep the page on screen if the refetch fails; the bio
                 // itself saved, so only the header refresh is skipped.
-                fetchPublicStall(route.params.id, { fresh: true }).then(s => { if (s && !s.__error) setStallData(s); });
+                fetchPublicStall(sid, { fresh: true }).then(s => { if (s && !s.__error) setStallData(d => (isStallOf(d, sid) ? s : d)); });
               }
             }),
             (stallData.count === 0 || stallData.anonymousShop)
@@ -10368,14 +10379,17 @@ export function App() {
                             // failed refetch kept the old row on screen.
                             if (patch && patch.deleted) setStallReviews(list => Array.isArray(list) ? list.filter(x => x.id !== patch.id) : list);
                             else if (patch && 'sellerReply' in patch) setStallReviews(list => Array.isArray(list) ? list.map(x => x.id === patch.id ? { ...x, sellerReply: patch.sellerReply } : x) : list);
+                            const sid = stallData.seller.id;
                             const [fresh, eligible, stall] = await Promise.all([
-                              fetchReviewsForUser(stallData.seller.id, { fresh: true }),
-                              me ? fetchEligibleReviews(stallData.seller.id) : Promise.resolve(null),
-                              fetchPublicStall(stallData.seller.id, { fresh: true })
+                              fetchReviewsForUser(sid, { fresh: true }),
+                              me ? fetchEligibleReviews(sid) : Promise.resolve(null),
+                              fetchPublicStall(sid, { fresh: true })
                             ]);
+                            // Not onto another stall opened while these loaded.
+                            if (String(stallLoadedIdRef.current) !== String(sid)) return;
                             if (Array.isArray(fresh)) setStallReviews(fresh);
                             if (Array.isArray(eligible)) setEligibleTrades(eligible);
-                            if (stall && !stall.__error) setStallData(stall);
+                            if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
                           }
                         }))
                 ),
@@ -10410,7 +10424,10 @@ export function App() {
                   // The alert and its Retry go away once the reviews load; move on past them.
                   focusPastOnUnmount(e.currentTarget);
                   try {
-                    const fresh = await fetchReviewsForUser(stallData.seller.id, { fresh: true });
+                    const sid = stallData.seller.id;
+                    const fresh = await fetchReviewsForUser(sid, { fresh: true });
+                    // Another stall opened meanwhile loads its own reviews.
+                    if (String(stallLoadedIdRef.current) !== String(sid)) return;
                     if (Array.isArray(fresh)) setStallReviews(fresh);
                     else showToast("Couldn't load reviews — try again.", 'err');
                   } finally { stallRevRetryBusyRef.current = false; setStallRevRetryBusy(false); }

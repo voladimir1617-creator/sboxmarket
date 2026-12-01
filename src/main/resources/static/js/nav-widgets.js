@@ -269,7 +269,11 @@ export function NotificationBell({ me }) {
   // mount and whenever the user opens the dropdown (so the flyout
   // renders fresh rows). Derives `visibleUnread` from the filtered set
   // so muted kinds don't count toward the badge.
+  // Only the latest full read may land: an older, slower one (a poll) put
+  // back rows and a badge that a newer read had already moved past.
+  const loadSeqRef = React.useRef(0);
   const loadFull = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     if (!me) { setItems([]); setUnread(0); return; }
     // Batch 1026 — bell dropdown only ever renders 12 rows, so request
     // 12 from the server instead of the default 100. Shaves ~85% off
@@ -281,9 +285,11 @@ export function NotificationBell({ me }) {
     const data = await fetchNotifications(muted.size > 0 ? 100 : 12);
     // A failed fetch keeps what's already shown instead of blanking the
     // badge and flashing "all caught up".
-    if (data?.error) { setFullState('error'); return null; }
+    if (data?.error) { if (seq === loadSeqRef.current) setFullState('error'); return null; }
     const all = Array.isArray(data?.items) ? data.items : [];
     const visible = muted.size > 0 ? all.filter(n => !muted.has(kindBucket(n.kind))) : all;
+    // Superseded: the newer read sets the rows and badge (the caller may still use these).
+    if (seq !== loadSeqRef.current) return visible;
     const visibleUnread = visible.filter(n => !n.read).length;
     setFullState('ok');
     setMutedOnly(all.length > 0 && visible.length === 0);
