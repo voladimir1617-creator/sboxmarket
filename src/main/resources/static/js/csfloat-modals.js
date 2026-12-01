@@ -1489,8 +1489,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // SOMETHING valuable now, even on an installation where ids 1
   // and 2 were taken by deleted user loadouts.
   const [deepRetry, setDeepRetry] = useState(0);
+  // Back / Forward (or Clone) to another loadout keeps this page mounted:
+  // drop the last one so its name, favorites and buttons don't stand in
+  // for the new id while it loads. A sign-in re-read of the same id keeps it.
+  const viewingForIdRef = useRef(loadoutId);
   useEffect(() => {
     if (!loadoutId) return;
+    if (String(viewingForIdRef.current) !== String(loadoutId)) setViewing(null);
+    viewingForIdRef.current = loadoutId;
     let alive = true;
     (async () => {
      // Audit fix — the first fetchLoadout() below was un-caught: a
