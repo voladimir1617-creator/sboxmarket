@@ -2026,9 +2026,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             try {
               const nextVis = viewing.loadout.visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
               const id = viewing.loadout.id;
+              // Named: after Back / Forward the toast lands over another loadout.
+              const name = viewing.loadout.name || '';
               const res = await updateLoadout(id, { visibility: nextVis });
               if (res && (res.error || res.code)) { toast(res.message || res.error || 'Could not change visibility', 'err'); return; }
-              toast(`Loadout is now ${nextVis}.`, 'ok');
+              toast(name ? `Loadout "${name}" is now ${nextVis}.` : `Loadout is now ${nextVis}.`, 'ok');
               // 2026-05-20 audit fix — `load()` refetches the Discover/Mine
               // *list*, not the open `viewing` loadout, so the toggle's own
               // label + tooltip stayed stale and a second click recomputed
@@ -2158,7 +2160,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   toast(res.message || res.error || 'Rename failed', 'err');
                   return;
                 }
-                setRenaming(false);
+                // A rename box opened on the loadout shown since stays open.
+                if (stillViewing(id)) setRenaming(false);
                 // 2026-05-20 audit fix — `load()` refetches the list, not
                 // the open loadout, so the modal title (viewing.loadout.name)
                 // and the Save-disabled comparison stayed on the old name
@@ -2167,7 +2170,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   ...prev,
                   loadout: { ...prev.loadout, name: (res && res.name) || trimmed }
                 } : prev);
-                toast('Loadout renamed.', 'ok');
+                toast(`Loadout renamed to "${(res && res.name) || trimmed}".`, 'ok');
                 await load();
               } finally { renameBusyRef.current = false; setRenameBusy(false); }
             } else if (e.key === 'Escape') {
@@ -2200,7 +2203,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 toast(res.message || res.error || 'Rename failed', 'err');
                 return;
               }
-              setRenaming(false);
+              // A rename box opened on the loadout shown since stays open.
+              if (stillViewing(id)) setRenaming(false);
               // 2026-05-20 audit fix — see the Enter-key handler above:
               // `load()` doesn't refresh the open loadout, so the title
               // stayed stale. Update `viewing` in place.
@@ -2208,7 +2212,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ...prev,
                 loadout: { ...prev.loadout, name: (res && res.name) || trimmed }
               } : prev);
-              toast('Loadout renamed.', 'ok');
+              toast(`Loadout renamed to "${(res && res.name) || trimmed}".`, 'ok');
               await load();
             } finally { renameBusyRef.current = false; setRenameBusy(false); }
           }

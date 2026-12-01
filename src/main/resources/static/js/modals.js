@@ -12216,6 +12216,8 @@ function ProfileSupportTab() {
       }
       if (draft) {
         setForm(draft);
+        // The blank-field marks were for the form this draft replaces.
+        setTicketMissing({});
         setCreating(true);
         // From an open ticket (the footer's Report a Bug) the form sat behind
         // the thread, so the link seemed to do nothing.
