@@ -1534,7 +1534,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           const fresh = await fetchLoadout(fallback.id);
           if (!alive) return;
           if (fresh) {
-            setViewing({ ...fresh, __redirectedFrom: Number(loadoutId) });
+            setViewing({ ...fresh, __redirectedFrom: String(loadoutId) });
             setTab('view');
             return;
           }
@@ -1564,7 +1564,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // Name the browser tab after the open loadout, like item and stall pages
   // do. The route-level title is a generic "Loadout · SkinBox", which
   // replaced the loadout's name the server put in the page title.
-  const viewingName = tab === 'view' && viewing && !viewing.__redirectedFrom ? viewing.loadout?.name : null;
+  // `== null`: /loadout/0 redirects too, and 0 is falsy.
+  const viewingName = tab === 'view' && viewing && viewing.__redirectedFrom == null ? viewing.loadout?.name : null;
   useEffect(() => {
     if (!viewingName) return;
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -1877,7 +1878,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       // B1 Boss-QA — when /loadout/{missingId} silently redirected to
       // a real public loadout, surface the redirect so the URL bar
       // doesn't lie about what's on screen.
-      redirectedFrom && h('div', {
+      // != null: /loadout/0 redirects too; `0 && …` rendered a bare "0" and no notice.
+      redirectedFrom != null && h('div', {
         style: {
           padding: '10px 14px', marginBottom: 14, borderRadius: 8,
           background: 'rgba(30,165,255,0.08)',
