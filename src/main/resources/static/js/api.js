@@ -804,15 +804,20 @@ export async function fetchPublicStall(userId, { fresh = false } = {}) {
   // owner changes the stall, so the page shows the save, not the old one.
   // 'reload', not 'no-store': no-store left the old copy in the cache, so
   // coming back to the stall within 30s showed it again.
-  const data = await safeJson(`${API}/listings/stall/${userId}`,
-    fresh ? { cache: 'reload' } : undefined, { expect: [404] });
-  // safeJson returns null on ANY fetch error (HTTP non-2xx or network); the stall
-  // endpoint returns an object on success and {notFound:true} for a missing id, so
-  // a null here means a GENUINE error, not "not found". Return a distinct sentinel
-  // so the SPA shows a recoverable error (Retry) instead of a misleading
-  // "this seller doesn't exist" dead-end on a transient 500/offline.
-  if (data == null) return { __error: true };
-  if (data.notFound) return null;
+  // 400 too, as fetchItem does: an id too long for the server's Long
+  // (`/stall/99999999999999999999` matches the route) cannot exist, so it
+  // is "not found", not a connection problem to Retry.
+  let data;
+  try {
+    data = await safeJson(`${API}/listings/stall/${userId}`,
+      fresh ? { cache: 'reload' } : undefined, { expect: [400, 404], throwOnFailure: true });
+  } catch (_) {
+    // A GENUINE error (5xx, offline, unreadable body), not "not found".
+    // Return a distinct sentinel so the SPA shows a recoverable error (Retry)
+    // instead of a misleading "this seller doesn't exist" dead-end.
+    return { __error: true };
+  }
+  if (data == null || data.notFound) return null;
   return data;
 }
 
@@ -1288,14 +1293,25 @@ export async function fetchUnreadNotificationCount() {
   }
 }
 
+// Raw fetch (callers read res.ok), but a 401 takes the same signed-out path
+// writeJson does: the session ended, so the page must stop acting signed in
+// instead of toasting "try again" for a request that can never succeed.
+async function notificationWrite(url, method) {
+  const r = await fetch(url, { method, credentials: 'same-origin' });
+  if (r.status === 401) {
+    try { window.dispatchEvent(new CustomEvent('sb:session-expired')); } catch (_) {}
+  }
+  return r;
+}
+
 export async function markNotificationRead(id) {
-  return fetch(`${API}/notifications/${id}/read`, { method: 'POST', credentials: 'same-origin' });
+  return notificationWrite(`${API}/notifications/${id}/read`, 'POST');
 }
 
 /** Flip a notification back to unread (batch 365) — lets a user
  *  defer handling without losing the row. */
 export async function markNotificationUnread(id) {
-  return fetch(`${API}/notifications/${id}/unread`, { method: 'POST', credentials: 'same-origin' });
+  return notificationWrite(`${API}/notifications/${id}/unread`, 'POST');
 }
 
 export async function clearReadNotifications() {
@@ -1307,10 +1323,10 @@ export async function clearReadNotifications() {
 /** Delete a single notification. Silent no-op when the id doesn't
  *  exist or isn't yours. */
 export async function deleteNotification(id) {
-  return fetch(`${API}/notifications/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+  return notificationWrite(`${API}/notifications/${id}`, 'DELETE');
 }
 export async function markAllNotificationsRead() {
-  return fetch(`${API}/notifications/read-all`, { method: 'POST', credentials: 'same-origin' });
+  return notificationWrite(`${API}/notifications/read-all`, 'POST');
 }
 
 /** Batch 636 — scoped counterpart to clearReadNotifications(). Sends
@@ -1396,8 +1412,9 @@ export async function fetchLoadout(id, { strict = false } = {}) {
   // Translate to null so the LoadoutLabModal's existing `__notFound`
   // sentinel branch still fires from `data || { __notFound: true }`.
   // strict: a 404 still returns null, any other failure throws, so the
-  // page can tell "doesn't exist" from "couldn't load".
-  const data = await safeJson(`${API}/loadouts/${id}`, undefined, { expect: [404], throwOnFailure: strict });
+  // page can tell "doesn't exist" from "couldn't load". A 400 is an id too
+  // long for the server's Long: it cannot exist either (as in fetchItem).
+  const data = await safeJson(`${API}/loadouts/${id}`, undefined, { expect: [400, 404], throwOnFailure: strict });
   if (data && data.notFound) return null;
   return data;
 }
