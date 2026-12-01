@@ -244,10 +244,10 @@ class DesignTokenContractSpec extends Specification {
     // bumping the tokens — that records the breakage instead of fixing it.
     private static final Map<String, List<String>> RECORDED_TOKENISED_ASSETS = [
             '/static/css/design.css': ['86447178cd88', '409'],
-            '/static/js/app.js': ['c3adebce4c9b', '503'],
+            '/static/js/app.js': ['fcab417d73dc', '504'],
             '/static/js/cards.js': ['1af6ca0f7cec', '30'],
-            '/static/js/main.js': ['7c6b322e72f2', '473'],
-            '/static/js/modals.js': ['6c035dd0e566', '460'],
+            '/static/js/main.js': ['dd748eb3768e', '474'],
+            '/static/js/modals.js': ['4af8eff4d84c', '461'],
     ].asImmutable()
 
     /**

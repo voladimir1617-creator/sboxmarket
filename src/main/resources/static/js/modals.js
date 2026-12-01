@@ -12065,6 +12065,9 @@ function ProfileSupportTab() {
     try { return JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null'); } catch (_) { return null; }
   })();
   const [reply, setReply] = useState(savedReply?.body || '');
+  // The ticket the reply box was typed for: a bell link to another ticket
+  // opened it with this draft still in the box, and Send posted it there.
+  const replyForIdRef = useRef(savedReply?.id ?? null);
   const [busy, setBusy] = useState(false);
   // Which New Ticket fields were blank on Submit (marked aria-invalid).
   const [ticketMissing, setTicketMissing] = useState({});
@@ -12159,7 +12162,11 @@ function ProfileSupportTab() {
     const seq = ++showSeqRef.current;
     const t = await fetchSupportTicket(id);
     if (seq !== showSeqRef.current) return false;
-    if (t && t.ticket) { setViewing(t); return true; }
+    if (t && t.ticket) {
+      if (String(replyForIdRef.current) !== String(t.ticket.id)) setReply('');
+      replyForIdRef.current = t.ticket.id;
+      setViewing(t); return true;
+    }
     toast('Could not load that ticket — try again.', 'err');
     return false;
   };
