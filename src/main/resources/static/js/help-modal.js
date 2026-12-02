@@ -272,7 +272,8 @@ export function HelpModal({ onClose }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const searchRef = useRef(null);
-  const q = search.trim().toLowerCase();
+  // Inner runs of spaces as one: "trade  url" matched nothing.
+  const q = search.trim().replace(/\s+/g, ' ').toLowerCase();
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) }));

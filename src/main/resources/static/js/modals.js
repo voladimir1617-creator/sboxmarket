@@ -4132,7 +4132,8 @@ export function FaqModal({ onClose }) {
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const entries = ENTRIES.map(([qq, aa]) => [qq, testModeCopy(aa)]);
-  const t = q.trim().toLowerCase();
+  // Inner runs of spaces as one, as on the Help Center.
+  const t = q.trim().replace(/\s+/g, ' ').toLowerCase();
   const filtered = t ? entries.filter(([qq, aa]) => (qq + ' ' + aa).toLowerCase().includes(t)) : entries;
   return h(InfoModal, { title: 'FAQ', onClose },
     // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
@@ -4218,8 +4219,8 @@ export function FaqModal({ onClose }) {
           // questions without reading every answer. Visual styling matches
           // the previous div: bold ink-primary, 14px, 6px bottom margin.
           // h2: the page title is the h1, so a question is the next level down.
-          h('h2', { style: { fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', fontSize: 14 } }, highlightMatch(question, q)),
-          h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 13 } }, highlightMatch(answer, q))
+          h('h2', { style: { fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', fontSize: 14 } }, highlightMatch(question, t)),
+          h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 13 } }, highlightMatch(answer, t))
         )),
     // A way out at the end of the list, so a reader who scrolled every
     // answer is not left at a dead end. Same support route as the banner.
@@ -5434,21 +5435,38 @@ function EmailBucketMutes() {
     })();
     return () => { alive = false; };
   }, [retry]);
-  const toggle = async (bucket) => {
-    if (busy) return;
-    const next = new Set(muted);
+  // A second box ticked while the first saves is kept (it was dropped):
+  // the running save sends the newest set once it answers. Only the second
+  // click of a double-click is ignored.
+  const wantRef = useRef(null);
+  const savedRef = useRef(null);
+  const savingRef = useRef(false);
+  const toggle = async (bucket, e) => {
+    if (e && e.nativeEvent && e.nativeEvent.detail > 1) return;
+    if (savedRef.current == null) savedRef.current = muted;
+    const next = new Set(wantRef.current || muted);
     if (next.has(bucket)) next.delete(bucket); else next.add(bucket);
+    wantRef.current = next;
     setMuted(next);
+    if (savingRef.current) return;
+    savingRef.current = true;
     setBusy(true);
     try {
       const { setEmailMutes } = await import('./api.js');
-      const res = await setEmailMutes([...next]);
-      if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not update email categories', 'err');
-        // Revert on failure.
-        setMuted(muted);
+      for (;;) {
+        const sending = wantRef.current;
+        const res = await setEmailMutes([...sending]);
+        if (res && (res.error || res.code)) {
+          toast(res.message || res.error || 'Could not update email categories', 'err');
+          // Revert on failure, to what the server last took.
+          wantRef.current = null;
+          setMuted(savedRef.current);
+          break;
+        }
+        savedRef.current = sending;
+        if (wantRef.current === sending) { wantRef.current = null; break; }
       }
-    } finally { setBusy(false); }
+    } finally { savingRef.current = false; setBusy(false); }
   };
   if (!loaded) return h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Loading categories…');
   if (loadErr) return h('div', { ref: boxRef, className: 'wallet-error', role: 'alert', style: { fontSize: 11 } }, 'Email categories failed to load. ',
@@ -5482,10 +5500,7 @@ function EmailBucketMutes() {
         h('input', {
           type: 'checkbox',
           checked: !off,
-          onChange: () => toggle(b),
-          // aria-disabled, not disabled: disabling the focused box dropped
-          // keyboard focus to the page. toggle() already ignores busy clicks.
-          'aria-disabled': busy || undefined,
+          onChange: (e) => toggle(b, e),
           'aria-labelledby': idBase + '-name',
           'aria-describedby': meta.hint ? idBase + '-hint' : undefined,
           style: { accentColor: 'var(--accent)' }

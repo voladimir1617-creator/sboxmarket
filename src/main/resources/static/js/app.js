@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=464'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=465'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -10016,7 +10016,7 @@ export function App() {
                   // A ?filter= or ?name= this stall cannot show (no such rarity
                   // here, or too few listings for the search box) is ignored.
                   const stallRarityOn = rarities.includes(stallRarity) ? stallRarity : 'All';
-                  const search = stallData.listings.length > 10 ? (stallSearch || '').trim().toLowerCase() : '';
+                  const search = stallData.listings.length > 10 ? (stallSearch || '').trim().replace(/\s+/g, ' ').toLowerCase() : '';
                   let rows = stallRarityOn === 'All'
                     ? stallData.listings
                     : stallData.listings.filter(l => (l?.item?.rarity || 'Standard') === stallRarityOn);
