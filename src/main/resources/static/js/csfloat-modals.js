@@ -2366,7 +2366,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           onKeyDown: onKey
         }, labels[id]))),
         h('div', { style: { flex: 1 } }),
-        me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => setCreating(c => !c) }, creating ? 'Cancel' : '+ Create')
+        // Cancel drops the typed name, as Escape does; + Create reopened it still filled in.
+        me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
     })(),
     creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10 },
