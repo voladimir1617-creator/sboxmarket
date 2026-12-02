@@ -11474,6 +11474,10 @@ function ProfileReviewsTab({ me }) {
   // Sync re-entrancy latch — the old `if (editGivenBusy) return` read async state,
   // so a same-tick double-click slipped through and PATCHed the review twice.
   const editGivenBusyRef = useRef(editGivenBusy); editGivenBusyRef.current = editGivenBusy;
+  // The review each box is open on now: a save that answers after another
+  // row's box was opened must not close that box and throw its text away.
+  const editIdRef = useRef(editId); editIdRef.current = editId;
+  const editGivenIdRef = useRef(editGivenId); editGivenIdRef.current = editGivenId;
   const loadReceived = useCallback(async () => {
     if (!me) return;
     setReviewsErr(false);
@@ -11738,7 +11742,7 @@ function ProfileReviewsTab({ me }) {
       if (clear) document.querySelector(`[data-reply-review="${reviewId}"]`)?.focus();
       // Remove reply on one review closed a reply being written on another
       // and threw its text away; only a posted reply closes its own box.
-      else { setEditId(null); setDraft(''); dropReplyUnsent(); }
+      else if (editIdRef.current === reviewId) { setEditId(null); setDraft(''); dropReplyUnsent(); }
       await loadReceived();
       const who = r?.fromDisplayName ? `@${r.fromDisplayName}` : 'reviewer';
       toast(clear
@@ -11804,7 +11808,7 @@ function ProfileReviewsTab({ me }) {
         toast(res.message || res.error || 'Save failed', 'err');
         return;
       }
-      cancelEditGiven();
+      if (editGivenIdRef.current === r.id) cancelEditGiven();
       await loadGiven();
       // Batch 910 — name the counterparty + render star glyphs in the
       // toast so the user sees which review they just edited. Matches
