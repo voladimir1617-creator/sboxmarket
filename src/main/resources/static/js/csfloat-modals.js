@@ -239,7 +239,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         return (n != null && Number.isFinite(n) && n >= 0 && n <= 100000) ? Math.round(n * 100) / 100 : null;
       };
       const res = await fetchDatabase({
-        q: search || null, category, rarity, sort,
+        // Inner runs of spaces as one, as the market search does: "wizard  hat" found nothing.
+        q: search.trim().replace(/\s+/g, ' ') || null, category, rarity, sort,
         listedOnly: listedOnly ? 'true' : null,
         minPrice: parseB(minPrice),
         maxPrice: parseB(maxPrice),
@@ -589,7 +590,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         e.stopPropagation();
                         if (typeof onPickItem === 'function') onPickItem(item);
                       }
-                    }, highlightMatch(item.name || '', search)),
+                    }, highlightMatch(item.name || '', search.trim().replace(/\s+/g, ' '))),
                   )
                 )
               ),
@@ -1597,7 +1598,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     try {
       let next = null;
       // Trimmed, as the URL's ?q= is: the server matched "Plague " literally and found nothing.
-      if (tab === 'discover') next = await fetchPublicLoadouts(search.trim());
+      if (tab === 'discover') next = await fetchPublicLoadouts(search.trim().replace(/\s+/g, ' '));
       else if (tab === 'mine' && me) next = await fetchMyLoadouts();
       else if (tab === 'favorites' && me) {
         const { fetchFavoriteLoadouts } = await import('./api.js');
@@ -2524,7 +2525,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     e.stopPropagation();
                     goLoadout(l.id);
                   }
-                }, highlightMatch(l.name || '', search))),
+                }, highlightMatch(l.name || '', search.trim().replace(/\s+/g, ' ')))),
               h('div', { className: 'loadout-card-meta' },
                 h('span', null, h('span', { 'aria-hidden': 'true' }, '❤ '), Number(l.favorites || 0).toLocaleString(),
                   h('span', { className: 'visually-hidden' }, Number(l.favorites || 0) === 1 ? ' favorite' : ' favorites')),
@@ -2551,7 +2552,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ))
               ),
               l.ownerName && h('div', { className: 'loadout-card-owner' },
-                'by ', highlightMatch(l.ownerName, search)),
+                'by ', highlightMatch(l.ownerName, search.trim().replace(/\s+/g, ' '))),
               // Share / copy-link — stops the card-open click, grabs the
               // canonical /loadout/:id URL, and drops it on the clipboard.
               // Sellers / loadout curators paste this into Discord / Steam
@@ -2625,7 +2626,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
     let pool = allItems;
     if (slot !== 'Wild') pool = pool.filter(i => i.category === slot);
     // Trimmed: "coat " or a stray space listed nothing.
-    const t = q.trim().toLowerCase();
+    const t = q.trim().replace(/\s+/g, ' ').toLowerCase();
     if (t) pool = pool.filter(i => i.name.toLowerCase().includes(t));
     // The list scrolls; a 20-row cap hid the rest of the catalogue (Wild
     // showed 20 of 39 items) with nothing saying more existed.
@@ -2990,7 +2991,7 @@ export function NotificationsModal({ onClose, me }) {
       : data.items;
     const base = filter === 'UNREAD' ? muteFiltered.filter(n => !n.read) : muteFiltered;
     const typed = (typeFilter === 'ALL') ? base : base.filter(n => typeOf(n.kind) === typeFilter);
-    const q = search.trim().toLowerCase();
+    const q = search.trim().replace(/\s+/g, ' ').toLowerCase();
     const source = q.length === 0 ? typed : typed.filter(n =>
       (n.title || '').toLowerCase().includes(q) ||
       (n.body  || '').toLowerCase().includes(q));
@@ -3119,8 +3120,10 @@ export function NotificationsModal({ onClose, me }) {
           'aria-pressed': typeFilter === opt.id,
           ref: opt.id === 'ALL' ? allChipRef : undefined,
           onClick: () => setTypeFilter(opt.id),
-          disabled: c === 0 && opt.id !== 'ALL'
-        }, `${opt.label} · ${c}`);
+          // No counts until the list loads, as on All / Unread: a ?kind= link
+          // drew every chip "· 0" and disabled, the selected one too.
+          disabled: !(loading || loadErr) && c === 0 && opt.id !== 'ALL'
+        }, (loading || loadErr) ? opt.label : `${opt.label} · ${c}`);
       })
     ),
     // Read the narrowed count out: a search or filter changed the list
@@ -3149,9 +3152,11 @@ export function NotificationsModal({ onClose, me }) {
           // Stand-ins for the search box and type chips, which show once
           // there are more than a handful of notifications, so the rows
           // land where the skeleton rows were.
-          h('div', { style: { marginBottom: 12 } },
+          // Not when the real ones already show (a ?find= or ?kind= link):
+          // the page drew the box and chips twice.
+          !(data.items.length > 5 || search) && h('div', { style: { marginBottom: 12 } },
             h('div', { className: 'skeleton-thumb', style: { width: '100%', height: 36, aspectRatio: 'auto' } })),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
+          !(data.items.length > 3 || typeFilter !== 'ALL') && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
             [66, 90, 95, 80, 93, 80, 76].map((w, i) =>
               h('div', { key: 'chip-' + i, className: 'skeleton-thumb', style: { width: w, height: 32, aspectRatio: 'auto' } }))),
           h('div', { className: 'notif-feed' },
@@ -3252,8 +3257,8 @@ export function NotificationsModal({ onClose, me }) {
                   }
                 }
               },
-                h('div', { className: 'notif-feed-title', style: { overflowWrap: 'anywhere' } }, highlightMatch(n.title || '', search)),
-                n.body && h('div', { className: 'notif-feed-body', dir: 'auto' }, highlightMatch(n.body, search)),
+                h('div', { className: 'notif-feed-title', style: { overflowWrap: 'anywhere' } }, highlightMatch(n.title || '', search.trim().replace(/\s+/g, ' '))),
+                n.body && h('div', { className: 'notif-feed-body', dir: 'auto' }, highlightMatch(n.body, search.trim().replace(/\s+/g, ' '))),
                 h('div', { className: 'notif-feed-time' }, timeAgo(n.createdAt))
               ),
               !n.read && h('div', { className: 'notif-feed-dot' }),
