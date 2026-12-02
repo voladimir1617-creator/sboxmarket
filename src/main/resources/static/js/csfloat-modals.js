@@ -2933,9 +2933,11 @@ export function NotificationsModal({ onClose, me }) {
         items:  (prev?.items || []).map(row => row.id === n.id ? { ...row, read: true } : row),
         unread: Math.max(0, (prev?.unread || 0) - 1)
       }));
-      try { await markNotificationRead(n.id); } catch (_) {}
-      try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {}
     }
+    // Go at once: waiting on the write held the click, and an answer that
+    // came after the user had moved on pulled them to this target anyway.
+    const marked = n.read ? null : markNotificationRead(n.id).catch(() => {})
+      .then(() => { try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {} });
     let target = n.path || kindFallbackPath(n.kind, n.refId);
     // Batch 744 — append `?highlight=<tradeId>` for TRADE_* notifications
     // so the Trades tab scrolls the right row into view + flashes it.
@@ -2953,7 +2955,7 @@ export function NotificationsModal({ onClose, me }) {
     // The route change unmounts this page; calling onClose() first pushed
     // /market in between, so Back from the target skipped /notifications.
     if (target) navigate(target);
-    else load();
+    else { await marked; load(); }
   };
 
   // Type filter — groups related kinds into five buckets the user can
