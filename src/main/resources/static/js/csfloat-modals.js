@@ -1422,6 +1422,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const viewingIdRef = useRef(null);
   viewingIdRef.current = viewing && viewing.loadout ? viewing.loadout.id : null;
   const stillViewing = (id) => viewingIdRef.current != null && String(viewingIdRef.current) === String(id);
+  // A create, clone or delete that answers after the user left this page (or
+  // opened another loadout) must not navigate them away from where they are now.
+  const labMountedRef = useRef(true);
+  useEffect(() => { labMountedRef.current = true; return () => { labMountedRef.current = false; }; }, []);
   const [allItems, setAllItems] = useState([]);
   const [budget, setBudget]   = useState('');
   // Batch 833 — inline rename state. Replaces the window.prompt on the
@@ -1682,7 +1686,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     }
     setNewName('');
     setCreating(false);
-    if (created && created.id) goLoadout(created.id);
+    if (created && created.id && labMountedRef.current) goLoadout(created.id);
     // Pre-fix: success path was silent — the modal switched to the new
     // loadout view but a screen-reader user got no announcement, and
     // even sighted users seeing a slot grid full of "Empty slot" rows
@@ -1831,6 +1835,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       toast(res.message || res.error || 'Could not delete loadout', 'err');
       return;
     }
+    // Left for another page or loadout meanwhile: say so, but stay there.
+    if (!labMountedRef.current || !stillViewing(id)) { toast(`Loadout "${name}" deleted.`, 'ok'); return; }
     // Back to My Loadouts with its tab focused (the /loadout list mounts anew).
     loadoutReturn = { tab: 'mine', id };
     setViewing(null);
@@ -1939,10 +1945,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             if (createBusyRef.current) return;
             createBusyRef.current = true;
             let res;
-            try { res = await cloneLoadout(viewing.loadout.id); }
+            const srcId = viewing.loadout.id;
+            try { res = await cloneLoadout(srcId); }
             finally { createBusyRef.current = false; }
             if (res && (res.error || res.code)) { toast(res.message || res.error || 'Could not clone loadout', 'err'); return; }
             toast(`Cloned to "${res?.name || 'your loadouts'}".`, 'ok');
+            // Left that loadout (another page or loadout) meanwhile: stay where the user is.
+            if (!labMountedRef.current || !stillViewing(srcId)) return;
             // Re-open the copy so the user lands directly on the new loadout.
             if (res?.id) goLoadout(res.id);
             else load();

@@ -12327,15 +12327,20 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    // "← Tickets" or another ticket opened while this posts bumps the sequence.
+    const seq = showSeqRef.current;
     try {
       const res = await replySupportTicket(viewing.ticket.id, reply);
       if (res && res.code === 'SESSION_EXPIRED') {
         try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewing.ticket.id, body: reply })); } catch (_) {}
       }
       if (res && res.error) { toast(res.error, 'err'); return; }
-      try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
-      setReply('');
-      await showTicket(viewing.ticket.id);
+      // Left the thread meanwhile: do not reopen it over the list or another ticket.
+      if (seq === showSeqRef.current) {
+        try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
+        setReply('');
+        await showTicket(viewing.ticket.id);
+      }
       // A reply moves the ticket to "Waiting staff"; refresh the list too
       // so "← Tickets" doesn't show the old status.
       load();
@@ -12358,12 +12363,15 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const seq = showSeqRef.current;
     try {
       const res = await resolveSupportTicket(t.id);
       if (res && res.error) { toast(res.error, 'err'); return; }
-      // Mark Resolved swaps for Reopen; keep focus in the thread.
-      threadHeadRef.current?.focus?.();
-      await showTicket(t.id);
+      // Mark Resolved swaps for Reopen; keep focus in the thread (unless it was left).
+      if (seq === showSeqRef.current) {
+        threadHeadRef.current?.focus?.();
+        await showTicket(t.id);
+      }
       load();
       const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
       toast(`Ticket #${t.id}${subjStr} resolved. Reopen any time from the thread.`, 'ok');
@@ -12377,6 +12385,7 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const seq = showSeqRef.current;
     try {
       const { reopenSupportTicket } = await import('./api.js');
       const res = await reopenSupportTicket(viewing.ticket.id);
@@ -12384,9 +12393,11 @@ function ProfileSupportTab() {
         toast(res.message || res.error || 'Could not reopen', 'err');
         return;
       }
-      // Reopen swaps for Mark Resolved; keep focus in the thread.
-      threadHeadRef.current?.focus?.();
-      await showTicket(viewing.ticket.id);
+      // Reopen swaps for Mark Resolved; keep focus in the thread (unless it was left).
+      if (seq === showSeqRef.current) {
+        threadHeadRef.current?.focus?.();
+        await showTicket(viewing.ticket.id);
+      }
       load();
       toast('Ticket reopened — staff will pick it back up.', 'ok');
     } finally { setBusy(false); busyRef.current = false; }
