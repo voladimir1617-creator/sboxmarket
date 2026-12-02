@@ -12439,7 +12439,8 @@ function ProfileSupportTab() {
   const noTickets = Array.isArray(tickets) && tickets.length === 0;
   return h('div', { className: 'profile-panel' },
     (creating || !noTickets) && h('button', { ref: newTicketBtnRef, className: 'btn btn-accent', style: { marginBottom: 14 }, onClick: () => {
-      if (creating) { try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {} }
+      // Cancel throws the draft away: New Ticket used to reopen it still typed.
+      if (creating) { try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {} setForm({ subject: '', category: 'OTHER', body: '' }); }
       setTicketMissing({});
       setCreating(c => !c);
     } },

@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=463'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=464'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4195,8 +4195,9 @@ export function App() {
     catch { return []; }
   });
   const pushRecentSearch = (q) => {
-    if (!q || !q.trim() || q.trim().length < 2) return;
-    const val = q.trim();
+    // Kept as the grid ran it: "wizard  hat" is the search "wizard hat".
+    const val = cleanSearchText(q);
+    if (val.length < 2) return;
     setRecentSearches(prev => {
       const next = [val, ...prev.filter(x => x.toLowerCase() !== val.toLowerCase())].slice(0, 6);
       try { localStorage.setItem('sb_recent_searches', JSON.stringify(next)); } catch (_) {}
@@ -4397,7 +4398,8 @@ export function App() {
     } catch (_) { /* offline — keep local wipe */ }
   };
   useEffect(() => {
-    const q = (searchInput || '').trim();
+    // The text the grid searches for: "wizard  hat" suggests Wizard Hat, as the grid finds it.
+    const q = cleanSearchText(searchInput);
     // Drop the previous query's items at once: until the new lookup lands,
     // ArrowDown + Enter would otherwise open an item for the old text.
     setSuggest([]);
