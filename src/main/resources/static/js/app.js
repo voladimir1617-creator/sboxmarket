@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=465'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=466'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -317,7 +317,7 @@ function keptUnsent(key, match) {
 function dropUnsent(key) { try { sessionStorage.removeItem(key); } catch (_) {} }
 // Market toolbar Refresh in flight.
 const refreshInFlight = new Set();
-function StallReviewRow({ review, isOwner, isAuthor, me, onSaved }) {
+function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState('');
   const [busy, setBusy]       = useState(false);
@@ -400,6 +400,12 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved }) {
       // Replace optimistic figures with server's authoritative values.
       if (typeof res?.helpfulCount === 'number') setHelpfulCount(res.helpfulCount);
       if (typeof res?.viewerHasVoted === 'boolean') setHasVoted(res.viewerHasVoted);
+      // The row remounts after a star filter or Collapse; keep the vote for it.
+      onVoted && onVoted({
+        id: review.id,
+        helpfulCount: typeof res?.helpfulCount === 'number' ? res.helpfulCount : (prevVoted ? Math.max(0, prevCount - 1) : prevCount + 1),
+        viewerHasVoted: typeof res?.viewerHasVoted === 'boolean' ? res.viewerHasVoted : !prevVoted
+      });
     } catch (e) {
       // Network / fetch failure path — toggleReviewHelpful's safeJson
       // wrapper returns null on network errors, but a bare throw
@@ -4758,6 +4764,11 @@ export function App() {
     reportSellerWasOpen.current = reportSellerOpen;
   }, [reportSellerOpen]);
   const [stallReviews, setStallReviews] = useState(null);
+  // Helpful votes cast on this page, by review id. Kept apart from the list so
+  // the "Most helpful" order does not jump under the pointer; a re-read list
+  // carries the votes itself.
+  const [stallVotes, setStallVotes] = useState({});
+  useEffect(() => { setStallVotes({}); }, [stallReviews]);
   // The reviews Retry stays on screen while it asks again: one request per press.
   const [stallRevRetryBusy, setStallRevRetryBusy] = useState(false);
   const stallRevRetryBusyRef = useRef(false);
@@ -4974,7 +4985,11 @@ export function App() {
       if (res && !res.error && !res.code) {
         dropUnsent('sb_review_unsent');
         // A review form opened on the stall shown since keeps its draft.
-        if (String(stallLoadedIdRef.current) === String(sid)) { setReviewTradeId(null); setReviewText(''); setReviewStars(5); }
+        if (String(stallLoadedIdRef.current) === String(sid)) {
+          // The form and its focused Submit go; move on past them, not to <body>.
+          focusPastOnUnmount(document.querySelector('.stall-review-form'));
+          setReviewTradeId(null); setReviewText(''); setReviewStars(5);
+        }
         // Refresh reviews + eligibility so the UI reflects the new state.
         const [reviews, eligible, stall] = await Promise.all([
           fetchReviewsForUser(sid, { fresh: true }),
@@ -10372,7 +10387,8 @@ export function App() {
                     : (stallReviewsExpanded ? displayReviews : displayReviews.slice(0, 10))
                         .map(r => h(StallReviewRow, {
                           key: r.id,
-                          review: r,
+                          review: stallVotes[r.id] ? { ...r, ...stallVotes[r.id] } : r,
+                          onVoted: (v) => setStallVotes(m => ({ ...m, [v.id]: { helpfulCount: v.helpfulCount, viewerHasVoted: v.viewerHasVoted } })),
                           me,
                           isOwner: me && stallData?.seller?.id === me.id,
                           // `r.mine` is the server-computed "this is the
