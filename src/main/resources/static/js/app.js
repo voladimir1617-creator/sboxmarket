@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=470'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=471'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1311,7 +1311,10 @@ function SortPicker({ value, options, onChange }) {
     if (!opts.length) return;
     e.preventDefault();
     const i = opts.indexOf(document.activeElement);
-    const next = e.key === 'Home' ? 0
+    // From the chip, the arrows land on the sort in use, not the list's ends.
+    const sel = opts.findIndex(o => o.getAttribute('aria-selected') === 'true');
+    const next = i < 0 && sel >= 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp') ? sel
+      : e.key === 'Home' ? 0
       : e.key === 'End' ? opts.length - 1
       : e.key === 'ArrowDown' ? (i + 1) % opts.length
       : (i <= 0 ? opts.length - 1 : i - 1);
@@ -1329,10 +1332,12 @@ function SortPicker({ value, options, onChange }) {
       'aria-haspopup': 'listbox',
       'aria-expanded': open,
       'aria-controls': panelId,
-      'aria-label': 'Sort listings'
+      'aria-label': 'Sort listings',
+      // The name is fixed, so a screen reader also hears the sort in use.
+      'aria-describedby': panelId + '-current'
     },
       active && h(MaterialIcon, { name: active.icon || 'sort', size: 14 }),
-      h('span', { className: 'sort-picker-label' }, active ? active.label : 'Sort'),
+      h('span', { className: 'sort-picker-label', id: panelId + '-current' }, active ? active.label : 'Sort'),
       h('span', { className: 'sort-picker-caret', 'aria-hidden': true }, '▾')
     ),
     open && h('div', { className: 'sort-picker-panel', id: panelId, role: 'listbox',
