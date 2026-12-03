@@ -6585,7 +6585,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             // The server rejects addresses over 254 characters (EMAIL_TOO_LONG).
             maxLength: 254,
             autoFocus: true,
-            value: emailDraft, onChange: e => setEmailDraft(e.target.value),
+            // The error was about the address before this edit.
+            value: emailDraft, onChange: e => { setEmailDraft(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
             onKeyDown: e => {
               if (e.key === 'Enter') { e.preventDefault(); saveEmail(); }
               // A save in flight keeps the box: closing it lost the draft the error is about.
@@ -6614,7 +6615,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
               'aria-describedby': emailResult?.err && !editingEmail ? 'profile-email-error' : undefined,
               // The code is lower-case hex and checked exactly: no phone auto-capital or autocorrect.
               autoComplete: 'one-time-code', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false,
-              value: emailToken, onChange: e => setEmailToken(e.target.value),
+              // Same for the code: the error was about the one before this edit.
+              value: emailToken, onChange: e => { setEmailToken(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
               onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); confirmEmail(); } } }),
             h('button', { className: 'buy-btn', onClick: () => confirmEmail() }, 'Verify')
           )
