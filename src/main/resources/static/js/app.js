@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=471'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=472'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4486,6 +4486,18 @@ export function App() {
   useEffect(() => {
     if (routeName !== 'market' && mobileFiltersOpen) setMobileFiltersOpen(false);
   }, [routeName]);
+  // On a phone the category bar scrolls sideways: a category picked by a
+  // link, Back or a saved search (Boots, Accessories) sat past its right
+  // edge, so no tab looked selected. Scroll the bar alone, not the page.
+  useEffect(() => {
+    if (routeName !== 'market') return;
+    const tab = document.querySelector('.csfloat-subnav-tab.active');
+    const bar = tab && tab.parentElement;
+    if (!bar || bar.scrollWidth <= bar.clientWidth) return;
+    const t = tab.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    if (t.left < b.left) bar.scrollLeft -= b.left - t.left + 24;
+    else if (t.right > b.right) bar.scrollLeft += t.right - b.right + 24;
+  }, [category, routeName]);
   const [minPrice, setMinPrice]         = useState(__initialMin);
   const [maxPrice, setMaxPrice]         = useState(__initialMax);
   // Listing-type filter. Three values: 'ALL' | 'BUY_NOW' | 'AUCTION'. We
