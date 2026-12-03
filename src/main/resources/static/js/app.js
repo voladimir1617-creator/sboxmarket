@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=469'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=470'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6283,7 +6283,8 @@ export function App() {
     // invalidate an in-flight loadMore() append or a stale silent poll.
     // Routine same-filter polls capture the seq but don't advance it, so
     // a poll firing mid-loadMore doesn't needlessly cancel the append.
-    if (!silent) { setLoading(true); loadSeqRef.current++; }
+    // A Load more still out for the old filters must not hold the new one's button.
+    if (!silent) { setLoading(true); setLoadingMore(false); loadSeqRef.current++; }
     const seqAtStart = loadSeqRef.current;
     try {
       // 'discount' is sorted server-side — ListingController whitelists
@@ -6401,6 +6402,8 @@ export function App() {
       setHasMore(next.length >= 100);
     } catch (e) {
       console.error(e);
+      // A page for filters the user has since left says nothing about these.
+      if (seqAtStart !== loadSeqRef.current) return;
       // Page 2 FAILED — which is not the same as page 2 being empty, and
       // the difference is the whole rest of the catalogue. Before
       // fetchListings threw, a failed page-2 fetch came back as `[]` and
@@ -6412,14 +6415,16 @@ export function App() {
       showToast("Couldn't load more listings — tap Load more to retry", 'err');
     }
     finally {
-      setLoadingMore(false);
+      // load() already freed the button for the new filters, and a newer
+      // Load more may be out: only this filter set's page clears it.
+      if (seqAtStart === loadSeqRef.current) setLoadingMore(false);
       const until = Date.now() + 3000;
       const go = () => {
         if (btn && btn.tagName === 'BUTTON' && !btn.isConnected && document.activeElement === document.body) {
           const l = cardLinks(); (l[before] || l[l.length - 1])?.focus();
         } else if (btn && btn.isConnected && Date.now() < until) requestAnimationFrame(go);
       };
-      requestAnimationFrame(go);
+      if (seqAtStart === loadSeqRef.current) requestAnimationFrame(go);
     }
   }, [loadingMore, hasMore, sort, category, rarity, minPrice, maxPrice,
       search, listingTypeFilter, listings.length]);
@@ -8403,7 +8408,7 @@ export function App() {
               // "Hats 0 · Jackets 0 · Shirts 0 · …" on a narrowly-filtered
               // view read as broken; empty categories are silent now so
               // the active one's count stands out cleanly.
-              c !== 'All' && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count' }, catCounts[c])
+              c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count' }, catCounts[c])
             )
           )
           )
@@ -8448,7 +8453,7 @@ export function App() {
               // set), silent on a 0 bucket so the filter doesn't read as
               // broken before any listings load. CSFloat shows counts to
               // signal which buckets are populated.
-              r !== 'All' && (rarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, rarityCounts[r])
+              r !== 'All' && !loading && (rarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, rarityCounts[r])
             )
           )
           )
@@ -9106,7 +9111,9 @@ export function App() {
           // is what explains they may not match the current filters.
           (loadError && dedupedListings.length === 0)
             ? 'Listings unavailable'
-            : (loading && dedupedListings.length === 0)
+            // The rows on screen while a new filter loads belong to the old
+            // one: "38 items found in Hats" counted every category.
+            : loading
               ? 'Loading listings…'
               : h('span', null,
                   // The grid shows one card per ITEM, so the count names items;
