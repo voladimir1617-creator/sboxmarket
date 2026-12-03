@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=467'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=468'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -2847,7 +2847,8 @@ function ContactSellerButton({ seller }) {
       }
       try {
         window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
-          text: 'Message sent through support — track it in /support.',
+          // Named: the answer can land after the user opened another stall.
+          text: `Message to @${seller.displayName || 'seller'} sent through support — track it in /support.`,
           kind: 'ok'
         }}));
       } catch (_) {}
