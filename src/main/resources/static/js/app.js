@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=468'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=469'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6341,10 +6341,15 @@ export function App() {
       return true;
     } catch (e) {
       console.error(e);
+      // A load the user has since typed or filtered past says nothing
+      // about the newer one still in flight.
+      if (seqAtStart !== loadSeqRef.current) return false;
       setLoadError(e?.message || 'Failed to load listings');
       return false;
     }
-    finally { if (!silent) setLoading(false); }
+    // Only the newest load ends the skeleton: an older answer landing
+    // first showed the previous rows under the new search.
+    finally { if (!silent && seqAtStart === loadSeqRef.current) setLoading(false); }
   }, [sort, category, rarity, minPrice, maxPrice, search, listingTypeFilter]);
 
   // Fetch the next page and append. Uses the same filter state as the
@@ -8686,7 +8691,7 @@ export function App() {
                 // The button unmounts once the box is empty; keep focus in the box.
                 // Focus first so the input's onFocus does not reopen the dropdown.
                 e.currentTarget.parentElement?.querySelector('.search-input')?.focus();
-                setSearchInput(''); setSearch(''); setSuggestOpen(false);
+                setSearchInput(''); setSearch(''); setSuggestOpen(false); setSuggestIdx(-1);
               },
               title: 'Clear search',
               'aria-label': 'Clear search'
