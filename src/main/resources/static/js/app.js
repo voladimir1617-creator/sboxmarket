@@ -4724,6 +4724,9 @@ export function App() {
   const [stallData, setStallData] = useState(null);
   // A stall refetch that lands after another stall opened must leave that one alone.
   const isStallOf = (d, id) => !!(d && d.seller && String(d.seller.id) === String(id));
+  // Block/Unblock each re-read the stall; only the newest re-read may land, or a
+  // slow one from a Block brought the banner back after a quick Unblock.
+  const stallBlockSeqRef = useRef(0);
   // Batch 835 — inline drawer for "Report seller" on the stall hero.
   // Replaces the two-step window.prompt flow (pick reason by number,
   // type context) with a proper dialog. Same pattern as the trade-
@@ -9692,11 +9695,15 @@ export function App() {
                     // Refresh stall so the banner disappears and the
                     // blockedByViewer flag flips back to false.
                     const sid = stallData.seller.id;
+                    const seq = ++stallBlockSeqRef.current;
                     const fresh = await fetchPublicStall(sid, { fresh: true });
                     // The unblock landed even if the refetch failed; drop the banner anyway.
                     // Only on this stall: a slow refetch must not replace another stall opened since.
-                    if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
-                    else setStallData(s => isStallOf(s, sid) ? Object.assign({}, s, { blockedByViewer: false }) : s);
+                    // A newer Block/Unblock re-read owns the view.
+                    if (seq === stallBlockSeqRef.current) {
+                      if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
+                      else setStallData(s => isStallOf(s, sid) ? Object.assign({}, s, { blockedByViewer: false }) : s);
+                    }
                     const who = stallData.seller && (stallData.seller.displayName || stallData.seller.name);
                     showToast(`${who ? '@' + who : 'Seller'} unblocked. Their listings return to your grid.`, 'ok');
                   } finally { btn.disabled = false; }
@@ -9972,7 +9979,9 @@ export function App() {
                   blockedByViewer: stallData.blockedByViewer,
                   onChanged: async (nowBlocked) => {
                     const sid = stallData.seller.id;
+                    const seq = ++stallBlockSeqRef.current;
                     const fresh = await fetchPublicStall(sid, { fresh: true });
+                    if (seq !== stallBlockSeqRef.current) return;
                     if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
                     // A failed refetch must not leave the banner disagreeing with the button.
                     else setStallData(d => isStallOf(d, sid) ? Object.assign({}, d, { blockedByViewer: !!nowBlocked }) : d);
