@@ -3133,7 +3133,9 @@ export function NotificationsModal({ onClose, me }) {
           onClick: () => setTypeFilter(opt.id),
           // No counts until the list loads, as on All / Unread: a ?kind= link
           // drew every chip "· 0" and disabled, the selected one too.
-          disabled: !(loading || loadErr) && c === 0 && opt.id !== 'ALL'
+          // ...nor the selected one once a delete empties it: it went dim and
+          // unclickable while still filtering the list.
+          disabled: !(loading || loadErr) && c === 0 && opt.id !== 'ALL' && opt.id !== typeFilter
         }, (loading || loadErr) ? opt.label : `${opt.label} · ${c}`);
       })
     ),

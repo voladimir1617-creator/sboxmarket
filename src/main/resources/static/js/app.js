@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=472'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=473'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -8360,7 +8360,13 @@ export function App() {
          only via .mobile-filters-open body class set above. */
       mobileFiltersOpen && h('div', {
         className: 'mobile-filters-backdrop',
-        onClick: () => setMobileFiltersOpen(false),
+        // A tap here already moved focus out of the drawer to <body>; hand it
+        // to the Filters button, as Escape does, not to the top of the page.
+        onClick: () => {
+          const a = document.activeElement;
+          setMobileFiltersOpen(false);
+          if (!a || a === document.body || a.closest?.('.sidebar')) document.querySelector('.mobile-filters-fab')?.focus();
+        },
         'aria-hidden': 'true'
       }),
       /* Floating "Filters" FAB — fixed bottom-right pill, visible only at
