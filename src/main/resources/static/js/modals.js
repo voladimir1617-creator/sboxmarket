@@ -12153,6 +12153,10 @@ function ProfileSupportTab() {
   const wasCreatingRef = useRef(false);
   // A ticket just filed: its id, so focus lands on its row once the form closes.
   const createdTicketRef = useRef(null);
+  // Bumped whenever the form closes, opens or takes a new draft: a ticket
+  // that answers after Cancel must not close or empty the form typed since.
+  const formSeqRef = useRef(0);
+  useEffect(() => { formSeqRef.current++; }, [creating]);
   useEffect(() => {
     if (wasCreatingRef.current && !creating) {
       const id = createdTicketRef.current;
@@ -12237,6 +12241,7 @@ function ProfileSupportTab() {
       }
       if (draft) {
         setForm(draft);
+        formSeqRef.current++;
         // The blank-field marks were for the form this draft replaces.
         setTicketMissing({});
         setCreating(true);
@@ -12300,14 +12305,22 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const formSeq = formSeqRef.current;
     try {
       const res = await createSupportTicket(form);
       if (res && res.code === 'SESSION_EXPIRED') {
         try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form)); } catch (_) {}
       }
       if (res && res.error) { toast(res.error, 'err'); return; }
-      try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {}
       const ticketId = res?.id;
+      // Cancelled meanwhile (and maybe a new ticket started): file it, but
+      // leave the form, its kept draft and the filter as they are now.
+      if (formSeq !== formSeqRef.current) {
+        await load();
+        toast(`Ticket ${ticketId ? '#' + ticketId : ''} opened — staff will reply in this thread as soon as they can.`, 'ok');
+        return;
+      }
+      try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {}
       // Load the new ticket before closing the form: the first ticket's
       // empty-state New Ticket button (which took focus) unmounted when the
       // list arrived, dropping focus to the page.
@@ -12473,6 +12486,8 @@ function ProfileSupportTab() {
     (creating || !noTickets) && h('button', { ref: newTicketBtnRef, className: 'btn btn-accent', style: { marginBottom: 14 }, onClick: () => {
       // Cancel throws the draft away: New Ticket used to reopen it still typed.
       if (creating) { try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {} setForm({ subject: '', category: 'OTHER', body: '' }); }
+      // A ticket clicked just before must not open over the new form when it answers.
+      else showSeqRef.current++;
       setTicketMissing({});
       setCreating(c => !c);
     } },

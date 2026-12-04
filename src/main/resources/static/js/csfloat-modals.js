@@ -1674,9 +1674,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
 
   // A double click used to create two loadouts with the same name.
   const createBusyRef = useRef(false);
+  // Bumped when the name box closes or opens: a create that answers after
+  // Cancel must not close or empty a name typed since, or open the loadout.
+  const createSeqRef = useRef(0);
+  useEffect(() => { createSeqRef.current++; }, [creating]);
   const handleCreate = async () => {
     if (!newName.trim() || createBusyRef.current) return;
     const trimmed = newName.trim();
+    const seq = createSeqRef.current;
     createBusyRef.current = true;
     let created;
     try { created = await createLoadout({ name: trimmed, visibility: 'PUBLIC' }); }
@@ -1689,9 +1694,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       toast(created.message || created.error || 'Could not create loadout', 'err');
       return;
     }
-    setNewName('');
-    setCreating(false);
-    if (created && created.id && labMountedRef.current) goLoadout(created.id);
+    if (seq === createSeqRef.current) {
+      setNewName('');
+      setCreating(false);
+      if (created && created.id && labMountedRef.current) goLoadout(created.id);
+    }
     // Pre-fix: success path was silent — the modal switched to the new
     // loadout view but a screen-reader user got no announcement, and
     // even sighted users seeing a slot grid full of "Empty slot" rows
