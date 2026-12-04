@@ -84,6 +84,10 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Gradle's default test-worker heap is 512m. Roughly 6k specs keep many
+    // cached Spring contexts alive, and main's Spock step ran out of memory on
+    // 71929df and stalled for hours on 895c4ab. Give the worker room.
+    maxHeapSize = '2g'
     testLogging {
         events 'passed', 'failed', 'skipped'
         exceptionFormat = 'short'
