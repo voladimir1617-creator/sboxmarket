@@ -1421,11 +1421,16 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // favorite or visibility over the one on screen now.
   const viewingIdRef = useRef(null);
   viewingIdRef.current = viewing && viewing.loadout ? viewing.loadout.id : null;
-  const stillViewing = (id) => viewingIdRef.current != null && String(viewingIdRef.current) === String(id);
   // A create, clone or delete that answers after the user left this page (or
   // opened another loadout) must not navigate them away from where they are now.
   const labMountedRef = useRef(true);
   useEffect(() => { labMountedRef.current = true; return () => { labMountedRef.current = false; }; }, []);
+  // Left the page meanwhile: nothing is on screen to update, and a slot or
+  // Generate toast would land over the market or an item page.
+  const stillViewing = (id) => labMountedRef.current && viewingIdRef.current != null && String(viewingIdRef.current) === String(id);
+  // Slot picks, locks and Generate each re-read the loadout; only the newest
+  // read may land, or a slow earlier one blanked a slot saved after it.
+  const reloadSeqRef = useRef(0);
   const [allItems, setAllItems] = useState([]);
   const [budget, setBudget]   = useState('');
   // Batch 833 — inline rename state. Replaces the window.prompt on the
@@ -1709,8 +1714,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       toast(res.message || res.error || 'Could not update slot', 'err');
       return;
     }
+    const seq = ++reloadSeqRef.current;
     const fresh = await fetchLoadout(id);
-    if (!stillViewing(id)) return;
+    if (!stillViewing(id) || seq !== reloadSeqRef.current) return;
     // A failed reload must not blank the open loadout into a spinner.
     if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
     // Clearing a slot unmounts its ✕ button; hand focus to the slot's + Add.
@@ -1741,11 +1747,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       toast(res.message || res.error || 'Could not toggle lock', 'err');
       return;
     }
+    const seq = ++reloadSeqRef.current;
     const fresh = await fetchLoadout(id);
     if (!stillViewing(id)) return;
     // A failed reload must not blank the open loadout into a spinner.
     if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
-    setViewing(fresh);
+    if (seq === reloadSeqRef.current) setViewing(fresh);
     toast(res.locked ? `${slot} slot locked — Generate will skip it.` : `${slot} slot unlocked.`, 'ok');
   };
 
@@ -1781,10 +1788,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         toast(res.message || res.error || 'Could not generate loadout', 'err');
         return;
       }
+      const seq = ++reloadSeqRef.current;
       const fresh = await fetchLoadout(id);
       if (!stillViewing(id)) return;
       if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
-      setViewing(fresh);
+      if (seq === reloadSeqRef.current) setViewing(fresh);
       // Count how many slots were actually filled for the success
       // toast — if everything was locked or the budget was impossibly
       // low, the user gets "Generated 0 slots — raise the budget" as
