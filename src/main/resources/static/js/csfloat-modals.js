@@ -2839,6 +2839,14 @@ export function NotificationsModal({ onClose, me }) {
     clearBusyRef.current = true;
     try { await clearOnce(); } finally { clearBusyRef.current = false; }
   };
+  // Rows just marked read show as read at once: the reload lands later, and
+  // a second press before it counted them again ("Marked 3 read" twice).
+  const showRead = (ids) => setData(prev => {
+    const only = ids ? new Set(ids) : null;
+    let n = 0;
+    const items = prev.items.map(row => (!row.read && (!only || only.has(row.id))) ? (n++, { ...row, read: true }) : row);
+    return { ...prev, items, unread: only ? Math.max(0, (prev.unread || 0) - n) : 0 };
+  });
   const clearOnce = async () => {
     const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (search.trim().length > 0) || mutedSet.size > 0;
     if (filterActive) {
@@ -2857,6 +2865,7 @@ export function NotificationsModal({ onClose, me }) {
         return;
       }
       const n = (res && typeof res.flipped === 'number') ? res.flipped : ids.length;
+      showRead(ids);
       if (n > 0) toast(`Marked ${n} notification${n === 1 ? '' : 's'} read.`, 'ok');
     } else {
       // Mirror the filtered branch — full-view "Mark all read" was silent,
@@ -2880,6 +2889,7 @@ export function NotificationsModal({ onClose, me }) {
         return;
       }
       if (res && res.ok === false) { toast('Could not mark notifications read — try again.', 'err'); load(); return; }
+      showRead(null);
       if (visibleUnread > 0) toast(`Marked ${visibleUnread} notification${visibleUnread === 1 ? '' : 's'} read.`, 'ok');
     }
     load();
