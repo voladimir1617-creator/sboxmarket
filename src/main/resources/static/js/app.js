@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=475'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=476'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -2802,6 +2802,10 @@ function ContactSellerButton({ seller }) {
   // Contact instead of dropping it on <body>.
   const triggerRef            = useRef(null);
   const close = () => { setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
+  // Bumped when the drawer opens or closes: a message that answers after
+  // Contact closed it must not close the drawer reopened since.
+  const openSeqRef = useRef(0);
+  useEffect(() => { openSeqRef.current++; }, [open]);
   // The server keeps 2000 characters of the ticket body, and the stall
   // link below is prepended to it, so the box allows only what fits.
   const stallPrefix = `Seller stall: /stall/${seller.id}\n\n`;
@@ -2834,6 +2838,7 @@ function ContactSellerButton({ seller }) {
     // or a repeated Ctrl+Enter would open two tickets.
     contactInFlight.add(seller.id);
     setBusy(true);
+    const seq = openSeqRef.current;
     try {
       const { createSupportTicket } = await import('./api.js');
       const res = await createSupportTicket({
@@ -2857,8 +2862,9 @@ function ContactSellerButton({ seller }) {
           kind: 'ok'
         }}));
       } catch (_) {}
-      close();
-      setBody('');
+      if (seq === openSeqRef.current) { close(); setBody(''); }
+      // Reopened meanwhile: the sent text goes, anything typed since stays.
+      else setBody(b => (b.trim() === trimmed ? '' : b));
     } finally { contactInFlight.delete(seller.id); setBusy(false); }
   };
   return h(React.Fragment, null,
