@@ -264,8 +264,18 @@ export function HelpModal({ onClose }) {
       let next = '';
       try { next = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 60); } catch (_) {}
       setSearch(cur => (cur.trim() === next.trim() ? cur : next));
-      // Open the new search's answer, as a fresh /help?q= load does.
       setExpandQ(next.trim());
+      // Back / Forward to an entry where an answer was open reopens that
+      // answer, as a reload does; it used to re-open the search's best match.
+      let kept = null;
+      try { const v = window.history.state && window.history.state.helpOpenIdx; if (Number.isInteger(v)) kept = v; } catch (_) {}
+      if (kept != null) {
+        setOpenIdxState(kept);
+        setAutoExpanded(true);
+        if (kept >= 0) requestAnimationFrame(() => document.getElementById('help-faq-q-' + kept)?.scrollIntoView?.({ block: 'center' }));
+        return;
+      }
+      // Open the new search's answer, as a fresh /help?q= load does.
       setAutoExpanded(false);
     };
     window.addEventListener('popstate', onPop);

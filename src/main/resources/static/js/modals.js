@@ -5578,8 +5578,10 @@ function FollowingListRow() {
         toast(res.message || res.error || 'Could not unfollow', 'err');
         return;
       }
-      const shown = showAllFollows ? (rows || []) : (rows || []).slice(0, 10);
-      const at = shown.findIndex(r => r.sellerUserId === sellerId);
+      // Its place in the list as drawn now: another unfollow that answered
+      // meanwhile moved it up, and the click-time rows sent focus one too far.
+      const at = Array.from(followListRef.current?.querySelectorAll('[data-unfollow]') || [])
+        .findIndex(b => b.getAttribute('data-unfollow') === String(sellerId));
       if (at >= 0 && followListRef.current?.contains(document.activeElement)) refocusUnfollowRef.current = at;
       // The last unfollow removes the whole row; focus what follows it.
       focusPastOnUnmount(followListRef.current?.closest('.profile-row'));
@@ -5727,7 +5729,7 @@ function FollowingListRow() {
           className: 'btn btn-ghost',
           style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
           onClick: () => doUnfollow(r.sellerUserId),
-          'data-unfollow': '',
+          'data-unfollow': String(r.sellerUserId),
           title: 'Unfollow this seller',
           'aria-label': `Unfollow ${who}`
         }, '✕')
@@ -5790,8 +5792,9 @@ function BlockedListRow() {
         toast(res.message || res.error || 'Could not unblock', 'err');
         return;
       }
-      const shown = showAll ? (rows || []) : (rows || []).slice(0, 10);
-      const at = shown.findIndex(x => Number(x.blockedUserId) === key);
+      // Its place in the list as drawn now, as on the Following list.
+      const at = Array.from(blockListRef.current?.querySelectorAll('[data-unblock]') || [])
+        .findIndex(b => b.getAttribute('data-unblock') === String(key));
       if (at >= 0 && blockListRef.current?.contains(document.activeElement)) refocusUnblockRef.current = at;
       // The last unblock removes the whole row; focus what follows it.
       focusPastOnUnmount(blockListRef.current?.closest('.profile-row'));
@@ -5854,7 +5857,7 @@ function BlockedListRow() {
           className: 'btn btn-ghost',
           style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
           onClick: () => doUnblock(r.blockedUserId),
-          'data-unblock': '',
+          'data-unblock': String(Number(r.blockedUserId)),
           title: 'Remove this block',
           'aria-label': `Unblock ${r.displayName || ('User #' + r.blockedUserId)}`
         }, 'Unblock')
