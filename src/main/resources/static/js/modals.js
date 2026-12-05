@@ -11483,8 +11483,13 @@ function ProfileReviewsTab({ me }) {
   // row's box was opened must not close that box and throw its text away.
   const editIdRef = useRef(editId); editIdRef.current = editId;
   const editGivenIdRef = useRef(editGivenId); editGivenIdRef.current = editGivenId;
+  // A reply, edit or delete each re-reads its list; only the newest read of
+  // a list may land, or a slow one from an earlier save put back a review
+  // deleted (or a reply posted) after it.
+  const readSeqRef = useRef({ received: 0, given: 0, pending: 0 });
   const loadReceived = useCallback(async () => {
     if (!me) return;
+    const seq = ++readSeqRef.current.received;
     setReviewsErr(false);
     try {
       // Raw fetch (not fetchReviewsForUser, which swallows non-2xx into []) so a
@@ -11497,14 +11502,16 @@ function ProfileReviewsTab({ me }) {
       ]);
       if (!rRes.ok && rRes.status !== 404) throw new Error('HTTP ' + rRes.status);
       const list = rRes.ok ? await rRes.json() : [];
+      if (seq !== readSeqRef.current.received) return;
       setReceived(Array.isArray(list) ? list : []);
       setSummary(sum || { count: 0, average: null });
     } catch (_) {
-      setReviewsErr(true);
+      if (seq === readSeqRef.current.received) setReviewsErr(true);
     }
   }, [me?.id]);
   const loadGiven = useCallback(async () => {
     if (!me) return;
+    const seq = ++readSeqRef.current.given;
     setGivenErr(false);
     // Raw fetch, as in loadReceived: a failed load must not read as
     // "No reviews given yet".
@@ -11512,14 +11519,17 @@ function ProfileReviewsTab({ me }) {
       const res = await fetch('/api/reviews/mine', { credentials: 'same-origin', cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const list = await res.json();
+      if (seq !== readSeqRef.current.given) return;
       setGiven(Array.isArray(list) ? list : []);
     } catch (_) {
-      setGivenErr(true);
+      if (seq === readSeqRef.current.given) setGivenErr(true);
     }
   }, [me?.id]);
   const loadPending = useCallback(async () => {
     if (!me) return;
+    const seq = ++readSeqRef.current.pending;
     const data = await fetchPendingReviews();
+    if (seq !== readSeqRef.current.pending) return;
     // false = the check failed (an alert with Retry), not "no pending reviews".
     // A failed re-check keeps the list already shown (the Pending view reads it).
     setPending(prev => Array.isArray(data?.items) ? data.items : (Array.isArray(prev) ? prev : false));
@@ -11730,31 +11740,33 @@ function ProfileReviewsTab({ me }) {
     if (replyBusyRef.current) return;
     replyBusyRef.current = true;
     setBusy(true);
-    try {
-      // Pre-fix: silent on success — seller replies to a review, hits
-      // submit, the reply appears in-place but no toast confirms. Pair
-      // with a matching error toast (already present) so the OK path
-      // isn't the inconsistent outlier on this modal.
-      const r = (received || []).find(x => x.id === reviewId);
-      const res = await replyToReview(reviewId, clear ? '' : (draft || '').trim());
-      // A reply sent on an expired session is kept for the tab, as on the
-      // stall: signing back in reloads the page and the box opens with it.
-      if (res && res.code === 'SESSION_EXPIRED' && !clear) {
-        try { sessionStorage.setItem('sb_review_reply_unsent', JSON.stringify({ reviewId, text: draft })); } catch (_) {}
-      }
-      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Reply failed', 'err'); return; }
-      // Remove reply goes away with the reply; keep focus on the row's Reply.
-      if (clear) document.querySelector(`[data-reply-review="${reviewId}"]`)?.focus();
-      // Remove reply on one review closed a reply being written on another
-      // and threw its text away; only a posted reply closes its own box.
-      else if (editIdRef.current === reviewId) { setEditId(null); setDraft(''); dropReplyUnsent(); }
-      await loadReceived();
-      const who = r?.fromDisplayName ? `@${r.fromDisplayName}` : 'reviewer';
-      toast(clear
-        ? `Reply removed from ${who}'s review.`
-        : `Reply posted to ${who}'s review.`,
-        'ok');
-    } finally { replyBusyRef.current = false; setBusy(false); }
+    // Pre-fix: silent on success — seller replies to a review, hits
+    // submit, the reply appears in-place but no toast confirms. Pair
+    // with a matching error toast (already present) so the OK path
+    // isn't the inconsistent outlier on this modal.
+    const r = (received || []).find(x => x.id === reviewId);
+    let res;
+    // Free once the server answers: a reply sent while this one re-reads
+    // the list was ignored under a "Saving…" it wasn't part of.
+    try { res = await replyToReview(reviewId, clear ? '' : (draft || '').trim()); }
+    finally { replyBusyRef.current = false; setBusy(false); }
+    // A reply sent on an expired session is kept for the tab, as on the
+    // stall: signing back in reloads the page and the box opens with it.
+    if (res && res.code === 'SESSION_EXPIRED' && !clear) {
+      try { sessionStorage.setItem('sb_review_reply_unsent', JSON.stringify({ reviewId, text: draft })); } catch (_) {}
+    }
+    if (res && (res.error || res.code)) { toast(res.message || res.error || 'Reply failed', 'err'); return; }
+    // Remove reply goes away with the reply; keep focus on the row's Reply.
+    if (clear) document.querySelector(`[data-reply-review="${reviewId}"]`)?.focus();
+    // Remove reply on one review closed a reply being written on another
+    // and threw its text away; only a posted reply closes its own box.
+    else if (editIdRef.current === reviewId) { setEditId(null); setDraft(''); dropReplyUnsent(); }
+    await loadReceived();
+    const who = r?.fromDisplayName ? `@${r.fromDisplayName}` : 'reviewer';
+    toast(clear
+      ? `Reply removed from ${who}'s review.`
+      : `Reply posted to ${who}'s review.`,
+      'ok');
   };
   const deleteMine = async (reviewId) => {
     if (bulkInFlight.has('review-delete:' + reviewId)) return;
@@ -11767,7 +11779,9 @@ function ProfileReviewsTab({ me }) {
     setBusy(true);
     setDeletingId(reviewId);
     try {
-      const res = await deleteReview(reviewId);
+      let res;
+      // The other rows' Edit and Delete work again once this one answers.
+      try { res = await deleteReview(reviewId); } finally { setBusy(false); }
       if (res && (res.error || res.code)) { toast(res.message || res.error || 'Delete failed', 'err'); return; }
       // The row goes away with the review; move on to what follows it.
       focusPastOnUnmount(document.querySelector(`[data-edit-given="${reviewId}"]`)?.closest('.stall-review'));
@@ -11776,7 +11790,7 @@ function ProfileReviewsTab({ me }) {
       await Promise.all([loadGiven(), loadPending()]);
       const who = r?.toUserName || r?.sellerName || null;
       toast(who ? `Review for @${who} deleted.` : 'Review deleted.', 'ok');
-    } finally { bulkInFlight.delete('review-delete:' + reviewId); setBusy(false); setDeletingId(null); }
+    } finally { bulkInFlight.delete('review-delete:' + reviewId); setDeletingId(d => (d === reviewId ? null : d)); }
   };
   // Batch 750 — inline edit for a review the signed-in user authored.
   // Reuses /api/reviews POST (leaveReview) which the service-layer has
@@ -11803,28 +11817,31 @@ function ProfileReviewsTab({ me }) {
     }
     editGivenBusyRef.current = true;
     setEditGivenBusy(true);
+    let res;
+    // Free once the server answers, so another review's Save pressed while
+    // this one re-reads the list is not swallowed.
     try {
       const { leaveReview } = await import('./api.js');
-      const res = await leaveReview(r.tradeId, stars, (editGivenComment || '').trim());
-      if (res && res.code === 'SESSION_EXPIRED') {
-        try { sessionStorage.setItem('sb_review_edit_unsent', JSON.stringify({ reviewId: r.id, stars, text: editGivenComment })); } catch (_) {}
-      }
-      if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Save failed', 'err');
-        return;
-      }
-      if (editGivenIdRef.current === r.id) cancelEditGiven();
-      await loadGiven();
-      // Batch 910 — name the counterparty + render star glyphs in the
-      // toast so the user sees which review they just edited. Matches
-      // the review-post toast style (batch 890).
-      const starGlyphs = '★'.repeat(stars) + '☆'.repeat(5 - stars);
-      const who = r.toUserName || r.sellerName || null;
-      toast(who
-        ? `${starGlyphs} review for @${who} updated.`
-        : `${starGlyphs} review updated.`,
-        'ok');
-    } finally { setEditGivenBusy(false); }
+      res = await leaveReview(r.tradeId, stars, (editGivenComment || '').trim());
+    } finally { editGivenBusyRef.current = false; setEditGivenBusy(false); }
+    if (res && res.code === 'SESSION_EXPIRED') {
+      try { sessionStorage.setItem('sb_review_edit_unsent', JSON.stringify({ reviewId: r.id, stars, text: editGivenComment })); } catch (_) {}
+    }
+    if (res && (res.error || res.code)) {
+      toast(res.message || res.error || 'Save failed', 'err');
+      return;
+    }
+    if (editGivenIdRef.current === r.id) cancelEditGiven();
+    await loadGiven();
+    // Batch 910 — name the counterparty + render star glyphs in the
+    // toast so the user sees which review they just edited. Matches
+    // the review-post toast style (batch 890).
+    const starGlyphs = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+    const who = r.toUserName || r.sellerName || null;
+    toast(who
+      ? `${starGlyphs} review for @${who} updated.`
+      : `${starGlyphs} review updated.`,
+      'ok');
   };
 
   const avgLabel = summary && summary.count > 0
