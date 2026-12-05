@@ -12145,8 +12145,13 @@ function ProfileSupportTab() {
   });
 
   const [ticketsErr, setTicketsErr] = useState(false);
+  // Only the newest list read lands: one started on "← Tickets" while Mark
+  // Resolved was still sending answered last and showed the ticket Open.
+  const loadSeqRef = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     const res = await fetchSupportTickets();
+    if (seq !== loadSeqRef.current) return;
     if (res === null) { setTicketsErr(true); return; }
     setTicketsErr(false);
     setTickets(res);
@@ -12368,28 +12373,32 @@ function ProfileSupportTab() {
     setBusy(true);
     // "← Tickets" or another ticket opened while this posts bumps the sequence.
     const seq = showSeqRef.current;
-    try {
-      const res = await replySupportTicket(viewing.ticket.id, reply);
-      if (res && res.code === 'SESSION_EXPIRED') {
-        try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewing.ticket.id, body: reply })); } catch (_) {}
-      }
-      if (res && res.error) { toast(res.error, 'err'); return; }
-      // Left the thread meanwhile: do not reopen it over the list or another ticket.
-      if (seq === showSeqRef.current) {
-        try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
-        setReply('');
-        await showTicket(viewing.ticket.id);
-      }
-      // A reply moves the ticket to "Waiting staff"; refresh the list too
-      // so "← Tickets" doesn't show the old status.
-      load();
-      // Batch 898 — subtle reply-sent toast so a user who sends a
-      // reply and immediately scrolls up in the thread (long tickets
-      // have 20+ messages) knows their reply landed. Also serves as
-      // the error path's counterpart — without an OK-path signal,
-      // users were second-guessing whether Enter actually submitted.
-      toast('Reply sent. Staff will respond in-thread.', 'ok');
-    } finally { setBusy(false); }
+    const id = viewing.ticket.id;
+    let res;
+    // Free once the server answers, not after the thread re-read: a Mark
+    // Resolved or a second reply pressed meanwhile did nothing.
+    try { res = await replySupportTicket(id, reply); }
+    finally { busyRef.current = false; setBusy(false); }
+    if (res && res.code === 'SESSION_EXPIRED') {
+      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: reply })); } catch (_) {}
+    }
+    if (res && res.error) { toast(res.error, 'err'); return; }
+    // Left the thread meanwhile: do not reopen it over the list or another ticket.
+    if (seq === showSeqRef.current) {
+      try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
+      setReply('');
+      showTicket(id);
+    }
+    // A reply moves the ticket to "Waiting staff"; refresh the list too
+    // so "← Tickets" doesn't show the old status.
+    load();
+    // Batch 898 — subtle reply-sent toast so a user who sends a
+    // reply and immediately scrolls up in the thread (long tickets
+    // have 20+ messages) knows their reply landed. Also serves as
+    // the error path's counterpart — without an OK-path signal,
+    // users were second-guessing whether Enter actually submitted.
+    // Named: it can land after another ticket was opened.
+    toast(`Reply sent on ticket #${id}. Staff will respond in-thread.`, 'ok');
   };
 
   const resolve = async () => {
@@ -12403,18 +12412,20 @@ function ProfileSupportTab() {
     busyRef.current = true;
     setBusy(true);
     const seq = showSeqRef.current;
-    try {
-      const res = await resolveSupportTicket(t.id);
-      if (res && res.error) { toast(res.error, 'err'); return; }
-      // Mark Resolved swaps for Reopen; keep focus in the thread (unless it was left).
-      if (seq === showSeqRef.current) {
-        threadHeadRef.current?.focus?.();
-        await showTicket(t.id);
-      }
-      load();
-      const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
-      toast(`Ticket #${t.id}${subjStr} resolved. Reopen any time from the thread.`, 'ok');
-    } finally { setBusy(false); busyRef.current = false; }
+    let res;
+    try { res = await resolveSupportTicket(t.id); }
+    finally { setBusy(false); busyRef.current = false; }
+    if (res && res.error) { toast(res.error, 'err'); return; }
+    // Mark Resolved swaps for Reopen now, not after the re-read, so the
+    // latch can go; keep focus in the thread (unless it was left).
+    if (seq === showSeqRef.current) {
+      threadHeadRef.current?.focus?.();
+      setViewing(v => (v && v.ticket.id === t.id ? { ...v, ticket: { ...v.ticket, status: 'RESOLVED' } } : v));
+      showTicket(t.id);
+    }
+    load();
+    const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
+    toast(`Ticket #${t.id}${subjStr} resolved. Reopen any time from the thread.`, 'ok');
   };
 
   // Batch 858 — reopen a RESOLVED ticket so the user isn't forced to
@@ -12425,21 +12436,26 @@ function ProfileSupportTab() {
     busyRef.current = true;
     setBusy(true);
     const seq = showSeqRef.current;
+    const t = viewing.ticket;
+    let res;
     try {
       const { reopenSupportTicket } = await import('./api.js');
-      const res = await reopenSupportTicket(viewing.ticket.id);
-      if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not reopen', 'err');
-        return;
-      }
-      // Reopen swaps for Mark Resolved; keep focus in the thread (unless it was left).
-      if (seq === showSeqRef.current) {
-        threadHeadRef.current?.focus?.();
-        await showTicket(viewing.ticket.id);
-      }
-      load();
-      toast('Ticket reopened — staff will pick it back up.', 'ok');
+      res = await reopenSupportTicket(t.id);
     } finally { setBusy(false); busyRef.current = false; }
+    if (res && (res.error || res.code)) {
+      toast(res.message || res.error || 'Could not reopen', 'err');
+      return;
+    }
+    // Reopen swaps for Mark Resolved now; keep focus in the thread (unless it was left).
+    if (seq === showSeqRef.current) {
+      threadHeadRef.current?.focus?.();
+      setViewing(v => (v && v.ticket.id === t.id ? { ...v, ticket: { ...v.ticket, status: (res && res.status) || 'WAITING_STAFF' } } : v));
+      showTicket(t.id);
+    }
+    load();
+    // Named, as Resolve's is: it can land over another ticket's thread.
+    const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
+    toast(`Ticket #${t.id}${subjStr} reopened — staff will pick it back up.`, 'ok');
   };
 
   if (viewing) {
