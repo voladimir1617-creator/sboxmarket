@@ -528,7 +528,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         ref: replyBtnRef,
         // Every row's button otherwise read the same "Reply".
         'aria-label': `${review.sellerReply ? 'Edit reply' : 'Reply'} to ${review.fromDisplayName || 'Anonymous'}'s review`,
-        onClick: () => { setDraft(review.sellerReply || ''); setEditing(true); }
+        // A failed Remove reply's error is not about the reply typed next.
+        onClick: () => { setDraft(review.sellerReply || ''); setErr(''); setEditing(true); }
       }, review.sellerReply ? '✎ Edit reply' : '↩ Reply'),
       review.sellerReply && h('button', {
         className: 'btn btn-ghost',
@@ -4796,6 +4797,10 @@ export function App() {
   // carries the votes itself.
   const [stallVotes, setStallVotes] = useState({});
   useEffect(() => { setStallVotes({}); }, [stallReviews]);
+  // Each reply, delete, review or Retry re-reads the reviews; only the newest
+  // re-read lands, or a slow one from the first of two quick replies dropped
+  // the second reply from the page.
+  const stallReviewsSeqRef = useRef(0);
   // The reviews Retry stays on screen while it asks again: one request per press.
   const [stallRevRetryBusy, setStallRevRetryBusy] = useState(false);
   const stallRevRetryBusyRef = useRef(false);
@@ -4893,6 +4898,7 @@ export function App() {
       setStallData(null); setStallReviews(null);
     }
     stallLoadedIdRef.current = route.params.id;
+    stallReviewsSeqRef.current++;
     let alive = true;
     (async () => {
       // Two-phase fetch. Phase 1: probe whether the seller exists. Phase 2
@@ -4991,6 +4997,10 @@ export function App() {
   const [reviewStars, setReviewStars]     = useState(5);
   const [reviewText, setReviewText]       = useState('');
   const [reviewBusy, setReviewBusy]       = useState(false);
+  // Bumped when the form closes or opens on a trade: a review that answers
+  // after the stall was left and reopened must not close the form typed since.
+  const reviewFormSeqRef = useRef(0);
+  useEffect(() => { reviewFormSeqRef.current++; }, [reviewTradeId]);
   // Double-click latch: the busy state lags a re-render, so a quick second click posted the review twice.
   const reviewBusyRef = useRef(false);
   const submitStallReview = async () => {
@@ -5005,6 +5015,7 @@ export function App() {
       const sid = route.params?.id;
       // Named: the answer can land after another stall opened.
       const who = stallData?.seller?.displayName || '';
+      const formSeq = reviewFormSeqRef.current;
       const res = await leaveReview(reviewTradeId, reviewStars, reviewText || '');
       if (res && res.code === 'SESSION_EXPIRED') {
         keepUnsent('sb_review_unsent', { seller: route.params?.id, tradeId: reviewTradeId, stars: reviewStars, text: reviewText });
@@ -5012,12 +5023,13 @@ export function App() {
       if (res && !res.error && !res.code) {
         dropUnsent('sb_review_unsent');
         // A review form opened on the stall shown since keeps its draft.
-        if (String(stallLoadedIdRef.current) === String(sid)) {
+        if (String(stallLoadedIdRef.current) === String(sid) && formSeq === reviewFormSeqRef.current) {
           // The form and its focused Submit go; move on past them, not to <body>.
           focusPastOnUnmount(document.querySelector('.stall-review-form'));
           setReviewTradeId(null); setReviewText(''); setReviewStars(5);
         }
         // Refresh reviews + eligibility so the UI reflects the new state.
+        const seq = ++stallReviewsSeqRef.current;
         const [reviews, eligible, stall] = await Promise.all([
           fetchReviewsForUser(sid, { fresh: true }),
           fetchEligibleReviews(sid),
@@ -5027,7 +5039,7 @@ export function App() {
         // A failed refetch keeps the list already on screen instead of
         // replacing it with "No reviews yet".
         // Not onto another stall opened while these loaded.
-        if (String(stallLoadedIdRef.current) === String(sid)) {
+        if (String(stallLoadedIdRef.current) === String(sid) && seq === stallReviewsSeqRef.current) {
           if (Array.isArray(reviews)) setStallReviews(reviews);
           if (Array.isArray(eligible)) setEligibleTrades(eligible);
           if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
@@ -10454,13 +10466,14 @@ export function App() {
                             if (patch && patch.deleted) setStallReviews(list => Array.isArray(list) ? list.filter(x => x.id !== patch.id) : list);
                             else if (patch && 'sellerReply' in patch) setStallReviews(list => Array.isArray(list) ? list.map(x => x.id === patch.id ? { ...x, sellerReply: patch.sellerReply } : x) : list);
                             const sid = stallData.seller.id;
+                            const seq = ++stallReviewsSeqRef.current;
                             const [fresh, eligible, stall] = await Promise.all([
                               fetchReviewsForUser(sid, { fresh: true }),
                               me ? fetchEligibleReviews(sid) : Promise.resolve(null),
                               fetchPublicStall(sid, { fresh: true })
                             ]);
                             // Not onto another stall opened while these loaded.
-                            if (String(stallLoadedIdRef.current) !== String(sid)) return;
+                            if (String(stallLoadedIdRef.current) !== String(sid) || seq !== stallReviewsSeqRef.current) return;
                             if (Array.isArray(fresh)) setStallReviews(fresh);
                             if (Array.isArray(eligible)) setEligibleTrades(eligible);
                             if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
@@ -10499,9 +10512,10 @@ export function App() {
                   focusPastOnUnmount(e.currentTarget);
                   try {
                     const sid = stallData.seller.id;
+                    const seq = ++stallReviewsSeqRef.current;
                     const fresh = await fetchReviewsForUser(sid, { fresh: true });
                     // Another stall opened meanwhile loads its own reviews.
-                    if (String(stallLoadedIdRef.current) !== String(sid)) return;
+                    if (String(stallLoadedIdRef.current) !== String(sid) || seq !== stallReviewsSeqRef.current) return;
                     if (Array.isArray(fresh)) setStallReviews(fresh);
                     else showToast("Couldn't load reviews — try again.", 'err');
                   } finally { stallRevRetryBusyRef.current = false; setStallRevRetryBusy(false); }
