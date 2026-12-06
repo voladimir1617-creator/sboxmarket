@@ -2232,7 +2232,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
    underline (or other non-color affordance) per WCAG 1.4.1: links
    distinguishable without color. axe-link-in-text-block flagged
    the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || ''), style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
+                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
                           ' to look it up.')
                       : h(React.Fragment, null,
                           'Sign in to set a restock alert or place a standing buy order — or browse ',
@@ -2240,7 +2240,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
    underline (or other non-color affordance) per WCAG 1.4.1: links
    distinguishable without color. axe-link-in-text-block flagged
    the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || ''), style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
+                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
                           ' to look it up.'))
                 ),
                 me

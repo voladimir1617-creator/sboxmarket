@@ -151,6 +151,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // The other filters and the page follow it too: the nav link on a filtered
   // page left them on under a bare /db, so a refresh showed something else.
   const popPageRef = useRef(null);
+  const qsListedOff = () => { try { return new URLSearchParams(window.location.search).get('listed') === '0'; } catch (_) { return false; } };
   useEffect(() => {
     const onPop = () => {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
@@ -163,6 +164,11 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       setSort(urlParam('sort', DB_SORTS, 'rarest'));
       setMinPrice(urlPrice('min'));
       setMaxPrice(urlPrice('max'));
+      if (qsListedOff()) { listedFromUrlRef.current = true; setListedOnly(false); }
+      else if (listedFromUrlRef.current) {
+        listedFromUrlRef.current = false;
+        try { setListedOnly(localStorage.getItem('sb_db_listed_only') === '1'); } catch (_) {}
+      }
       popPageRef.current = urlPage();
       setPage(popPageRef.current);
     };
@@ -188,8 +194,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // parity: browsing the database, a buyer usually only cares about
   // items they can actually buy right now. Persisted in localStorage so
   // a user's preference sticks across sessions.
+  // A link with ?listed=0 (the item page's "look it up" link for an item
+  // with no listings) shows unlisted rows for this visit; the saved choice
+  // stays for the next one until the box itself is changed.
+  const listedFromUrlRef = useRef(false);
   const [listedOnly, setListedOnly] = useState(() => {
-    try { return localStorage.getItem('sb_db_listed_only') === '1'; }
+    try {
+      if (/^\/(db|database)\/?$/.test(window.location.pathname) && new URLSearchParams(window.location.search).get('listed') === '0') { listedFromUrlRef.current = true; return false; }
+      return localStorage.getItem('sb_db_listed_only') === '1';
+    }
     catch { return false; }
   });
   // Batch 558 — price-range filter. Backed by the new minPrice/maxPrice
@@ -207,6 +220,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const [minPrice, setMinPrice] = useState(() => urlPrice('min'));
   const [maxPrice, setMaxPrice] = useState(() => urlPrice('max'));
   useEffect(() => {
+    if (listedFromUrlRef.current) return;
     try { localStorage.setItem('sb_db_listed_only', listedOnly ? '1' : '0'); } catch (_) {}
   }, [listedOnly]);
   const urlPage = () => {
@@ -293,11 +307,13 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       put('page', page + 1, 1);
       put('min', minPrice.trim(), '');
       put('max', maxPrice.trim(), '');
+      // The box was changed since a ?listed=0 link: a reload shows what is ticked now.
+      if (!listedFromUrlRef.current) params.delete('listed');
       const qs = params.toString();
       if (qs === window.location.search.replace(/^\?/, '')) return;
       window.history.replaceState(window.history.state, '', window.location.pathname + (qs ? '?' + qs : ''));
     } catch (_) { /* history unavailable */ }
-  }, [category, rarity, sort, page, minPrice, maxPrice]);
+  }, [category, rarity, sort, page, minPrice, maxPrice, listedOnly]);
 
   const CATS = ['All','Hats','Jackets','Shirts','Pants','Gloves','Boots','Accessories'];
   const RARS = ['All','Limited','Off-Market','Standard'];
@@ -386,7 +402,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         h('input', {
           type: 'checkbox',
           checked: listedOnly,
-          onChange: e => setListedOnly(e.target.checked),
+          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
           style: { margin: 0 }
         }),
         'Listed only'
@@ -521,6 +537,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                   // value so the text field also empties instantly.
                   setSearchInput(''); setSearch('');
                   setCat('All'); setRar('All');
+                  listedFromUrlRef.current = false;
                   setListedOnly(false); setMinPrice(''); setMaxPrice('');
                   // The button goes away with the empty state; keep focus in the search box.
                   searchRef.current?.focus();
@@ -1699,6 +1716,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       setCreating(false);
       if (created && created.id && labMountedRef.current) goLoadout(created.id);
     }
+    // Cancelled meanwhile: the loadout was still made, so the list shows it.
+    else if (labMountedRef.current) load();
     // Pre-fix: success path was silent — the modal switched to the new
     // loadout view but a screen-reader user got no announcement, and
     // even sighted users seeing a slot grid full of "Empty slot" rows
