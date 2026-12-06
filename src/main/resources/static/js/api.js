@@ -361,7 +361,7 @@ export async function fetchListings(params = {}) {
   // function already had a catch/`.catch()` written for a rejection that
   // could never happen (the market grid's `setLoadError`, the buy-order and
   // loadout pickers' `setPoolErr(true)`); this is what makes them live.
-  const data = await safeJson(`${API}/listings?${q}`, undefined, { throwOnFailure: true });
+  const data = await safeJson(`${API}/listings?${q}`, blocksJustChanged() ? { cache: 'reload' } : undefined, { throwOnFailure: true });
   // ListingController returns a bare array when limit==100 && offset==0,
   // and a { items, total, limit, offset } wrapper otherwise. Unwrap so
   // every caller sees a plain array regardless of which branch fired.
@@ -807,6 +807,7 @@ export async function fetchPublicStall(userId, { fresh = false } = {}) {
   // 400 too, as fetchItem does: an id too long for the server's Long
   // (`/stall/99999999999999999999` matches the route) cannot exist, so it
   // is "not found", not a connection problem to Retry.
+  if (blocksJustChanged()) fresh = true;
   let data;
   try {
     data = await safeJson(`${API}/listings/stall/${userId}`,
@@ -1909,8 +1910,18 @@ export async function fetchBlockedUsers() {
 /** Block another user — non-destructive, silent to the blocked user. */
 // The market grid refetches on this. Left to its 30s poll, it dropped the
 // blocked seller's rows as "N listings just sold".
+// True for 30s after a block or unblock: the stall (30s) and market (10s)
+// reads in the browser cache still say who is blocked, so the next ones
+// skip it (unblocking from Profile showed the "You've blocked this seller"
+// banner again on that stall).
+function blocksJustChanged() {
+  try { return Date.now() - Number(sessionStorage.getItem('sb_blocks_changed_at') || 0) < 30_000; } catch (_) { return false; }
+}
 function blocksChanged(res) {
-  if (!(res && (res.error || res.code))) window.dispatchEvent(new Event('sb:blocks-changed'));
+  if (!(res && (res.error || res.code))) {
+    try { sessionStorage.setItem('sb_blocks_changed_at', String(Date.now())); } catch (_) {}
+    window.dispatchEvent(new Event('sb:blocks-changed'));
+  }
   return res;
 }
 export async function blockUser(userId) {

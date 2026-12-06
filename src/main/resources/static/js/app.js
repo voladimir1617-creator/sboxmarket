@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=479'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=480'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -9697,12 +9697,14 @@ export function App() {
                 onClick: async (e) => {
                   // Double-click latch: the banner stays up until the
                   // refetch lands, so a second click sent a second DELETE.
+                  // aria-disabled, not disabled: disabling the focused button
+                  // dropped keyboard focus to <body>, for good if it failed.
                   const btn = e.currentTarget;
-                  if (btn.disabled) return;
+                  if (btn.getAttribute('aria-disabled') === 'true') return;
                   // The banner goes once the unblock lands; focus the
                   // header's Block button then, not <body>.
                   focusPastOnUnmount(btn.parentElement, '[data-block-seller]');
-                  btn.disabled = true;
+                  btn.setAttribute('aria-disabled', 'true');
                   try {
                     const { unblockUser } = await import('./api.js');
                     const res = await unblockUser(stallData.seller.id);
@@ -9724,7 +9726,7 @@ export function App() {
                     }
                     const who = stallData.seller && (stallData.seller.displayName || stallData.seller.name);
                     showToast(`${who ? '@' + who : 'Seller'} unblocked. Their listings return to your grid.`, 'ok');
-                  } finally { btn.disabled = false; }
+                  } finally { btn.removeAttribute('aria-disabled'); }
                 }
               }, 'Unblock')
             ),
@@ -10503,22 +10505,23 @@ export function App() {
               h('button', {
                 className: 'btn btn-sm',
                 // aria-disabled keeps focus here while it asks; the latch ignores repeat presses.
-                'aria-disabled': stallRevRetryBusy || undefined,
+                // Both hold the stall asked for: another stall's Retry stays live.
+                'aria-disabled': String(stallRevRetryBusy) === String(stallData.seller.id) || undefined,
                 onClick: async (e) => {
-                  if (stallRevRetryBusyRef.current) return;
-                  stallRevRetryBusyRef.current = true;
-                  setStallRevRetryBusy(true);
+                  const sid = stallData.seller.id;
+                  if (String(stallRevRetryBusyRef.current) === String(sid)) return;
+                  stallRevRetryBusyRef.current = sid;
+                  setStallRevRetryBusy(sid);
                   // The alert and its Retry go away once the reviews load; move on past them.
                   focusPastOnUnmount(e.currentTarget);
                   try {
-                    const sid = stallData.seller.id;
                     const seq = ++stallReviewsSeqRef.current;
                     const fresh = await fetchReviewsForUser(sid, { fresh: true });
                     // Another stall opened meanwhile loads its own reviews.
                     if (String(stallLoadedIdRef.current) !== String(sid) || seq !== stallReviewsSeqRef.current) return;
                     if (Array.isArray(fresh)) setStallReviews(fresh);
                     else showToast("Couldn't load reviews — try again.", 'err');
-                  } finally { stallRevRetryBusyRef.current = false; setStallRevRetryBusy(false); }
+                  } finally { if (String(stallRevRetryBusyRef.current) === String(sid)) { stallRevRetryBusyRef.current = false; setStallRevRetryBusy(false); } }
                 }
               }, 'Retry')),
             // S1 Boss-QA — trust + discovery panel that fills the empty
