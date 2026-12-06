@@ -4688,7 +4688,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
   }, [tab, profile]);
 
   useEffect(() => {
-    if (!me) return;
+    // Signed out (in another tab too): forget this account's profile, so the
+    // next account to sign in here never sees its email or setup steps.
+    if (!me) { setProfile(undefined); setProfileErr(false); return; }
     // Race fix — without the `alive` flag, a stale fetchProfile() that
     // resolves AFTER the modal closes (or after `me` flips to a different
     // user via sign-out/sign-in) calls setProfile on an unmounted

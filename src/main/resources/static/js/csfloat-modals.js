@@ -2414,7 +2414,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
     })(),
-    creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10 },
+    // Signed out (in another tab too): + Create is gone, so is its box.
+    me && creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10 },
       // Escape from the Create button backs out as it does from the box.
       onKeyDown: e => { if (e.key === 'Escape') { setCreating(false); setNewName(''); } } },
       // Same 80-character cap as rename (the server cuts longer names), and
@@ -2830,7 +2831,13 @@ export function NotificationsModal({ onClose, me }) {
     window.addEventListener('sb:notifications-changed', onBell);
     return () => window.removeEventListener('sb:notifications-changed', onBell);
   }, [load]);
-  useEffect(() => { if (me) load(); }, [me, load]);
+  // Signed out (in another tab too): drop this account's rows and count, so
+  // the next account to sign in here sees its own feed load, not these.
+  useEffect(() => {
+    if (me) { load(); return; }
+    loadSeqRef.current++;
+    setData({ items: [], unread: 0 }); setLoadErr(false); setLoading(true);
+  }, [me, load]);
 
   // Batch 635 — filter-aware "Mark all read". When the user has
   // narrowed the list via type-filter / unread-only / search, the

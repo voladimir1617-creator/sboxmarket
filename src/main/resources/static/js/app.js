@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=481'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=482'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1950,7 +1950,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     } finally { setBusy(false); }
   };
   if (!bio && !canEdit) return null;
-  if (editing) {
+  // Signed out (in another tab too): the editor goes with Edit; the draft stays.
+  if (editing && canEdit) {
     const CAP = 500;
     return h('div', {
       // Escape from Cancel or Save closes the editor too; the box handles its own.
