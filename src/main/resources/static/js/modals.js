@@ -5658,7 +5658,9 @@ function FollowingListRow() {
     const { setAllSellerMuted } = await import('./api.js');
     const res = await setAllSellerMuted(nextMuted);
     if (res && (res.error || res.code)) {
-      setRows(snapshot);
+      // Put back only the mute flags: a seller unfollowed meanwhile stays gone.
+      const was = new Map((snapshot || []).map(r => [r.sellerUserId, r.notificationsMuted]));
+      setRows(rs => (rs || []).map(r => was.has(r.sellerUserId) ? { ...r, notificationsMuted: was.get(r.sellerUserId) } : r));
       toast(res.message || res.error || 'Could not update mute state', 'err');
       return;
     }
