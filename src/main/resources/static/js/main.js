@@ -10,11 +10,17 @@ try {
   document.documentElement.classList.toggle('reduce-motion', localStorage.getItem('sb_reduce_motion') === '1');
   document.documentElement.classList.toggle('high-contrast', localStorage.getItem('sb_contrast') === '1');
 } catch (_) { /* storage blocked: leave the defaults */ }
+// ...and a page left open in another tab follows a change made there: only
+// an open Settings page did, so other tabs kept the old look until reloaded.
+window.addEventListener('storage', (e) => {
+  if (e.key === 'sb_reduce_motion') document.documentElement.classList.toggle('reduce-motion', e.newValue === '1');
+  else if (e.key === 'sb_contrast') document.documentElement.classList.toggle('high-contrast', e.newValue === '1');
+});
 // ?v= cache-buster bumped with each app.js change so browsers re-fetch the
 // bundle instead of reusing a stale ES-module cache entry (a bare './app.js'
 // specifier is cached indefinitely; the live /market kept rendering an old
 // build — e.g. the removed market-stats band — until this query changed).
-import { ErrorBoundary, App } from './app.js?v=525';
+import { ErrorBoundary, App } from './app.js?v=526';
 
 // Global safety nets — log to console AND forward to the server so ops
 // can see production crashes that never trip React's ErrorBoundary

@@ -4381,7 +4381,8 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     onKeyDown: (e) => {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
         e.preventDefault();
-        onChange(e);
+        // A held key repeats keydown; the switch flips once per press, as a checkbox does.
+        if (!e.repeat) onChange(e);
       }
     }
   });
@@ -5340,7 +5341,8 @@ function EmailPrefToggle({ initial, onChange, describedBy }) {
     h('div', {
       className: `toggle-switch ${on ? '' : 'off'}`,
       onClick: toggle,
-      onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } },
+      // Once per press: a held key repeats keydown and flipped it back and forth.
+      onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) toggle(); } },
       role: 'switch',
       tabIndex: 0,
       'aria-checked': on,
@@ -5385,7 +5387,8 @@ function AnonymousShopToggle({ initial, onSaved, describedBy }) {
     h('div', {
       className: `toggle-switch ${on ? '' : 'off'}`,
       onClick: toggle,
-      onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } },
+      // Once per press: a held key repeats keydown and flipped it back and forth.
+      onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) toggle(); } },
       role: 'switch',
       tabIndex: 0,
       'aria-checked': on,
