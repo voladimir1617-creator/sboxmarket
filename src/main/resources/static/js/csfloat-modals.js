@@ -1526,10 +1526,16 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // drop the last one so its name, favorites and buttons don't stand in
   // for the new id while it loads. A sign-in re-read of the same id keeps it.
   const viewingForIdRef = useRef(loadoutId);
+  // Who the open loadout was read for (null = a guest).
+  const viewingForMeRef = useRef(me?.id ?? null);
   useEffect(() => {
     if (!loadoutId) return;
     if (String(viewingForIdRef.current) !== String(loadoutId)) setViewing(null);
+    // Another viewer (a sign-out or sign-in, in another tab too): the last
+    // one's Favorited is not theirs while their own read is out.
+    else if (viewingForMeRef.current !== (me?.id ?? null)) setViewing(v => (v && v.favorited ? { ...v, favorited: false } : v));
     viewingForIdRef.current = loadoutId;
+    viewingForMeRef.current = me?.id ?? null;
     let alive = true;
     (async () => {
      // Audit fix — the first fetchLoadout() below was un-caught: a

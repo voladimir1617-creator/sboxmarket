@@ -4845,6 +4845,8 @@ export function App() {
   const [stallSearch, setStallSearch] = useState('');
   const stallSearchRef = useRef(null);
   const stallLoadedIdRef = useRef(null);
+  // Who the stall on screen was read for (null = a guest).
+  const stallViewerRef = useRef(null);
   // Retry on a failed stall load re-runs the fetch in place, like the item
   // page's Retry: a full reload while offline lost the app altogether.
   const [stallRetry, setStallRetry] = useState(0);
@@ -4897,8 +4899,14 @@ export function App() {
     // after that load fails). A same-stall refetch (sign-in) keeps them.
     if (stallLoadedIdRef.current !== route.params.id) {
       setStallData(null); setStallReviews(null);
+    } else if (stallViewerRef.current !== (me?.id ?? null)) {
+      // Same stall, another viewer (a sign-out or sign-in, in another tab
+      // too): the last viewer's block, own reviews and Helpful votes are not this one's.
+      setStallData(d => (d && d.blockedByViewer ? { ...d, blockedByViewer: false } : d));
+      setStallReviews(rs => (Array.isArray(rs) ? rs.map(r => (r.mine || r.viewerHasVoted ? { ...r, mine: false, viewerHasVoted: false } : r)) : rs));
     }
     stallLoadedIdRef.current = route.params.id;
+    stallViewerRef.current = me?.id ?? null;
     stallReviewsSeqRef.current++;
     let alive = true;
     (async () => {
