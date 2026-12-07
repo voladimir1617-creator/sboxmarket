@@ -2899,7 +2899,8 @@ function ContactSellerButton({ seller }) {
     },
       h('div', {
         id: 'contact-seller-drawer-title',
-        style: { fontSize: 13, fontWeight: 700, marginBottom: 6 }
+        // A long unbroken seller name wraps instead of running out of the drawer.
+        style: { fontSize: 13, fontWeight: 700, marginBottom: 6, overflowWrap: 'anywhere' }
       }, 'Contact @', seller.displayName || 'seller'),
       h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 } },
         'Goes through our support team — we don\'t share your email with the seller. They\'ll reply through /support.'),
