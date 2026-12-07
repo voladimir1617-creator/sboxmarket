@@ -4,7 +4,7 @@
 // Every modal follows the same pattern as ./modals.js — narrow prop surface,
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { navigate, paths, followInternalLink } from './router.js';
@@ -1714,7 +1714,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // limited create looked silent. Aligned with handleLockSlot pattern.
     if (created && (created.error || created.code)) {
       if (created.code === 'SESSION_EXPIRED') { try { sessionStorage.setItem('sb_loadout_create_unsent', JSON.stringify({ name: newName })); } catch (_) {} }
-      toast(created.message || created.error || 'Could not create loadout', 'err');
+      toast(failedWrite(`create loadout "${trimmed}"`, created), 'err');
       return;
     }
     if (seq === createSeqRef.current) {
@@ -1735,6 +1735,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const handleSlot = async (slot, itemId) => {
     if (!viewing) return;
     const id = viewing.loadout.id;
+    const lname = viewing.loadout.name || 'this loadout';
     const res = await setLoadoutSlot(id, slot, itemId);
     // Pre-fix: error check only matched `res.error`, missing the
     // `code`-shaped errors (INVALID_PARAMETER, RATE_LIMITED, FORBIDDEN
@@ -1743,7 +1744,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // hint why. Same fix-pattern handleCreate (line 890) and
     // handleLockSlot (line 916) already use.
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not update slot', 'err');
+      toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, res), 'err');
       return;
     }
     const seq = ++reloadSeqRef.current;
@@ -1761,6 +1762,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     const t = clearedSlotRef.current;
     if (t == null) return;
     clearedSlotRef.current = null;
+    // Only focus that fell with the picker or ✕: a slow save must not take it
+    // from the next slot's filter the user is already typing in.
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
     document.querySelector(t.cleared ? `.loadout-add-btn[aria-label="Add an item to the ${t.slot} slot"]` : `.loadout-slot-clear[aria-label="Clear ${t.slot} slot"]`)?.focus();
   }, [viewing]);
 
@@ -1774,9 +1779,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   };
   const lockSlotOnce = async (slot) => {
     const id = viewing.loadout.id;
+    const lname = viewing.loadout.name || 'this loadout';
     const res = await lockLoadoutSlot(id, slot);
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not toggle lock', 'err');
+      toast(failedWrite(`lock or unlock the ${slot} slot of "${lname}"`, res), 'err');
       return;
     }
     const seq = ++reloadSeqRef.current;
@@ -1812,12 +1818,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     setGeneratingLoadout(true);
     try {
       const id = viewing.loadout.id;
+      const lname = viewing.loadout.name || 'this loadout';
       const res = await generateLoadout(id, b);
       // Pre-fix: missed `code`-shaped errors (RATE_LIMITED on rapid
       // re-roll, FORBIDDEN if the user lost ownership, INVALID_PARAMETER
       // for a malformed budget). Same baseline as handleSlot/handleDelete.
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not generate loadout', 'err');
+        toast(failedWrite(`generate "${lname}"`, res), 'err');
         return;
       }
       const seq = ++reloadSeqRef.current;
@@ -1872,7 +1879,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // the owner, RATE_LIMITED, etc). Same baseline gap fixed in
     // handleSlot + handleCreate this lap.
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not delete loadout', 'err');
+      toast(failedWrite(`delete "${name}"`, res), 'err');
       return;
     }
     // Left for another page or loadout meanwhile: say so, but stay there.
@@ -1988,7 +1995,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             const srcId = viewing.loadout.id;
             try { res = await cloneLoadout(srcId); }
             finally { createBusyRef.current = false; }
-            if (res && (res.error || res.code)) { toast(res.message || res.error || 'Could not clone loadout', 'err'); return; }
+            if (res && (res.error || res.code)) { toast(failedWrite(`clone "${viewing.loadout.name || 'this loadout'}"`, res), 'err'); return; }
             toast(`Cloned to "${res?.name || 'your loadouts'}".`, 'ok');
             // Left that loadout (another page or loadout) meanwhile: stay where the user is.
             if (!labMountedRef.current || !stillViewing(srcId)) return;
@@ -2023,11 +2030,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             setFavBusy(true);
             const wasFavorited = !!viewing.favorited;
             const id = viewing.loadout.id;
+            const lname = viewing.loadout.name || 'this loadout';
             let res;
             try { res = await favoriteLoadout(id); }
             finally { favBusyRef.current = false; setFavBusy(false); }
             if (res && (res.error || res.code)) {
-              toast(res.message || res.error || 'Could not update favorite', 'err');
+              toast(failedWrite(wasFavorited ? `remove "${lname}" from Favorites` : `save "${lname}" to Favorites`, res), 'err');
               return;
             }
             if (stillViewing(id)) setViewing(prev => prev ? {
@@ -2079,7 +2087,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // Named: after Back / Forward the toast lands over another loadout.
               const name = viewing.loadout.name || '';
               const res = await updateLoadout(id, { visibility: nextVis });
-              if (res && (res.error || res.code)) { toast(res.message || res.error || 'Could not change visibility', 'err'); return; }
+              if (res && (res.error || res.code)) { toast(failedWrite(`make ${name ? '"' + name + '"' : 'this loadout'} ${nextVis.toLowerCase()}`, res), 'err'); return; }
               toast(name ? `Loadout "${name}" is now ${nextVis}.` : `Loadout is now ${nextVis}.`, 'ok');
               // 2026-05-20 audit fix — `load()` refetches the Discover/Mine
               // *list*, not the open `viewing` loadout, so the toggle's own
@@ -2207,7 +2215,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 const res = await updateLoadout(id, { name: trimmed });
                 if (res && (res.error || res.code)) {
                   keepRenameIfExpired(res);
-                  toast(res.message || res.error || 'Rename failed', 'err');
+                  toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
                   return;
                 }
                 // A rename box opened on the loadout shown since stays open.
@@ -2250,7 +2258,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               const res = await updateLoadout(id, { name: trimmed });
               if (res && (res.error || res.code)) {
                 keepRenameIfExpired(res);
-                toast(res.message || res.error || 'Rename failed', 'err');
+                toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
                 return;
               }
               // A rename box opened on the loadout shown since stays open.
@@ -2864,6 +2872,10 @@ export function NotificationsModal({ onClose, me }) {
     const f = pendingFocusRef.current;
     if (!f) return;
     pendingFocusRef.current = null;
+    // Only focus that fell with the removed row or button: the reload may
+    // answer after the user moved on to the search box or another row.
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
     f();
   }, [data]);
   const clear = async () => {
