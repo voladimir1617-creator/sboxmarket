@@ -1,7 +1,7 @@
 // Top-level App component + ErrorBoundary.
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, focusPastOnUnmount, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=482'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=483'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -2656,7 +2656,8 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
       const { blockUser, unblockUser } = await import('./api.js');
       const res = blocked ? await unblockUser(sellerId) : await blockUser(sellerId);
       if (res && (res.error || res.code) && res.code !== 'BLOCK_LIMIT') {
-        showToast(res.message || res.error || 'Could not update block', 'err');
+        const who = sellerName ? `@${sellerName}` : 'this seller';
+        showToast(failedWrite(`${blocked ? 'unblock' : 'block'} ${who}`, res), 'err');
         return;
       }
       if (res?.code === 'BLOCK_LIMIT') {
@@ -2734,7 +2735,7 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
       const { followSeller, unfollowSeller } = await import('./api.js');
       const res = status.following ? await unfollowSeller(sellerId) : await followSeller(sellerId);
       if (res && (res.error || res.code)) {
-        showToast(res.message || res.error || 'Could not update follow', 'err');
+        showToast(failedWrite(`${status.following ? 'unfollow' : 'follow'} ${sellerName ? `@${sellerName}` : 'this seller'}`, res), 'err');
         return;
       }
       const nowFollowing = !status.following;
@@ -9723,7 +9724,7 @@ export function App() {
                     const { unblockUser } = await import('./api.js');
                     const res = await unblockUser(stallData.seller.id);
                     if (res && (res.error || res.code)) {
-                      showToast(res.message || res.error || 'Could not unblock', 'err');
+                      showToast(failedWrite(`unblock ${stallData.seller.displayName ? '@' + stallData.seller.displayName : 'this seller'}`, res), 'err');
                       return;
                     }
                     // Refresh stall so the banner disappears and the

@@ -601,6 +601,7 @@ export function NotificationBell({ me }) {
   };
 
   const onItemClick = async (n) => {
+    let marked = null;
     if (!n.read && markedOnOpenRef.current.has(n.id)) {
       setItems(prev => prev.map(row => row.id === n.id ? { ...row, read: true } : row));
     } else if (!n.read) {
@@ -612,8 +613,10 @@ export function NotificationBell({ me }) {
       // fires; any failure will self-correct on the next poll.
       setUnread(u => Math.max(0, u - 1));
       setItems(prev => prev.map(row => row.id === n.id ? { ...row, read: true } : row));
-      try { await markNotificationRead(n.id); } catch (_) {}
-      tellNotificationsPage();
+      // Go at once, as the Notifications page does: waiting on the write
+      // held the click, and an answer that came after the user had moved
+      // on pulled them to this row's page anyway.
+      marked = markNotificationRead(n.id).catch(() => {}).then(() => tellNotificationsPage());
     }
     setOpen(false);
     let target = n.path || fallbackPath(n.kind, n.refId);
@@ -629,7 +632,7 @@ export function NotificationBell({ me }) {
       target += (target.includes('?') ? '&' : '?') + 'highlight=' + n.refId;
     }
     if (target) navigate(target);
-    else load();
+    else { await marked; load(); }
   };
 
   return h('div', {

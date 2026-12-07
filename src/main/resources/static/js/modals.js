@@ -1,7 +1,7 @@
 // All modal dialogs. Each modal is a narrow component with a focused prop
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, discountPct, signInWithSteam, toast, focusPastOnUnmount, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=30';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
@@ -5580,7 +5580,7 @@ function FollowingListRow() {
       const { unfollowSeller } = await import('./api.js');
       const res = await unfollowSeller(sellerId);
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not unfollow', 'err');
+        toast(failedWrite(`unfollow ${who ? '@' + who : 'this seller'}`, res), 'err');
         return;
       }
       // Its place in the list as drawn now: another unfollow that answered
@@ -5614,7 +5614,7 @@ function FollowingListRow() {
       // Revert.
       setRows(rs => (rs || []).map(r =>
         r.sellerUserId === sellerId ? { ...r, notificationsMuted: currentlyMuted } : r));
-      toast(res.message || res.error || 'Could not update mute', 'err');
+      toast(failedWrite(`${currentlyMuted ? 'unmute' : 'mute'} pings for ${who ? '@' + who : 'this seller'}`, res), 'err');
       return;
     }
     // Batch 925 — name the seller + surface the consequence of the flip.
@@ -5636,7 +5636,7 @@ function FollowingListRow() {
       res = await unfollowAllSellers();
     } finally { bulkInFlight.delete('unfollow'); }
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not unfollow', 'err');
+      toast(failedWrite('unfollow every seller', res), 'err');
       return;
     }
     const n = (res && res.unfollowed) || 0;
@@ -5666,7 +5666,7 @@ function FollowingListRow() {
       // Put back only the mute flags: a seller unfollowed meanwhile stays gone.
       const was = new Map((snapshot || []).map(r => [r.sellerUserId, r.notificationsMuted]));
       setRows(rs => (rs || []).map(r => was.has(r.sellerUserId) ? { ...r, notificationsMuted: was.get(r.sellerUserId) } : r));
-      toast(res.message || res.error || 'Could not update mute state', 'err');
+      toast(failedWrite(`${nextMuted ? 'mute' : 'unmute'} pings for every seller`, res), 'err');
       return;
     }
     toast(nextMuted
@@ -5796,7 +5796,7 @@ function BlockedListRow() {
       const { unblockUser } = await import('./api.js');
       const res = await unblockUser(userId);
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not unblock', 'err');
+        toast(failedWrite(`unblock ${who ? '@' + who : 'this user'}`, res), 'err');
         return;
       }
       // Its place in the list as drawn now, as on the Following list.
@@ -5820,7 +5820,7 @@ function BlockedListRow() {
       res = await unblockAllUsers();
     } finally { bulkInFlight.delete('unblock'); }
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not clear block list', 'err');
+      toast(failedWrite('unblock everyone', res), 'err');
       return;
     }
     focusPastOnUnmount(blockListRef.current?.closest('.profile-row'));

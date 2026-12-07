@@ -537,6 +537,13 @@ export function toast(text, kind = 'ok') {
   }
 }
 
+// A failed follow, block or loadout save: say what did not happen and to
+// whom, then the server's reason. The page may have been left and reopened
+// since, and a bare "Something went wrong" did not say what had failed.
+export function failedWrite(what, res) {
+  return `Could not ${what}. ${(res && (res.message || res.error)) || 'Try again.'}`;
+}
+
 // A block about to unmount (a dismissed banner, a list emptied by its last
 // row) takes the focused control with it. Once it is gone, focus `prefer`
 // (a selector) or else what followed the block, instead of <body>.
