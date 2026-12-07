@@ -336,6 +336,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     const kept = keptUnsent('sb_review_reply_unsent', v => v.reviewId === review.id);
     if (kept) { setDraft(kept.text || ''); setEditing(true); }
   }, [isOwner]);
+  // Signed back in without a reload: an error from the expired session is over.
+  useEffect(() => { if (me) setErr(''); }, [me?.id]);
   const replyWindowOpen = review.createdAt == null || (Date.now() - Number(review.createdAt)) <= 72 * 3600 * 1000;
   // Batch 850 — inline reason drawers for admin-remove + report-review.
   // Replace native `window.prompt` that had no ARIA, no multiline input,
@@ -1888,6 +1890,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   // A bio sent on an expired session reopens here after signing back in.
   useEffect(() => {
     if (!canEdit) return;
+    // Signed back in without a reload: an error from the expired session is over.
+    setErr('');
     const kept = keptUnsent('sb_stall_bio_unsent', v => String(v.seller) === String(sellerId));
     if (kept) { setDraft(kept.text || ''); setEditing(true); }
   }, [canEdit]);
