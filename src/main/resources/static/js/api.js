@@ -244,6 +244,28 @@ async function safeJson(url, opts, meta) {
  * or { error: "...", code: "..." } on failure — never throws.
  */
 async function writeJson(url, opts) {
+  const group = WRITE_GROUPS.find(([, re]) => re.test(url));
+  if (!group) return writeJsonOnce(url, opts);
+  const out = writesOut[group[0]];
+  // The seller or loadout written to; null for a whole-list write (Unfollow all).
+  const m = url.match(group[1]);
+  const w = { id: m && /^\d+$/.test(m[1] || '') ? m[1] : null, p: writeJsonOnce(url, opts) };
+  out.add(w);
+  w.p.finally(() => out.delete(w));
+  return w.p;
+}
+// Follow, block and loadout writes still on the wire. A page left and
+// reopened while one was out re-read the old state ("Follow", the blocked
+// row, "Private"), then the write's toast said otherwise; those reads wait.
+const WRITE_GROUPS = [['follows', /\/api\/follows(?:\/([^/?]*))?(?:[/?]|$)/], ['blocks', /\/api\/profile\/blocks(?:\/([^/?]*))?(?:[/?]|$)/], ['loadouts', /\/api\/loadouts(?:\/([^/?]*))?(?:[/?]|$)/]];
+const writesOut = { follows: new Set(), blocks: new Set(), loadouts: new Set() };
+// With an id, only writes to that seller or loadout (and, for follows, the
+// whole-list ones) are waited for: another stall or loadout opens at once.
+function writesLanded(group, id) {
+  const ws = [...writesOut[group]].filter(w => id == null || w.id === String(id) || (group === 'follows' && w.id === null));
+  return ws.length ? Promise.allSettled(ws.map(w => w.p)) : null;
+}
+async function writeJsonOnce(url, opts) {
   try {
     const r = await fetchT(url, opts, WRITE_TIMEOUT_MS);
     let body;
@@ -567,6 +589,7 @@ export async function clearFiredWatchlistAlerts() {
 /** Anonymous-friendly: returns { following: false, followerCount: N } for
  *  signed-out viewers. Fires once on every stall-page load. */
 export async function fetchFollowStatus(sellerId) {
+  await writesLanded('follows', sellerId);
   return safeJson(`${API}/follows/status/${sellerId}`);
 }
 export async function followSeller(sellerId) {
@@ -578,6 +601,7 @@ export async function unfollowSeller(sellerId) {
 export async function fetchFollowing() {
   // The server defaults to 50 rows but lets a user follow 200; ask for
   // all of them so sellers past #50 can still be unfollowed or muted.
+  await writesLanded('follows');
   const data = await safeJson(`${API}/follows?limit=200`);
   return Array.isArray(data) ? data : null;  // null = load failed, not "follows nobody"
 }
@@ -1391,11 +1415,13 @@ export async function fetchPublicLoadouts(search) {
   // made private or favourited doesn't linger on Discover for a minute.
   // Throws on failure so the Loadout Lab shows its error + Retry panel
   // instead of "No public loadouts yet".
+  await writesLanded('loadouts');
   const data = await safeJson(`${API}/loadouts/discover${search ? '?search=' + encodeURIComponent(search) : ''}`, { cache: 'no-cache' }, { throwOnFailure: true });
   return Array.isArray(data) ? data : [];
 }
 
 export async function fetchMyLoadouts() {
+  await writesLanded('loadouts');
   const data = await safeJson(`${API}/loadouts/mine`, undefined, { throwOnFailure: true });
   return Array.isArray(data) ? data : [];
 }
@@ -1403,6 +1429,7 @@ export async function fetchMyLoadouts() {
 /** Loadouts the signed-in user has favorited, newest-favorite first.
  *  Empty array for anon viewers (401 on the underlying endpoint). */
 export async function fetchFavoriteLoadouts() {
+  await writesLanded('loadouts');
   const data = await safeJson(`${API}/loadouts/favorites`, undefined, { throwOnFailure: true });
   return Array.isArray(data) ? data : [];
 }
@@ -1415,6 +1442,7 @@ export async function fetchLoadout(id, { strict = false } = {}) {
   // strict: a 404 still returns null, any other failure throws, so the
   // page can tell "doesn't exist" from "couldn't load". A 400 is an id too
   // long for the server's Long: it cannot exist either (as in fetchItem).
+  await writesLanded('loadouts', id);
   const data = await safeJson(`${API}/loadouts/${id}`, undefined, { expect: [400, 404], throwOnFailure: strict });
   if (data && data.notFound) return null;
   return data;
@@ -1903,6 +1931,7 @@ export async function fetchBlockedUsers() {
   // The server caps blocks at 100 but lists 50 unless asked; without the
   // limit, Profile undercounted and a stall's Block button read "Block"
   // for a seller already blocked past the 50th.
+  await writesLanded('blocks');
   const data = await safeJson(`${API}/profile/blocks?limit=200`);
   // null on failure, so Profile can say so instead of hiding the list.
   return (data && typeof data === 'object') ? data : null;
