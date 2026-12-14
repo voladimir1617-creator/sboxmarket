@@ -5333,7 +5333,7 @@ function EmailPrefToggle({ initial, onChange, describedBy }) {
       const { setEmailNotifications } = await import('./api.js');
       const res = await setEmailNotifications(next);
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not update email notifications', 'err');
+        toast(failedWrite(`turn ${next ? 'on' : 'off'} email notifications`, res), 'err');
         setOn(!next);  // revert
         try { onChange && onChange(!next); } catch (_) {}
       }
@@ -5372,7 +5372,7 @@ function AnonymousShopToggle({ initial, onSaved, describedBy }) {
       const { setAnonymousShop } = await import('./api.js');
       const res = await setAnonymousShop(next);
       if (!res || res.error || res.code) {
-        toast((res && (res.message || res.error)) || 'Could not update Anonymous shop', 'err');
+        toast(failedWrite(`turn ${next ? 'on' : 'off'} Anonymous shop`, res), 'err');
         setOn(!next);
       } else {
         toast(next ? 'Anonymous shop on: your listings no longer show your name.' : 'Anonymous shop off: your listings show your name again.', 'ok');
@@ -5440,6 +5440,13 @@ function EmailBucketMutes() {
     })();
     return () => { alive = false; };
   }, [retry]);
+  const LABELS = {
+    TRADES:    { name: 'Trade activity',          hint: 'New sales to send, trade updates and disputes, offers and counters, buy-order fills, and payouts. Muting it also mutes "you sold an item" emails.' },
+    AUCTIONS:  { name: 'Auction activity',        hint: 'Outbid notices, auctions ending soon, auction won and auction ended without a sale' },
+    WATCHLIST: { name: 'Watchlist alerts',        hint: 'Emails when a price alert you set is hit' },
+    FOLLOWS:   { name: 'Followed sellers',        hint: 'Emails when a seller you follow lists a new item' },
+    MATCHES:   { name: 'Saved-search matches',    hint: 'Emails when a fresh listing matches one of your saved searches, and seller alerts when a buyer bids below your price or a cheaper copy of your item is listed' }
+  };
   // A second box ticked while the first saves is kept (it was dropped):
   // the running save sends the newest set once it answers. Only the second
   // click of a double-click is ignored.
@@ -5462,7 +5469,12 @@ function EmailBucketMutes() {
         const sending = wantRef.current;
         const res = await setEmailMutes([...sending]);
         if (res && (res.error || res.code)) {
-          toast(res.message || res.error || 'Could not update email categories', 'err');
+          // Say which categories did not change: a second box ticked while
+          // the first saved fails with it, and the toast named neither.
+          const was = savedRef.current || new Set();
+          const changed = [...new Set([...sending, ...was])].filter(b => sending.has(b) !== was.has(b))
+            .map(b => `${sending.has(b) ? 'mute' : 'unmute'} ${(LABELS[b] || { name: b }).name} emails`);
+          toast(failedWrite(changed.length ? changed.join(' or ') : 'save your email categories', res), 'err');
           // Revert on failure, to what the server last took.
           wantRef.current = null;
           setMuted(savedRef.current);
@@ -5477,13 +5489,6 @@ function EmailBucketMutes() {
   if (loadErr) return h('div', { ref: boxRef, className: 'wallet-error', role: 'alert', style: { fontSize: 11 } }, 'Email categories failed to load. ',
     h('button', { className: 'btn btn-sm', onClick: () => { refocusRef.current = true; setLoaded(false); setRetry(n => n + 1); } }, 'Retry'));
   if (available.length === 0) return null;
-  const LABELS = {
-    TRADES:    { name: 'Trade activity',          hint: 'New sales to send, trade updates and disputes, offers and counters, buy-order fills, and payouts. Muting it also mutes "you sold an item" emails.' },
-    AUCTIONS:  { name: 'Auction activity',        hint: 'Outbid notices, auctions ending soon, auction won and auction ended without a sale' },
-    WATCHLIST: { name: 'Watchlist alerts',        hint: 'Emails when a price alert you set is hit' },
-    FOLLOWS:   { name: 'Followed sellers',        hint: 'Emails when a seller you follow lists a new item' },
-    MATCHES:   { name: 'Saved-search matches',    hint: 'Emails when a fresh listing matches one of your saved searches, and seller alerts when a buyer bids below your price or a cheaper copy of your item is listed' }
-  };
   // A named group, and each box named by its category alone (the hint is its
   // description): the wrapping label read the whole hint and "· MUTED".
   return h('div', { ref: boxRef, role: 'group', 'aria-label': 'Email categories', style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 } },
@@ -12343,7 +12348,7 @@ function ProfileSupportTab() {
       if (res && res.code === 'SESSION_EXPIRED') {
         try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form)); } catch (_) {}
       }
-      if (res && res.error) { toast(res.error, 'err'); return; }
+      if (res && res.error) { toast(failedWrite(`open the ticket "${form.subject.trim()}"`, res), 'err'); return; }
       const ticketId = res?.id;
       // Cancelled meanwhile (and maybe a new ticket started): file it, but
       // leave the form, its kept draft and the filter as they are now.
@@ -12389,7 +12394,7 @@ function ProfileSupportTab() {
     if (res && res.code === 'SESSION_EXPIRED') {
       try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: reply })); } catch (_) {}
     }
-    if (res && res.error) { toast(res.error, 'err'); return; }
+    if (res && res.error) { toast(failedWrite(`send your reply on ticket #${id}`, res), 'err'); return; }
     // Left the thread meanwhile: do not reopen it over the list or another ticket.
     if (seq === showSeqRef.current) {
       try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
@@ -12422,7 +12427,7 @@ function ProfileSupportTab() {
     let res;
     try { res = await resolveSupportTicket(t.id); }
     finally { setBusy(false); busyRef.current = false; }
-    if (res && res.error) { toast(res.error, 'err'); return; }
+    if (res && res.error) { toast(failedWrite(`mark ticket #${t.id} resolved`, res), 'err'); return; }
     // Mark Resolved swaps for Reopen now, not after the re-read, so the
     // latch can go; keep focus in the thread (unless it was left).
     if (seq === showSeqRef.current) {
@@ -12450,7 +12455,7 @@ function ProfileSupportTab() {
       res = await reopenSupportTicket(t.id);
     } finally { setBusy(false); busyRef.current = false; }
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Could not reopen', 'err');
+      toast(failedWrite(`reopen ticket #${t.id}`, res), 'err');
       return;
     }
     // Reopen swaps for Mark Resolved now; keep focus in the thread (unless it was left).
@@ -12675,7 +12680,7 @@ function ProfileDevelopersTab() {
     setBusy(true);
     try {
       const res = await createApiKey(label || 'Untitled', scope);
-      if (res && res.error) { toast(res.error, 'err'); return; }
+      if (res && res.error) { toast(failedWrite(`create the API key "${label || 'Untitled'}"`, res), 'err'); return; }
       setNewKey(res);
       setLabel('');
       setScope('RW');
@@ -12702,7 +12707,7 @@ function ProfileDevelopersTab() {
     // my-bot or my-scraper I just revoked?").
     const k = (keys || []).find(x => x.id === id);
     const res = await revokeApiKey(id);
-    if (res && res.error) { toast(res.error, 'err'); return; }
+    if (res && res.error) { toast(failedWrite(`revoke ${k?.label ? `the API key "${k.label}"` : `the API key ${k?.publicPrefix ? k.publicPrefix + '…' : '#' + id}`}`, res), 'err'); return; }
     // A revoked key's one-time token panel would otherwise stay up.
     if (newKey?.id === id) setNewKey(null);
     // The row's Revoke button turns into REVOKED; keep focus on + New Key.
@@ -12820,7 +12825,7 @@ function ProfileDevelopersTab() {
                   revokeInFlight.add('all');
                   let res;
                   try { res = await revokeAllApiKeys(); } finally { revokeInFlight.delete('all'); }
-                  if (res && (res.error || res.code)) { toast(res.message || res.error || 'Bulk revoke failed', 'err'); return; }
+                  if (res && (res.error || res.code)) { toast(failedWrite('revoke every active API key', res), 'err'); return; }
                   toast(`Revoked ${res.revoked || 0} API key${res.revoked === 1 ? '' : 's'}.`, 'ok');
                   // This button goes away with the keys; keep focus on + New Key.
                   newKeyBtnRef.current?.focus();

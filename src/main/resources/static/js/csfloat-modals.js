@@ -2904,7 +2904,7 @@ export function NotificationsModal({ onClose, me }) {
       // error shape and surface it instead, mirroring the full-view
       // branch below.
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not mark notifications read — try again.', 'err');
+        toast(failedWrite(`mark ${ids.length} notification${ids.length === 1 ? '' : 's'} read`, res), 'err');
         load();
         return;
       }
@@ -2967,7 +2967,7 @@ export function NotificationsModal({ onClose, me }) {
       // success toast. Surface the error instead, matching the
       // full-view branch below.
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Could not clear read notifications — try again.', 'err');
+        toast(failedWrite(`delete ${ids.length} read notification${ids.length === 1 ? '' : 's'}`, res), 'err');
         load();
         return;
       }
@@ -2985,7 +2985,7 @@ export function NotificationsModal({ onClose, me }) {
       : (res && (res.error || res.code))
           ? -1
           : 0;
-    if (n < 0) { toast(res.message || res.error || 'Could not clear read notifications.', 'err'); load(); return; }
+    if (n < 0) { toast(failedWrite('delete your read notifications', res), 'err'); load(); return; }
     if (n > 0) toast(`Deleted ${n} read notification${n === 1 ? '' : 's'}.`, 'ok');
     load();
   };

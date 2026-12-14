@@ -540,8 +540,10 @@ export function toast(text, kind = 'ok') {
 // A failed follow, block or loadout save: say what did not happen and to
 // whom, then the server's reason. The page may have been left and reopened
 // since, and a bare "Something went wrong" did not say what had failed.
+// The reason is writeJson's `error`: it names the field a validation failure
+// is about and carries a server error's ref; `message` is the generic text.
 export function failedWrite(what, res) {
-  return `Could not ${what}. ${(res && (res.message || res.error)) || 'Try again.'}`;
+  return `Could not ${what}. ${(res && (res.error || res.message)) || 'Try again.'}`;
 }
 
 // A block about to unmount (a dismissed banner, a list emptied by its last
