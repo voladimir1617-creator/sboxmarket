@@ -6548,7 +6548,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // mail to it bounced or was marked as spam, where re-saving it is how
     // the user gets a fresh link (the bell tells them to do exactly that).
     const res = await setEmail(trimmed);
-    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); return; }
+    // Back to the box the error is about, as the checks above do; a clicked
+    // Save kept focus, so fixing the address meant tabbing back first.
+    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); document.getElementById('profile-email-input')?.focus(); return; }
     setEmailResult({ ok: true, token: res.token, verified: res.verified === true, sentTo: res.verified ? null : res.email });
     setEditingEmail(false);
     // Same stale-prop trap as the trade URL above: re-read so the row shows
@@ -6571,7 +6573,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // (setEmailToken + confirmEmail in the same tick would otherwise
     // see stale empty state). Explicit button click still uses the
     // input value.
-    const raw = (tokenArg != null ? tokenArg : emailToken).trim();
+    // A code copied out of an email can carry zero-width or direction marks;
+    // the server compares it exactly and answered "does not match".
+    const raw = (tokenArg != null ? tokenArg : emailToken).replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').trim();
     // An empty box used to return silently, so Verify read as a dead button.
     if (!raw) {
       setEmailResult({ err: 'Paste the code from your verification email into the box, then press Verify.' });
@@ -6579,7 +6583,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       return;
     }
     const res = await verifyEmail(raw);
-    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); return; }
+    // Same as the empty-box case: focus the code the error is about.
+    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); document.getElementById('profile-email-code-input')?.focus(); return; }
     setEmailResult({ ok: true, verified: true });
     setEmailToken('');
     verifyFocusRef.current = true;
@@ -6929,8 +6934,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Paste token', 'aria-label': 'Email verification code',
               // Tied to the error below, like the other boxes on this tab.
               id: 'profile-email-code-input',
-              'aria-invalid': emailResult?.err && !editingEmail ? 'true' : undefined,
-              'aria-describedby': emailResult?.err && !editingEmail ? 'profile-email-error' : undefined,
+              // A Resend failure (the 60s cooldown) is not about the code: the box stays unmarked.
+              'aria-invalid': emailResult?.err && !editingEmail && !emailResult.resend ? 'true' : undefined,
+              'aria-describedby': emailResult?.err && !editingEmail && !emailResult.resend ? 'profile-email-error' : undefined,
               // The code is lower-case hex and checked exactly: no phone auto-capital or autocorrect.
               autoComplete: 'one-time-code', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false,
               // Same for the code: the error was about the one before this edit.
@@ -6954,7 +6960,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             resendBusyRef.current = true;
             try {
               const res = await resendEmailVerification();
-              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error }); return; }
+              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error, resend: true }); return; }
               // Verified meanwhile (the link opened in another tab): nothing was
               // sent, so say it is verified and re-read the row, not "email sent".
               if (res && res.verified === true) {
@@ -11822,6 +11828,7 @@ function ProfileReviewsTab({ me }) {
   // a list may land, or a slow one from an earlier save put back a review
   // deleted (or a reply posted) after it.
   const readSeqRef = useRef({ received: 0, given: 0, pending: 0 });
+  const receivedRef = useRef(received); receivedRef.current = received;
   const loadReceived = useCallback(async () => {
     if (!me) return;
     const seq = ++readSeqRef.current.received;
@@ -11841,7 +11848,9 @@ function ProfileReviewsTab({ me }) {
       setReceived(Array.isArray(list) ? list : []);
       setSummary(sum || { count: 0, average: null });
     } catch (_) {
-      if (seq === readSeqRef.current.received) setReviewsErr(true);
+      // A failed re-read (after a reply) keeps the list already shown; it
+      // used to swap the reviews for "Couldn't load your reviews".
+      if (seq === readSeqRef.current.received && !Array.isArray(receivedRef.current)) setReviewsErr(true);
     }
   }, [me?.id]);
   const loadGiven = useCallback(async () => {
@@ -12091,13 +12100,16 @@ function ProfileReviewsTab({ me }) {
       try { sessionStorage.setItem('sb_review_reply_unsent', JSON.stringify({ reviewId, text: draft })); } catch (_) {}
     }
     if (res && (res.error || res.code)) { toast(res.message || res.error || 'Reply failed', 'err'); return; }
+    // The row shows what the server saved, even if the re-read below fails.
+    setReceived(list => Array.isArray(list) ? list.map(x => x.id === reviewId
+      ? { ...x, sellerReply: res && res.id === reviewId ? res.sellerReply : (clear ? null : (draft || '').trim()) } : x) : list);
     // Remove reply goes away with the reply; keep focus on the row's Reply.
     if (clear) document.querySelector(`[data-reply-review="${reviewId}"]`)?.focus();
     // Remove reply on one review closed a reply being written on another
     // and threw its text away; only a posted reply closes its own box.
     else if (editIdRef.current === reviewId) { setEditId(null); setDraft(''); dropReplyUnsent(); }
     await loadReceived();
-    const who = r?.fromDisplayName ? `@${r.fromDisplayName}` : 'reviewer';
+    const who = shownName(r?.fromDisplayName, '') ? `@${r.fromDisplayName}` : 'reviewer';
     toast(clear
       ? `Reply removed from ${who}'s review.`
       : `Reply posted to ${who}'s review.`,
@@ -12276,7 +12288,7 @@ function ProfileReviewsTab({ me }) {
                 // Received rows: who wrote it. Given rows: who it's about,
                 // linked to their stall.
                 mode === 'received'
-                  ? (r.fromDisplayName || 'Anonymous')
+                  ? shownName(r.fromDisplayName, 'Anonymous')
                   : h('a', {
                       href: '/stall/' + r.toUserId,
                       style: { color: 'inherit', textDecoration: 'none' },
@@ -12371,7 +12383,7 @@ function ProfileReviewsTab({ me }) {
                   }, (draft || '').length, ' / 300'),
                   h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
                     h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: closeReplyEditor }, 'Cancel'),
-                    h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !draft.trim()) || undefined, onClick: () => { if (draft.trim()) submit(r.id, false); } }, busy ? 'Saving…' : 'Post reply')
+                    h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || blankReply(draft)) || undefined, onClick: () => { if (!blankReply(draft)) submit(r.id, false); } }, busy ? 'Saving…' : 'Post reply')
                   )
                 )
               : mode === 'received'
@@ -12383,14 +12395,14 @@ function ProfileReviewsTab({ me }) {
                       style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
                       'data-reply-review': r.id,
                       // Every row's button otherwise read the same "Reply".
-                      'aria-label': `${r.sellerReply ? 'Edit reply' : 'Reply'} to ${r.fromDisplayName || 'Anonymous'}'s review`,
+                      'aria-label': `${r.sellerReply ? 'Edit reply' : 'Reply'} to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => { setDraft(r.sellerReply || ''); setEditId(r.id); }
                     }, r.sellerReply ? '✎ Edit reply' : '↩ Reply'),
                     r.sellerReply && h('button', {
                       className: 'btn btn-ghost',
                       style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
                       'aria-disabled': busy || undefined,
-                      'aria-label': `Remove reply to ${r.fromDisplayName || 'Anonymous'}'s review`,
+                      'aria-label': `Remove reply to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => submit(r.id, true)
                     }, 'Remove reply')
                   ))
@@ -13755,7 +13767,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       const res = await syncSteam();
       await loadSteam();
       if (res && res.ok === false) {
-        toast(res.error || 'Steam sync failed — try again in a few minutes.', 'err');
+        // A refused request (signed out, stale CSRF token, rate limit) names its reason, as on Profile.
+        toast(res.error || (res.message ? failedWrite('sync your Steam inventory', { error: res.message })
+          : 'Steam sync failed — try again in a few minutes.'), 'err');
         return;
       }
       if (res && res.throttled) {
@@ -14833,7 +14847,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         h('button', {
           className: 'btn btn-accent',
           'aria-disabled': syncing || undefined,
-          onClick: resync,
+          // A sync that finds items swaps this card for the grid; keep focus on the Steam Inventory tab, not <body>.
+          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); },
           style: {
             display: 'inline-flex', alignItems: 'center', gap: 6,
             height: 32, padding: '0 14px', fontSize: 12, lineHeight: 1,
@@ -15753,6 +15768,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // Analytics read the same listings; drop them so a price edit,
     // cancel or hide refetches instead of showing stale rows.
     setAnalytics(null);
+    // A failed read is retried too, not left showing its old error.
+    setAnalyticsErr(false);
     // Same for the sale history: a reload that drops a listing that just
     // sold (or a Match that fills a buy order) has to show that sale on
     // the Sold tab too, not the list cached from its first open while the
@@ -15946,6 +15963,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       .catch(() => { if (alive) setAnalyticsErr(true); });
     return () => { alive = false; };
   }, [me, tab, analytics, analyticsErr]);
+  // Leaving the tab forgets a failed read, so coming back tries again
+  // instead of showing the old "Could not load" card.
+  useEffect(() => { if (tab !== 'analytics') setAnalyticsErr(false); }, [tab]);
 
   // Hoisted above the early-return for anon viewers so hook order stays
   // stable across the null→authed transition (React rules of hooks).
@@ -16916,6 +16936,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       const counts = { active: stall.length, sold: sold ? sold.length : null, analytics: analytics ? analytics.length : null };
       const pickTab = (id) => { setTab(id); navigate('/me/stall/' + id); };
       const onKey = (e) => {
+        // Alt/Ctrl/Cmd+arrow belong to the browser (Back/Forward), not the tabs.
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
         e.preventDefault();
         const idx = TABS.indexOf(tab);

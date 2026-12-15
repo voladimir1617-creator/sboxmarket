@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=510'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=511'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -712,7 +712,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
 // account is a footgun six months in when the user can't reset their 2FA.
 // Dismissable for 7 days via localStorage so the banner isn't permanent
 // noise for long power sessions; the day-bucket cooldown resets naturally.
-function EmailVerifyNag({ me }) {
+function EmailVerifyNag({ me, onVerified }) {
   const [dismissedAt, setDismissedAt] = useState(() => {
     try { return Number(localStorage.getItem('sb_email_nag_dismissed_at') || 0); }
     catch { return 0; }
@@ -731,7 +731,8 @@ function EmailVerifyNag({ me }) {
     try { localStorage.setItem('sb_email_nag_dismissed_at', String(Date.now())); } catch (_) {}
     setDismissedAt(Date.now());
   };
-  const doResend = async () => {
+  const doResend = async (e) => {
+    const banner = e && e.currentTarget && e.currentTarget.closest('.announce-banner');
     if (resendBusyRef.current) return;
     resendBusyRef.current = true;
     setResendState('busy');
@@ -749,6 +750,16 @@ function EmailVerifyNag({ me }) {
         } catch (_) {}
         setResendState('err');
         setTimeout(() => setResendState(''), 4000);
+        return;
+      }
+      // Verified meanwhile (the link opened in another tab): nothing was
+      // sent, so the banner said "Sent" and kept asking. Say so and re-read
+      // the account, which takes the banner down.
+      if (res && res.verified === true) {
+        setResendState('');
+        try { window.dispatchEvent(new CustomEvent('sb:toast', { detail: { text: 'Your email is already verified.', kind: 'ok' } })); } catch (_) {}
+        focusPastOnUnmount(banner);
+        try { onVerified && await onVerified(); } catch (_) { /* the banner stays; no harm */ }
         return;
       }
       setResendState('sent');
@@ -7497,7 +7508,7 @@ export function App() {
         title: 'Open a support ticket to appeal'
       }, 'Appeal →')
     ),
-    h(EmailVerifyNag, { me }),
+    h(EmailVerifyNag, { me, onVerified: loadMe }),
 
     /* Pending-trade reminder — nudges users whose escrow has been
        waiting on them > 2h. Dismissible per-trade via localStorage. */
