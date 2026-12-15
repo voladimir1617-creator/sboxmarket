@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=484'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=485'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -9205,11 +9205,13 @@ export function App() {
                       ? h('span', { className: 'results-meta-listings' }, ` · ${n} listings`)
                       : null;
                   })(),
-                  category !== 'All' && h('span', null, ' in ', h('strong', null, category)),
+                  // Rows left over from a failed filter change belong to the
+                  // previous filters: "38 items found in Hats" over Jackets.
+                  !loadError && category !== 'All' && h('span', null, ' in ', h('strong', null, category)),
                   // The rarity filter is named too: on a phone the count is
                   // announced while the filter drawer covers the grid.
-                  rarity !== 'All' && h('span', null, ' · ', h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity)),
-                  search && h('span', null, ' matching ', h('strong', null, `"${search}"`))
+                  !loadError && rarity !== 'All' && h('span', null, ' · ', h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity)),
+                  !loadError && search && h('span', null, ' matching ', h('strong', null, `"${search}"`))
                 )
         ),
         // STALE-RESULTS NOTICE. The empty-state below can only speak when
