@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.*
 @Slf4j
 class WalletController {
 
+    /** Used when TotpService hands back no per-user monitor (test doubles). */
+    private static final Object TOTP_FALLBACK_LOCK = new Object()
+
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
     @Autowired SteamUserRepository steamUserRepository
@@ -669,18 +672,23 @@ class WalletController {
             // gate in ~48h and drains to the daily cap). Checked first so a
             // locked attacker can't keep guessing AND a guess while locked never
             // consumes a code. Shares TotpService's per-user counter.
-            long lockMs = totpService.lockoutRemainingMs(user.id)
-            if (lockMs > 0) {
-                throw new com.sboxmarket.exception.BadRequestException("TOTP_LOCKED",
-                    "Too many invalid 2FA codes. Try again in ${(long) Math.ceil(lockMs / 60000.0d)} minute(s).".toString())
+            // Held across check → verify → record so parallel guesses queue
+            // up and see the lockout the moment the 5th failure lands.
+            long step
+            synchronized (totpService.attemptLock(user.id) ?: TOTP_FALLBACK_LOCK) {
+                long lockMs = totpService.lockoutRemainingMs(user.id)
+                if (lockMs > 0) {
+                    throw new com.sboxmarket.exception.BadRequestException("TOTP_LOCKED",
+                        "Too many invalid 2FA codes. Try again in ${(long) Math.ceil(lockMs / 60000.0d)} minute(s).".toString())
+                }
+                step = totpService.verify(user.totpSecret, code, user.lastTotpStep)
+                if (step < 0) {
+                    totpService.recordFail(user.id)
+                    throw new com.sboxmarket.exception.BadRequestException("TOTP_INVALID",
+                        "Invalid or reused 2FA code")
+                }
+                totpService.clearFails(user.id)
             }
-            def step = totpService.verify(user.totpSecret, code, user.lastTotpStep)
-            if (step < 0) {
-                totpService.recordFail(user.id)
-                throw new com.sboxmarket.exception.BadRequestException("TOTP_INVALID",
-                    "Invalid or reused 2FA code")
-            }
-            totpService.clearFails(user.id)
             user.lastTotpStep = step
             steamUserRepository.save(user)
         }

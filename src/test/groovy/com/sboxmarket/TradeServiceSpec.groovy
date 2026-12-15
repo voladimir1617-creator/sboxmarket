@@ -597,7 +597,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel refunds the buyer wallet and flips to CANCELLED"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -627,7 +627,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel decrements Item.totalSold so a buy → cancel loop can't inflate Most Traded"() {
         given: "a cancellable trade whose listing carries an item"
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -656,7 +656,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel returns the bot-held item to the seller when escrow is enabled (data-consistency audit)"() {
         given: "a cancellable trade whose listing's real asset the bot holds, escrow ON"
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -682,7 +682,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel does NOT touch bot escrow when escrow is disabled"() {
         given: "escrow service present but disabled"
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -708,7 +708,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel does not call decrementTotalSold when the listing has no item (system listing safety)"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -730,7 +730,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel still completes when the totalSold decrement throws (cosmetic, swallowed)"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -755,7 +755,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel emails both buyer and seller (batch 573)"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -788,7 +788,7 @@ class TradeServiceSpec extends Specification {
 
     def "buyer cancel email names the kept Trade Protection fee when the buyer bought protection"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
@@ -824,7 +824,7 @@ class TradeServiceSpec extends Specification {
 
     def "with the bot on, the seller cancel email for a Steam-sourced item points at the Steam tab"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         tradeRepository.findById(1L) >> Optional.of(t)
         tradeRepository.save(_) >> { Trade x -> x }
         walletRepository.findById(500L) >> Optional.of(new Wallet(id: 500L, balance: BigDecimal.ZERO, currency: 'USD'))
@@ -892,6 +892,24 @@ class TradeServiceSpec extends Specification {
         e.code == 'BUYER_CANT_CANCEL_AFTER_SENT'
         // Trade is untouched — no refund, no state flip.
         t.state == 'PENDING_BUYER_CONFIRM'
+    }
+
+    def "cancel blocks buyer self-cancel once the seller has accepted (offer may already be on Steam)"() {
+        // Seller accepts, sends the Steam offer, and only then clicks Mark
+        // Sent. In that window the buyer could accept on Steam and cancel
+        // here for a refund, keeping both.
+        given:
+        def t = tradeIn('PENDING_SELLER_SEND')
+        tradeRepository.findById(_) >> Optional.of(t)
+
+        when:
+        service.cancel(10L, 1L, 'changed my mind')
+
+        then:
+        def e = thrown(BadRequestException)
+        e.code == 'BUYER_CANT_CANCEL_AFTER_ACCEPT'
+        t.state == 'PENDING_SELLER_SEND'
+        0 * walletRepository.save(_)
     }
 
     def "cancel blocks the BUYER from cancelling a DISPUTED trade — anti-theft #2"() {
@@ -987,7 +1005,7 @@ class TradeServiceSpec extends Specification {
 
     def "cancel records who cancelled: #who"() {
         given:
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: BigDecimal.ZERO, currency: 'USD')
         def listing = new Listing(id: 100L, status: 'SOLD', buyerUserId: 10L, sellerUserId: 20L)
         tradeRepository.findById(_) >> Optional.of(t)
@@ -1208,7 +1226,7 @@ class TradeServiceSpec extends Specification {
         given:
         def tradeProtectionService = Mock(com.sboxmarket.service.TradeProtectionService)
         service.tradeProtectionService = tradeProtectionService
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: BigDecimal.ZERO, currency: 'USD')
         def listing = new Listing(id: 100L, status: 'SOLD', buyerUserId: 10L, sellerUserId: 20L)
         tradeRepository.findById(_) >> Optional.of(t)
@@ -1237,7 +1255,7 @@ class TradeServiceSpec extends Specification {
         given:
         def tradeProtectionService = Mock(com.sboxmarket.service.TradeProtectionService)
         service.tradeProtectionService = tradeProtectionService
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: BigDecimal.ZERO, currency: 'USD')
         def listing = new Listing(id: 100L, status: 'SOLD', buyerUserId: 10L, sellerUserId: 20L)
         tradeRepository.findById(_) >> Optional.of(t)
@@ -1281,7 +1299,7 @@ class TradeServiceSpec extends Specification {
         given:
         def tradeProtectionService = Mock(com.sboxmarket.service.TradeProtectionService)
         service.tradeProtectionService = tradeProtectionService
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: BigDecimal.ZERO, currency: 'USD')
         def listing = new Listing(id: 100L, status: 'SOLD', buyerUserId: 10L, sellerUserId: 20L)
         tradeRepository.findById(_) >> Optional.of(t)

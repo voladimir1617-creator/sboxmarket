@@ -10109,7 +10109,11 @@ function ProfileTradesTab({ me, privacy }) {
                     style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
-                (isSeller || isBuyer) && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state) &&
+                // Buyers lose Cancel once a seller accepts by hand: the Steam
+                // offer may already be out, so the server refuses (dispute
+                // instead). Bot-delivered trades keep it (OFFER_IN_FLIGHT guards).
+                ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state)) ||
+                 (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
                   h('button', {
                     className: 'btn btn-ghost',
                     style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },

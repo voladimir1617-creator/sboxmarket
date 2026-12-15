@@ -251,7 +251,7 @@ if [ "$EDGE_RUNNING" -eq 0 ]; then
   docker rm -f "$EDGE_NAME" 2>/dev/null || true
   docker run -d --name "$EDGE_NAME" \
     --network "$NETWORK" \
-    -p "${EDGE_PORT}:8082" \
+    -p "127.0.0.1:${EDGE_PORT}:8082" \
     --restart unless-stopped \
     -v "${DEPLOY_DIR}/edge-nginx.conf:/etc/nginx/nginx.conf:ro" \
     -v "${DEPLOY_DIR}/edge-upstream.conf:/etc/nginx/conf.d/edge-upstream.conf:ro" \

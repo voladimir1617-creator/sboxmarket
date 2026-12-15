@@ -1922,6 +1922,44 @@ class BidServiceSpec extends Specification {
         0 * transactionRepository.save(_)
     }
 
+    def "settle refuses to debit a winner with a protection claim waiting for staff"() {
+        // A claim paid out after the bid landed: placeBid's claim hold
+        // can't see it, so settle must, or the winner spends cover money
+        // staff may still need to claw back.
+        given:
+        def protection = Mock(com.sboxmarket.repository.TradeProtectionRepository)
+        service.tradeProtectionRepository = protection
+        def now = System.currentTimeMillis()
+        def listing = auctionListing(
+            id: 100L, currentBid: new BigDecimal("50"), currentBidderId: 10L,
+            seller: 99L, expiresAt: now - 1000L
+        )
+        listingRepository.findExpiredAuctions(_) >> [listing]
+        def winnerBid = new Bid(id: 1L, listingId: 100L, bidderUserId: 10L,
+            amount: new BigDecimal("50"), status: 'WINNING')
+        bidRepository.findByListing(100L) >> [winnerBid]
+        steamUserRepository.findById(10L) >> Optional.of(
+            new SteamUser(id: 10L, steamId64: 'winner', banned: false))
+        def wallet = new com.sboxmarket.model.Wallet(
+            id: 500L, username: 'steam_winner',
+            balance: new BigDecimal("500")
+        )
+        walletRepository.findByUsername('steam_winner') >> wallet
+        protection.countClaimedOnDisputedTrades(10L) >> 1L
+        listingRepository.save(_) >> { Listing l -> l }
+        bidRepository.saveAll(_) >> { List<Bid> bs -> bs }
+
+        when:
+        service.sweepExpired()
+
+        then:
+        listing.status == 'SOLD'
+        listing.buyerUserId == 99L
+        wallet.balance == new BigDecimal("500")
+        winnerBid.status == 'LOST'
+        0 * transactionRepository.save(_)
+    }
+
     def "sweepEndingSoon filters banned users out of the recipient set (batch 320)"() {
         given:
         def listing = auctionListing(id: 100L, currentBid: new BigDecimal("15"),

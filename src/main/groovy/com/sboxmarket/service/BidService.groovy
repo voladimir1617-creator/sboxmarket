@@ -491,7 +491,28 @@ class BidService {
                     def prevWallet = (prevUser?.steamId64 != null)
                         ? walletRepository.findByUsername("steam_${prevUser.steamId64}")
                         : null
-                    if (prevWallet != null && (prevWallet.balance == null || prevWallet.balance < raised)) {
+                    boolean prevClaimHeld = false
+                    try {
+                        prevClaimHeld = (tradeProtectionRepository?.countClaimedOnDisputedTrades(previousTopId) ?: 0L) > 0L
+                    } catch (Exception ignore) { /* never block a bid on the count probe */ }
+                    if (prevClaimHeld) {
+                        // Same claim hold as placeBid: no auto-raise with
+                        // cover money staff may still need back.
+                        log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: protection claim hold")
+                        try {
+                            notificationService.push(previousTopId, 'AUCTION_OUTBID',
+                                "Auto-bid paused — claim under review",
+                                "You were outbid on ${listing.item?.name ?: 'an auction'} and your auto-bid couldn't fire while a protection claim of yours is waiting for support.",
+                                listingId,
+                                listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null)
+                        } catch (Exception e) {
+                            log.warn("Auto-bid claim-hold notification failed for ${previousTopId}: ${e.message}")
+                        }
+                        markOthersOutbid(listingId, bid)
+                        publishBidEvent(listing, 'bid')
+                        return bid
+                    }
+                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance < raised)) {
                         log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: balance ${prevWallet?.balance} < raise \$${raised}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
@@ -1380,7 +1401,14 @@ class BidService {
                 disputed = transactionRepository.countActiveDisputedDeposits(wallet.id) > 0L
             } catch (Exception ignore) { /* never block settle on the count probe */ }
         }
-        if (frozen || disputed) {
+        // Trade Protection claim hold (see PurchaseService.buy): placeBid
+        // checks it, but a claim paid out AFTER the bid landed would let the
+        // winner spend cover money that staff may still need to claw back.
+        boolean claimHeld = false
+        try {
+            claimHeld = (tradeProtectionRepository?.countClaimedOnDisputedTrades(winnerId) ?: 0L) > 0L
+        } catch (Exception ignore) { /* never block settle on the count probe */ }
+        if (frozen || disputed || claimHeld) {
             // A house auction (no seller account) has no inventory to go
             // back to; SOLD with a null buyer passed every "real sale"
             // filter and showed up in recent sales and volume.
@@ -1392,7 +1420,8 @@ class BidService {
             closeOutLiveBids(listing.id)
             String winnerReason = frozen
                 ? "Auction lost — wallet frozen"
-                : "Auction lost — deposit dispute on file"
+                : (disputed ? "Auction lost — deposit dispute on file"
+                            : "Auction lost — protection claim under review")
             try {
                 notificationService.push(winnerId, 'AUCTION_LOST',
                     winnerReason, listing.item?.name, listing.id,
@@ -1403,7 +1432,8 @@ class BidService {
             if (listing.sellerUserId != null) {
                 String sellerBody = frozen
                     ? "The top bidder's wallet was frozen by staff before settlement. The item is back in your inventory."
-                    : "The top bidder has an unresolved deposit dispute. The item is back in your inventory."
+                    : (disputed ? "The top bidder has an unresolved deposit dispute. The item is back in your inventory."
+                                : "The top bidder has a protection claim under review. The item is back in your inventory.")
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
