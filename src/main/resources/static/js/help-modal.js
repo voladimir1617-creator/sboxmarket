@@ -282,8 +282,10 @@ export function HelpModal({ onClose }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const searchRef = useRef(null);
-  // Inner runs of spaces as one: "trade  url" matched nothing.
-  const q = search.trim().replace(/\s+/g, ' ').toLowerCase();
+  // Inner runs of spaces as one: "trade  url" matched nothing. Zero-width and
+  // filler characters drop out too, as in the market search: a term pasted
+  // with a trailing U+200B matched nothing, and one alone read "No FAQs match".
+  const q = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) }));

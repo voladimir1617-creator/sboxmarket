@@ -4132,8 +4132,8 @@ export function FaqModal({ onClose }) {
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const entries = ENTRIES.map(([qq, aa]) => [qq, testModeCopy(aa)]);
-  // Inner runs of spaces as one, as on the Help Center.
-  const t = q.trim().replace(/\s+/g, ' ').toLowerCase();
+  // Inner runs of spaces as one, and zero-width characters dropped, as on the Help Center.
+  const t = q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
   const filtered = t ? entries.filter(([qq, aa]) => (qq + ' ' + aa).toLowerCase().includes(t)) : entries;
   return h(InfoModal, { title: 'FAQ', onClose },
     // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
@@ -12207,6 +12207,30 @@ function ProfileSupportTab() {
     wasCreatingRef.current = creating;
   }, [creating]);
   const viewingId = viewing?.ticket?.id ?? null;
+  // A link to this page (the account menu's or the footer's Support) keeps
+  // it mounted: go back to the ticket list under the new URL's ?status=, as
+  // "← Tickets" does and as Notifications follows its URL. The open thread
+  // (or the old filter under a bare /support) stayed, so the link did nothing.
+  const viewingIdRef = useRef(viewingId); viewingIdRef.current = viewingId;
+  useEffect(() => {
+    const onPop = () => {
+      if (!/^\/(profile\/)?support\/?$/.test(window.location.pathname)) return;
+      let qs;
+      try { qs = new URLSearchParams(window.location.search); } catch (_) { return; }
+      // A ticket or topic link is handled by its own effect below.
+      if (qs.get('ticket') || qs.get('topic')) return;
+      const s = (qs.get('status') || '').toUpperCase();
+      setStatusFilter(['ALL', 'WAITING_STAFF', 'WAITING_USER', 'RESOLVED'].includes(s) ? s : 'OPEN');
+      if (viewingIdRef.current == null) return;
+      showSeqRef.current++;
+      try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
+      setReply('');
+      setViewing(null);
+      load();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [load]);
   // A sent reply's re-read thread grew by one message and pushed the reply
   // box below the screen (under the bottom bar on a phone), with focus
   // still on it. Once that thread renders, scroll the box back into view,
