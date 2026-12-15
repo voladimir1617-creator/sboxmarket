@@ -5682,7 +5682,8 @@ function FollowingListRow() {
     try {
       // Batch 925 — capture the seller name from the enriched-names map
       // BEFORE the row filter runs so the toast names the right stall.
-      const who = names[sellerId];
+      // A blank (U+3164-only) name read "Unfollowed @ㅤ."; name no one then.
+      const who = shownName(names[sellerId], '');
       const { unfollowSeller } = await import('./api.js');
       const res = await unfollowSeller(sellerId);
       if (res && (res.error || res.code)) {
@@ -5711,7 +5712,7 @@ function FollowingListRow() {
     try { await toggleMuteOnce(sellerId, currentlyMuted); } finally { muteBusyRef.current.delete(sellerId); }
   };
   const toggleMuteOnce = async (sellerId, currentlyMuted) => {
-    const who = names[sellerId];
+    const who = shownName(names[sellerId], '');
     const { setSellerMuted } = await import('./api.js');
     setRows(rs => (rs || []).map(r =>
       r.sellerUserId === sellerId ? { ...r, notificationsMuted: !currentlyMuted } : r));
@@ -5812,7 +5813,8 @@ function FollowingListRow() {
     h('div', { ref: followListRef, className: 'profile-row-value', role: 'list', 'aria-label': 'Sellers you follow', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxWidth: '100%' } },
       (showAllFollows ? rows : rows.slice(0, 10)).map(r => {
        // Every row's buttons otherwise read the same to a screen reader.
-       const who = names[r.sellerUserId] || ('Seller #' + r.sellerUserId);
+       // A blank Steam name drew an empty link and "Unfollow ㅤ"; use the id.
+       const who = shownName(names[r.sellerUserId], '') || ('Seller #' + r.sellerUserId);
        return h('div', {
         key: r.id,
         role: 'listitem',
@@ -5869,7 +5871,11 @@ function FollowingListRow() {
 function BlockedListRow() {
   const [rows, setRows] = useState(null);
   const [loadErr, setLoadErr] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  // Back from a blocked user's stall keeps the list open, as on Following:
+  // collapsed, the user opened from past #10 was gone from the list.
+  const [showAll, setShowAll] = useState(() => {
+    try { return !!(window.history.state && window.history.state.blockedAll); } catch (_) { return false; }
+  });
   const loadRows = useCallback(async () => {
     try {
       const { fetchBlockedUsers } = await import('./api.js');
@@ -5902,7 +5908,7 @@ function BlockedListRow() {
       // of local state so the confirmation toast can name the user even
       // after the list has re-rendered.
       const r = (rows || []).find(x => Number(x.blockedUserId) === key);
-      const who = r?.blockedName || r?.displayName || null;
+      const who = shownName(r?.blockedName || r?.displayName, null);
       const { unblockUser } = await import('./api.js');
       const res = await unblockUser(userId);
       if (res && (res.error || res.code)) {
@@ -5960,7 +5966,10 @@ function BlockedListRow() {
     ),
     // A named list, as on the Following row.
     h('div', { ref: blockListRef, className: 'profile-row-value', role: 'list', 'aria-label': 'Blocked users', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 4, maxWidth: '100%' } },
-      (showAll ? rows : rows.slice(0, 10)).map(r => h('div', {
+      (showAll ? rows : rows.slice(0, 10)).map(r => {
+       // A blank Steam name drew an empty link and "Unblock ㅤ"; use the id.
+       const who = shownName(r.displayName, '') || ('User #' + r.blockedUserId);
+       return h('div', {
         key: r.blockedUserId,
         role: 'listitem',
         style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }
@@ -5969,16 +5978,17 @@ function BlockedListRow() {
           href: '/stall/' + r.blockedUserId,
           style: { color: 'var(--text-secondary)', textDecoration: 'none', flex: 1 },
           title: "View their stall (you won't see their listings in the main grid)"
-        }, r.displayName || ('User #' + r.blockedUserId)),
+        }, who),
         h('button', {
           className: 'btn btn-ghost',
           style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
           onClick: () => doUnblock(r.blockedUserId),
           'data-unblock': String(Number(r.blockedUserId)),
           title: 'Remove this block',
-          'aria-label': `Unblock ${r.displayName || ('User #' + r.blockedUserId)}`
+          'aria-label': `Unblock ${who}`
         }, 'Unblock')
-      )),
+      );
+      }),
       // A button, like the Following row's: the "+N more" text could not
       // be opened, so blocks past the first ten could not be undone here.
       rows.length > 10 && h('span', { role: 'listitem', style: { display: 'flex' } }, h('button', {
@@ -5986,7 +5996,10 @@ function BlockedListRow() {
         style: { padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)' },
         'aria-expanded': showAll,
         'data-testid': 'blocked-more',
-        onClick: () => setShowAll(v => !v)
+        onClick: () => {
+          setShowAll(v => !v);
+          try { window.history.replaceState({ ...(window.history.state || {}), blockedAll: !showAll }, ''); } catch (_) {}
+        }
       }, showAll ? 'Show fewer' : `+ ${rows.length - 10} more`))
     )
   );

@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=496'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=497'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6093,7 +6093,9 @@ export function App() {
             o: paths.offers(),  b: paths.buyorders(), n: paths.notifications(),
             a: paths.admin(),   r: paths.csr(),      t: paths.settings()
           };
-          if (map[ev.key]) { ev.preventDefault(); navigate(map[ev.key]); }
+          // The panel closes too: "g m" on the Market (the page already
+          // open) navigated nowhere and left the panel up over it.
+          if (map[ev.key]) { ev.preventDefault(); closeShortcutsFirst(); navigate(map[ev.key]); }
         };
         document.addEventListener('keydown', onTarget);
       } else if (e.key === 'Escape') {
@@ -6156,7 +6158,9 @@ export function App() {
         // explicit `routeName === 'item'` branch above (Escape→/market is the
         // deliberate choice there per feedback_pages_not_popups.md), and that
         // branch fires first so this guarded catch-all never sees it.
-        else if (routeName !== 'market' && !document.querySelector('.site-root.full-page-mode')) navigate(paths.market());
+        // The home page is a page too: Escape there with nothing open threw
+        // the user to the Market.
+        else if (routeName !== 'market' && routeName !== 'home' && !document.querySelector('.site-root.full-page-mode')) navigate(paths.market());
       } else if (e.key === 'v' && routeName === 'market' && window.innerWidth > 768) {
         // At phone width the grid is forced and the toggle hidden: a flip
         // there changed nothing on screen yet set the remembered view.
@@ -9925,7 +9929,7 @@ export function App() {
                     const { unblockUser } = await import('./api.js');
                     const res = await unblockUser(stallData.seller.id);
                     if (res && (res.error || res.code)) {
-                      showToast(failedWrite(`unblock ${stallData.seller.displayName ? '@' + stallData.seller.displayName : 'this seller'}`, res), 'err');
+                      showToast(failedWrite(`unblock ${sellerShownName(stallData.seller.displayName) ? '@' + stallData.seller.displayName : 'this seller'}`, res), 'err');
                       return;
                     }
                     // Refresh stall so the banner disappears and the
@@ -9940,7 +9944,8 @@ export function App() {
                       if (fresh && !fresh.__error) setStallData(d => (isStallOf(d, sid) ? fresh : d));
                       else setStallData(s => isStallOf(s, sid) ? Object.assign({}, s, { blockedByViewer: false }) : s);
                     }
-                    const who = stallData.seller && (stallData.seller.displayName || stallData.seller.name);
+                    // A blank Steam name read "@ㅤ unblocked."
+                    const who = stallData.seller && sellerShownName(stallData.seller.displayName || stallData.seller.name);
                     showToast(`${who ? '@' + who : 'Seller'} unblocked. Their listings return to your grid.`, 'ok');
                   } finally { btn.removeAttribute('aria-disabled'); }
                 }
