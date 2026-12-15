@@ -3325,6 +3325,11 @@ export function NotificationsModal({ onClose, me }) {
           // filtered-zero states keep the tight message since the
           // user already knows what they have and is just adjusting
           // scope.
+          // The picked type is one muted in Settings: its rows are hidden,
+          // not missing. "No matches notifications" read as if there were none.
+          const typeMutedLine = typeFilter !== 'ALL' && mutedSet.has(typeFilter)
+            ? `${typeFilter.charAt(0) + typeFilter.slice(1).toLowerCase()} notifications are muted — unmute them in Settings to see them here.`
+            : null;
           if (searchQ) {
             return h('div', { className: 'empty-inline' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
@@ -3343,9 +3348,9 @@ export function NotificationsModal({ onClose, me }) {
               h('div', { className: 'empty-icon', 'aria-hidden': 'true' }, '✓'),
               // Under a type filter there may be unread rows of other types.
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
-                typeFilter !== 'ALL'
+                typeMutedLine || (typeFilter !== 'ALL'
                   ? `No unread ${typeFilter.toLowerCase()} notifications in this view.`
-                  : "You're all caught up — no unread notifications."),
+                  : "You're all caught up — no unread notifications.")),
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid var(--border)' },
@@ -3356,7 +3361,7 @@ export function NotificationsModal({ onClose, me }) {
             return h('div', { className: 'empty-inline' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
-                `No ${typeFilter.toLowerCase()} notifications in this view.`),
+                typeMutedLine || `No ${typeFilter.toLowerCase()} notifications in this view.`),
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid var(--border)' },

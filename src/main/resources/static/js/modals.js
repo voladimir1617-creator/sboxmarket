@@ -5586,7 +5586,11 @@ function FollowingListRow() {
   const [names, setNames] = useState({});
   // Every followed seller is loaded; the first 10 show until expanded so
   // sellers past #10 can still be unfollowed or muted from here.
-  const [showAllFollows, setShowAllFollows] = useState(false);
+  // Back from a seller's stall keeps the list open: collapsed, the seller
+  // the user had opened (past #10) was gone from the list they came back to.
+  const [showAllFollows, setShowAllFollows] = useState(() => {
+    try { return !!(window.history.state && window.history.state.followsAll); } catch (_) { return false; }
+  });
   const [loadErr, setLoadErr] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
@@ -5769,6 +5773,7 @@ function FollowingListRow() {
       },
         h('a', {
           href: '/stall/' + r.sellerUserId,
+          title: who,
           style: { color: 'var(--accent)', textDecoration: 'none', flex: 1 }
         }, who),
         // Mute toggle — 🔔 when loud, 🔕 when muted. Tooltip explains
@@ -5802,7 +5807,10 @@ function FollowingListRow() {
         className: 'btn btn-ghost',
         style: { padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)' },
         'aria-expanded': showAllFollows,
-        onClick: () => setShowAllFollows(v => !v)
+        onClick: () => {
+          setShowAllFollows(v => !v);
+          try { window.history.replaceState({ ...(window.history.state || {}), followsAll: !showAllFollows }, ''); } catch (_) {}
+        }
       }, showAllFollows ? 'Show fewer' : `+ ${rows.length - 10} more`))
     )
   );
@@ -12435,7 +12443,8 @@ function ProfileSupportTab() {
       setTicketMissing(miss);
       // Focus the first blank field so the keyboard user lands on it.
       (miss.subject ? ticketSubjectRef : ticketBodyRef).current?.focus();
-      toast('Add a subject and a message first.', 'err');
+      // A filled-in subject is not asked for again.
+      toast(miss.subject ? 'Add a subject and a message first.' : 'Add a message first.', 'err');
       return;
     }
     if (busyRef.current) return;
