@@ -1419,6 +1419,9 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
 // loadout was opened from, and the card to refocus on Back, live here.
 let loadoutListTab = null;
 let loadoutReturn = null;
+// A loadout just made from + Create: the page opens on it anew, so focus its
+// first + Add once it shows instead of leaving focus on <body>.
+let loadoutCreatedFocus = null;
 // The Discover search, so leaving a loadout opened at /loadout/:id gets it back.
 let loadoutListQ = '';
 // A name of only zero-width or filler characters (the "invisible name"
@@ -1756,6 +1759,19 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     }
   }, [tab, search, me]);
   useEffect(() => { load(); }, [load]);
+  // A create that answers after Cancel re-reads the tab on screen now, not
+  // the one it was pressed on (My Loadouts listed Discover's loadouts).
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (loadoutCreatedFocus == null || !viewing) return;
+    const id = loadoutCreatedFocus;
+    loadoutCreatedFocus = null;
+    if (!viewing.loadout || String(viewing.loadout.id) !== id) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    (document.querySelector('.loadout-add-btn') || document.querySelector('.loadout-action-row button'))?.focus();
+  }, [viewing]);
   // Back from a loadout: focus its card once the list has loaded (or the
   // selected tab when the card is gone), not <body>.
   useEffect(() => {
@@ -1866,22 +1882,24 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // limited create looked silent. Aligned with handleLockSlot pattern.
     if (created && (created.error || created.code)) {
       if (created.code === 'SESSION_EXPIRED') { try { sessionStorage.setItem('sb_loadout_create_unsent', JSON.stringify({ name: newName })); } catch (_) {} }
-      toast(failedWrite(`create loadout "${trimmed}"`, created), 'err');
+      toast(failedWrite(`create loadout "${savedLoadoutName(trimmed)}"`, created), 'err');
       return;
     }
     if (seq === createSeqRef.current) {
       setNewName('');
       setCreating(false);
-      if (created && created.id && labMountedRef.current) goLoadout(created.id);
+      if (created && created.id && labMountedRef.current) { loadoutCreatedFocus = String(created.id); goLoadout(created.id); }
     }
     // Cancelled meanwhile: the loadout was still made, so the list shows it.
-    else if (labMountedRef.current) load();
+    else if (labMountedRef.current) loadRef.current();
     // Pre-fix: success path was silent — the modal switched to the new
     // loadout view but a screen-reader user got no announcement, and
     // even sighted users seeing a slot grid full of "Empty slot" rows
     // couldn't tell at a glance whether their loadout was actually
     // saved. Mirror handleDelete's named-success toast at line 952.
-    toast(`Created loadout "${trimmed}". Generate items or add them slot by slot to fill it.`, 'ok');
+    // The name as saved: the server drops tags and bidi controls the box kept.
+    const savedName = (created && typeof created.name === 'string' && created.name.trim()) ? created.name : savedLoadoutName(trimmed);
+    toast(`Created loadout "${savedName}". Generate items or add them slot by slot to fill it.`, 'ok');
   };
 
   const handleSlot = async (slot, itemId) => {
