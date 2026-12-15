@@ -12333,6 +12333,12 @@ const TICKET_STATUS_LABEL = { OPEN: 'Open', WAITING_STAFF: 'Waiting staff', WAIT
 const ticketStatusLabel = (s) => TICKET_STATUS_LABEL[s] || s;
 const TICKET_CATEGORY_LABEL = { TRADE: 'Trade', PAYMENT: 'Payment', REFUND: 'Refund', ACCOUNT: 'Account', BUG: 'Bug report', OTHER: 'Other', FRAUD: 'User report' };
 const ticketCategoryLabel = (c) => TICKET_CATEGORY_LABEL[c] || c;
+// The subject a Resolve / Reopen toast quotes, cut to 40 characters. Cut by
+// UTF-16 units, an emoji at the cut lost its second half and showed as a broken mark.
+const ticketToastSubject = (subject) => {
+  const chars = Array.from(String(subject || ''));
+  return chars.length ? ` — "${chars.length > 40 ? chars.slice(0, 40).join('') + '…' : chars.join('')}"` : '';
+};
 // Zero-width or filler characters alone: the server refuses the reply as blank.
 const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
 // A New Ticket still sending: { form, done }. The tab left and reopened
@@ -12543,6 +12549,9 @@ function ProfileSupportTab() {
     const seq = ++showSeqRef.current;
     const t = await fetchSupportTicket(id);
     if (seq !== showSeqRef.current) return false;
+    // A bell link to a ticket that is gone, or that belongs to another
+    // account (signed in as someone else since): "try again" could never work.
+    if (t && t.notFound) { toast(`Ticket #${id} was not found on this account.`, 'err'); return false; }
     if (t && t.ticket) {
       if (String(replyForIdRef.current) !== String(t.ticket.id)) setReply('');
       replyForIdRef.current = t.ticket.id;
@@ -12737,7 +12746,19 @@ function ProfileSupportTab() {
     if (res && res.code === 'SESSION_EXPIRED') {
       try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent })); } catch (_) {}
     }
-    if (res && res.error) { toast(failedWrite(`send your reply on ticket #${id}`, res), 'err'); return; }
+    if (res && res.error) {
+      toast(failedWrite(`send your reply on ticket #${id}`, res), 'err');
+      // Closed meanwhile (by staff, the idle sweep or another tab): the thread
+      // kept its reply box and Send could only fail again, with no Reopen.
+      // Show it resolved; the typed reply stays for after a Reopen.
+      if (res.code === 'RESOLVED' && seq === showSeqRef.current) {
+        threadHeadRef.current?.focus?.();
+        setViewing(v => (v && v.ticket.id === id ? { ...v, ticket: { ...v.ticket, status: 'RESOLVED' } } : v));
+        showTicket(id);
+        load();
+      }
+      return;
+    }
     // Left the thread meanwhile: do not reopen it over the list or another ticket.
     if (seq === showSeqRef.current) {
       // Text typed while this one posted is the next reply: keep it.
@@ -12781,7 +12802,18 @@ function ProfileSupportTab() {
     let res;
     try { res = await resolveSupportTicket(t.id); }
     finally { setBusy(false); busyRef.current = false; }
-    if (res && res.error) { toast(failedWrite(`mark ticket #${t.id} resolved`, res), 'err'); return; }
+    if (res && res.error) {
+      toast(failedWrite(`mark ticket #${t.id} resolved`, res), 'err');
+      // Resolved meanwhile elsewhere: show it so, with Reopen, instead of a
+      // Mark Resolved that can only fail again.
+      if (res.code === 'ALREADY_RESOLVED' && seq === showSeqRef.current) {
+        threadHeadRef.current?.focus?.();
+        setViewing(v => (v && v.ticket.id === t.id ? { ...v, ticket: { ...v.ticket, status: 'RESOLVED' } } : v));
+        showTicket(t.id);
+        load();
+      }
+      return;
+    }
     // Mark Resolved swaps for Reopen now, not after the re-read, so the
     // latch can go; keep focus in the thread (unless it was left).
     if (seq === showSeqRef.current) {
@@ -12790,7 +12822,7 @@ function ProfileSupportTab() {
       showTicket(t.id);
     }
     load();
-    const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
+    const subjStr = ticketToastSubject(t.subject);
     toast(`Ticket #${t.id}${subjStr} resolved. Reopen any time from the thread.`, 'ok');
   };
 
@@ -12810,6 +12842,13 @@ function ProfileSupportTab() {
     } finally { setBusy(false); busyRef.current = false; }
     if (res && (res.error || res.code)) {
       toast(failedWrite(`reopen ticket #${t.id}`, res), 'err');
+      // Already reopened elsewhere (staff answered, another tab): re-read it,
+      // so the reply box comes back instead of a Reopen that can only fail.
+      if (res.code === 'NOT_RESOLVED' && seq === showSeqRef.current) {
+        threadHeadRef.current?.focus?.();
+        showTicket(t.id);
+        load();
+      }
       return;
     }
     // Reopen swaps for Mark Resolved now; keep focus in the thread (unless it was left).
@@ -12820,7 +12859,7 @@ function ProfileSupportTab() {
     }
     load();
     // Named, as Resolve's is: it can land over another ticket's thread.
-    const subjStr = t.subject ? ` — "${t.subject.length > 40 ? t.subject.slice(0, 40) + '…' : t.subject}"` : '';
+    const subjStr = ticketToastSubject(t.subject);
     toast(`Ticket #${t.id}${subjStr} reopened — staff will pick it back up.`, 'ok');
   };
 

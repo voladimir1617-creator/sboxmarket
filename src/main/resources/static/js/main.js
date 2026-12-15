@@ -20,7 +20,7 @@ window.addEventListener('storage', (e) => {
 // bundle instead of reusing a stale ES-module cache entry (a bare './app.js'
 // specifier is cached indefinitely; the live /market kept rendering an old
 // build — e.g. the removed market-stats band — until this query changed).
-import { ErrorBoundary, App } from './app.js?v=555';
+import { ErrorBoundary, App } from './app.js?v=556';
 
 // Global safety nets — log to console AND forward to the server so ops
 // can see production crashes that never trip React's ErrorBoundary
@@ -69,12 +69,18 @@ window.addEventListener('unhandledrejection', e => {
 document.addEventListener('click', (e) => {
   const a = e.target && e.target.closest && e.target.closest('a.skip-link');
   if (!a) return;
+  // A modified or middle click keeps the browser's own handling (new tab).
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const href = a.getAttribute('href') || '';
   if (!href.startsWith('#')) return;
   const id = href.slice(1);
   if (!id) return;
   const el = document.getElementById(id);
   if (!el) return;
+  // Move focus without following the link: following it added "#main" to
+  // the address (so Share and Copy link carried it) and a history entry of
+  // its own, so the next Back stayed on the same page.
+  e.preventDefault();
   // tabindex=-1 lets otherwise non-focusable elements receive .focus().
   // Cleared on blur so the DOM doesn't accumulate stale attrs.
   el.setAttribute('tabindex', '-1');

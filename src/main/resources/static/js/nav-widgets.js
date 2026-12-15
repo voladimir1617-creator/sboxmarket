@@ -793,8 +793,11 @@ export function NotificationBell({ me }) {
             : h('div', { className: 'notif-empty', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', padding: '14px 12px' } },
                 h('div', { style: { fontSize: 12, color: 'var(--text-secondary)' } },
                   'Sign in with Steam to see your notifications.'),
+                // The panel is a menu: as its one item, the arrow keys from the
+                // bell reach it (they did nothing while it was a plain button).
                 h('button', {
                   className: 'btn btn-accent',
+                  role: 'menuitem',
                   style: { padding: '6px 14px', fontSize: 12 },
                   onClick: () => { signInWithSteam(); }
                 }, 'Sign in with Steam')
