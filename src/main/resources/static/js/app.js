@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=506'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=507'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -323,6 +323,9 @@ function dropUnsent(key) { try { sessionStorage.removeItem(key); } catch (_) {} 
 // Market toolbar Refresh in flight.
 const refreshInFlight = new Set();
 function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
+  // A Steam name of only invisible characters ("ㅤ") left the row unsigned
+  // and its buttons read "review by ㅤ".
+  const fromName = sellerShownName(review.fromDisplayName) || 'Anonymous';
   const [editing, setEditing] = useState(false);
   const [draft, setDraft]     = useState('');
   const [busy, setBusy]       = useState(false);
@@ -396,9 +399,11 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         // so the user understands the click didn't land.
         setHasVoted(prevVoted);
         setHelpfulCount(prevCount);
+        // A bare server reason ("Review not found") did not say the vote failed, or on which review.
+        const whose = sellerShownName(review.fromDisplayName) ? `${review.fromDisplayName}'s review` : 'this review';
         try {
           window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
-            text: res.message || res.error || 'Could not record your helpful vote — try again.',
+            text: failedWrite(prevVoted ? `remove your helpful vote on ${whose}` : `mark ${whose} helpful`, res),
             kind: 'err'
           }}));
         } catch (_) {}
@@ -464,7 +469,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     // Wraps on a phone: a long reviewer name ran under the date.
     h('div', { className: 'stall-review-head', style: { flexWrap: 'wrap' } },
       h('span', { className: 'stall-review-stars', role: 'img', 'aria-label': `${review.rating} out of 5 stars` }, '★'.repeat(review.rating) + '☆'.repeat(5 - review.rating)),
-      h('span', { className: 'stall-review-from', style: { minWidth: 0, overflowWrap: 'anywhere' } }, review.fromDisplayName || 'Anonymous'),
+      h('span', { className: 'stall-review-from', style: { minWidth: 0, overflowWrap: 'anywhere' } }, fromName),
       // Every review is anchored to a VERIFIED trade (ReviewService
       // enforces `trade.state == 'VERIFIED'`), so every row on the stall
       // page can advertise the badge. Mirrors Amazon's "Verified
@@ -517,7 +522,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
             ? "You can't vote on reviews of your own stall"
             : (hasVoted ? 'Click to undo your helpful vote' : 'Mark this review as helpful'),
         // Every row's button otherwise read the same "Helpful · N".
-        'aria-label': `Helpful · ${helpfulCount} · review by ${review.fromDisplayName || 'Anonymous'}`
+        'aria-label': `Helpful · ${helpfulCount} · review by ${fromName}`
       }, hasVoted ? 'Helpful · ' : 'Helpful · ', helpfulCount)
     ),
     review.itemName && h('div', { className: 'stall-review-item', style: { overflowWrap: 'anywhere' } }, '↳ ' + review.itemName),
@@ -534,14 +539,14 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
         ref: replyBtnRef,
         // Every row's button otherwise read the same "Reply".
-        'aria-label': `${review.sellerReply ? 'Edit reply' : 'Reply'} to ${review.fromDisplayName || 'Anonymous'}'s review`,
+        'aria-label': `${review.sellerReply ? 'Edit reply' : 'Reply'} to ${fromName}'s review`,
         // A failed Remove reply's error is not about the reply typed next.
         onClick: () => { setDraft(review.sellerReply || ''); setErr(''); setEditing(true); }
       }, review.sellerReply ? '✎ Edit reply' : '↩ Reply'),
       review.sellerReply && h('button', {
         className: 'btn btn-ghost',
         style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
-        'aria-label': `Remove reply to ${review.fromDisplayName || 'Anonymous'}'s review`,
+        'aria-label': `Remove reply to ${fromName}'s review`,
         onClick: () => submit(true)
       }, 'Remove reply')
     ),
@@ -3227,6 +3232,7 @@ function RecentlyViewedPills({ kind, privacy }) {
         return h('a', {
           key: 'rv-pill-' + it.id,
           href: '/item/' + it.id,
+          'data-nf-return': kind === 'recovery' ? 'item-' + String(it.id).replace(/[^0-9]/g, '') : undefined,
           style: {
             display: 'flex', alignItems: 'center', gap: 8,
             padding: '6px 12px', borderRadius: 999,
@@ -4142,6 +4148,29 @@ export function App() {
     // Two frames: the router puts the scroll back on the first.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const el = document.querySelector('[data-home-return="' + back.replace(/[^a-z-]/g, '') + '"]');
+      const a = document.activeElement;
+      if (!el || (a && a !== document.body && a !== document.documentElement)) return;
+      const r = el.getBoundingClientRect();
+      if ((r.top < 0 || r.bottom > window.innerHeight) && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    }));
+  }, [route]);
+  // The not-found page's links (Back to Market, Help Center, the Loadout Lab
+  // link, a "Try one of these instead" item): Back lands on the link that was
+  // followed, not <body>.
+  const markNotFoundReturn = (e) => {
+    const a = e.target.closest && e.target.closest('a[data-nf-return]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    try { window.history.replaceState({ ...(window.history.state || {}), nfReturn: a.getAttribute('data-nf-return') }, '', window.location.href); } catch (_) {}
+  };
+  useEffect(() => {
+    if (routeName !== 'notfound') return;
+    let back = null;
+    try { back = window.history.state && window.history.state.nfReturn; } catch (_) {}
+    if (typeof back !== 'string') return;
+    try { const { nfReturn, ...rest } = window.history.state; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.querySelector('[data-nf-return="' + back.replace(/[^a-z0-9-]/g, '') + '"]');
       const a = document.activeElement;
       if (!el || (a && a !== document.body && a !== document.documentElement)) return;
       const r = el.getBoundingClientRect();
@@ -5131,7 +5160,12 @@ export function App() {
       if (!a || a.target === '_blank' || !(a.getAttribute('href') || '').startsWith('/')) return;
       const panel = document.querySelector('.modal-backdrop');
       const top = Math.max(panel ? panel.scrollTop : 0, window.scrollY || 0);
-      try { window.history.replaceState({ ...(window.history.state || {}), stallScroll: top }, ''); } catch (_) {}
+      // The stall's own link too (which of its links to that page): Back left
+      // keyboard focus on <body>, not on the listing opened.
+      const href = a.getAttribute('href');
+      const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === href);
+      const back = same.includes(a) ? { href, n: same.indexOf(a) } : null;
+      try { window.history.replaceState({ ...(window.history.state || {}), stallScroll: top, stallBackLink: back }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
     return () => document.removeEventListener('click', keep, true);
@@ -5144,14 +5178,20 @@ export function App() {
     const first = drawn && !stallDrawnRef.current;
     stallDrawnRef.current = drawn;
     if (!first) return;
-    let top = 0;
-    try { top = Number(window.history.state && window.history.state.stallScroll) || 0; } catch (_) {}
-    if (!(top > 0)) return;
-    try { const { stallScroll, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
+    let top = 0, back = null;
+    try { top = Number(window.history.state && window.history.state.stallScroll) || 0; back = window.history.state && window.history.state.stallBackLink; } catch (_) {}
+    if (!(top > 0) && !back) return;
+    try { const { stallScroll, stallBackLink, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
     requestAnimationFrame(() => {
       const panel = document.querySelector('.modal-backdrop');
-      if (panel) panel.scrollTop = top;
-      window.scrollTo({ top, behavior: 'instant' });
+      if (top > 0) {
+        if (panel) panel.scrollTop = top;
+        window.scrollTo({ top, behavior: 'instant' });
+      }
+      if (!back || typeof back.href !== 'string' || (document.activeElement && document.activeElement !== document.body)) return;
+      const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
+      const link = same[back.n] || same[0];
+      if (link) link.focus({ preventScroll: true });
     });
   }, [routeName, stallData]);
   // Deep-link support for Profile → Reviews → Pending "Leave review →"
@@ -10978,7 +11018,7 @@ export function App() {
         // The Loadout Lab it points to is a link: phones have no Loadout Lab
         // in their tab bar, and the buttons below go to the market and Help.
         nfBody = h(React.Fragment, null, "This loadout has been deleted, made private, or never existed. Try the ",
-          h('a', { href: paths.loadouts(), style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3 } }, 'Loadout Lab'),
+          h('a', { href: paths.loadouts(), 'data-nf-return': 'lab', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3 } }, 'Loadout Lab'),
           ' to browse public picks.');
       } else if (path.startsWith('/item/')) {
         nfTitle = 'Item not found';
@@ -10987,7 +11027,7 @@ export function App() {
         nfBody = "This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.";
       }
       return h(InfoModal,       { title: nfTitle, onClose: () => navigate(paths.market()) },
-      h('div', { className: 'empty-inline', style: { position: 'relative', overflow: 'hidden', paddingTop: 100 } },
+      h('div', { className: 'empty-inline', style: { position: 'relative', overflow: 'hidden', paddingTop: 100 }, onClick: markNotFoundReturn },
         // Batch 641 — CSFloat Visual Manual §32 parity: scatter small
         // item thumbnails across the top as a decorative element. We
         // pull from the current market `listings` pool (already
@@ -11044,8 +11084,8 @@ export function App() {
         h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 18px', position: 'relative', zIndex: 1 } },
           nfBody),
         h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', position: 'relative', zIndex: 1 } },
-          h('a', { className: 'btn btn-accent', style: { whiteSpace: 'nowrap' }, href: paths.market() }, 'Back to Market'),
-          h('a', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', whiteSpace: 'nowrap' }, href: paths.help() }, 'Help Center')
+          h('a', { className: 'btn btn-accent', style: { whiteSpace: 'nowrap' }, href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
+          h('a', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', whiteSpace: 'nowrap' }, href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
         ),
         // Batch 1021 — recovery rail. A user who lands on /item/99999 (dead
         // link from an old share, expired stall URL, etc.) gets their last

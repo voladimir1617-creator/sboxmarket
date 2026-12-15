@@ -3332,8 +3332,16 @@ export function NotificationsModal({ onClose, me }) {
     }
     // Go at once: waiting on the write held the click, and an answer that
     // came after the user had moved on pulled them to this target anyway.
-    const marked = n.read ? null : markNotificationRead(n.id).catch(() => {})
-      .then(() => { try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {} });
+    // Resolves to why the mark-read failed (null when it landed), so a list
+    // that stays here can say so: the row went read, then quietly came back
+    // unread on the reload.
+    const marked = n.read ? null : markNotificationRead(n.id)
+      .then(r => (r && r.ok === false) ? notifWriteError(r).then(e => e || {}) : null, () => NOTIF_OFFLINE)
+      .then(err => { try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {} return err; });
+    const markFailed = async () => {
+      const err = await marked;
+      if (err) toast(failedWrite(`mark "${n.title || 'notification'}" read`, err), 'err');
+    };
     let target = n.path || kindFallbackPath(n.kind, n.refId);
     // Batch 744 — append `?highlight=<tradeId>` for TRADE_* notifications
     // so the Trades tab scrolls the right row into view + flashes it.
@@ -3365,12 +3373,12 @@ export function NotificationsModal({ onClose, me }) {
           };
         }
       }
-      window.open(target, '_blank', 'noopener'); await marked; load(); return;
+      window.open(target, '_blank', 'noopener'); await markFailed(); load(); return;
     }
     // The route change unmounts this page; calling onClose() first pushed
     // /market in between, so Back from the target skipped /notifications.
     if (target) navigate(target);
-    else { await marked; load(); }
+    else { await markFailed(); load(); }
   };
 
   // Type filter — groups related kinds into five buckets the user can
@@ -3674,7 +3682,9 @@ export function NotificationsModal({ onClose, me }) {
             g.items.map(n => h('div', {
               key: n.id,
               className: `notif-feed-row ${n.read ? '' : 'unread'}`,
-              onClick: (e) => open(n, e.metaKey || e.ctrlKey || e.shiftKey)
+              // The second click of a double click is not another open: with
+              // Ctrl/Shift held it opened the target in two new tabs.
+              onClick: (e) => { if (e.detail > 1) return; open(n, e.metaKey || e.ctrlKey || e.shiftKey); }
             },
               // The glyph is a scan guide; the row's name already says what it is.
               h('div', { className: 'notif-feed-icon', 'aria-hidden': 'true' }, kindIcon(n.kind)),
@@ -3691,6 +3701,8 @@ export function NotificationsModal({ onClose, me }) {
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    // A held key repeats: a held Ctrl+Enter opened a new tab per repeat.
+                    if (e.repeat) return;
                     open(n, e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey));
                   }
                 }
