@@ -257,8 +257,11 @@ async function writeJson(url, opts) {
 // Follow, block and loadout writes still on the wire. A page left and
 // reopened while one was out re-read the old state ("Follow", the blocked
 // row, "Private"), then the write's toast said otherwise; those reads wait.
-const WRITE_GROUPS = [['follows', /\/api\/follows(?:\/([^/?]*))?(?:[/?]|$)/], ['blocks', /\/api\/profile\/blocks(?:\/([^/?]*))?(?:[/?]|$)/], ['loadouts', /\/api\/loadouts(?:\/([^/?]*))?(?:[/?]|$)/]];
-const writesOut = { follows: new Set(), blocks: new Set(), loadouts: new Set() };
+// The Personal tab's email and Anonymous shop switches too: reopened mid-save,
+// it showed the old setting and kept it after the save landed.
+const WRITE_GROUPS = [['follows', /\/api\/follows(?:\/([^/?]*))?(?:[/?]|$)/], ['blocks', /\/api\/profile\/blocks(?:\/([^/?]*))?(?:[/?]|$)/], ['loadouts', /\/api\/loadouts(?:\/([^/?]*))?(?:[/?]|$)/],
+  ['prefs', /\/api\/profile\/(?:email-notifications|anonymous-shop|email-mutes)()(?:[/?]|$)/]];
+const writesOut = { follows: new Set(), blocks: new Set(), loadouts: new Set(), prefs: new Set() };
 // With an id, only writes to that seller or loadout (and, for follows, the
 // whole-list ones) are waited for: another stall or loadout opens at once.
 function writesLanded(group, id) {
@@ -547,6 +550,7 @@ export async function setAnonymousShop(enabled) {
  *  TRADES / AUCTIONS / WATCHLIST / FOLLOWS. Transactional emails
  *  (verification, withdrawal approval, ban) cannot be muted. */
 export async function fetchEmailMutes() {
+  await writesLanded('prefs');
   try {
     const r = await fetch(`${API}/profile/email-mutes`, { credentials: 'same-origin' });
     if (!r.ok) return null;
@@ -2500,6 +2504,7 @@ export async function fetch2faRecoveryStatus() {
 
 // ── Profile aggregate ───────────────────────────────────────────
 export async function fetchProfile() {
+  await writesLanded('prefs');
   try {
     const r = await fetch(`${API}/profile/me`, { credentials: 'same-origin' });
     if (!r.ok) return null;
