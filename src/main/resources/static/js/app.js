@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=503'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=504'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -8351,8 +8351,9 @@ export function App() {
         )
       )
     ),
-    routeName === 'home' && h('section', { className: 'csfloat-home-rail', 'aria-label': 'Featured tabs' },
-      h('h2', { className: 'visually-hidden' }, 'Featured tabs'),
+    // Named for what the links are: they open the marketplace, they are not tabs.
+    routeName === 'home' && h('section', { className: 'csfloat-home-rail', 'aria-label': 'Browse the marketplace' },
+      h('h2', { className: 'visually-hidden' }, 'Browse the marketplace'),
       h('div', { className: 'csfloat-home-rail-inner' },
         h('nav', { className: 'csfloat-home-rail-tabs', 'aria-label': 'Featured marketplace views' },
           [
@@ -8369,13 +8370,16 @@ export function App() {
             // affordance. Hover-underline is enough signal.
             className: 'csfloat-home-rail-tab',
             href: tab.href,
-            onClick: followInternalLink
+            // Back from the market lands on the link that was followed, not <body>.
+            'data-home-return': 'rail-' + tab.key,
+            onClick: followHomeLink('rail-' + tab.key)
           }, tab.label))
         ),
         h('a', {
           className: 'csfloat-home-rail-cta',
           href: paths.market(),
-          onClick: followInternalLink
+          'data-home-return': 'rail-market',
+          onClick: followHomeLink('rail-market')
         }, 'Visit Marketplace ',
           h('span', { className: 'csfloat-home-rail-arrow', 'aria-hidden': 'true' }, '→')
         )
@@ -8469,7 +8473,8 @@ export function App() {
           (homeFeatured.length > 0 || listings.length > 0) && h('a', {
             className: 'csfloat-home-preview-tail',
             href: paths.market(),
-            onClick: followInternalLink
+            'data-home-return': 'preview-all',
+            onClick: followHomeLink('preview-all')
           },
             h('span', { className: 'csfloat-home-preview-tail-arrow', 'aria-hidden': 'true' }, '→'),
             h('span', { className: 'csfloat-home-preview-tail-text' },

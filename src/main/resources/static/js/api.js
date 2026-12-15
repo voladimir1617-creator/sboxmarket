@@ -2730,8 +2730,13 @@ export async function fetchSupportTickets() {
   return Array.isArray(data) ? data : null;
 }
 
+// `{ notFound: true }` when the server says there is no such ticket for this
+// account (404); null when the read failed and is worth trying again.
 export async function fetchSupportTicket(id) {
-  return safeJson(`${API}/support/tickets/${id}`);
+  try {
+    const data = await safeJson(`${API}/support/tickets/${id}`, undefined, { expect: [404], throwOnFailure: true });
+    return data || { notFound: true };
+  } catch (_) { return null; }
 }
 
 export async function createSupportTicket(payload) {
