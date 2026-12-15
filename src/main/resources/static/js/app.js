@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=494'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=496'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4932,6 +4932,15 @@ export function App() {
       if (t) t.focus();
     });
   }, [stallData]);
+  // The stall's listing filter, sort, name search and reviews star filter
+  // (?stars=) as its URL names them, so Back from a listing keeps them.
+  const stallFiltersFromUrl = () => {
+    const stallQs = new URLSearchParams(window.location.search);
+    setStallRarity(stallQs.get('filter') || 'All');
+    setStallSort(['price_asc', 'price_desc', 'newest', 'rarity'].includes(stallQs.get('order')) ? stallQs.get('order') : 'price_asc');
+    setStallSearch(stallQs.get('name') || '');
+    setStallStarFilter([1, 2, 3, 4, 5].includes(Number(stallQs.get('stars'))) ? Number(stallQs.get('stars')) : 0);
+  };
   useEffect(() => {
     if (routeName !== 'stall' || !route.params?.id) {
       stallLoadedIdRef.current = null;
@@ -4950,12 +4959,7 @@ export function App() {
     // there by the effect below), so Back from an item lands on the
     // stall as it was left; a different stall's URL has none of them.
     // Own names, not ?rarity/?sort/?q: the market reads those on a fresh load.
-    const stallQs = new URLSearchParams(window.location.search);
-    setStallRarity(stallQs.get('filter') || 'All');
-    setStallSort(['price_asc', 'price_desc', 'newest', 'rarity'].includes(stallQs.get('order')) ? stallQs.get('order') : 'price_asc');
-    setStallSearch(stallQs.get('name') || '');
-    // The reviews star filter too (?stars=), so Back from a listing keeps it.
-    setStallStarFilter([1, 2, 3, 4, 5].includes(Number(stallQs.get('stars'))) ? Number(stallQs.get('stars')) : 0);
+    stallFiltersFromUrl();
     // Back to this stall's history entry keeps "Show all" open: collapsed, the
     // place kept for Back landed far above where the user had been.
     let revAll = false;
@@ -5041,6 +5045,19 @@ export function App() {
       if (url !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, '', url);
     } catch (_) { /* no URL API: the filters just are not kept */ }
   }, [routeName, stallRarity, stallSort, stallSearch, stallStarFilter]);
+  // A link to this same stall (the bell's "New follower" ping on your own
+  // stall) and Back or Forward between two of its entries keep the same id,
+  // so the effect above does not run: the box kept the last text and kept
+  // filtering by it under a URL that names another search, or none.
+  useEffect(() => {
+    if (routeName !== 'stall') return;
+    const onPop = () => {
+      if (!/^\/stall\/[^/]+\/?$/.test(window.location.pathname)) return;
+      try { stallFiltersFromUrl(); } catch (_) {}
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [routeName]);
   // Back from a listing put the stall at the top: on a desktop the stall
   // scrolls inside its page panel, not the window the router remembers, and
   // the listings are only drawn again once the stall has been re-read. Keep

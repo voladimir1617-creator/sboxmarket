@@ -1985,7 +1985,18 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     const name = viewing.loadout?.name || 'this loadout';
     const id = viewing.loadout.id;
     if (deleteInFlight.has(id)) return;
-    if (!confirm(`Delete "${name}"?\n\nThis can't be undone — the slots, favorites, and share link all go away.`)) return;
+    // Say only what this loadout has: a private one has no share link to
+    // lose (it opens for the owner only), nor an empty one slots.
+    const filled = (Array.isArray(viewing.slots) ? viewing.slots : []).filter(s => s && s.itemId != null).length;
+    const favs = Number(viewing.loadout?.favorites || 0);
+    const losses = [
+      filled > 0 ? `its ${filled} filled slot${filled === 1 ? '' : 's'}` : '',
+      favs > 0 ? `its ${favs.toLocaleString()} favorite${favs === 1 ? '' : 's'}` : '',
+      viewing.loadout?.visibility !== 'PRIVATE' ? 'its share link' : ''
+    ].filter(Boolean);
+    const gone = losses.length === 0 ? ''
+      : ' Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
+    if (!confirm(`Delete "${name}"?\n\nThis can't be undone.${gone}`)) return;
     deleteInFlight.add(id);
     try { await deleteOnce(id, name); } finally { deleteInFlight.delete(id); }
   };
@@ -2890,6 +2901,21 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
 }
 
 // ── Notifications (full feed) ───────────────────────────────────
+// Mark all read, Mark as unread and Delete are raw fetches: read the server's
+// reason the way writeJson does, so a rate-limited press says how long to wait
+// instead of "try again" (which failed again), as Mark visible read already did.
+async function notifWriteError(r) {
+  let body = null;
+  try { body = await r.json(); } catch (_) {}
+  let msg = body && (body.error || body.message);
+  if (r.status === 401) return { error: msg || 'Your session expired — sign in again to continue.' };
+  if (r.status === 429) {
+    const wait = parseInt(r.headers.get('Retry-After'), 10);
+    msg = (msg || 'Too many requests.') + (wait > 0 ? ` Try again in ${wait}s.` : ' Slow down a moment.');
+  }
+  return msg ? { error: msg } : null;
+}
+const NOTIF_OFFLINE = { error: 'Check your connection and try again.' };
 export function NotificationsModal({ onClose, me }) {
   // Grouped-by-day rendering with a Today / Yesterday / date-label header per
   // section and an unread-only filter. Mirrors the way CSFloat (and Slack)
@@ -3077,11 +3103,11 @@ export function NotificationsModal({ onClose, me }) {
       try {
         res = await markAllNotificationsRead();
       } catch (_) {
-        toast('Could not mark notifications read — check your connection and try again.', 'err');
+        toast(failedWrite('mark all notifications read', NOTIF_OFFLINE), 'err');
         load();
         return;
       }
-      if (res && res.ok === false) { toast('Could not mark notifications read — try again.', 'err'); load(); return; }
+      if (res && res.ok === false) { toast(failedWrite('mark all notifications read', await notifWriteError(res)), 'err'); load(); return; }
       showRead(null);
       if (visibleUnread > 0) toast(`Marked ${visibleUnread} notification${visibleUnread === 1 ? '' : 's'} read.`, 'ok');
     }
@@ -3141,7 +3167,7 @@ export function NotificationsModal({ onClose, me }) {
   // Click → mark read, then navigate. Server-supplied `path` wins; otherwise
   // fall back to a (kind, refId) map so older notifications written before
   // V13 still drill down to something useful.
-  const open = async (n) => {
+  const open = async (n, newTab) => {
     if (!n.read) {
       // Batch 776 — optimistic in-state flip + unread count decrement
       // so the NotificationsModal row dims instantly on click, not 25s
@@ -3170,6 +3196,10 @@ export function NotificationsModal({ onClose, me }) {
         && target.includes('tab=trades')) {
       target += (target.includes('?') ? '&' : '?') + 'highlight=' + n.refId;
     }
+    // Ctrl/Cmd/Shift-click (or Ctrl/Cmd/Shift+Enter) opens the target in a
+    // new tab, as the item and loadout rows do: it replaced this page instead.
+    // The list stays here, so re-read it once the mark-read lands.
+    if (target && newTab) { window.open(target, '_blank', 'noopener'); await marked; load(); return; }
     // The route change unmounts this page; calling onClose() first pushed
     // /market in between, so Back from the target skipped /notifications.
     if (target) navigate(target);
@@ -3472,7 +3502,7 @@ export function NotificationsModal({ onClose, me }) {
             g.items.map(n => h('div', {
               key: n.id,
               className: `notif-feed-row ${n.read ? '' : 'unread'}`,
-              onClick: () => open(n)
+              onClick: (e) => open(n, e.metaKey || e.ctrlKey || e.shiftKey)
             },
               // The glyph is a scan guide; the row's name already says what it is.
               h('div', { className: 'notif-feed-icon', 'aria-hidden': 'true' }, kindIcon(n.kind)),
@@ -3489,7 +3519,7 @@ export function NotificationsModal({ onClose, me }) {
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    open(n);
+                    open(n, e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey));
                   }
                 }
               },
@@ -3531,8 +3561,10 @@ export function NotificationsModal({ onClose, me }) {
                     try {
                       const { markNotificationUnread } = await import('./api.js');
                       const r = await markNotificationUnread(n.id);
-                      if (r && r.ok === false) toast('Could not mark unread — try again.', 'err');
-                    } catch (_) { toast('Could not mark unread — try again.', 'err'); }
+                      // Name the row and the server's reason: several rows
+                      // pressed in a row all failed as "Could not mark unread".
+                      if (r && r.ok === false) toast(failedWrite(`mark "${n.title || 'notification'}" unread`, await notifWriteError(r)), 'err');
+                    } catch (_) { toast(failedWrite(`mark "${n.title || 'notification'}" unread`, NOTIF_OFFLINE), 'err'); }
                     pendingFocusRef.current = () => { if (!btn.isConnected) row?.querySelector('[role="button"]')?.focus(); };
                     await load();
                   } finally { rowBusyRef.current.delete(key); }
@@ -3565,8 +3597,8 @@ export function NotificationsModal({ onClose, me }) {
                   try {
                     try {
                       const r = await deleteNotification(n.id);
-                      if (r && r.ok === false) toast('Could not delete notification — try again.', 'err');
-                    } catch (_) { toast('Could not delete notification — try again.', 'err'); }
+                      if (r && r.ok === false) toast(failedWrite(`delete "${n.title || 'notification'}"`, await notifWriteError(r)), 'err');
+                    } catch (_) { toast(failedWrite(`delete "${n.title || 'notification'}"`, NOTIF_OFFLINE), 'err'); }
                     // The last row leaves nothing below or above it: fall back to the All filter.
                     pendingFocusRef.current = () => {
                       if (btn.isConnected) return;

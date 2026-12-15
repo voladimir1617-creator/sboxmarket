@@ -649,16 +649,19 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
       // out of the small sparklines by the same `showAxes` gate.
       // A flat line sits mid-band, so its one price label sits just above
       // the line rather than at the empty top of the band.
+      // The high sits just above the band and the low just below it: inside
+      // the band the line ran through them whenever an extreme fell near the
+      // left edge.
       showAxes && h('text', {
         className: 'axis-tick',
-        x: 4, y: max === min ? pts[0].y - 6 : padTop + 9,
+        x: 4, y: max === min ? pts[0].y - 6 : padTop - 4,
         'text-anchor': 'start',
         fill: AXIS_FILL, fontSize: 10
       }, fmt(max)),
       // One price label is enough when the high and low are the same.
       showAxes && max !== min && h('text', {
         className: 'axis-tick',
-        x: 4, y: padTop + bandH - 2,
+        x: 4, y: padTop + bandH + 11,
         'text-anchor': 'start',
         fill: AXIS_FILL, fontSize: 10
       }, fmt(min)),

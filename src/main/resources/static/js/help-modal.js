@@ -250,6 +250,33 @@ export function HelpModal({ onClose }) {
     if (!el || (a && a !== document.body && a !== document.documentElement)) return;
     try { el.focus({ preventScroll: true }); } catch (_) {}
   };
+  // Back from a support link at the foot of the page (Contact Support, or the
+  // no-match Open a ticket) with no answer opened by the user: put focus back
+  // on that link. The page came back scrolled to the top with focus on <body>,
+  // a whole Help Center away from where the user had left.
+  const contactRef = useRef(null);
+  const ticketRef = useRef(null);
+  const [returnTo] = useState(() => {
+    try { const v = window.history.state && window.history.state.helpReturn; return v === 'contact' || v === 'ticket' ? v : null; }
+    catch { return null; }
+  });
+  const markReturn = (e, v) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    try { window.history.replaceState({ ...(window.history.state || {}), helpReturn: v }, '', window.location.href); } catch (_) {}
+  };
+  useEffect(() => {
+    if (restoredIdx != null && restoredIdx >= 0) return;
+    if (!returnTo) return;
+    // Once: a later return to this entry by another way starts at the top.
+    try { const { helpReturn, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    requestAnimationFrame(() => {
+      const el = (returnTo === 'contact' ? contactRef : ticketRef).current;
+      const a = document.activeElement;
+      if (!el || (a && a !== document.body && a !== document.documentElement)) return;
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    });
+  }, []);
   useEffect(() => {
     if (restoredIdx == null || restoredIdx < 0) return;
     requestAnimationFrame(() => {
@@ -436,6 +463,7 @@ export function HelpModal({ onClose }) {
               className: 'btn btn-accent',
               style: { padding: '8px 14px', fontSize: 12 },
               href: '/support',
+              ref: ticketRef,
               // Use the navigate() helper rather than a raw pushState +
               // synthetic PopStateEvent: the helper increments the
               // router's internalPushes counter and sets the
@@ -446,6 +474,7 @@ export function HelpModal({ onClose }) {
               onClick: (e) => {
                 // Ctrl/Cmd/Shift-click opens a new tab; leave it to the browser.
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                markReturn(e, 'ticket');
                 e.preventDefault(); navigate(paths.support());
               }
             }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
@@ -516,14 +545,16 @@ export function HelpModal({ onClose }) {
       h('div', null,
         h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, "Still need a hand?"),
         h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 } },
-          "Open a support ticket and staff will answer as soon as they can, trade, payment and refund issues first. Include a transaction id if it's about a purchase.")
+          "Open a support ticket and staff will answer as soon as they can (trade, payment and refund issues first). Include a transaction id if it's about a purchase.")
       ),
       // Batch 787 — route directly to /support instead of /profile.
       // A link (InfoModal's followInternalLink routes it in-app), so
       // Ctrl/middle-click opens Support in a new tab like the FAQ's link.
       h('a', {
         className: 'btn btn-accent',
-        href: paths.support()
+        href: paths.support(),
+        ref: contactRef,
+        onClick: (e) => markReturn(e, 'contact')
       }, h(MaterialIcon, { name: 'support_agent', size: 18 }), 'Contact Support')
     )
   );
