@@ -156,6 +156,9 @@ const FAQ = [
 
 // Zero-width and filler characters out, ends trimmed: what a search really holds.
 const cleanSearch = (v) => v.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+// Curly quotes as straight ones: a phone keyboard types "can’t", which
+// matched nothing in answers written with "can't" (and the reverse).
+const foldQuotes = (v) => v.replace(/[\u2018\u2019\u201B\u2032\u02BC]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
 
 // The FAQ in four groups, problems together (White.market and Waxpeer
 // both group theirs the same way). Order here is display order; each
@@ -167,6 +170,12 @@ const FAQ_SECTIONS = [
   { key: 'money',    title: 'Money' },
   { key: 'problems', title: 'When something goes wrong' }
 ];
+// A search for a group's name (its whole words, as on its heading) lists
+// the group: "When something goes wrong" read "No FAQs match".
+const sectionNamed = (key, q) => {
+  const sec = FAQ_SECTIONS.find(x => x.key === key);
+  return !!sec && (' ' + sec.title.toLowerCase() + ' ').includes(' ' + q + ' ');
+};
 
 const SHORTCUTS = [
   { keys: '/',           desc: 'Focus the search box on the page (the marketplace search on Market)' },
@@ -338,14 +347,14 @@ export function HelpModal({ onClose }) {
   // Inner runs of spaces as one: "trade  url" matched nothing. Zero-width and
   // filler characters drop out too, as in the market search: a term pasted
   // with a trailing U+200B matched nothing, and one alone read "No FAQs match".
-  const q = cleanSearch(search).replace(/\s+/g, ' ').toLowerCase();
+  const q = foldQuotes(cleanSearch(search)).replace(/\s+/g, ' ').toLowerCase();
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) }));
   const filteredFaq = q.length === 0
     ? faq.map((item, origIdx) => ({ ...item, origIdx }))
     : faq.map((item, origIdx) => ({ ...item, origIdx }))
-         .filter(item => item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q));
+         .filter(item => foldQuotes(item.q).toLowerCase().includes(q) || foldQuotes(item.a).toLowerCase().includes(q) || sectionNamed(item.s, q));
   // Batch 708 — auto-expand the first match on a query-prefilled open
   // so a deep-linker lands on the answer, not a collapsed list. Only
   // runs once per initial query change.
@@ -354,7 +363,7 @@ export function HelpModal({ onClose }) {
     if (expandQ && filteredFaq.length > 0) {
       // Prefer a question that names the term over one that only
       // mentions it in passing in its answer.
-      const best = filteredFaq.find(item => item.q.toLowerCase().includes(q)) || filteredFaq[0];
+      const best = filteredFaq.find(item => foldQuotes(item.q).toLowerCase().includes(q)) || filteredFaq[0];
       setOpenIdx(best.origIdx);
       setAutoExpanded(true);
       // Bring the answer into view: it sits below the six-step guide.
@@ -504,7 +513,7 @@ export function HelpModal({ onClose }) {
               key: 'sec-' + sec.key,
               className: 'help-faq-group',
               'data-testid': 'help-faq-group'
-            }, sec.title)].concat(rows.map(item => {
+            }, highlightMatch(sec.title, q))].concat(rows.map(item => {
             const isOpen = openIdx === item.origIdx;
             const panelId = `help-faq-panel-${item.origIdx}`;
             const btnId = `help-faq-q-${item.origIdx}`;

@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=509'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=510'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4839,7 +4839,9 @@ export function App() {
   // links do; every item read the same on its own page. Watchlist left as is.
   const menuCur = (name) => {
     const tab = route.params && route.params.tab;
-    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? 'page' : undefined;
+    // Profile > Reviews (or any tab but Personal Info) is under Profile, not the
+    // page the Profile link opens.
+    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? (!tab || tab === 'personal' ? 'page' : 'true') : undefined;
     if (name === 'trades') return routeName === 'profile' && tab === 'trades' ? 'page' : undefined;
     if (name === 'loadouts') return routeName === 'loadouts' ? 'page' : routeName === 'loadout' ? 'true' : undefined;
     return routeName === name ? 'page' : undefined;
@@ -7506,7 +7508,9 @@ export function App() {
       h('div', { className: 'nav-inner' },
       // The wordmark beside the icon is display:none in this layout and the
       // icon is aria-hidden, so without a label the link had no name.
-      h('a', { className: 'nav-logo', href: '/', 'aria-label': `${BRAND.name} home` },
+      h('a', { className: 'nav-logo', href: '/', 'aria-label': `${BRAND.name} home`,
+        // The home page is this link's page, as the Market tab marks it on phones.
+        'aria-current': routeName === 'home' ? 'page' : undefined },
         // Batch 1068 — isometric-crate SVG logo per the operator's template
         // (~/Downloads/skinbox_files/chrome.jsx), recolored with a blue
         // fade. Top facet is the lightest blue, right facet mid, left
@@ -12149,7 +12153,8 @@ export function App() {
               + (active ? ' is-active' : ''),
             // "page" only on the tab's own page; a page under it (Offers under
             // Profile, an item under Market) marks the tab current, not the page.
-            'aria-current': routeName === t.key ? 'page' : active ? 'true' : undefined,
+            'aria-current': t.key === 'profile' && routeName === 'profile' ? menuCur('profile') || 'true'
+              : routeName === t.key ? 'page' : active ? 'true' : undefined,
             'aria-label': t.label
           },
             h('span', { className: 'csfloat-mobile-nav-link-icon' },

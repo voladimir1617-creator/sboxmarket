@@ -4293,8 +4293,10 @@ export function FaqModal({ onClose }) {
   useTestMode();
   const entries = ENTRIES.map(([qq, aa]) => [qq, testModeCopy(aa)]);
   // Inner runs of spaces as one, and zero-width characters dropped, as on the Help Center.
-  const t = q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const filtered = t ? entries.filter(([qq, aa]) => (qq + ' ' + aa).toLowerCase().includes(t)) : entries;
+  // Curly quotes as straight ones too: a phone keyboard types "can’t".
+  const foldQuotes = (v) => v.replace(/[\u2018\u2019\u201B\u2032\u02BC]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
+  const t = foldQuotes(q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase());
+  const filtered = t ? entries.filter(([qq, aa]) => foldQuotes(qq + ' ' + aa).toLowerCase().includes(t)) : entries;
   return h(InfoModal, { title: 'FAQ', onClose },
     // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
     // questions sit above the fold. The previous block was a wrapping
@@ -5485,7 +5487,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
       tab === 'offers'      && h(ProfileOffersTab, null),
       tab === 'reviews'     && h(ProfileReviewsTab, { me }),
-      tab === 'support'     && h(ProfileSupportTab, null),
+      tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
     )
   );
@@ -12435,20 +12437,31 @@ const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uF
 // stayed open after the ticket was filed, so a second Submit filed it twice.
 let ticketCreateOut = null;
 
-function ProfileSupportTab() {
+function ProfileSupportTab({ me }) {
   const [tickets, setTickets] = useState(null);
+  // Kept drafts name the account that typed them: signed out and back in
+  // as someone else in the same tab, the next account's Support page
+  // opened with the last one's ticket still typed in the form.
+  const meId = me?.id ?? null;
   const [viewing, setViewing] = useState(null);
   // A ticket whose submit hit an expired session is kept for this tab, so
   // signing back in reopens the form with the message still typed (the
   // signed-out Support page unmounts the form and the text was lost).
   const savedTicket = (() => {
-    try { return JSON.parse(sessionStorage.getItem('sb_ticket_unsent') || 'null'); } catch (_) { return null; }
+    try {
+      const v = JSON.parse(sessionStorage.getItem('sb_ticket_unsent') || 'null');
+      if (!v || v.uid !== meId) return null;
+      return { subject: String(v.subject || ''), category: v.category || 'OTHER', body: String(v.body || '') };
+    } catch (_) { return null; }
   })();
   const [creating, setCreating] = useState(!!savedTicket);
   const [form, setForm] = useState(savedTicket || { subject: '', category: 'OTHER', body: '' });
   // Same for a reply: the thread reopens with it still in the box.
   const savedReply = (() => {
-    try { return JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null'); } catch (_) { return null; }
+    try {
+      const v = JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null');
+      return v && v.uid === meId ? v : null;
+    } catch (_) { return null; }
   })();
   const [reply, setReply] = useState(savedReply?.body || '');
   const replyNowRef = useRef(reply); replyNowRef.current = reply;
@@ -12456,6 +12469,11 @@ function ProfileSupportTab() {
   // opened it with this draft still in the box, and Send posted it there.
   const replyForIdRef = useRef(savedReply?.id ?? null);
   const [busy, setBusy] = useState(false);
+  // The form being filed. Its fields stay put until the server answers:
+  // text added to the message while "Submitting…" was not in the ticket
+  // and was wiped when the form closed.
+  const [filing, setFiling] = useState(null);
+  const formLocked = filing !== null && filing === form;
   // Which New Ticket fields were blank on Submit (marked aria-invalid).
   const [ticketMissing, setTicketMissing] = useState({});
   // Keep a typed ticket for this tab while the form is open, so leaving for
@@ -12464,7 +12482,7 @@ function ProfileSupportTab() {
   useEffect(() => {
     if (!creating) return;
     try {
-      if (form.subject.trim() || form.body.trim()) sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form));
+      if (form.subject.trim() || form.body.trim()) sessionStorage.setItem('sb_ticket_unsent', JSON.stringify({ ...form, uid: meId }));
       else sessionStorage.removeItem('sb_ticket_unsent');
     } catch (_) {}
   }, [creating, form]);
@@ -12557,10 +12575,10 @@ function ProfileSupportTab() {
     if (!out || !creating || JSON.stringify(out.form) !== JSON.stringify(form)) return;
     let live = true;
     const seq = formSeqRef.current;
-    busyRef.current = true; setBusy(true);
+    busyRef.current = true; setBusy(true); setFiling(form);
     out.done.then(async (res) => {
       if (!live) return;
-      busyRef.current = false; setBusy(false);
+      busyRef.current = false; setBusy(false); setFiling(null);
       if (!res || res.error || seq !== formSeqRef.current) return;
       await load();
       if (!live || seq !== formSeqRef.current) return;
@@ -12727,7 +12745,7 @@ function ProfileSupportTab() {
   useEffect(() => {
     if (viewingId == null) return;
     try {
-      if (reply.trim()) sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewingId, body: reply }));
+      if (reply.trim()) sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewingId, body: reply, uid: meId }));
       else sessionStorage.removeItem('sb_ticket_reply_unsent');
     } catch (_) {}
   }, [viewingId, reply]);
@@ -12773,6 +12791,7 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setFiling(form);
     const formSeq = formSeqRef.current;
     const sending = createSupportTicket(form);
     ticketCreateOut = { form, done: sending };
@@ -12780,7 +12799,7 @@ function ProfileSupportTab() {
       const res = await sending;
       if (ticketCreateOut && ticketCreateOut.done === sending) ticketCreateOut = null;
       if (res && res.code === 'SESSION_EXPIRED') {
-        try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form)); } catch (_) {}
+        try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify({ ...form, uid: meId })); } catch (_) {}
       }
       if (res && res.error) {
         // The server found nothing left of a field once it stripped tags
@@ -12821,7 +12840,7 @@ function ProfileSupportTab() {
         `Ticket ${ticketId ? '#' + ticketId : ''} opened — staff will reply in this thread as soon as they can.`,
         'ok'
       );
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setFiling(null); }
   };
 
   const submitReply = async () => {
@@ -12839,7 +12858,7 @@ function ProfileSupportTab() {
     try { res = await replySupportTicket(id, sent); }
     finally { busyRef.current = false; setBusy(false); }
     if (res && res.code === 'SESSION_EXPIRED') {
-      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent })); } catch (_) {}
+      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent, uid: meId })); } catch (_) {}
     }
     if (res && res.error) {
       toast(failedWrite(`send your reply on ticket #${id}`, res), 'err');
@@ -13048,19 +13067,19 @@ function ProfileSupportTab() {
         h('div', null,
           ['TRADE','PAYMENT','REFUND'].includes(form.category)
             ? 'Staff answer tickets as soon as they can. Include transaction IDs in the message to speed up review.'
-            : 'Staff answer tickets as soon as they can. Include any relevant IDs, screenshots, or Steam offer URLs.')
+            : 'Staff answer tickets as soon as they can. Include any relevant IDs, Steam offer URLs, or links to screenshots.')
       ),
       h('div', { className: 'wallet-input-label' }, 'Subject'),
       // a11y audit — visible label exists but wasn't programmatically tied
       // to the input. Screen-reader users heard "edit, blank" instead of
       // "Ticket subject, edit". Same fix for the Message textarea below.
-      h('input', { ref: ticketSubjectRef, className: 'wallet-amount-input', 'aria-label': 'Ticket subject', 'aria-required': 'true', 'aria-invalid': ticketMissing.subject ? 'true' : undefined, autoFocus: true, value: form.subject, onChange: e => { setForm({ ...form, subject: e.target.value }); setTicketMissing(m => ({ ...m, subject: false })); }, maxLength: 80, placeholder: 'Short subject line…' }),
+      h('input', { ref: ticketSubjectRef, className: 'wallet-amount-input', 'aria-label': 'Ticket subject', 'aria-required': 'true', 'aria-invalid': ticketMissing.subject ? 'true' : undefined, autoFocus: true, readOnly: formLocked || undefined, value: form.subject, onChange: e => { if (formLocked) return; setForm({ ...form, subject: e.target.value }); setTicketMissing(m => ({ ...m, subject: false })); }, maxLength: 80, placeholder: 'Short subject line…' }),
       h('div', { className: 'wallet-input-label' }, 'Category'),
-      h('select', { className: 'sort-select', 'aria-label': 'Ticket category', value: form.category, onChange: e => setForm({ ...form, category: e.target.value }) },
+      h('select', { className: 'sort-select', 'aria-label': 'Ticket category', value: form.category, onChange: e => { if (!formLocked) setForm({ ...form, category: e.target.value }); } },
         ['TRADE','PAYMENT','REFUND','ACCOUNT','BUG','OTHER'].map(c => h('option', { key: c, value: c }, ticketCategoryLabel(c)))
       ),
       h('div', { className: 'wallet-input-label' }, 'Message'),
-      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100, fontFamily: 'inherit' }, value: form.body, onChange: e => { setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
+      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100, fontFamily: 'inherit' }, readOnly: formLocked || undefined, value: form.body, onChange: e => { if (formLocked) return; setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
       // aria-disabled keeps focus on the button; submitCreate ignores in-flight sends.
       h('button', { className: 'btn btn-accent wallet-submit', 'aria-disabled': busy || undefined, onClick: submitCreate }, busy ? 'Submitting…' : 'Submit Ticket')
     ),
@@ -15774,6 +15793,43 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     if (document.activeElement && document.activeElement !== document.body) return;
     document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]')?.focus();
   }, [stall]);
+  // A saved type chip whose bucket has emptied (or whose chip row is gone)
+  // shows as All; forget it too, or hiding one listing later brought the
+  // old Hidden filter back and every other listing vanished from the list.
+  useEffect(() => {
+    if (!stall || stallTypeFilter === 'ALL') return;
+    const count = (k) => stall.filter(l => l && (k === 'HIDDEN' ? l.hidden
+      : !l.hidden && (k === 'AUCTION') === (l.listingType === 'AUCTION'))).length;
+    const chipsShown = stall.length > 3 && ['BUY_NOW', 'AUCTION', 'HIDDEN'].filter(k => count(k) > 0).length > 1;
+    if (!chipsShown || count(stallTypeFilter) === 0) setStallTypeFilterPersist('ALL');
+  }, [stall, stallTypeFilter]);
+  // Back from a page opened by a link here (an empty state's Sell or Browse
+  // catalogue, the offers chip) focuses that link again, not <body>.
+  const BACK_LINKS = '.stall-toolbar a[href^="/"], [id^="mystall-panel-"] .empty-inline a[href^="/"]';
+  const backLinkRef = useRef((() => {
+    try { return (window.history.state && window.history.state.mystallBack) || null; } catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const keep = (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest && e.target.closest(BACK_LINKS);
+      if (!a) return;
+      try { window.history.replaceState({ ...(window.history.state || {}), mystallBack: a.getAttribute('href') }, '', window.location.href); } catch (_) {}
+    };
+    document.addEventListener('click', keep, true);
+    return () => document.removeEventListener('click', keep, true);
+  }, []);
+  useEffect(() => {
+    const href = backLinkRef.current;
+    if (!href || stall == null) return;
+    const link = [...document.querySelectorAll(BACK_LINKS)].find(el => el.getAttribute('href') === href);
+    const ready = tab === 'active' || (tab === 'sold' ? (sold != null || soldErr) : (analytics != null || analyticsErr));
+    if (!link && !ready) return;
+    backLinkRef.current = null;
+    try { const { mystallBack: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    if (!link || (document.activeElement && document.activeElement !== document.body)) return;
+    link.focus({ preventScroll: true });
+  }, [stall, tab, sold, soldErr, analytics, analyticsErr]);
   // A deposit offer the seller still has to accept in Steam.
   const heldAwaitingSeller = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller);
   // An offer he can actually go and accept: not one the bot never sent.
@@ -16553,11 +16609,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         title: `Share your public stall link (${window.location.origin}/stall/${me.id})`,
         onClick: async (e) => {
           const url = `${window.location.origin}/stall/${me.id}`;
-          const title = me.displayName
-            ? `${me.displayName}'s stall on ${BRAND.name}`
+          // A blank (filler-character) Steam name shared as "'s stall".
+          const myName = shownName(me.displayName, '');
+          const title = myName
+            ? `${myName}'s stall on ${BRAND.name}`
             : `My ${BRAND.name} stall`;
-          const text  = me.displayName
-            ? `Browse ${me.displayName}'s listings on ${BRAND.name} — s&box skin marketplace with auctions, buy orders, and secure escrow.`
+          const text  = myName
+            ? `Browse ${myName}'s listings on ${BRAND.name} — s&box skin marketplace with auctions, buy orders, and secure escrow.`
             : `Browse my ${BRAND.name} stall — s&box skin marketplace.`;
           const btn = e.currentTarget;
           // A second copy restarts the "Copied" flash: the first copy's timer cut it short.
@@ -16701,11 +16759,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           bulkInFlight.add('stall-cancel-all');
           try {
             const r = await fetch('/api/listings/my-stall', { method: 'DELETE', credentials: 'same-origin' });
-            const data = await r.json();
-            if (!r.ok) { toast(data?.message || 'Bulk cancel failed', 'err'); return; }
-            const parts = [`Cancelled ${data.cancelled || 0}`];
-            if (data.skippedAuctions) parts.push(`${data.skippedAuctions} auction${data.skippedAuctions === 1 ? '' : 's'} with live bids skipped`);
-            if (data.failed)          parts.push(`${data.failed} failed`);
+            // A server error (or a proxy's HTML page) is not a network error;
+            // say what failed, and why when the server says.
+            const data = await r.json().catch(() => null);
+            if (!r.ok) { toast(failedWrite('cancel your listings', data), 'err'); load(); return; }
+            const parts = [`Cancelled ${data?.cancelled || 0}`];
+            if (data?.skippedAuctions) parts.push(`${data.skippedAuctions} auction${data.skippedAuctions === 1 ? '' : 's'} with live bids skipped`);
+            if (data?.failed)          parts.push(`${data.failed} failed`);
             toast(parts.join(' · ') + '.', 'ok');
             // This button goes once one listing or none is left; land on the selected tab.
             focusPastOnUnmount(btn, '.mystall-tabs [role="tab"][aria-selected="true"]');
