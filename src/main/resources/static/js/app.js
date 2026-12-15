@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=491'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=492'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4046,7 +4046,14 @@ export function App() {
       mystall: { active: 'Active Listings', sold: 'Sold', analytics: 'Analytics' },
       offers: { incoming: 'Incoming', outgoing: 'Outgoing' }
     };
-    const tabKey = route.params && route.params.tab;
+    // /profile?tab=trades (the server's trade notification links) opens the
+    // Trades tab too; name it, as /profile/trades is named.
+    let queryTab = null;
+    if (routeName === 'profile' && !(route.params && route.params.tab)) {
+      try { queryTab = new URLSearchParams(window.location.search).get('tab'); } catch (_) {}
+      if (!Object.prototype.hasOwnProperty.call(TAB_LABELS.profile, queryTab)) queryTab = null;
+    }
+    const tabKey = (route.params && route.params.tab) || queryTab;
     const tabLabel = tabKey && TAB_LABELS[routeName] && TAB_LABELS[routeName][tabKey];
     let base = titles[routeName] || `${BRAND.name} — s&box Skin Marketplace`;
     if (tabLabel) {
@@ -4067,7 +4074,7 @@ export function App() {
     // Preserve any (N) unread-notifications prefix set by NotificationBell.
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
     document.title = currentPrefix + base;
-  }, [routeName, route.params && route.params.tab, route.path]);
+  }, [routeName, route.params && route.params.tab, route.path, routeName === 'profile' ? window.location.search : '']);
 
   // marketplace state
   const [listings, setListings]         = useState([]);
@@ -9421,7 +9428,13 @@ export function App() {
                     : 'Only auctions are active. Flip the filter to All to see them, or list your own Buy-Now item.';
                 } else if (hasClientFilters) {
                   title = 'No listings match your filters';
-                  sub   = 'Try clearing the Deals, New, price, or discount filters to broaden the view.';
+                  // Name the filters that are on (as their chips do): price
+                  // and discount can't be on here, Affordable and Hide mine can.
+                  const on = [listingTypeFilter === 'AUCTION' ? 'Auctions only' : listingTypeFilter !== 'ALL' && 'Buy-now only',
+                    dealsOnly && 'Deals', newOnly && 'New', affordableOnly && 'Affordable',
+                    hideMine && me?.id && 'Hide mine'].filter(Boolean);
+                  const named = on.length > 1 ? on.slice(0, -1).join(', ') + ' or ' + on[on.length - 1] : on[0];
+                  sub   = on.length ? 'Try clearing the ' + named + ' filter' + (on.length > 1 ? 's' : '') + ' to broaden the view.' : 'Try clearing your filters to broaden the view.';
                 } else if (hasQueryFilters) {
                   // A typed search gets its words back (White.market keeps
                   // the query in view above its empty state) and a way to
@@ -9429,12 +9442,18 @@ export function App() {
                   // escapes the text; it is cut so a pasted paragraph
                   // can't push the actions off screen.
                   const q = String(search || '').trim();
-                  const onlySearch = !!q && category === 'All' && rarity === 'All' && !minPrice && !maxPrice && !(minDiscountPct > 0);
+                  // A type or browser-side filter (Deals, New, ...) can hide
+                  // listings that do match the words, so only a search alone
+                  // may say nobody is selling it.
+                  const onlySearch = !!q && category === 'All' && rarity === 'All' && !minPrice && !maxPrice && !(minDiscountPct > 0) &&
+                    listingTypeFilter === 'ALL' && !clientOn;
                   title = onlySearch
                     ? 'No listings for "' + (q.length > 40 ? q.slice(0, 39) + '…' : q) + '"'
                     : 'No listings match your filters';
-                  sub   = q
+                  sub   = onlySearch
                     ? 'Nobody is selling that right now. Clear the filters, or place a buy order and sellers will see it.'
+                    : q
+                    ? 'Nothing matches the search together with your other filters. Clear the filters to see more.'
                     : 'Try a broader search, clear the filters, or list one of your own items.';
                 } else {
                   title = 'Marketplace is empty';

@@ -12443,7 +12443,8 @@ function ProfileSupportTab() {
       setTicketMissing(miss);
       // Focus the first blank field so the keyboard user lands on it.
       (miss.subject ? ticketSubjectRef : ticketBodyRef).current?.focus();
-      toast('Add a subject and a message first.', 'err');
+      // A filled-in subject is not asked for again.
+      toast(miss.subject ? 'Add a subject and a message first.' : 'Add a message first.', 'err');
       return;
     }
     if (busyRef.current) return;

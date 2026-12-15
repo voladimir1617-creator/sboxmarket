@@ -240,11 +240,22 @@ export function HelpModal({ onClose }) {
   const [expandQ, setExpandQ] = useState(initialQ);
   // A restored answer wins over the ?q= auto-open; bring it back into view.
   const [_autoExpanded, setAutoExpanded] = useState(restoredIdx != null);
+  // An answer opened for the user (a /help?q= link, or Back to an open
+  // answer) takes keyboard focus as a preview row's does: it was scrolled
+  // to, but Tab still started from the top of the page. Not when focus is
+  // already somewhere the user put it.
+  const focusQuestion = (idx) => {
+    const el = document.getElementById('help-faq-q-' + idx);
+    const a = document.activeElement;
+    if (!el || (a && a !== document.body && a !== document.documentElement)) return;
+    try { el.focus({ preventScroll: true }); } catch (_) {}
+  };
   useEffect(() => {
     if (restoredIdx == null || restoredIdx < 0) return;
     requestAnimationFrame(() => {
       const el = document.getElementById('help-faq-q-' + restoredIdx);
       if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      focusQuestion(restoredIdx);
     });
   }, []);
   // Mirror the box into ?q= (read above) so a reload keeps the search.
@@ -272,7 +283,7 @@ export function HelpModal({ onClose }) {
       if (kept != null) {
         setOpenIdxState(kept);
         setAutoExpanded(true);
-        if (kept >= 0) requestAnimationFrame(() => document.getElementById('help-faq-q-' + kept)?.scrollIntoView?.({ block: 'center' }));
+        if (kept >= 0) requestAnimationFrame(() => { document.getElementById('help-faq-q-' + kept)?.scrollIntoView?.({ block: 'center' }); focusQuestion(kept); });
         return;
       }
       // Open the new search's answer, as a fresh /help?q= load does.
@@ -308,6 +319,7 @@ export function HelpModal({ onClose }) {
       requestAnimationFrame(() => {
         const el = document.getElementById('help-faq-q-' + best.origIdx);
         if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+        focusQuestion(best.origIdx);
       });
     } else if (expandQ) {
       // Nothing matches the link's search: bring the search box and its

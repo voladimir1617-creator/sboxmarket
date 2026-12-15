@@ -74,7 +74,7 @@
     <table aria-labelledby="scopes">
       <thead><tr><th>Scope</th><th>What it can do</th></tr></thead>
       <tbody>
-        <tr><td><strong>RO</strong> · read-only</td><td>Only <code>GET</code> and <code>HEAD</code> requests: prices, listings, your wallet balance, orders and trades. Anything that changes data is refused with <code>RO_KEY_WRITE_FORBIDDEN</code>.</td></tr>
+        <tr><td><strong>RO</strong> · read-only</td><td>Only <code>GET</code> and <code>HEAD</code> requests: prices, listings, your wallet balance, orders and trades. Anything that changes data is refused with <code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code>.</td></tr>
         <tr><td><strong>RW</strong> · full</td><td>Everything below, including buying, selling, bidding and placing buy orders with your wallet balance.</td></tr>
       </tbody>
     </table>
@@ -164,10 +164,10 @@
     <table aria-labelledby="errors">
       <thead><tr><th>Status</th><th>Code</th><th>Meaning</th></tr></thead>
       <tbody>
-        <tr data-error="401 INVALID_API_KEY"><td>401</td><td><code>INVALID_API_KEY</code></td><td>The key is unknown or has been revoked.</td></tr>
-        <tr data-error="403 RO_KEY_WRITE_FORBIDDEN"><td>403</td><td><code>RO_KEY_WRITE_FORBIDDEN</code></td><td>A read-only key tried to change something. Create an RW key for that.</td></tr>
-        <tr data-error="403 API_KEY_FORBIDDEN"><td>403</td><td><code>API_KEY_FORBIDDEN</code></td><td>The route is website only (see above).</td></tr>
-        <tr data-error="429 RATE_LIMITED"><td>429</td><td><code>RATE_LIMITED</code></td><td>Too many requests. Wait the number of seconds in the <code>Retry-After</code> header, then try again.</td></tr>
+        <tr data-error="401 INVALID_API_KEY"><td>401</td><td><code>INVALID_<wbr>API_<wbr>KEY</code></td><td>The key is unknown or has been revoked.</td></tr>
+        <tr data-error="403 RO_KEY_WRITE_FORBIDDEN"><td>403</td><td><code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code></td><td>A read-only key tried to change something. Create an RW key for that.</td></tr>
+        <tr data-error="403 API_KEY_FORBIDDEN"><td>403</td><td><code>API_<wbr>KEY_<wbr>FORBIDDEN</code></td><td>The route is website only (see above).</td></tr>
+        <tr data-error="429 RATE_LIMITED"><td>429</td><td><code>RATE_<wbr>LIMITED</code></td><td>Too many requests. Wait the number of seconds in the <code>Retry-After</code> header, then try again.</td></tr>
       </tbody>
     </table>
     <p>Requests are rate limited.</p>
