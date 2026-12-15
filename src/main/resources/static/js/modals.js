@@ -4138,6 +4138,24 @@ export function FaqModal({ onClose }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const searchRef = useRef(null);
+  // Back from the Still stuck? Open a ticket link at the foot of the list
+  // came back at the top of the FAQ with focus on <body>: put focus back on
+  // the link the user followed, as the Help Center does.
+  const stuckRef = useRef(null);
+  const [backToStuck] = useState(() => {
+    try { return !!(window.history.state && window.history.state.faqReturn === 'stuck'); } catch { return false; }
+  });
+  useEffect(() => {
+    if (!backToStuck) return;
+    try { const { faqReturn, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    requestAnimationFrame(() => {
+      const el = stuckRef.current;
+      const a = document.activeElement;
+      if (!el || (a && a !== document.body && a !== document.documentElement)) return;
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    });
+  }, []);
   const ENTRIES = [
     [`What is ${BRAND.name}?`,
       `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. Every listing comes from a real seller who sets their own price — we're the middle layer that makes transactions safe, fast, and cheaper than going through the Steam store.`],
@@ -4280,9 +4298,15 @@ export function FaqModal({ onClose }) {
       h('span', { style: { fontSize: 13, color: 'var(--text-secondary)' } }, 'Still stuck?'),
       h('a', {
         href: '/support',
+        ref: stuckRef,
         className: 'btn btn-accent',
         style: { padding: '8px 14px', fontSize: 12 },
-        onClick: followInternalLink
+        onClick: (e) => {
+          if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+            try { window.history.replaceState({ ...(window.history.state || {}), faqReturn: 'stuck' }, '', window.location.href); } catch (_) {}
+          }
+          followInternalLink(e);
+        }
       }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
     )
   );
