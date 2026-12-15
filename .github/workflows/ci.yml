@@ -8,6 +8,10 @@ on:
 
 # Cancel previous runs for the same branch so a rapid re-push doesn't
 # leave a queue of redundant builds.
+# Read-only token: no job here writes to the repo.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -45,7 +49,7 @@ jobs:
         run: |
           npm ci --no-fund --no-audit
           node --test test/deps.test.js
-          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high
 
       - name: Upload test report on failure
         if: failure()

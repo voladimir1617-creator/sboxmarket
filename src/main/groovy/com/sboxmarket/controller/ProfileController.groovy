@@ -197,6 +197,13 @@ class ProfileController {
      * Returns silently when the window has expired (transparent reset on
      * the caller's first attempt past the expiry).
      */
+    private static final Object FALLBACK_2FA_LOCK = new Object()
+
+    /** Per-user monitor shared with the withdraw gate (TotpService). */
+    private Object attemptLockFor(Long uid) {
+        totpService?.attemptLock(uid) ?: FALLBACK_2FA_LOCK
+    }
+
     private void check2faLockout(Long uid) {
         // The withdraw gate counts failures in TotpService; honour that
         // lockout here too so a session locked out on withdraw can't keep
@@ -1640,6 +1647,9 @@ class ProfileController {
         // signal). Also gates the recovery-code path — a 60-bit recovery
         // code is brute-force-infeasible on its own but a lockout adds
         // defence-in-depth against future entropy drift in the generator.
+        // Held across check → verify → record so a parallel burst of
+        // guesses can't all slip past the check before the 5th fail lands.
+        synchronized (attemptLockFor(uid)) {
         check2faLockout(uid)
         def code = (body?.code as String ?: '').trim()
         def step = totpService.verify(user.totpSecret, code, user.lastTotpStep)
@@ -1657,6 +1667,7 @@ class ProfileController {
             user.totpRecoveryCodes = remaining
         }
         clear2faFails(uid)
+        }
         user.totpSecret = null
         user.lastTotpStep = null
         user.totpRecoveryCodes = null
@@ -1711,14 +1722,17 @@ class ProfileController {
         // withdraw without ever touching disable. Counts on the same
         // 5-fails-in-15-min budget so the attacker can't fan out across
         // sibling endpoints to avoid the lockout.
-        check2faLockout(uid)
-        def code = (body?.code as String ?: '').trim()
-        def step = totpService.verify(user.totpSecret, code, user.lastTotpStep)
-        if (step < 0) {
-            record2faFail(uid)
-            throw new BadRequestException("INVALID_CODE", "Provide a current 2FA code to regenerate backup codes")
+        def step
+        synchronized (attemptLockFor(uid)) {
+            check2faLockout(uid)
+            def code = (body?.code as String ?: '').trim()
+            step = totpService.verify(user.totpSecret, code, user.lastTotpStep)
+            if (step < 0) {
+                record2faFail(uid)
+                throw new BadRequestException("INVALID_CODE", "Provide a current 2FA code to regenerate backup codes")
+            }
+            clear2faFails(uid)
         }
-        clear2faFails(uid)
         user.lastTotpStep = step
         def codes = totpService.generateBackupCodes()
         user.totpRecoveryCodes = codes.hashed as String

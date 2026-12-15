@@ -18,9 +18,16 @@ repositories {
 ext['tomcat.version'] = '10.1.61'
 
 // commons-lang3: Boot 3.5.16 manages 3.17.0; 3.18.0 fixes CVE-2025-48924
-// (unbounded recursion). Not called directly by app code. (pgjdbc no longer
-// needs a pin: Boot 3.5.16 already manages the patched 42.7.11.)
+// (unbounded recursion). Not called directly by app code. (pgjdbc is
+// pinned below.)
 ext['commons-lang3.version'] = '3.18.0'
+
+// Jackson: Boot 3.5.16 manages 2.21.4, which has fixed HIGH DoS advisories
+// (GHSA-p6pp-m3f8-5c89, GHSA-7hhh-6rmp-j9qf and others); 2.21.10 is clean.
+ext['jackson-bom.version'] = '2.21.10'
+
+// pgjdbc: 42.7.11 has a channel-binding downgrade (GHSA-j92g-9f8w-j867).
+ext['postgresql.version'] = '42.7.15'
 
 dependencies {
     // Groovy

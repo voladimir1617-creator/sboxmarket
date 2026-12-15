@@ -1377,6 +1377,22 @@ class TradeService {
                 "Seller has already marked the Steam trade offer as sent. " +
                 "If you didn't receive the item or the wrong item arrived, open a dispute instead.")
         }
+        // Same theft one step earlier: the seller is told to send the Steam
+        // offer first and click Mark Sent after, so once the seller has
+        // accepted (PENDING_SELLER_SEND) the offer may already be on Steam.
+        // A buyer could accept it there and cancel here before Mark Sent,
+        // keeping the item and the refund. After acceptance the buyer goes
+        // through dispute; the seller-timeout sweep still refunds the buyer
+        // when the seller never sends. Staff can still force-cancel.
+        // Bot-delivered trades are covered by OFFER_IN_FLIGHT below (the bot
+        // only sends once, so a declined/expired bot offer may still be
+        // cancelled).
+        if (!isAdmin && actorUserId == t.buyerUserId && t.state == 'PENDING_SELLER_SEND'
+                && !botDelivered(t)) {
+            throw new BadRequestException("BUYER_CANT_CANCEL_AFTER_ACCEPT",
+                "The seller has accepted and may already have sent the Steam trade offer. " +
+                "If it doesn't arrive, wait for the automatic refund or open a dispute instead.")
+        }
         // Same hole on a bot-delivered trade: the bot can send the Steam offer
         // before the trade leaves PENDING_SELLER_SEND (mark-sent failed or is
         // pending). A cancel then refunded the buyer while the offer was still
@@ -2252,6 +2268,25 @@ class TradeService {
     /** True when the bot has sent a Steam offer for this trade that has not
      *  failed (declined / expired / canceled): the buyer can still take, or
      *  has taken, the item. False with no delivery log or no offer row. */
+    /** True when our bot holds this trade's skin and delivers it. Unreadable
+     *  custody counts as manual, so the stricter buyer-cancel rule applies. */
+    protected boolean botDelivered(Trade t) {
+        try {
+            // The bot has already tried an offer for this trade.
+            if (t?.id != null && steamDeliveryAttemptRepository != null) {
+                def rows = steamDeliveryAttemptRepository.findLatestWithOffer(
+                        t.id, org.springframework.data.domain.PageRequest.of(0, 1))
+                if (rows != null && !rows.isEmpty()) return true
+            }
+            if (t?.listingId == null || steamEscrowService == null) return false
+            def ids = steamEscrowService.botDeliveredListingIds([t.listingId])
+            return ids != null && ids.contains(t.listingId)
+        } catch (Exception e) {
+            log.warn("Trade #{}: bot custody unreadable ({}) while checking buyer cancel", t?.id, e.message)
+            return false
+        }
+    }
+
     protected boolean botOfferInFlight(Trade t) {
         try {
             if (t?.id == null || steamDeliveryAttemptRepository == null) return false

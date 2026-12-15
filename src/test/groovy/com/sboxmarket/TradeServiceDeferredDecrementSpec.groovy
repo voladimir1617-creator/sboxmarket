@@ -112,7 +112,7 @@ class TradeServiceDeferredDecrementSpec extends Specification {
      *  non-null item so {@code returnListingToSeller}'s decrement path
      *  is reached (the null-item guard would short-circuit otherwise). */
     private Trade primeCancelFixture() {
-        def t = tradeIn('PENDING_SELLER_SEND')
+        def t = tradeIn('PENDING_SELLER_ACCEPT')
         def buyerWallet = new Wallet(id: 500L, balance: new BigDecimal("0.00"), currency: 'USD')
         def item = new com.sboxmarket.model.Item(id: 77L, name: 'Wizard Hat')
         def listing = new Listing(id: 100L, status: 'SOLD', buyerUserId: 10L,

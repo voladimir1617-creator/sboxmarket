@@ -21,7 +21,7 @@ Any Chromium-based or Gecko-based browser that understands MV3 is covered.
 2. Turn on **Developer mode** / **Debug add-ons**.
 3. Click **Load unpacked** (Chromium) or **Load temporary add-on**
    (Firefox) and pick the `extension/` folder from this repo — or the
-   `skinbox-valuer-v1.0.0.zip` artifact.
+   `skinbox-valuer-v1.0.2.zip` artifact.
 4. Visit your Steam inventory page — a floating panel docks to the
    bottom-right and starts pricing items.
 
@@ -31,7 +31,7 @@ Any Chromium-based or Gecko-based browser that understands MV3 is covered.
 - **Microsoft Edge Add-ons**: [pending submission]
 - **Firefox AMO**: [pending submission]
 
-Submissions use `skinbox-valuer-v1.0.0.zip` as the upload artifact. Edge
+Submissions use `skinbox-valuer-v1.0.2.zip` as the upload artifact. Edge
 and Firefox accept the same CRX package shape since MV3 is a shared
 standard, but Firefox additionally honors the
 `browser_specific_settings.gecko` block in the manifest for ID + minimum
@@ -89,7 +89,7 @@ extension/
 - [x] Minimal permissions (just `storage` + host-list)
 - [x] Icons at 16/48/128 px from the branded logo
 - [x] Popup in dark theme, matches main site
-- [x] Zipped `skinbox-valuer-v1.0.0.zip` artifact
+- [x] Zipped `skinbox-valuer-v1.0.2.zip` artifact
 - [ ] Chrome Web Store listing written
 - [ ] Microsoft Edge Add-ons listing written
 - [ ] Firefox AMO listing written

@@ -117,6 +117,15 @@ class TotpService {
                 }
             } as java.util.LinkedHashMap<Long, long[]>)
 
+    /** Striped per-user monitors. Callers hold one across lockout check →
+     *  verify → recordFail/clearFails so a parallel burst of guesses can't
+     *  all pass the check before the 5th failure is recorded. */
+    private final Object[] attemptLocks = (0..<64).collect { new Object() } as Object[]
+
+    Object attemptLock(Long userId) {
+        attemptLocks[(int) Math.floorMod(userId ?: 0L, 64L)]
+    }
+
     /** Ms remaining on a per-user 2FA lockout, or 0 if not locked. Call
      *  BEFORE verify so a locked user is rejected without consuming a code. */
     long lockoutRemainingMs(Long userId) {
