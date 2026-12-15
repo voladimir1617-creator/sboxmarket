@@ -5045,7 +5045,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       // toast either way so the "Re-sync from Steam" button feels live.
       const res = await syncSteam();
       if (res && res.ok === false) {
-        toast(res.error || 'Steam sync failed — try again in a minute.', 'err');
+        // A refused request (signed out, stale CSRF token, rate limit) names
+        // its reason; "try again in a minute" fixed none of them.
+        toast(res.error || (res.message ? failedWrite('sync your profile from Steam', { error: res.message })
+          : 'Steam sync failed — try again in a minute.'), 'err');
         return;
       }
       // Inside the server's cooldown the call returns ok without
@@ -5053,6 +5056,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       if (res && res.throttled) {
         const wait = Number(res.retryInSec) > 0 ? ` in ${Number(res.retryInSec)}s` : ' in a few seconds';
         toast(`Just synced — try again${wait}.`, 'warn');
+        // That sync ran elsewhere (another tab, the Sell page): show it, or
+        // Last Steam Sync kept its old time beside "Just synced".
+        const fresh = await fetchProfile();
+        if (fresh) setProfile(fresh);
         return;
       }
       const fresh = await fetchProfile();
@@ -6327,8 +6334,11 @@ function SecurityActivityRow() {
                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
                     }, r.summary)
                   ),
+                  // "3 months ago" alone could not be matched against a sign-in
+                  // or the user's own memory of the event: give the exact time.
                   h('span', {
-                    style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' }
+                    style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' },
+                    title: r.createdAt ? new Date(r.createdAt).toLocaleString() : undefined
                   }, r.createdAt ? timeAgo(r.createdAt) : '—')
                 );
               })
@@ -7392,7 +7402,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Last Steam Sync'),
       h('div', { className: 'profile-row-value' },
-        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : 'Never',
+        // "Never" while /profile/me loads read as a fact about the account.
+        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
         h('button', { className: 'btn btn-ghost', style: { marginLeft: 12, padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, 'aria-disabled': syncing || undefined, onClick: onSync },
           syncing ? 'Syncing…' : 'Sync Now')
       )
@@ -7550,7 +7561,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   const { cancelAccountDeletion } = await import('./api.js');
                   const res = await cancelAccountDeletion();
                   if (res && (res.error || res.code)) {
-                    toast(res.message || res.error || 'Could not cancel deletion request', 'err');
+                    // The bare reason ("Sign in required") did not say what failed.
+                    toast(failedWrite('cancel your account deletion request', { error: res.message || res.error }), 'err');
                     return;
                   }
                   // Batch 929 — replace location.reload() with a profile
@@ -7574,7 +7586,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   const { requestAccountDeletion } = await import('./api.js');
                   const res = await requestAccountDeletion();
                   if (res && (res.error || res.code)) {
-                    toast(res.message || res.error || 'Could not request account deletion', 'err');
+                    // The bare reason ("Resolve your open trades first.") did not say what failed.
+                    toast(failedWrite('request account deletion', { error: res.message || res.error }), 'err');
                     return;
                   }
                   // Batch 929 — same in-place refresh as the cancel path,

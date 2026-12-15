@@ -77,6 +77,12 @@ async function runChecks() {
       return { ...c, status, httpStatus: r.status, ms, subOverride };
     } catch (e) {
       const timedOut = !!(ctl && ctl.signal.aborted);
+      // A viewer whose own device is offline saw every service DOWN and
+      // "Partial outage": nothing on SkinBox's side was actually checked.
+      if (!timedOut && navigator.onLine === false) {
+        return { ...c, status: 'offline', httpStatus: 0, ms: Math.round(performance.now() - t0),
+          subOverride: 'not checked: your device is offline' };
+      }
       return { ...c, status: 'down', httpStatus: 0, ms: Math.round(performance.now() - t0),
         subOverride: timedOut ? 'no answer in ' + (PROBE_TIMEOUT_MS / 1000) + 's' : 'unreachable' };
     } finally {
@@ -89,7 +95,11 @@ async function runChecks() {
 function render(results) {
   const anyDown  = results.some(r => r.status === 'down');
   const anyWarn  = results.some(r => r.status === 'warn');
-  const overall  = anyDown ? 'down' : anyWarn ? 'warn' : 'up';
+  const offline  = results.some(r => r.status === 'offline');
+  // Every probe failing read "Partial outage" too.
+  const allDown  = results.length > 0 && results.every(r => r.status === 'down');
+  const overall  = offline ? 'offline' : allDown ? 'all-down' : anyDown ? 'down' : anyWarn ? 'warn' : 'up';
+  const dot      = overall === 'offline' ? 'warn' : overall === 'all-down' ? 'down' : overall;
   const headline = document.getElementById('headline');
   const sub      = document.getElementById('sub');
   const grid     = document.getElementById('grid');
@@ -102,12 +112,15 @@ function render(results) {
   if (headline.dataset.state !== overall) {
     headline.dataset.state = overall;
     headline.innerHTML =
-      '<span class="status-dot ' + overall + '"></span>' +
-      (overall === 'up'   ? 'All systems operational' :
-       overall === 'warn' ? 'Degraded performance'   :
-                            'Partial outage');
+      '<span class="status-dot ' + dot + '"></span>' +
+      (overall === 'up'       ? 'All systems operational' :
+       overall === 'warn'     ? 'Degraded performance'   :
+       overall === 'offline'  ? 'You\u2019re offline'    :
+       overall === 'all-down' ? 'Major outage'           :
+                                'Partial outage');
     sub.textContent =
       overall === 'up'   ? 'Every probed service is responding normally.' :
+      overall === 'offline' ? 'Your device has no network connection, so SkinBox could not be checked. The checks run again when you reconnect.' :
       overall === 'warn' ? 'Some services are slower than expected — bids and buys may be queued.' :
                            'One or more services are unreachable. Trades in flight are safe — see below.';
   }
@@ -122,12 +135,13 @@ function render(results) {
       ? (r.subOverride + ' · ' + r.endpoint + ' · ' + r.ms + 'ms')
       : (r.sub + ' · ' + r.endpoint + ' · ' + r.ms + 'ms');
     row.innerHTML =
-      '<div>' +
+      // At 320px a long endpoint held the row wider than the page: let the text wrap anywhere.
+      '<div style="min-width:0;overflow-wrap:anywhere">' +
         '<div class="status-row-name" role="heading" aria-level="3">' + r.name + '</div>' +
         '<div class="status-row-sub">' + subText + '</div>' +
       '</div>' +
-      '<div class="status-row-badge ' + r.status + '">' +
-        (r.status === 'up' ? 'OPERATIONAL' : r.status === 'warn' ? 'DEGRADED' : 'DOWN') +
+      '<div class="status-row-badge ' + (r.status === 'offline' ? 'warn' : r.status) + '">' +
+        (r.status === 'up' ? 'OPERATIONAL' : r.status === 'warn' ? 'DEGRADED' : r.status === 'offline' ? 'NOT CHECKED' : 'DOWN') +
       '</div>';
     grid.appendChild(row);
   });
@@ -135,6 +149,8 @@ function render(results) {
 
 runChecks();
 setInterval(runChecks, 30_000);
+// Back online: check straight away instead of leaving "You're offline" up for up to 30s.
+window.addEventListener('online', runChecks);
 
 // Batch 866 — surface the current pod's version + uptime so
 // operators reading this page can tell at a glance "is this the

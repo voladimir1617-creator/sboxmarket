@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=508'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=509'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4563,9 +4563,12 @@ export function App() {
       showToast(`Cleared ${res?.removed || prev.length} saved search${(res?.removed || prev.length) === 1 ? '' : 'es'}.`, 'ok');
     } catch (_) { /* offline — keep local wipe */ }
   };
+  // The text the grid searches for: "wizard  hat" suggests Wizard Hat, as the grid finds it.
+  // The lookup follows it, not the raw box: a typed space (the gap in
+  // "wizard hat") dropped the list and fetched the same rows again.
+  const suggestQ = cleanSearchText(searchInput);
   useEffect(() => {
-    // The text the grid searches for: "wizard  hat" suggests Wizard Hat, as the grid finds it.
-    const q = cleanSearchText(searchInput);
+    const q = suggestQ;
     // Drop the previous query's items at once: until the new lookup lands,
     // ArrowDown + Enter would otherwise open an item for the old text.
     setSuggest([]);
@@ -4593,7 +4596,7 @@ export function App() {
       } catch (_) { if (alive) setSuggest([]); }
     }, 180);
     return () => { alive = false; clearTimeout(t); };
-  }, [searchInput]);
+  }, [suggestQ]);
   // The toolbar unmounts off /market; a list left open (Back or Forward
   // while typing) came back open, row highlighted, over the grid.
   useEffect(() => {
@@ -8979,6 +8982,9 @@ export function App() {
               value: searchInput,
               onChange: e => { setSearchInput(e.target.value); setSuggestOpen(true); setSuggestIdx(-1); },
               onFocus: () => { setSuggestOpen(true); },
+              // A list closed by Enter or Escape came back only with ArrowDown
+              // or typing; a tap on the box (a phone has no arrow keys) did nothing.
+              onClick: () => { if (!suggestOpen) { setSuggestOpen(true); setSuggestIdx(-1); } },
               onKeyDown: (e) => {
                 // Keys that drive an IME composition (Enter picks the word,
                 // arrows walk the candidates) are not ours.
@@ -9044,6 +9050,8 @@ export function App() {
                     e.preventDefault();
                     const item = suggest[suggestIdx];
                     pushRecentSearch(searchInput);
+                    // Ctrl/Cmd/Shift+Enter opens the item in a new tab; the market and its list stay.
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open(paths.item(item.id), '_blank', 'noopener'); return; }
                     setSuggestOpen(false); setSuggestIdx(-1);
                     navigate(paths.item(item.id));
                   } else if (searchInput && searchInput.trim().length >= 2) {
@@ -9165,10 +9173,24 @@ export function App() {
                 role: 'option',
                 'aria-selected': i === suggestIdx,
                 onMouseEnter: () => setSuggestIdx(i),
+                // A middle-click opens the item in a new tab, as Ctrl-click does.
+                onAuxClick: (e) => {
+                  if (e.button !== 1) return;
+                  e.preventDefault();
+                  pushRecentSearch(searchInput);
+                  window.open(paths.item(item.id), '_blank', 'noopener');
+                },
                 onClick: (e) => {
                   e.preventDefault();
                   // Same as Enter on the row: the search goes in Recent searches.
                   pushRecentSearch(searchInput);
+                  // Ctrl/Cmd/Shift-click opened the item in place of the market.
+                  // The click blurred the box to <body>; keep the arrow keys working there.
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                    e.currentTarget.closest('.search-wrap')?.querySelector('.search-input')?.focus();
+                    window.open(paths.item(item.id), '_blank', 'noopener');
+                    return;
+                  }
                   setSuggestOpen(false); setSuggestIdx(-1);
                   navigate(paths.item(item.id));
                 }

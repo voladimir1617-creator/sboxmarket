@@ -2669,7 +2669,14 @@ export async function fetchSteamInventory() {
 export async function syncSteam() {
   try {
     const r = await fetch(`${API}/steam/sync`, { method: 'POST', credentials: 'same-origin' });
-    if (!r.ok) return { ok: false };
+    // Keep the server's reason (session ended, refresh for a new CSRF token,
+    // too many requests) as `message`: Profile's Sync Now said "try again in
+    // a minute" for all of them.
+    if (!r.ok) {
+      let body = null;
+      try { body = await r.json(); } catch (_) { /* no body */ }
+      return { ok: false, status: r.status, message: body && typeof body.message === 'string' ? body.message : undefined };
+    }
     const data = await r.json();
     return (data && typeof data === 'object') ? data : { ok: false };
   } catch (_) { return { ok: false }; }
