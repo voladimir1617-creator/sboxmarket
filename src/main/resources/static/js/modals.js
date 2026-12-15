@@ -5521,9 +5521,14 @@ function EmailBucketMutes() {
         if (res && (res.error || res.code)) {
           // Say which categories did not change: a second box ticked while
           // the first saved fails with it, and the toast named neither.
+          // Boxes ticked while this one was on the wire are reverted too, so
+          // they are named with the one that was sent.
           const was = savedRef.current || new Set();
-          const changed = [...new Set([...sending, ...was])].filter(b => sending.has(b) !== was.has(b))
-            .map(b => `${sending.has(b) ? 'mute' : 'unmute'} ${(LABELS[b] || { name: b }).name} emails`);
+          const want = wantRef.current || sending;
+          const changed = [...new Set([...sending, ...want, ...was])]
+            .filter(b => want.has(b) !== was.has(b) || sending.has(b) !== was.has(b))
+            .map(b => { const to = want.has(b) !== was.has(b) ? want : sending;
+              return `${to.has(b) ? 'mute' : 'unmute'} ${(LABELS[b] || { name: b }).name} emails`; });
           toast(failedWrite(changed.length ? changed.join(' or ') : 'save your email categories', res), 'err');
           // Revert on failure, to what the server last took.
           wantRef.current = null;

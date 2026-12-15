@@ -35,11 +35,17 @@ const CHECKS = [
     ok: (r) => r.ok, parseBody: true }
 ];
 
+// A probe that never answers (a hung pool or proxy) held the whole page on
+// "Checking…" with no rows at all: Promise.all waited on it for ever.
+const PROBE_TIMEOUT_MS = 10_000;
+
 async function runChecks() {
   const results = await Promise.all(CHECKS.map(async c => {
     const t0 = performance.now();
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), PROBE_TIMEOUT_MS) : null;
     try {
-      const r = await fetch(c.endpoint, { credentials: 'same-origin' });
+      const r = await fetch(c.endpoint, { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
       const ms = Math.round(performance.now() - t0);
       let status = c.ok(r) ? 'up' : (r.status >= 500 ? 'down' : 'warn');
       let subOverride = null;
@@ -68,7 +74,11 @@ async function runChecks() {
       }
       return { ...c, status, httpStatus: r.status, ms, subOverride };
     } catch (e) {
-      return { ...c, status: 'down', httpStatus: 0, ms: Math.round(performance.now() - t0) };
+      const timedOut = !!(ctl && ctl.signal.aborted);
+      return { ...c, status: 'down', httpStatus: 0, ms: Math.round(performance.now() - t0),
+        subOverride: timedOut ? 'no answer in ' + (PROBE_TIMEOUT_MS / 1000) + 's' : null };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }));
   render(results);
