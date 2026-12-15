@@ -489,7 +489,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const layout = document.querySelector('.layout');
       const top = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
-      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top }, ''); } catch (_) {}
+      // A Recently viewed card also keeps which card it was, for Back.
+      const rvCard = a.closest('section.recently-viewed') ? a.getAttribute('href') : undefined;
+      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
     return () => document.removeEventListener('click', keep, true);
@@ -502,6 +504,24 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       const layout = document.querySelector('.layout');
       if (layout) layout.scrollTop = restoreTop;
       window.scrollTo({ top: restoreTop, behavior: 'instant' });
+    });
+  }, [similar]);
+  // Back from a Recently viewed card left focus on <body>, so a keyboard
+  // user started over from the top of the page. Focus the card they opened.
+  const [rvBackCard] = useState(() => {
+    if (!isPageMode) return null;
+    try { const v = window.history.state && window.history.state.itemRvCard; return typeof v === 'string' && v.startsWith('/item/') ? v : null; }
+    catch (_) { return null; }
+  });
+  const rvFocusedRef = useRef(rvBackCard == null);
+  useEffect(() => {
+    if (rvFocusedRef.current || similar === null) return;
+    rvFocusedRef.current = true;
+    try { const { itemRvCard, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
+    requestAnimationFrame(() => {
+      const card = [...document.querySelectorAll('section.recently-viewed a.recently-viewed-card')]
+        .find(el => el.getAttribute('href') === rvBackCard);
+      if (card) card.focus({ preventScroll: restoreTop != null });
     });
   }, [similar]);
   useEffect(() => {
@@ -563,6 +583,34 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     if (!item) return;
     let alive = true;
     fetchSimilar(item.id).then(s => { if (alive) setSimilar(s); });
+    return () => { alive = false; };
+  }, [item?.id]);
+  // Recently viewed strip: an item taken out of the catalogue since it was
+  // viewed kept a card here that only ever led to "Item not found". Check the
+  // remembered ids once and drop the ones the catalogue no longer has.
+  const [, setRecentPruned] = useState(0);
+  useEffect(() => {
+    if (!isPageMode || !item) return;
+    let ids = [];
+    try {
+      const r = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]');
+      if (Array.isArray(r)) ids = r.map(x => x && x.id).filter(x => x != null && x !== '').map(String);
+    } catch (_) { return; }
+    if (ids.length === 0) return;
+    let alive = true;
+    fetchItemsByIds(ids).then(fresh => {
+      // Nothing back: the lookup failed (or every id is gone) — keep the cards.
+      if (!alive || !Array.isArray(fresh) || fresh.length === 0) return;
+      const have = new Set(fresh.filter(x => x && x.id != null).map(x => String(x.id)));
+      try {
+        const now = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]');
+        if (!Array.isArray(now)) return;
+        const kept = now.filter(x => !(x && ids.includes(String(x.id)) && !have.has(String(x.id))));
+        if (kept.length === now.length) return;
+        localStorage.setItem('sb_recently_viewed', JSON.stringify(kept));
+        setRecentPruned(n => n + 1);
+      } catch (_) {}
+    }).catch(() => {});
     return () => { alive = false; };
   }, [item?.id]);
   // Report-listing drawer state. `reportTarget` holds the listing the user
@@ -15795,7 +15843,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     }
     const prevUntil = awayUntil;
     const res = await setAwayMode(next);
-    if (res && res.error) { setAway(!next); setAwayUntil(prevUntil); toast(res.error, 'err'); return; }
+    // Say what did not happen, not just the server's reason ("Internal error · ref …").
+    if (res && res.error) { setAway(!next); setAwayUntil(prevUntil); toast(failedWrite(`turn ${next ? 'on' : 'off'} away mode`, res), 'err'); return; }
     load();
     // Batch 919 — away mode toggle surfaces the right downstream
     // consequence. On → every active listing is hidden from public
@@ -15807,7 +15856,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       'ok');
   };
   const scheduleAwayReturn = async () => {
-    if (!awayDraftDate) { setPickingAwayUntil(false); return; }
+    // An emptied or half-typed date box: Set used to close the picker as if
+    // it had saved, with no return date set.
+    if (!awayDraftDate) { toast('Pick a return date', 'err'); return; }
     // <input type=date> gives YYYY-MM-DD — interpret in the user's TZ
     // and snap to end-of-day so a "back on the 25th" picks up the
     // morning of the 26th conveniently.
@@ -15816,6 +15867,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     const until = new Date(y, m - 1, d, 23, 59, 0, 0).getTime();
     if (until <= Date.now()) {
       toast('Pick a future date', 'err');
+      return;
+    }
+    // A typed date past the picker's last day reached the server, which
+    // answered "'until' must be within 90 days from now".
+    if (awayDraftDate > localYmd(new Date(Date.now() + 90 * 86400_000))) {
+      toast('Pick a date within 90 days', 'err');
       return;
     }
     // Optimistic: flip into away mode + stash the local timestamp.
@@ -15829,7 +15886,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // server still has (the picker only shows while already away).
       setAway(prevAway);
       setAwayUntil(prevUntil);
-      toast(res.message || res.error || 'Could not schedule vacation', 'err');
+      // Reopen the picker on the date that failed instead of dropping it,
+      // and name what failed: `error` carries the field and the ref.
+      setPickingAwayUntil(true);
+      toast(failedWrite(`schedule your return for ${new Date(until).toLocaleDateString()}`, res), 'err');
       return;
     }
     load();
@@ -16262,13 +16322,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             ? `Browse ${me.displayName}'s listings on ${BRAND.name} — s&box skin marketplace with auctions, buy orders, and secure escrow.`
             : `Browse my ${BRAND.name} stall — s&box skin marketplace.`;
           const btn = e.currentTarget;
+          // A second copy restarts the "Copied" flash: the first copy's timer cut it short.
           const flash = () => {
-            if (btn.dataset.flashing) return;
-            btn.dataset.flashing = '1';
-            const prev = btn.textContent;
+            clearTimeout(btn._copiedTimer);
             btn.textContent = 'Copied';
             btn.style.color = 'var(--green)';
-            setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1400);
+            btn._copiedTimer = setTimeout(() => { btn.textContent = 'Share stall'; btn.style.color = ''; }, 1400);
           };
           if (typeof navigator.share === 'function') {
             try {
