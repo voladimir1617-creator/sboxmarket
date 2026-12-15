@@ -166,7 +166,7 @@ const FAQ_SECTIONS = [
 ];
 
 const SHORTCUTS = [
-  { keys: '/',           desc: 'Focus the marketplace search box' },
+  { keys: '/',           desc: 'Focus the search box on the page (the marketplace search on Market)' },
   { keys: '⌘/Ctrl + K',  desc: 'Focus search from anywhere (works even while typing in another input)' },
   { keys: '?',           desc: 'Toggle the keyboard shortcut cheat-sheet overlay' },
   { keys: 'Esc',    desc: 'Close the current item detail or dialog' },
