@@ -1427,6 +1427,10 @@ const looksBlank = (name) => !String(name || '').replace(/[\p{Cf}\u115F\u1160\u3
 // The Discover query: those characters dropped too, so a name pasted with a
 // trailing U+200B still finds its loadout and an invisible-only search is none.
 const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+// The name a rename saves: the server drops bidi controls, collapses spaces
+// and trims zero-width characters off the ends, so "Kit" + U+200B is "Kit".
+const savedLoadoutName = (s) => String(s || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ')
+  .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
 const loadoutsDiscoverPath = () => paths.loadouts() + (loadoutListQ ? '?q=' + encodeURIComponent(loadoutListQ) : '');
 export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // A shared /loadout/:id opens straight on its view (spinner until it
@@ -1713,11 +1717,17 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // replaced the loadout's name the server put in the page title.
   // `== null`: /loadout/0 redirects too, and 0 is falsy.
   const viewingName = tab === 'view' && viewing && viewing.__redirectedFrom == null ? viewing.loadout?.name : null;
+  // Re-read in place (it went private or was deleted, or the re-read failed):
+  // the tab still named the loadout that is no longer on screen.
+  const viewTitle = tab !== 'view' || !viewing ? null
+    : viewing.__error ? `Couldn't load loadout · ${BRAND.name}`
+    : viewingName ? `${viewingName} · ${BRAND.name} Loadout`
+    : viewing.__redirectedFrom != null ? `Loadout · ${BRAND.name}` : null;
   useEffect(() => {
-    if (!viewingName) return;
+    if (!viewTitle) return;
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
-    document.title = currentPrefix + `${viewingName} · ${BRAND.name} Loadout`;
-  }, [viewingName]);
+    document.title = currentPrefix + viewTitle;
+  }, [viewTitle]);
 
   // Race-condition guard — rapid tab switches (discover → mine →
   // favorites) used to fire overlapping requests with no ordering; a
@@ -2341,7 +2351,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               e.preventDefault();
               // The server collapses runs of spaces too, so "My  kit" is the name "My kit".
               const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
-              if (looksBlank(trimmed) || trimmed === viewing.loadout.name) {
+              if (looksBlank(trimmed) || savedLoadoutName(trimmed) === viewing.loadout.name) {
                 setRenaming(false); return;
               }
               renameBusyRef.current = true;
@@ -2382,11 +2392,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           className: 'btn btn-accent',
           style: { padding: '4px 12px', fontSize: 11 },
           // aria-disabled while saving keeps focus here on a refusal; the latch ignores clicks.
-          disabled: looksBlank(renameDraft) || renameDraft.replace(/\s+/g, ' ').trim() === viewing.loadout.name,
+          // An invisible-only change saves the same name: nothing to save.
+          disabled: looksBlank(renameDraft) || savedLoadoutName(renameDraft) === viewing.loadout.name,
           'aria-disabled': renameBusy || undefined,
           onClick: async () => {
             const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
-            if (looksBlank(trimmed) || trimmed === viewing.loadout.name || renameBusyRef.current) return;
+            if (looksBlank(trimmed) || savedLoadoutName(trimmed) === viewing.loadout.name || renameBusyRef.current) return;
             renameBusyRef.current = true;
             setRenameBusy(true);
             try {
@@ -2831,7 +2842,8 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
     let pool = allItems;
     if (slot !== 'Wild') pool = pool.filter(i => i.category === slot);
     // Trimmed: "coat " or a stray space listed nothing.
-    const t = q.trim().replace(/\s+/g, ' ').toLowerCase();
+    // Zero-width characters dropped too: a name pasted with a trailing U+200B matched nothing.
+    const t = loadoutQuery(q).toLowerCase();
     if (t) pool = pool.filter(i => i.name.toLowerCase().includes(t));
     // The list scrolls; a 20-row cap hid the rest of the catalogue (Wild
     // showed 20 of 39 items) with nothing saying more existed.
