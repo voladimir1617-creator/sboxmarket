@@ -13067,6 +13067,13 @@ function ProfileSupportTab() {
   );
 }
 
+// The label ApiKeyService saves: bidi controls dropped, spaces collapsed,
+// zero-width characters trimmed off the ends; only invisible ones is blank.
+const savedApiKeyLabel = (v) => {
+  const t = String(v || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ')
+    .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
+  return /^[\s\p{Z}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]*$/u.test(t) ? '' : t;
+};
 function ProfileDevelopersTab() {
   const [keys, setKeys] = useState(null);
   const [label, setLabel] = useState('');
@@ -13104,7 +13111,10 @@ function ProfileDevelopersTab() {
     setBusy(true);
     try {
       const res = await createApiKey(label || 'Untitled', scope);
-      if (res && res.error) { toast(failedWrite(`create the API key "${label || 'Untitled'}"`, res), 'err'); return; }
+      // Name the key as the server saves it: ends trimmed, and a label of only
+      // spaces or invisible characters is "Untitled", not a blank in quotes.
+      const named = savedApiKeyLabel(label) || 'Untitled';
+      if (res && res.error) { toast(failedWrite(`create the API key "${named}"`, res), 'err'); return; }
       setNewKey(res);
       setLabel('');
       setScope('RW');
@@ -13130,15 +13140,18 @@ function ProfileDevelopersTab() {
     // name the key label. Useful for users with 3+ keys ("was it
     // my-bot or my-scraper I just revoked?").
     const k = (keys || []).find(x => x.id === id);
+    // Two keys can share a label ("Untitled"): add the prefix, as the confirm does.
+    const twin = !!(k?.label && k.publicPrefix && (keys || []).some(x => x.id !== id && x.label === k.label));
+    const labelled = k?.label ? `"${k.label}"${twin ? ` (${k.publicPrefix}…)` : ''}` : '';
     const res = await revokeApiKey(id);
-    if (res && res.error) { toast(failedWrite(`revoke ${k?.label ? `the API key "${k.label}"` : `the API key ${k?.publicPrefix ? k.publicPrefix + '…' : '#' + id}`}`, res), 'err'); return; }
+    if (res && res.error) { toast(failedWrite(`revoke ${k?.label ? `the API key ${labelled}` : `the API key ${k?.publicPrefix ? k.publicPrefix + '…' : '#' + id}`}`, res), 'err'); return; }
     // A revoked key's one-time token panel would otherwise stay up.
     if (newKey?.id === id) setNewKey(null);
     // The row's Revoke button turns into REVOKED; keep focus on + New Key.
     newKeyBtnRef.current?.focus();
     load();
     toast(k?.label
-      ? `API key "${k.label}" revoked — calls using it will 401.`
+      ? `API key ${labelled} revoked — calls using it will 401.`
       : 'API key revoked — calls using it will 401.',
       'ok');
   };
