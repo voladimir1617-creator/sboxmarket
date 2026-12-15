@@ -4211,18 +4211,27 @@ export function FaqModal({ onClose }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const searchRef = useRef(null);
-  // Back from the Still stuck? Open a ticket link at the foot of the list
-  // came back at the top of the FAQ with focus on <body>: put focus back on
-  // the link the user followed, as the Help Center does.
+  // Back from a support link (Still stuck? Open a ticket at the foot of the
+  // list, the no-match Open a ticket, the banner's Open a support ticket)
+  // came back with focus on <body>: put focus back on the link the user
+  // followed, as the Help Center does.
   const stuckRef = useRef(null);
-  const [backToStuck] = useState(() => {
-    try { return !!(window.history.state && window.history.state.faqReturn === 'stuck'); } catch { return false; }
+  const ticketRef = useRef(null);
+  const bannerRef = useRef(null);
+  const [backTo] = useState(() => {
+    try { const v = window.history.state && window.history.state.faqReturn; return v === 'stuck' || v === 'ticket' || v === 'banner' ? v : null; } catch { return null; }
   });
+  const markReturn = (e, v) => {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+      try { window.history.replaceState({ ...(window.history.state || {}), faqReturn: v }, '', window.location.href); } catch (_) {}
+    }
+    followInternalLink(e);
+  };
   useEffect(() => {
-    if (!backToStuck) return;
+    if (!backTo) return;
     try { const { faqReturn, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
     requestAnimationFrame(() => {
-      const el = stuckRef.current;
+      const el = (backTo === 'ticket' ? ticketRef : backTo === 'banner' ? bannerRef : stuckRef).current;
       const a = document.activeElement;
       if (!el || (a && a !== document.body && a !== document.documentElement)) return;
       if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
@@ -4284,7 +4293,8 @@ export function FaqModal({ onClose }) {
       h('span', null, "Can't find an answer?"),
       h('a', {
         href: '/support',
-        onClick: followInternalLink
+        ref: bannerRef,
+        onClick: (e) => markReturn(e, 'banner')
       }, 'Open a support ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
     ENTRIES.length > 4 && h('input', {
@@ -4294,6 +4304,8 @@ export function FaqModal({ onClose }) {
       value: q,
       ref: searchRef,
       onChange: e => setQ(e.target.value),
+      // Escape clears the search, as it does in the Help Center's box.
+      onKeyDown: e => { if (e.key === 'Escape' && q) { e.preventDefault(); setQ(''); } },
       'aria-label': 'Search FAQ'
     }),
     // The match count, read out as the list narrows (as on the Help Center).
@@ -4348,9 +4360,10 @@ export function FaqModal({ onClose }) {
             }, 'Clear search'),
             h('a', {
               href: '/support',
+              ref: ticketRef,
               className: 'btn btn-accent',
               style: { padding: '8px 14px', fontSize: 12 },
-              onClick: followInternalLink
+              onClick: (e) => markReturn(e, 'ticket')
             }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
           )
         )
@@ -4374,12 +4387,7 @@ export function FaqModal({ onClose }) {
         ref: stuckRef,
         className: 'btn btn-accent',
         style: { padding: '8px 14px', fontSize: 12 },
-        onClick: (e) => {
-          if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
-            try { window.history.replaceState({ ...(window.history.state || {}), faqReturn: 'stuck' }, '', window.location.href); } catch (_) {}
-          }
-          followInternalLink(e);
-        }
+        onClick: (e) => markReturn(e, 'stuck')
       }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
     )
   );
@@ -4402,20 +4410,22 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
   // whole page down to the error screen. The switch still applies until a
   // reload; after the first render the toast says it was not kept.
   const settledRef = useRef(false);
-  const keep = (key, value, what) => {
+  const keep = (key, value, what, lasts = true) => {
     try { localStorage.setItem(key, value); return true; }
     catch (_) {
-      if (settledRef.current) toast(failedWrite('save ' + what + ' in this browser', { error: 'Browser storage is full or blocked; the change lasts until you reload.' }), 'err');
+      if (settledRef.current) toast(failedWrite('save ' + what + ' in this browser', { error: lasts ? 'Browser storage is full or blocked; the change lasts until you reload.' : 'Browser storage is full or blocked, so nothing changed.' }), 'err');
       return false;
     }
   };
   const toggleMute = (cat) => {
     const next = new Set(muted);
     if (next.has(cat)) next.delete(cat); else next.add(cat);
-    setMutedState(next);
     try {
       const serialised = JSON.stringify([...next]);
-      if (!keep('sb_mute_kinds', serialised, 'the notification mutes')) return;
+      // The bell and Notifications read the mutes from storage, so an unsaved
+      // mute never applied: the chip said "Muted" while the rows kept showing.
+      if (!keep('sb_mute_kinds', serialised, 'the notification mutes', false)) return;
+      setMutedState(next);
       // Dispatch a synthetic storage event so the nav bell + any other
       // consumer of sb_mute_kinds repaints immediately instead of waiting
       // for the 25s poll. Without this a user who mutes "Wallet" still
@@ -12408,6 +12418,7 @@ function ProfileSupportTab() {
   // Set when a failed refresh takes away the focused row or chip (see load).
   const retryBtnRef = useRef(null);
   const retryFocusRef = useRef(false);
+  const retryPressedRef = useRef(false);
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     const res = await fetchSupportTickets();
@@ -12418,8 +12429,13 @@ function ProfileSupportTab() {
       // focus fell to the page. Hand it to Retry instead.
       const a = document.activeElement;
       if (a && a.closest && a.closest('tr[data-ticket-id], [aria-label="Ticket status"]')) retryFocusRef.current = true;
+      // Retry pressed and failed again: it had handed focus to the tab bar
+      // while it read, and stayed there, so Enter could not try once more.
+      if (retryPressedRef.current && (!a || a === document.body || (a.matches && a.matches(PROFILE_TAB_NOW)))) retryFocusRef.current = true;
+      retryPressedRef.current = false;
       setTicketsErr(true); return;
     }
+    retryPressedRef.current = false;
     setTicketsErr(false);
     setTickets(res);
     // Keep the Support tab's "waiting on you" badge in step: it was only
@@ -12435,7 +12451,7 @@ function ProfileSupportTab() {
     if (!ticketsErr || !retryFocusRef.current) return;
     retryFocusRef.current = false;
     const a = document.activeElement;
-    if (!a || a === document.body) retryBtnRef.current?.focus();
+    if (!a || a === document.body || (a.matches && a.matches(PROFILE_TAB_NOW))) retryBtnRef.current?.focus();
   }, [ticketsErr]);
   // Show a ticket only when it actually loaded; a failed fetch used to
   // set null, which silently closed the thread or ignored the click.
@@ -12973,7 +12989,7 @@ function ProfileSupportTab() {
       // Also after a refresh fails: the old list (or "No tickets yet") is stale.
       if (ticketsErr) return h('div', { className: 'empty-inline', role: 'alert' },
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your support tickets.'),
-          h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
+          h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { if (e.currentTarget.contains(document.activeElement)) retryPressedRef.current = true; focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
       if (tickets === null) return h('div', { className: 'spinner' });
       if (tickets.length === 0) return creating ? null : h('div', { className: 'empty-inline' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -13019,11 +13035,18 @@ function ProfileSupportTab() {
                 filtered.map(t => h('tr', {
                   key: t.id, className: 'db-row',
                   'data-ticket-id': t.id,
-                  onClick: () => openTicket(t.id),
+                  // Ctrl/Cmd/Shift-click or Ctrl+Enter opens the ticket in a new
+                  // tab, as Database, loadout and notification rows do; it
+                  // replaced the list here instead.
+                  onClick: (e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/support?ticket=' + t.id, '_blank', 'noopener'); return; }
+                    openTicket(t.id);
+                  },
                   role: 'button',
                   tabIndex: 0,
                   'aria-label': `Open ticket #${t.id} — ${t.subject} (${ticketStatusLabel(t.status)})`,
                   onKeyDown: (e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); window.open('/support?ticket=' + t.id, '_blank', 'noopener'); return; }
                     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTicket(t.id); }
                   }
                 },

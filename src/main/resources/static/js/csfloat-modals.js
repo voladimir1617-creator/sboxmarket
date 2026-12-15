@@ -249,13 +249,19 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const pagerRef = useRef(null);
   const dbRetryRef = useRef(null);
   const retryFocusRef = useRef(false);
-  const failFocus = () => { if (pagerRef.current && pagerRef.current.contains(document.activeElement)) retryFocusRef.current = true; };
+  // A Retry that fails again: its panel gave way to the loading rows, which
+  // sent focus on to the search box; bring it back to the new Retry.
+  const failFocus = (retry) => {
+    const ae = document.activeElement;
+    if ((pagerRef.current && pagerRef.current.contains(ae)) ||
+        (retry && (ae === document.body || ae === searchRef.current))) retryFocusRef.current = true;
+  };
   useEffect(() => {
     if (!loadErr || !retryFocusRef.current) return;
     retryFocusRef.current = false;
     dbRetryRef.current?.focus();
   }, [loadErr]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (retry = false) => {
     const reqId = ++loadReqId.current;
     setLoading(true);
     setLoadErr(false);
@@ -281,7 +287,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       // error / network drop, exactly like fetchNotifications (api.js) and
       // exactly as the NotificationsModal consumer below reads it. Detect
       // that explicitly: the catch beneath is a backstop, not the mechanism.
-      if (res && res.error) { failFocus(); setLoadErr(true); }
+      if (res && res.error) { failFocus(retry); setLoadErr(true); }
       else {
         setData(res); setLoaded(true);
         // A ?page= past the end (an old link, or rows that sold since) came
@@ -293,7 +299,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     } catch (_) {
       // Backstop only — an unexpected throw (a future refactor, a bug in
       // the helper) must not fall through to the "Catalogue is empty" copy.
-      if (reqId === loadReqId.current) { failFocus(); setLoadErr(true); }
+      if (reqId === loadReqId.current) { failFocus(retry); setLoadErr(true); }
     } finally {
       if (reqId === loadReqId.current) setLoading(false);
     }
@@ -395,6 +401,22 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       window.scrollTo({ top: restoreTop, behavior: 'instant' });
     });
   }, [loading, loaded]);
+  // Back from an item also left focus on <body>, so a keyboard user started
+  // again from the top of the page: focus the opened item's name link.
+  const backItemRef = useRef((() => {
+    try { const v = window.history.state && window.history.state.dbBackItem; return v != null ? String(v) : null; }
+    catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const id = backItemRef.current;
+    if (id == null || loading || !loaded) return;
+    backItemRef.current = null;
+    try { const { dbBackItem, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      [...document.querySelectorAll('.db-table a.db-name')].find(a => a.getAttribute('href') === '/item/' + id)?.focus({ preventScroll: true });
+    });
+  }, [loading, loaded]);
   // Keep that place up to date while the list is scrolled: a stale one from
   // an earlier item pick put the list back there after leaving by another link.
   useEffect(() => {
@@ -422,7 +444,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       const layout = document.querySelector('.layout');
       const panel = searchRef.current && searchRef.current.closest('.modal-backdrop');
       const top = Math.max(layout ? layout.scrollTop : 0, panel ? panel.scrollTop : 0, window.scrollY || 0);
-      window.history.replaceState({ ...(window.history.state || {}), dbScrollTop: top }, '', window.location.href);
+      window.history.replaceState({ ...(window.history.state || {}), dbScrollTop: top, dbBackItem: item.id }, '', window.location.href);
     } catch (_) {}
     if (typeof onPickItem === 'function') onPickItem(item);
   };
@@ -559,7 +581,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               className: 'btn btn-accent',
               ref: dbRetryRef,
               // The panel gives way to the table; land on the search box, not <body>.
-              onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.db-controls input[type="search"]'); load(); }
+              onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.db-controls input[type="search"]'); load(true); }
             }, 'Retry'))
         )
       : (data.items.length === 0 && data.total === 0)
@@ -1555,6 +1577,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // that opened them.
   const renameBtnRef = useRef(null);
   const createBtnRef = useRef(null);
+  // The empty state's Create button can open the name box too: closing it
+  // goes back there, not up to the toolbar's + Create.
+  const createOpenerRef = useRef(null);
+  const newNameRef = useRef(null);
   const wasRenamingRef = useRef(false);
   const wasCreatingRef = useRef(false);
   useEffect(() => {
@@ -1588,7 +1614,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   }, [viewing?.loadout?.id, me?.id]);
   useEffect(() => {
     if (wasCreatingRef.current && !creating) {
-      createBtnRef.current?.focus();
+      const opener = createOpenerRef.current;
+      createOpenerRef.current = null;
+      (opener && opener.isConnected ? opener : createBtnRef.current)?.focus();
       try { sessionStorage.removeItem('sb_loadout_create_unsent'); } catch (_) {}
     }
     wasCreatingRef.current = creating;
@@ -1759,6 +1787,19 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     }
   }, [tab, search, me]);
   useEffect(() => { load(); }, [load]);
+  // A Retry that fails again: focus the new Retry, not the tab bar its
+  // spinner handed focus to, so Enter tries once more. Keyed to the read the
+  // Retry started: a tab switch or search since keeps focus where it went.
+  const listRetryRef = useRef(null);
+  const listRetryReqRef = useRef(0);
+  useEffect(() => {
+    if (!listRetryReqRef.current || (list === null && !listErr)) return;
+    const mine = listRetryReqRef.current === listReqId.current;
+    listRetryReqRef.current = 0;
+    if (!mine || !listErr) return;
+    const a = document.activeElement;
+    if (!a || a === document.body || (a.matches && a.matches('.loadout-tabs [role="tab"][aria-selected="true"]'))) listRetryRef.current?.focus();
+  }, [list, listErr]);
   // A create that answers after Cancel re-reads the tab on screen now, not
   // the one it was pressed on (My Loadouts listed Discover's loadouts).
   const loadRef = useRef(load);
@@ -1888,7 +1929,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     if (seq === createSeqRef.current) {
       setNewName('');
       setCreating(false);
-      if (created && created.id && labMountedRef.current) { loadoutCreatedFocus = String(created.id); goLoadout(created.id); }
+      // openCard: browser Back to this list focuses the new loadout's card.
+      if (created && created.id && labMountedRef.current) { loadoutCreatedFocus = String(created.id); openCard(created.id); }
     }
     // Cancelled meanwhile: the loadout was still made, so the list shows it.
     else if (labMountedRef.current) loadRef.current();
@@ -2636,16 +2678,18 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         }, labels[id]))),
         h('div', { style: { flex: 1 } }),
         // Cancel drops the typed name, as Escape does; + Create reopened it still filled in.
-        me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
+        me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { createOpenerRef.current = null; if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
     })(),
     // Signed out (in another tab too): + Create is gone, so is its box.
-    me && creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10 },
+    // Wraps like the rename box: on a phone the full-width Create button
+    // squeezed the name box to a sliver.
+    me && creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10, flexWrap: 'wrap' },
       // Escape from the Create button backs out as it does from the box.
       onKeyDown: e => { if (e.key === 'Escape') { setCreating(false); setNewName(''); } } },
       // Same 80-character cap as rename (the server cuts longer names), and
       // Enter creates like it renames.
-      h('input', { className: 'price-input', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
+      h('input', { ref: newNameRef, className: 'price-input', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
         onChange: e => setNewName(e.target.value),
         // Escape backs out like the rename box does; stopPropagation keeps the
         // page-level Escape from closing the whole loadout view.
@@ -2653,7 +2697,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleCreate(); }
           else if (e.key === 'Escape') { e.stopPropagation(); setCreating(false); setNewName(''); }
         },
-        style: { flex: 1 } }),
+        style: { flex: 1, minWidth: 200 } }),
       h('button', { className: 'btn btn-accent', onClick: handleCreate, disabled: looksBlank(newName) }, 'Create')
     ),
     tab === 'discover' && h('input', {
@@ -2680,7 +2724,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             "Couldn't load loadouts"),
           h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
             'This list failed to load. Check your connection and try again.'),
-          h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.loadout-tabs [role="tab"][aria-selected="true"]'); load(); } }, 'Retry'))
+          h('button', { ref: listRetryRef, className: 'btn btn-accent', onClick: (e) => {
+            listRetryReqRef.current = e.currentTarget.contains(document.activeElement) ? listReqId.current + 1 : 0;
+            focusPastOnUnmount(e.currentTarget, '.loadout-tabs [role="tab"][aria-selected="true"]'); load();
+          } }, 'Retry'))
       : list === null
       ? h('div', { className: 'spinner' })
       : list.length === 0
@@ -2719,7 +2766,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   h('button', {
                     className: 'btn btn-accent',
                     style: { padding: '10px 18px', fontWeight: 700 },
-                    onClick: () => setCreating(true)
+                    // Already open: go to the name box instead of doing nothing.
+                    onClick: (e) => { createOpenerRef.current = e.currentTarget; if (creating) newNameRef.current?.focus(); else setCreating(true); }
                   }, '＋ Create my first loadout'),
                   h('button', {
                     className: 'btn btn-ghost',

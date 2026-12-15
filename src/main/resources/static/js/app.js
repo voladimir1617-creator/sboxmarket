@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=504'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=506'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1314,6 +1314,16 @@ function SortPicker({ value, options, onChange }) {
   // A role=listbox promises arrow keys: Up/Down step through the options
   // (from the chip too), Home/End jump to the ends.
   const onListKey = (e) => {
+    // On the closed chip, Down/Up open the list on the sort in use (as the
+    // native select it replaced did); they did nothing before.
+    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === chipRef.current
+        && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      ReactDOM.flushSync(() => setOpen(true));
+      const opts = Array.from(e.currentTarget.querySelectorAll('[role="option"]'));
+      (opts.find(o => o.getAttribute('aria-selected') === 'true') || opts[0])?.focus();
+      return;
+    }
     if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     const opts = Array.from(e.currentTarget.querySelectorAll('[role="option"]'));
     if (!opts.length) return;
@@ -4760,6 +4770,13 @@ export function App() {
   const [meLoaded, setMeLoaded]         = useState(false);
   const [menuOpen, setMenuOpen]         = useState(false);
   const userChipRef = useRef(null);
+  // A Ctrl/Cmd/Shift/Alt press opens the item in a new tab or window and
+  // this page stays: the menu closed anyway and focus fell to <body>.
+  const newTabPress = (e) => !!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+  const closeMenuItem = (e) => { if (!newTabPress(e)) setMenuOpen(false); };
+  // Read when a slow sign-out lands; the page may have changed since the press.
+  const routeNameRef = useRef(routeName);
+  routeNameRef.current = routeName;
   // The account menu marks the page you are on, as the header and footer
   // links do; every item read the same on its own page. Watchlist left as is.
   const menuCur = (name) => {
@@ -6243,11 +6260,15 @@ export function App() {
     // update, so /market used to mount with the old user still set; its
     // cards then asked for that user's bids, got a 401, and replaced the
     // sign-out toast with a red "Sign in with Steam to continue".
+    // A slow sign-out lands after the user has moved on: only take focus
+    // from the menu (or <body>), not from whatever they are typing in now.
+    const act = document.activeElement;
+    const focusInMenu = !act || act === document.body || !!userChipRef.current?.contains(act);
     ReactDOM.flushSync(() => setMe(null));
     setMenuOpen(false);
     // The Logout item that had focus is gone with the menu; land on the
     // header's Sign in button instead of <body>.
-    document.querySelector('.steam-btn')?.focus();
+    if (focusInMenu) document.querySelector('.steam-btn')?.focus();
     loadWallet();
     // Cart + watchlist are per-user signals: the next user to sign in on
     // this browser shouldn't inherit the previous user's cart contents or
@@ -6280,7 +6301,9 @@ export function App() {
       'profile','wallet','cart','mystall','watchlist','notifications',
       'offers','buyorders','sell','support','admin','csr','loadouts'
     ]);
-    if (privateRoutes.has(routeName)) navigate(paths.market());
+    // The page open now, not the one Logout was pressed on: a user who went
+    // on to a public page while it was out was thrown to the Market.
+    if (privateRoutes.has(routeNameRef.current)) navigate(paths.market());
     showToast('Signed out — see you soon.', 'ok');
   };
 
@@ -7725,11 +7748,11 @@ export function App() {
                 // An item for the page already open goes nowhere, and the
                 // menu takes the focused item with it: focus fell to <body>.
                 const a = e.target.closest?.('a[role="menuitem"][href]');
-                const here = !!a && a.pathname + a.search === window.location.pathname + window.location.search;
+                const here = !!a && !newTabPress(e) && a.pathname + a.search === window.location.pathname + window.location.search;
                 followInternalLink(e);
                 if (here) userChipRef.current?.focus();
               } },
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.profile(),       'aria-current': menuCur('profile'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'person', size: 18, fill: true, color: 'var(--ink-2)' }), 'Profile'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.profile(),       'aria-current': menuCur('profile'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'person', size: 18, fill: true, color: 'var(--ink-2)' }), 'Profile'),
                 h('div', { className: 'user-menu-divider' }),
                 h('button', { role: 'menuitem', className: 'user-menu-item', onClick: () => { setWalletInitialTab('deposit');  navigate(paths.wallet()); setMenuOpen(false); } }, h(MaterialIcon, { name: 'upload', size: 18, fill: true, color: 'var(--ink-2)' }), 'Deposit'),
                 h('button', { role: 'menuitem', className: 'user-menu-item', onClick: () => { setWalletInitialTab('withdraw'); navigate(paths.wallet()); setMenuOpen(false); } }, h(MaterialIcon, { name: 'credit_card', size: 18, fill: true, color: 'var(--ink-2)' }), 'Withdraw'),
@@ -7754,7 +7777,7 @@ export function App() {
                 ),
                 h('div', { className: 'user-menu-divider' }),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.sell(),          'aria-current': menuCur('sell'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'sell', size: 18, fill: true, color: 'var(--ink-2)' }), 'Sell Items'),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.mystall(),       'aria-current': menuCur('mystall'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'storefront', size: 18, fill: true, color: 'var(--ink-2)' }), 'My Stall'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.mystall(),       'aria-current': menuCur('mystall'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'storefront', size: 18, fill: true, color: 'var(--ink-2)' }), 'My Stall'),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.offers(),        onClick: () => setMenuOpen(false) },
                   h(MaterialIcon, { name: 'swap_vert', size: 18, fill: true, color: 'var(--ink-2)' }),
                   'Offers',
@@ -7772,13 +7795,13 @@ export function App() {
                   'Watchlist',
                   watchlist.length > 0 && h('span', { className: 'filter-count', style: { marginLeft: 'auto' } }, watchlist.length)
                 ),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.notifications(), 'aria-current': menuCur('notifications'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'notifications', size: 18, fill: true, color: 'var(--ink-2)' }), 'Notifications'),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.loadouts(),      'aria-current': menuCur('loadouts'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'checkroom', size: 18, fill: true, color: 'var(--ink-2)' }), 'Loadout Lab'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.notifications(), 'aria-current': menuCur('notifications'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'notifications', size: 18, fill: true, color: 'var(--ink-2)' }), 'Notifications'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.loadouts(),      'aria-current': menuCur('loadouts'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'checkroom', size: 18, fill: true, color: 'var(--ink-2)' }), 'Loadout Lab'),
                 h('div', { className: 'user-menu-divider' }),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.database(),  'aria-current': menuCur('database'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'database', size: 18, fill: true, color: 'var(--ink-3)' }), 'Database'),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.help(),      'aria-current': menuCur('help'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'help', size: 18, fill: true, color: 'var(--ink-3)' }), 'Help Center'),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.support(),   'aria-current': menuCur('support'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'chat_bubble', size: 18, fill: true, color: 'var(--ink-3)' }), 'Support'),
-                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.settings(),  'aria-current': menuCur('settings'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'settings', size: 18, fill: true, color: 'var(--ink-3)' }), 'Settings'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.database(),  'aria-current': menuCur('database'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'database', size: 18, fill: true, color: 'var(--ink-3)' }), 'Database'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.help(),      'aria-current': menuCur('help'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'help', size: 18, fill: true, color: 'var(--ink-3)' }), 'Help Center'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.support(),   'aria-current': menuCur('support'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'chat_bubble', size: 18, fill: true, color: 'var(--ink-3)' }), 'Support'),
+                h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.settings(),  'aria-current': menuCur('settings'), onClick: closeMenuItem }, h(MaterialIcon, { name: 'settings', size: 18, fill: true, color: 'var(--ink-3)' }), 'Settings'),
                 // Staff shortcuts — only visible to CSR / ADMIN roles. Admin
                 // role is ONLY granted via the server-side bootstrap list
                 // (env var ADMIN_BOOTSTRAP_STEAM_IDS) or by an existing admin
@@ -9426,8 +9449,10 @@ export function App() {
                   // sidebar summing to 79 read as two different answers.
                   // "+" while more pages remain: the count covers only the
                   // listings loaded so far.
-                  h('strong', null, dedupedListings.length + (hasMore ? '+' : '')),
-                  (dedupedListings.length === 1 && !hasMore) ? ' item found' : ' items found',
+                  h('strong', null, dedupedListings.length + (hasMore && dedupedListings.length > 0 ? '+' : '')),
+                  (dedupedListings.length === 1 && !hasMore) ? ' item found'
+                    // Not "0+ items found": the loaded page held no match and more pages remain.
+                    : (dedupedListings.length === 0 && hasMore) ? ' items found so far' : ' items found',
                   (() => {
                     // Sum the per-card counts, which honour the Deals, New,
                     // Hide-mine and type filters; the raw page did not.
@@ -9562,7 +9587,8 @@ export function App() {
                     ? 'Nobody is selling that right now. Clear the filters, or place a buy order and sellers will see it.'
                     : q
                     ? 'Nothing matches the search together with your other filters. Clear the filters to see more.'
-                    : 'Try a broader search, clear the filters, or list one of your own items.';
+                    // No words were typed, so don't ask for a broader search.
+                    : 'Nothing matches these filters. Clear the filters to see more, or list one of your own items.';
                 } else {
                   title = 'Marketplace is empty';
                   sub   = 'Be the first to list an item — head to Sell to put one of your skins up for grabs.';
