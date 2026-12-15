@@ -4325,13 +4325,24 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     try { return new Set(JSON.parse(localStorage.getItem('sb_mute_kinds') || '[]')); }
     catch { return new Set(); }
   });
+  // A browser-storage write that throws (storage full or blocked) took the
+  // whole page down to the error screen. The switch still applies until a
+  // reload; after the first render the toast says it was not kept.
+  const settledRef = useRef(false);
+  const keep = (key, value, what) => {
+    try { localStorage.setItem(key, value); return true; }
+    catch (_) {
+      if (settledRef.current) toast(failedWrite('save ' + what + ' in this browser', { error: 'Browser storage is full or blocked; the change lasts until you reload.' }), 'err');
+      return false;
+    }
+  };
   const toggleMute = (cat) => {
     const next = new Set(muted);
     if (next.has(cat)) next.delete(cat); else next.add(cat);
     setMutedState(next);
     try {
       const serialised = JSON.stringify([...next]);
-      localStorage.setItem('sb_mute_kinds', serialised);
+      if (!keep('sb_mute_kinds', serialised, 'the notification mutes')) return;
       // Dispatch a synthetic storage event so the nav bell + any other
       // consumer of sb_mute_kinds repaints immediately instead of waiting
       // for the 25s poll. Without this a user who mutes "Wallet" still
@@ -4378,14 +4389,14 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
       }));
     } catch (_) {}
   }, [currency]);
-  useEffect(() => { localStorage.setItem('sb_notifs', notifs); }, [notifs]);
-  useEffect(() => { localStorage.setItem('sb_sounds', sounds); }, [sounds]);
+  useEffect(() => { keep('sb_notifs', String(notifs), 'Sale notifications'); }, [notifs]);
+  useEffect(() => { keep('sb_sounds', String(sounds), 'Sound effects'); }, [sounds]);
   useEffect(() => {
-    localStorage.setItem('sb_reduce_motion', reduceMotion ? '1' : '0');
+    keep('sb_reduce_motion', reduceMotion ? '1' : '0', 'Reduce motion');
     document.documentElement.classList.toggle('reduce-motion', reduceMotion);
   }, [reduceMotion]);
   useEffect(() => {
-    localStorage.setItem('sb_contrast', highContrast ? '1' : '0');
+    keep('sb_contrast', highContrast ? '1' : '0', 'High contrast');
     document.documentElement.classList.toggle('high-contrast', highContrast);
   }, [highContrast]);
   // Cross-tab sync: a write to localStorage doesn't fire a 'storage'
@@ -4401,6 +4412,9 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
       }));
     } catch (_) {}
   }, [privacy]);
+
+  // Declared after the writes above, so their first (mount) run stays quiet.
+  useEffect(() => { settledRef.current = true; }, []);
 
   // The header currency picker and the other privacy toggles write the same
   // keys while Settings is open; follow them so the controls are not stale.
@@ -6252,6 +6266,23 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     if (was.email && !editingEmail) emailEditRef.current?.focus();
     editorsWereOpen.current = { trade: editingTradeUrl, email: editingEmail };
   }, [editingTradeUrl, editingEmail]);
+  // Verify, Delete account and Cancel deletion request go away with the state
+  // they change, which dropped keyboard focus to <body>: hand it to the email
+  // row's Edit button, or to the deletion button that takes their place.
+  const verifyFocusRef = useRef(false);
+  const deletionFocusRef = useRef(false);
+  const deletionBtnRef = useRef(null);
+  const focusLost = () => { const a = document.activeElement; return !a || a === document.body || !a.isConnected; };
+  useEffect(() => {
+    if (!verifyFocusRef.current || !profile?.user?.emailVerified) return;
+    verifyFocusRef.current = false;
+    if (focusLost()) emailEditRef.current?.focus();
+  }, [profile?.user?.emailVerified]);
+  useEffect(() => {
+    if (!deletionFocusRef.current) return;
+    deletionFocusRef.current = false;
+    if (focusLost()) deletionBtnRef.current?.focus();
+  }, [profile?.user?.deletionRequestedAt]);
   const hasTradeUrl = !!profile?.user?.tradeUrl;
   const saveTradeUrl = async (raw) => {
     setTradeUrlBusy(true); setTradeUrlErr('');
@@ -6374,6 +6405,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); return; }
     setEmailResult({ ok: true, verified: true });
     setEmailToken('');
+    verifyFocusRef.current = true;
     try { refreshProfile && await refreshProfile(); } catch (_) { /* verified either way */ }
     try { onMeChanged && onMeChanged(); } catch (_) { /* same */ }
   };
@@ -7335,6 +7367,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 11 },
+                ref: deletionBtnRef,
                 onClick: async () => {
                   if (!confirm('Cancel the pending deletion request?')) return;
                   const { cancelAccountDeletion } = await import('./api.js');
@@ -7348,6 +7381,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   // jarring (nav bar collapses + flash-of-unstyled-content
                   // + loses scroll position). The in-place refresh keeps
                   // the user on the Personal tab.
+                  deletionFocusRef.current = true;
                   try { refreshProfile && await refreshProfile(); } catch (_) {}
                   toast('Deletion request cancelled — your account is active again.', 'ok');
                 }
@@ -7357,6 +7391,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '6px 14px', fontSize: 11 },
+                ref: deletionBtnRef,
                 onClick: async () => {
                   if (!confirm('Request account deletion?\n\nYour account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.')) return;
                   const { requestAccountDeletion } = await import('./api.js');
@@ -7367,6 +7402,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   }
                   // Batch 929 — same in-place refresh as the cancel path,
                   // with a toast that names the SLO (1-2 business days).
+                  deletionFocusRef.current = true;
                   try { refreshProfile && await refreshProfile(); } catch (_) {}
                   toast('Deletion request filed — staff will review within 1-2 business days.', 'ok');
                 },

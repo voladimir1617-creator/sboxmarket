@@ -31,7 +31,8 @@ const CHECKS = [
   // derived from response.floor.finishedAt; status downgrades to WARN
   // past 5min and DOWN past 15min so a stuck refresher trips the page.
   { id: 'price-refresh', name: 'Price refresh', endpoint: '/api/items/price-refresh-status',
-    sub: '/api/items/price-refresh-status · 60s sweep',
+    // The row prints its endpoint after this text, so it is not repeated here.
+    sub: 'Floor price sweep · every 60s',
     ok: (r) => r.ok, parseBody: true }
 ];
 
@@ -48,7 +49,8 @@ async function runChecks() {
       const r = await fetch(c.endpoint, { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
       const ms = Math.round(performance.now() - t0);
       let status = c.ok(r) ? 'up' : (r.status >= 500 ? 'down' : 'warn');
-      let subOverride = null;
+      // A failed probe said only DOWN or DEGRADED over its usual description.
+      let subOverride = status === 'up' ? null : 'HTTP ' + r.status;
       // Price-refresh row: derive staleness from response.floor.finishedAt
       // and downgrade the status itself if the sweep has stalled. Anything
       // beyond 15min means the @Scheduled refresher isn't running.
@@ -76,7 +78,7 @@ async function runChecks() {
     } catch (e) {
       const timedOut = !!(ctl && ctl.signal.aborted);
       return { ...c, status: 'down', httpStatus: 0, ms: Math.round(performance.now() - t0),
-        subOverride: timedOut ? 'no answer in ' + (PROBE_TIMEOUT_MS / 1000) + 's' : null };
+        subOverride: timedOut ? 'no answer in ' + (PROBE_TIMEOUT_MS / 1000) + 's' : 'unreachable' };
     } finally {
       if (timer) clearTimeout(timer);
     }

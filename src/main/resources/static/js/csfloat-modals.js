@@ -1985,7 +1985,18 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     const name = viewing.loadout?.name || 'this loadout';
     const id = viewing.loadout.id;
     if (deleteInFlight.has(id)) return;
-    if (!confirm(`Delete "${name}"?\n\nThis can't be undone — the slots, favorites, and share link all go away.`)) return;
+    // Say only what this loadout has: a private one has no share link to
+    // lose (it opens for the owner only), nor an empty one slots.
+    const filled = (Array.isArray(viewing.slots) ? viewing.slots : []).filter(s => s && s.itemId != null).length;
+    const favs = Number(viewing.loadout?.favorites || 0);
+    const losses = [
+      filled > 0 ? `its ${filled} filled slot${filled === 1 ? '' : 's'}` : '',
+      favs > 0 ? `its ${favs.toLocaleString()} favorite${favs === 1 ? '' : 's'}` : '',
+      viewing.loadout?.visibility !== 'PRIVATE' ? 'its share link' : ''
+    ].filter(Boolean);
+    const gone = losses.length === 0 ? ''
+      : ' Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
+    if (!confirm(`Delete "${name}"?\n\nThis can't be undone.${gone}`)) return;
     deleteInFlight.add(id);
     try { await deleteOnce(id, name); } finally { deleteInFlight.delete(id); }
   };
