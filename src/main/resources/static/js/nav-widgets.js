@@ -272,7 +272,9 @@ export function NotificationBell({ me }) {
   // Only the latest full read may land: an older, slower one (a poll) put
   // back rows and a badge that a newer read had already moved past.
   const loadSeqRef = React.useRef(0);
-  const loadFull = useCallback(async () => {
+  // quiet: the count changed because of a mute, not a new notification, so
+  // it becomes the ding's new baseline (un-muting a type dinged for old rows).
+  const loadFull = useCallback(async (quiet) => {
     const seq = ++loadSeqRef.current;
     if (!me) { setItems([]); setUnread(0); return; }
     // Batch 1026 — bell dropdown only ever renders 12 rows, so request
@@ -301,7 +303,9 @@ export function NotificationBell({ me }) {
     // aware visibleUnread is the best available without pulling every
     // unread row.
     const serverUnread = Number.isFinite(data?.unread) ? data.unread : visibleUnread;
-    setUnread(muted.size > 0 ? visibleUnread : serverUnread);
+    const next = muted.size > 0 ? visibleUnread : serverUnread;
+    if (quiet === true && lastUnreadRef.current !== -1) lastUnreadRef.current = next;
+    setUnread(next);
     return visible;
   }, [me]);
 
@@ -311,12 +315,14 @@ export function NotificationBell({ me }) {
   // muted-aware), since the cheap endpoint returns server-raw unread
   // without knowledge of the client's local mute list. Bulk of signed-in
   // users have no mutes, so the fast path is the default.
-  const loadCount = useCallback(async () => {
+  const loadCount = useCallback(async (quiet) => {
     if (!me) { setUnread(0); return; }
     const muted = readMuted();
-    if (muted.size > 0) { await loadFull(); return; }
+    if (muted.size > 0) { await loadFull(quiet); return; }
     const n = await fetchUnreadNotificationCount();
-    if (n != null) setUnread(n);
+    if (n == null) return;
+    if (quiet === true && lastUnreadRef.current !== -1) lastUnreadRef.current = n;
+    setUnread(n);
   }, [me, loadFull]);
 
   // Kept for backwards-compat with the close-handler + mark-read paths
@@ -422,7 +428,7 @@ export function NotificationBell({ me }) {
       // Honour the same hidden-tab guard the poll uses so a backgrounded
       // tab doesn't fire a fetch just because another tab changed mutes.
       if (document.hidden) return;
-      if (open) loadFull(); else loadCount();
+      if (open) loadFull(true); else loadCount(true);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
