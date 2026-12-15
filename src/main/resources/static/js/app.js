@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=498'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=499'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -2860,7 +2860,7 @@ function ContactSellerButton({ seller }) {
       const { createSupportTicket } = await import('./api.js');
       const res = await createSupportTicket({
         category: 'ACCOUNT',
-        subject:  `Contact seller · @${seller.displayName || seller.id}`,
+        subject:  `Contact seller · @${sellerShownName(seller.displayName) || seller.id}`,
         body:     stallPrefix + trimmed
       });
       if (res && (res.error || res.code)) {
@@ -2875,7 +2875,8 @@ function ContactSellerButton({ seller }) {
       try {
         window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
           // Named: the answer can land after the user opened another stall.
-          text: `Message to @${seller.displayName || 'seller'} sent through support — track it in /support.`,
+          // A blank (U+3164-only) Steam name read "Message to @ㅤ"; name no one then.
+          text: `Message to ${sellerShownName(seller.displayName) ? '@' + seller.displayName : 'this seller'} sent through support — track it in /support.`,
           kind: 'ok'
         }}));
       } catch (_) {}
@@ -2912,7 +2913,7 @@ function ContactSellerButton({ seller }) {
         id: 'contact-seller-drawer-title',
         // A long unbroken seller name wraps instead of running out of the drawer.
         style: { fontSize: 13, fontWeight: 700, marginBottom: 6, overflowWrap: 'anywhere' }
-      }, 'Contact @', seller.displayName || 'seller'),
+      }, sellerShownName(seller.displayName) ? 'Contact @' + seller.displayName : 'Contact this seller'),
       h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 } },
         'Goes through our support team — we don\'t share your email with the seller. They\'ll reply through /support.'),
       h('textarea', {
@@ -10242,25 +10243,31 @@ export function App() {
               },
                 'Report')
             ),
-            stallData.away && h('div', { className: 'stall-away-banner' },
+            stallData.away && (() => {
+              // The seller looking at their own stall read "Seller is away …
+              // You can still view their stall", the buyers' notice.
+              const own = !!(me && me.id === stallData.seller.id);
+              const back = stallData.awayUntil
+                ? ` · back ${new Date(stallData.awayUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
+              const hidden = stallData.awayCount > 0
+                ? `${stallData.awayCount} listing${stallData.awayCount === 1 ? ' is' : 's are'} temporarily hidden ` : '';
+              return h('div', { className: 'stall-away-banner' },
               h('span', { className: 'stall-away-dot' }),
               h('div', null,
-                h('div', { className: 'stall-away-title' },
-                  stallData.awayUntil
-                    ? `Seller is away · back ${new Date(stallData.awayUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
-                    : 'Seller is away'),
+                h('div', { className: 'stall-away-title' }, (own ? "You're away" : 'Seller is away') + back),
                 h('div', { className: 'stall-away-sub' },
                   // awayCount 0: away mode hid nothing (a return date with no
                   // listings, or listings put up since), so don't claim it did
                   // over a grid that shows them.
-                  (stallData.awayCount > 0
-                    ? `${stallData.awayCount} listing${stallData.awayCount === 1 ? ' is' : 's are'} temporarily hidden until the seller is back. `
-                    : '')
-                  // Reviews come from Profile → Trades on a VERIFIED purchase
-                  // (ReviewService.leaveReview); the stall has no review form.
-                  + 'You can still view their stall, and buyers can still review past trades.')
-              )
-            ),
+                  own
+                    // A return date brings them back by itself; without one, only the switch does.
+                    ? (hidden ? hidden + (back ? "from buyers until you're back. " : 'from buyers until you turn away mode off. ') : '') + 'Buyers see this notice on your stall.'
+                    : (hidden ? hidden + 'until the seller is back. ' : '')
+                    // Reviews come from Profile → Trades on a VERIFIED purchase
+                    // (ReviewService.leaveReview); the stall has no review form.
+                    + 'You can still view their stall, and buyers can still review past trades.')
+              ));
+            })(),
             // Stall bio — rendered when the seller has set one. Plain
             // text (service-side sanitized), whitespace-preserved so
             // line breaks in the author's input survive. Owner sees an
@@ -10289,7 +10296,9 @@ export function App() {
                       // Nothing of theirs is on show to watchlist, and a return
                       // date can be weeks out, not "soon".
                       : stallData.away
-                      ? 'The seller is away — check back once they return.'
+                      ? (me && me.id === stallData.seller.id
+                        ? "You're away — your listings are hidden from buyers until " + (stallData.awayUntil ? "you're back." : 'you turn away mode off.')
+                        : 'The seller is away — check back once they return.')
                       : 'This seller has no active listings right now.'),
                   // Batch 900 — concrete CTAs on the empty stall.
                   // Dead-end "0 listings" copy gave the user nothing to
@@ -10886,7 +10895,11 @@ export function App() {
         nfTitle = 'Loadout not found';
         nfIconNode = h(MaterialIcon, { name: 'palette', size: 32 });
         nfHeading = 'Loadout not found';
-        nfBody = "This loadout has been deleted, made private, or never existed. Try the Loadout Lab to browse public picks.";
+        // The Loadout Lab it points to is a link: phones have no Loadout Lab
+        // in their tab bar, and the buttons below go to the market and Help.
+        nfBody = h(React.Fragment, null, "This loadout has been deleted, made private, or never existed. Try the ",
+          h('a', { href: paths.loadouts(), style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3 } }, 'Loadout Lab'),
+          ' to browse public picks.');
       } else if (path.startsWith('/item/')) {
         nfTitle = 'Item not found';
         nfIconNode = h(MaterialIcon, { name: 'search_off', size: 32 });

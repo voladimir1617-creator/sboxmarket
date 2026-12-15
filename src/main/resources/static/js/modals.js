@@ -12955,13 +12955,17 @@ function ProfileDevelopersTab() {
       // Batch 708 — point developers at the FAQ entry that explains the
       // Bearer-auth flow + scope semantics. Deep-link via /help?q= so
       // the Help modal opens pre-filtered to the API entry.
+      // While a new key's one-time token is on screen they open in a new tab:
+      // leaving this page threw the token away before it was copied.
       h('a', {
-        href: '/help?q=API', style: { color: 'var(--accent)', marginLeft: 6 }
+        href: '/help?q=API', style: { color: 'var(--accent)', marginLeft: 6 },
+        ...(newKey ? { target: '_blank', rel: 'noopener' } : null)
       }, 'How to use the API', h('span', { 'aria-hidden': 'true' }, ' →')),
       // The route-by-route reference: scopes, routes a key can use, errors.
       h('a', {
         href: '/api-reference.html', style: { color: 'var(--accent)', marginLeft: 10 },
-        'data-testid': 'api-reference-link'
+        'data-testid': 'api-reference-link',
+        ...(newKey ? { target: '_blank', rel: 'noopener' } : null)
       }, 'API reference', h('span', { 'aria-hidden': 'true' }, ' →'))),
     h('div', { className: 'inline-cta-row', style: { display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' } },
       // Named for screen readers like the scope select; 80 is where
