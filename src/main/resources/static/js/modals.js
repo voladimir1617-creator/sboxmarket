@@ -12207,6 +12207,25 @@ function ProfileSupportTab() {
     wasCreatingRef.current = creating;
   }, [creating]);
   const viewingId = viewing?.ticket?.id ?? null;
+  // A sent reply's re-read thread grew by one message and pushed the reply
+  // box below the screen (under the bottom bar on a phone), with focus
+  // still on it. Once that thread renders, scroll the box back into view,
+  // unless the user has moved on to something else.
+  const replyRowRef = useRef(null);
+  const replyInViewRef = useRef(null);
+  useEffect(() => {
+    if (replyInViewRef.current == null) return;
+    if (String(replyInViewRef.current) !== String(viewingId)) { replyInViewRef.current = null; return; }
+    replyInViewRef.current = null;
+    const row = replyRowRef.current;
+    if (!row || !row.isConnected) return;
+    const a = document.activeElement;
+    if (a && a !== document.body && !row.contains(a)) return;
+    const bar = document.querySelector('.csfloat-mobile-nav');
+    const floor = bar && bar.getClientRects().length ? Math.min(window.innerHeight, bar.getBoundingClientRect().top) : window.innerHeight;
+    const r = row.getBoundingClientRect();
+    if (r.bottom > floor || r.top < 0) row.scrollIntoView({ block: 'center' });
+  }, [viewing]);
   useEffect(() => {
     if (viewingId != null) {
       threadHeadRef.current?.focus?.();
@@ -12409,6 +12428,8 @@ function ProfileSupportTab() {
         try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
         setReply('');
       }
+      // The new message pushes the reply box down; bring it back into view.
+      replyInViewRef.current = id;
       showTicket(id);
     }
     // A reply moves the ticket to "Waiting staff"; refresh the list too
@@ -12526,7 +12547,7 @@ function ProfileSupportTab() {
           h('div', { className: 'support-msg-body', dir: 'auto' }, linkifyText(m.body, 'sup-' + m.id, true))
         ))
       ),
-      viewing.ticket.status !== 'RESOLVED' && h('div', { style: { display: 'flex', gap: 8, marginTop: 14 } },
+      viewing.ticket.status !== 'RESOLVED' && h('div', { ref: replyRowRef, style: { display: 'flex', gap: 8, marginTop: 14 } },
         // Enter that ends an IME composition picks the word; it must not send the half-typed reply.
         h('input', { className: 'chat-input', style: { flex: 1 }, placeholder: 'Reply…', 'aria-label': 'Reply to support', value: reply, maxLength: 2000, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy && !blankReply(reply)) submitReply(); } }),
         // btn-primary: the panel's full-width btn-accent rule squeezed the

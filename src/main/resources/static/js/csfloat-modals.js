@@ -128,6 +128,10 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   })();
   const [searchInput, setSearchInput] = useState(initialQ);
   const [search, setSearch]   = useState(initialQ);
+  // The text the catalogue is searched for: zero-width and filler characters
+  // (a name pasted with a trailing U+200B) drop out, as on the market, so a
+  // pasted name finds its item and an invisible-only search is no search.
+  const dbQ = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
   const searchRef = useRef(null);
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 300);
@@ -254,7 +258,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       };
       const res = await fetchDatabase({
         // Inner runs of spaces as one, as the market search does: "wizard  hat" found nothing.
-        q: search.trim().replace(/\s+/g, ' ') || null, category, rarity, sort,
+        q: dbQ || null, category, rarity, sort,
         listedOnly: listedOnly ? 'true' : null,
         minPrice: parseB(minPrice),
         maxPrice: parseB(maxPrice),
@@ -281,11 +285,11 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     } finally {
       if (reqId === loadReqId.current) setLoading(false);
     }
-  }, [search, category, rarity, sort, listedOnly, minPrice, maxPrice, page]);
+  }, [dbQ, category, rarity, sort, listedOnly, minPrice, maxPrice, page]);
   useEffect(() => { load(); }, [load]);
   // Back to page 1 when a filter changes — not on mount, which would drop
   // the page the URL asked for.
-  const filterKey = [search, category, rarity, sort, listedOnly, minPrice, maxPrice].join('|');
+  const filterKey = [dbQ, category, rarity, sort, listedOnly, minPrice, maxPrice].join('|');
   const filterKeyRef = useRef(filterKey);
   useEffect(() => {
     if (filterKeyRef.current === filterKey) return;
@@ -527,7 +531,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           // below the "0 results" meta line, leaving users staring at
           // blank space wondering if the page was broken. Now they get
           // a clear explanation + one-click Clear Filters.
-          const hasFilters = !!search || category !== 'All' || rarity !== 'All' ||
+          const hasFilters = !!dbQ || category !== 'All' || rarity !== 'All' ||
                              listedOnly || minPrice || maxPrice;
           return h('div', {
             className: 'empty-state',
@@ -551,7 +555,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               hasFilters ? 'No items match your filters' : 'Catalogue is empty'),
             h('div', { className: 'empty-state-sub' },
               hasFilters
-                ? (search.trim() && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice
+                ? (dbQ && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice
                     ? 'No catalogue item names match your search. Check the spelling or clear the search.'
                     : `Try clearing the search, category, rarity, ${listedOnly ? 'price range or Listed only' : 'or price range'} to broaden the view.`)
                 : 'The item catalogue is still syncing. Check back in a minute.'),
@@ -634,7 +638,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         e.stopPropagation();
                         pickItem(item);
                       }
-                    }, highlightMatch(item.name || '', search.trim().replace(/\s+/g, ' '))),
+                    }, highlightMatch(item.name || '', dbQ)),
                   )
                 )
               ),
@@ -1376,6 +1380,9 @@ let loadoutListQ = '';
 // A name of only zero-width or filler characters (the "invisible name"
 // trick) shows as nothing and the server refuses it as blank.
 const looksBlank = (name) => !String(name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+// The Discover query: those characters dropped too, so a name pasted with a
+// trailing U+200B still finds its loadout and an invisible-only search is none.
+const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
 const loadoutsDiscoverPath = () => paths.loadouts() + (loadoutListQ ? '?q=' + encodeURIComponent(loadoutListQ) : '');
 export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // A shared /loadout/:id opens straight on its view (spinner until it
@@ -1427,7 +1434,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       const params = new URLSearchParams(window.location.search);
       if (tab === 'discover') params.delete('view'); else params.set('view', tab);
       // The search box is on Discover only.
-      const q = tab === 'discover' ? (search || '').trim() : '';
+      const q = tab === 'discover' ? loadoutQuery(search) : '';
       if (tab === 'discover') loadoutListQ = q;
       if (q) params.set('q', q); else params.delete('q');
       const qs = params.toString();
@@ -1660,7 +1667,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     try {
       let next = null;
       // Trimmed, as the URL's ?q= is: the server matched "Plague " literally and found nothing.
-      if (tab === 'discover') next = await fetchPublicLoadouts(search.trim().replace(/\s+/g, ' '));
+      if (tab === 'discover') next = await fetchPublicLoadouts(loadoutQuery(search));
       else if (tab === 'mine' && me) next = await fetchMyLoadouts();
       else if (tab === 'favorites' && me) {
         const { fetchFavoriteLoadouts } = await import('./api.js');
@@ -1828,13 +1835,21 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // no spinner or toast; a user clicking the button saw nothing until
   // the loadout reloaded (which could be a second or two on a cold DB
   // query). Silent runs read as "did my click register?".
-  const [generatingLoadout, setGeneratingLoadout] = useState(false);
-  const [favBusy, setFavBusy] = useState(false);
-  const favBusyRef = useRef(false);
-  const [visBusy, setVisBusy] = useState(false);
-  const visBusyRef = useRef(false);
+  // Busy for the loadout pressed on: after Back / Forward to another one,
+  // its Generate, Favorite and Public buttons are not stuck on that save.
+  const busyRef = useRef(new Set());
+  const [busyKeys, setBusyKeys] = useState(() => new Set());
+  const takeBusy = (k) => {
+    if (busyRef.current.has(k)) return false;
+    busyRef.current.add(k); setBusyKeys(new Set(busyRef.current)); return true;
+  };
+  const dropBusy = (k) => { busyRef.current.delete(k); setBusyKeys(new Set(busyRef.current)); };
+  const shownLoadoutId = viewing && viewing.loadout ? viewing.loadout.id : null;
+  const generatingLoadout = busyKeys.has('gen:' + shownLoadoutId);
+  const favBusy = busyKeys.has('fav:' + shownLoadoutId);
+  const visBusy = busyKeys.has('vis:' + shownLoadoutId);
   const handleGenerate = async () => {
-    if (!viewing || generatingLoadout) return;
+    if (!viewing || !viewing.loadout || busyRef.current.has('gen:' + viewing.loadout.id)) return;
     // Tolerant of `$50` / `USD 75`: currency signs and codes are dropped,
     // then the shared money reader takes "12,50" as a decimal comma and
     // refuses "1,200" / "1.200,00" (thousands or cents?) instead of
@@ -1845,9 +1860,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // The box shows its default via `fmt` (the display currency), so a
     // typed figure is in that currency too; the API takes USD.
     const b = Number.isFinite(parsed) && parsed > 0 ? (fxToUsd(parsed) || parsed) : 10000;
-    setGeneratingLoadout(true);
+    const id = viewing.loadout.id;
+    if (!takeBusy('gen:' + id)) return;
     try {
-      const id = viewing.loadout.id;
       const lname = viewing.loadout.name || 'this loadout';
       const res = await generateLoadout(id, b);
       // Pre-fix: missed `code`-shaped errors (RATE_LIMITED on rapid
@@ -1891,7 +1906,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       } else {
         toast(`Generated ${changed} slot${changed === 1 ? '' : 's'} — loadout complete (${totalFilled}/${slotsAfter.length} filled).`, 'ok');
       }
-    } finally { setGeneratingLoadout(false); }
+    } finally { dropBusy('gen:' + id); }
   };
 
   const handleDelete = async () => {
@@ -2057,15 +2072,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // to refresh the viewing state in place (optimistic + toast)
             // instead of re-fetching the full list. Matches the star-
             // button pattern on item cards.
-            if (favBusyRef.current) return;
-            favBusyRef.current = true;
-            setFavBusy(true);
-            const wasFavorited = !!viewing.favorited;
             const id = viewing.loadout.id;
+            if (!takeBusy('fav:' + id)) return;
+            const wasFavorited = !!viewing.favorited;
             const lname = viewing.loadout.name || 'this loadout';
             let res;
             try { res = await favoriteLoadout(id); }
-            finally { favBusyRef.current = false; setFavBusy(false); }
+            finally { dropBusy('fav:' + id); }
             if (res && (res.error || res.code)) {
               toast(failedWrite(wasFavorited ? `remove "${lname}" from Favorites` : `save "${lname}" to Favorites`, res), 'err');
               return;
@@ -2110,12 +2123,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           onClick: async () => {
             // Double-click latch, as on Favorite: two clicks sent two PUTs
             // and stacked two "Loadout is now X" toasts.
-            if (visBusyRef.current) return;
-            visBusyRef.current = true;
-            setVisBusy(true);
+            const id = viewing.loadout.id;
+            if (!takeBusy('vis:' + id)) return;
             try {
               const nextVis = viewing.loadout.visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC';
-              const id = viewing.loadout.id;
               // Named: after Back / Forward the toast lands over another loadout.
               const name = viewing.loadout.name || '';
               const res = await updateLoadout(id, { visibility: nextVis });
@@ -2132,7 +2143,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 loadout: { ...prev.loadout, visibility: nextVis }
               } : prev);
               await load();
-            } finally { visBusyRef.current = false; setVisBusy(false); }
+            } finally { dropBusy('vis:' + id); }
           }
         }, viewing.loadout.visibility === 'PUBLIC' ? 'Public' : 'Private'),
         isOwner && h('button', { className: 'btn btn-ghost', style: { color: 'var(--red)', border: '1px solid rgba(248,113,113,0.3)' }, onClick: handleDelete }, 'Delete'),
@@ -2511,12 +2522,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // dead feature. Same pattern as the marketplace grid's
             // empty state.
             // The search box and its filter belong to Discover only.
-            const searching = tab === 'discover' && search.trim().length > 0;
+            const searching = tab === 'discover' && loadoutQuery(search).length > 0;
             if (searching) {
               return h('div', { className: 'empty-inline' },
                 h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
                 h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
-                  'No loadouts match "', h('strong', null, search.trim()), '".'),
+                  'No loadouts match "', h('strong', null, loadoutQuery(search)), '".'),
                 h('button', {
                   className: 'btn btn-ghost',
                   style: { border: '1px solid var(--border)' },
@@ -2615,7 +2626,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     e.stopPropagation();
                     goLoadout(l.id);
                   }
-                }, highlightMatch(l.name || '', search.trim().replace(/\s+/g, ' ')))),
+                }, highlightMatch(l.name || '', loadoutQuery(search)))),
               h('div', { className: 'loadout-card-meta' },
                 h('span', null, h('span', { 'aria-hidden': 'true' }, '❤ '), Number(l.favorites || 0).toLocaleString(),
                   h('span', { className: 'visually-hidden' }, Number(l.favorites || 0) === 1 ? ' favorite' : ' favorites')),
@@ -2642,7 +2653,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ))
               ),
               l.ownerName && h('div', { className: 'loadout-card-owner' },
-                'by ', highlightMatch(l.ownerName, search.trim().replace(/\s+/g, ' '))),
+                'by ', highlightMatch(l.ownerName, loadoutQuery(search))),
               // Share / copy-link — stops the card-open click, grabs the
               // canonical /loadout/:id URL, and drops it on the clipboard.
               // Sellers / loadout curators paste this into Discord / Steam
@@ -2950,7 +2961,10 @@ export function NotificationsModal({ onClose, me }) {
       // leaving the user to scan the list to verify the click landed.
       // Snapshot the visible unread count BEFORE the call so we can
       // print a concrete number; backend `markAllRead` is `void`.
-      const visibleUnread = groups.flatMap(g => g.items).filter(n => !n.read).length;
+      // The feed loads the newest 100 rows only; the server's unread count
+      // covers every row /read-all marks ("Marked 100" after 140 went read).
+      const loadedUnread = groups.flatMap(g => g.items).filter(n => !n.read).length;
+      const visibleUnread = Number.isFinite(data.unread) ? Math.max(data.unread, loadedUnread) : loadedUnread;
       // Audit fix — markAllNotificationsRead() is a RAW fetch (not the
       // never-throwing writeJson), so a network failure rejects the
       // promise. Without this try/catch the rejection escaped the click

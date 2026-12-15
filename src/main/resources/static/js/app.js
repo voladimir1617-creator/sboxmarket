@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=486'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=487'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4022,7 +4022,7 @@ export function App() {
       loadout:       `Loadout · ${BRAND.name}`,
       stall:         `Seller Stall · ${BRAND.name}`,
       item:          `Item · ${BRAND.name}`,
-      notfound:      `Page Not Found · ${BRAND.name}`
+      notfound:      `Page not found · ${BRAND.name}`
     };
     // Sub-tab labels — match the H1/tab-button text the user sees on screen
     // so document.title and the visible heading stay in sync. Without this,
@@ -4054,9 +4054,10 @@ export function App() {
     // browser tab + history entry should match.
     if (routeName === 'notfound') {
       const p = route.path || '';
-      if      (p.startsWith('/stall/'))   base = `Stall Not Found · ${BRAND.name}`;
-      else if (p.startsWith('/loadout/')) base = `Loadout Not Found · ${BRAND.name}`;
-      else if (p.startsWith('/item/'))    base = `Item Not Found · ${BRAND.name}`;
+      // Sentence case, as the page heading and the numeric-id pages' titles are.
+      if      (p.startsWith('/stall/'))   base = `Stall not found · ${BRAND.name}`;
+      else if (p.startsWith('/loadout/')) base = `Loadout not found · ${BRAND.name}`;
+      else if (p.startsWith('/item/'))    base = `Item not found · ${BRAND.name}`;
     }
     // Preserve any (N) unread-notifications prefix set by NotificationBell.
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -6420,12 +6421,17 @@ export function App() {
       // one while the request was in flight — drop the stale response so
       // the grid keeps the newer filter set's data.
       if (seqAtStart !== loadSeqRef.current) return;
+      // A poll that was out while Load more appended a page answers for page
+      // 1 only: replacing the grid with it dropped the appended rows and
+      // brought the button back.
+      if (silent && listingsLenRef.current > 100) return true;
       // Conservative hasMore — a full 100-item page means there MAY be
       // a second page. Only the "Load more" click can confirm by trying
       // to fetch offset=100 and checking the response.
       setHasMore(data.length >= 100);
       if (silent) {
         setListings(prev => {
+          if (prev.length > 100) return prev;
           const prevIds = new Set(prev.map(l => l.id));
           const nextIds = new Set(data.map(l => l.id));
           // With a full page, a row missing from the refresh may only have
@@ -9690,7 +9696,8 @@ export function App() {
         : stallData.__notFound
           ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'storefront', size: 26 })),
-              h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Stall not found'),
+              // The page title above already says it as the heading, so not a second heading.
+              h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Stall not found'),
               h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
                 "This seller doesn't exist or has deactivated their account."),
               h('a', { className: 'btn btn-accent', href: '/market', style: { display: 'inline-flex', minWidth: '220px', maxWidth: '280px', margin: '0 auto', padding: '10px 22px' } }, 'Back to marketplace')
