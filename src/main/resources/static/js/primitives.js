@@ -310,8 +310,11 @@ export function Avatar({ src, name, alt, className, style }) {
   // (same seller-cell DOM slot, new seller after a marketplace refresh)
   // would otherwise stay stuck on the initials chip for a valid new URL.
   useEffect(() => { setFailed(false); }, [src]);
-  const safeName = (name || '').trim() || 'U';
-  const initials = safeName.substring(0, 2).toUpperCase();
+  // Zero-width and filler characters (a "blank" Steam name of U+3164) show as
+  // nothing, so they make no initials; and two characters, not two UTF-16
+  // units, so "B💀b" is not cut to "B" and half an emoji (drawn as �).
+  const safeName = (name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim() || 'U';
+  const initials = Array.from(safeName).slice(0, 2).join('').toUpperCase();
   if (!src || failed) {
     // Caller-provided styling wins — we only seed sensible defaults when
     // the caller didn't specify size / background.

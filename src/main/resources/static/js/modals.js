@@ -469,11 +469,48 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // "Show all N" swaps in every listing when a popular item has 10+
   // sellers at different prices.
   const [showAllListings, setShowAllListings] = useState(false);
+  // Back to an item page from another page: the router puts the scroll back
+  // while only the loading skeleton shows, so the page was cut short and
+  // then landed at its foot (or, with ?listing=, jumped to that row again).
+  // The page keeps its own place in this history entry when a link leaves
+  // it, and goes back there once its rails have been drawn.
+  const [restoreTop] = useState(() => {
+    if (!isPageMode) return null;
+    try { const v = window.history.state && window.history.state.itemScroll; return Number.isFinite(v) && v > 0 ? v : null; }
+    catch (_) { return null; }
+  });
+  const itemRestoredRef = useRef(restoreTop == null);
+  useEffect(() => {
+    if (!isPageMode) return;
+    const keep = (e) => {
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!a || a.target === '_blank' || !(a.getAttribute('href') || '').startsWith('/')) return;
+      // A new-tab click leaves this page where it is.
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const layout = document.querySelector('.layout');
+      const top = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
+      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top }, ''); } catch (_) {}
+    };
+    document.addEventListener('click', keep, true);
+    return () => document.removeEventListener('click', keep, true);
+  }, [isPageMode]);
+  useEffect(() => {
+    if (itemRestoredRef.current || similar === null) return;
+    itemRestoredRef.current = true;
+    try { const { itemScroll, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
+    requestAnimationFrame(() => {
+      const layout = document.querySelector('.layout');
+      if (layout) layout.scrollTop = restoreTop;
+      window.scrollTo({ top: restoreTop, behavior: 'instant' });
+    });
+  }, [similar]);
   useEffect(() => {
     if (deepLinkListingId == null) return;
     const idx = listings.findIndex(l => l && l.id === deepLinkListingId);
     if (idx < 0) return;
     if (idx >= 6) setShowAllListings(true);
+    // Coming Back to the page keeps the reader's own place instead.
+    if (restoreTop != null) return;
     const t = setTimeout(() => {
       document.querySelector('.modal-listing-row[data-listing-id="' + deepLinkListingId + '"]')
         ?.scrollIntoView({ block: 'center' });
@@ -4917,15 +4954,15 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       h('div', { className: 'profile-avatar' },
         h(Avatar, {
           src: me.avatarUrl,
-          name: me.displayName || 'Player',
-          alt: me.displayName,
+          name: shownName(me.displayName, 'Player'),
+          alt: shownName(me.displayName, 'Player'),
           style: { width: '100%', height: '100%', borderRadius: 'inherit',
                    background: 'transparent', border: 'none', fontSize: 22 }
         })
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },
         // The name heads the overview, as the stall hero's name does.
-        h('div', { className: 'profile-name', role: 'heading', 'aria-level': 2 }, me.displayName || 'Player',
+        h('div', { className: 'profile-name', role: 'heading', 'aria-level': 2 }, shownName(me.displayName, 'Player'),
           // Account standing chip — single source of truth for "is this
           // account in trouble / verified / unverified". Most users see
           // "Good standing" (quiet green). Banned, pending-deletion, or
@@ -5310,6 +5347,11 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
     )
   );
 }
+
+// A Steam name of only zero-width or filler characters (U+3164 is the usual
+// "blank name") drew an empty heading; show it as no name instead.
+const shownName = (name, fallback) =>
+  String(name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim() ? name : fallback;
 
 // Email-notification toggle row. Lazy-loads the PUT helper so this
 // file doesn't gain a new top-level dependency; state is local, with
@@ -6463,7 +6505,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     ),
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Display Name'),
-      h('div', { className: 'profile-row-value' }, me.displayName || '—')
+      h('div', { className: 'profile-row-value' }, shownName(me.displayName, '—'))
     ),
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Steam ID 64'),
