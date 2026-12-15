@@ -154,6 +154,9 @@ const FAQ = [
   }
 ];
 
+// Zero-width and filler characters out, ends trimmed: what a search really holds.
+const cleanSearch = (v) => v.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+
 // The FAQ in four groups, problems together (White.market and Waxpeer
 // both group theirs the same way). Order here is display order; each
 // question's `s` names its group, and no question moves between groups
@@ -230,16 +233,18 @@ export function HelpModal({ onClose }) {
     catch { return null; }
   });
   const [openIdx, setOpenIdxState] = useState(restoredIdx == null ? 0 : restoredIdx);
+  const openIdxRef = useRef(openIdx);
+  openIdxRef.current = openIdx;
   const setOpenIdx = (v) => {
     setOpenIdxState(v);
     try { window.history.replaceState({ ...(window.history.state || {}), helpOpenIdx: v }, '', window.location.href); } catch (_) {}
   };
   const [search, setSearch]   = useState(initialQ);
   // The search whose best answer opens once: the load's ?q=, then each ?q=
-  // a link or Back/Forward brings while the page stays mounted.
-  const [expandQ, setExpandQ] = useState(initialQ);
-  // A restored answer wins over the ?q= auto-open; bring it back into view.
-  const [_autoExpanded, setAutoExpanded] = useState(restoredIdx != null);
+  // a link or Back/Forward brings while the page stays mounted. Only
+  // spaces or invisible characters are no search: they scrolled the page
+  // down to the first answer and put focus there.
+  const [expandQ, setExpandQ] = useState(() => cleanSearch(initialQ));
   // An answer opened for the user (a /help?q= link, or Back to an open
   // answer) takes keyboard focus as a preview row's does: it was scrolled
   // to, but Tab still started from the top of the page. Not when focus is
@@ -260,6 +265,10 @@ export function HelpModal({ onClose }) {
     try { const v = window.history.state && window.history.state.helpReturn; return v === 'contact' || v === 'ticket' ? v : null; }
     catch { return null; }
   });
+  // A restored answer wins over the ?q= auto-open; bring it back into view.
+  // So does Back from a support link: it opened the search's best answer the
+  // user had never opened and scrolled to it, away from the focused link.
+  const [_autoExpanded, setAutoExpanded] = useState(restoredIdx != null || returnTo != null);
   const markReturn = (e, v) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     try { window.history.replaceState({ ...(window.history.state || {}), helpReturn: v }, '', window.location.href); } catch (_) {}
@@ -302,7 +311,7 @@ export function HelpModal({ onClose }) {
       let next = '';
       try { next = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 60); } catch (_) {}
       setSearch(cur => (cur.trim() === next.trim() ? cur : next));
-      setExpandQ(next.trim());
+      setExpandQ(cleanSearch(next));
       // Back / Forward to an entry where an answer was open reopens that
       // answer, as a reload does; it used to re-open the search's best match.
       let kept = null;
@@ -312,6 +321,12 @@ export function HelpModal({ onClose }) {
         setAutoExpanded(true);
         if (kept >= 0) requestAnimationFrame(() => { document.getElementById('help-faq-q-' + kept)?.scrollIntoView?.({ block: 'center' }); focusQuestion(kept); });
         return;
+      }
+      // No search to open an answer for: the answer still open is this
+      // entry's too, so Back from a link in it reopens it, not the first.
+      // (The first answer is what an entry without one shows anyway.)
+      if (!cleanSearch(next) && openIdxRef.current !== 0) {
+        try { window.history.replaceState({ ...(window.history.state || {}), helpOpenIdx: openIdxRef.current }, '', window.location.href); } catch (_) {}
       }
       // Open the new search's answer, as a fresh /help?q= load does.
       setAutoExpanded(false);
@@ -323,7 +338,7 @@ export function HelpModal({ onClose }) {
   // Inner runs of spaces as one: "trade  url" matched nothing. Zero-width and
   // filler characters drop out too, as in the market search: a term pasted
   // with a trailing U+200B matched nothing, and one alone read "No FAQs match".
-  const q = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const q = cleanSearch(search).replace(/\s+/g, ' ').toLowerCase();
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
   const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) }));

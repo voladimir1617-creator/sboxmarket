@@ -1765,6 +1765,28 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     (document.querySelector(`.loadout-card-name a[href="/loadout/${id}"]`)
       || document.querySelector('.loadout-tabs [role="tab"][aria-selected="true"]'))?.focus();
   }, [list, listErr, tab]);
+  // Browser Back from a loadout opened off this list: the list is a spinner
+  // while it re-reads, so the router's scroll fell short and focus was left on
+  // <body>. The card's place is kept in this history entry; put it back and
+  // focus the card once the list shows.
+  const cardBackRef = useRef((() => {
+    try { const b = !loadoutId && window.history.state && window.history.state.loadoutCardBack; return b && Number.isFinite(b.top) ? b : null; }
+    catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const back = cardBackRef.current;
+    if (!back || tab === 'view' || list === null) return;
+    cardBackRef.current = null;
+    try { const { loadoutCardBack, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    requestAnimationFrame(() => {
+      const layout = document.querySelector('.layout');
+      const panel = document.getElementById('loadout-results')?.closest('.modal-backdrop');
+      if (layout) layout.scrollTop = back.top;
+      if (panel) panel.scrollTop = back.top;
+      window.scrollTo({ top: back.top, behavior: 'instant' });
+      document.querySelector(`.loadout-card-name a[href="/loadout/${back.id}"]`)?.focus({ preventScroll: true });
+    });
+  }, [list, tab]);
 
   // Cache item pool for slot picker
   useEffect(() => {
@@ -1806,6 +1828,16 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // A card opens its own /loadout/:id URL so Back returns to the list;
   // navigate() is a no-op on the current path, so reopen in place then.
   const goLoadout = (id) => (String(loadoutId) === String(id) ? openLoadout(id) : navigate(paths.loadout(id)));
+  // A card keeps its place in the list's history entry for Back.
+  const openCard = (id) => {
+    try {
+      const layout = document.querySelector('.layout');
+      const panel = document.getElementById('loadout-results')?.closest('.modal-backdrop');
+      const top = Math.max(layout ? layout.scrollTop : 0, panel ? panel.scrollTop : 0, window.scrollY || 0);
+      window.history.replaceState({ ...(window.history.state || {}), loadoutCardBack: { id, top } }, '', window.location.href);
+    } catch (_) {}
+    goLoadout(id);
+  };
   // A Favorite or Clone refused as not found: its owner made it private (or
   // deleted it) since it loaded. Say so, and read it again so the page shows
   // what a reload would instead of still offering it.
@@ -2724,7 +2756,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               onClick: (e) => {
                 // Ctrl/Cmd/Shift-click opens the loadout in a new tab, as its name link does.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/loadout/' + l.id, '_blank', 'noopener'); return; }
-                goLoadout(l.id);
+                openCard(l.id);
               }
             },
               // title: a long name is cut with an ellipsis (phone width).
@@ -2737,7 +2769,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) { e.stopPropagation(); return; }
                     e.preventDefault();
                     e.stopPropagation();
-                    goLoadout(l.id);
+                    openCard(l.id);
                   }
                 }, highlightMatch(l.name || '', loadoutQuery(search)))),
               h('div', { className: 'loadout-card-meta' },
