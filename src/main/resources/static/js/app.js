@@ -167,8 +167,10 @@ function cleanPriceParam(raw) {
 // Search-box text -> the query the grid runs. Outer spaces are dropped and
 // inner runs of spaces become one, so "   " is no search at all (it used to
 // show a `search: "   "` chip) and "wizard  hat" finds Wizard Hat.
+// Zero-width and filler characters (a name pasted with a trailing U+200B)
+// show as nothing, so they search as nothing too.
 function cleanSearchText(raw) {
-  return String(raw || '').trim().replace(/\s+/g, ' ');
+  return String(raw || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
 }
 
 function PendingTradeReminder({ me }) {
@@ -4465,6 +4467,11 @@ export function App() {
     }, 180);
     return () => { alive = false; clearTimeout(t); };
   }, [searchInput]);
+  // The toolbar unmounts off /market; a list left open (Back or Forward
+  // while typing) came back open, row highlighted, over the grid.
+  useEffect(() => {
+    if (routeName !== 'market') { setSuggestOpen(false); setSuggestIdx(-1); }
+  }, [routeName]);
   useEffect(() => {
     const onDoc = (e) => {
       if (!e.target.closest?.('.search-wrap')) setSuggestOpen(false);
@@ -10096,12 +10103,15 @@ export function App() {
                     ? `Seller is away · back ${new Date(stallData.awayUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
                     : 'Seller is away'),
                 h('div', { className: 'stall-away-sub' },
+                  // awayCount 0: away mode hid nothing (a return date with no
+                  // listings, or listings put up since), so don't claim it did
+                  // over a grid that shows them.
                   (stallData.awayCount > 0
-                    ? `${stallData.awayCount} listing${stallData.awayCount === 1 ? ' is' : 's are'} temporarily hidden until the seller is back.`
-                    : 'Their listings are temporarily hidden until the seller is back.')
+                    ? `${stallData.awayCount} listing${stallData.awayCount === 1 ? ' is' : 's are'} temporarily hidden until the seller is back. `
+                    : '')
                   // Reviews come from Profile → Trades on a VERIFIED purchase
                   // (ReviewService.leaveReview); the stall has no review form.
-                  + ' You can still view their stall, and buyers can still review past trades.')
+                  + 'You can still view their stall, and buyers can still review past trades.')
               )
             ),
             // Stall bio — rendered when the seller has set one. Plain
@@ -10129,8 +10139,10 @@ export function App() {
                   h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 } },
                     stallData.anonymousShop
                       ? 'This seller lists anonymously: their listings are on the marketplace under “Anonymous seller”, not on this page.'
+                      // Nothing of theirs is on show to watchlist, and a return
+                      // date can be weeks out, not "soon".
                       : stallData.away
-                      ? 'The seller will be back soon — check back later or watchlist one of their items.'
+                      ? 'The seller is away — check back once they return.'
                       : 'This seller has no active listings right now.'),
                   // Batch 900 — concrete CTAs on the empty stall.
                   // Dead-end "0 listings" copy gave the user nothing to
