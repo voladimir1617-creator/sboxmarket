@@ -12408,6 +12408,7 @@ function ProfileSupportTab() {
   // Set when a failed refresh takes away the focused row or chip (see load).
   const retryBtnRef = useRef(null);
   const retryFocusRef = useRef(false);
+  const retryPressedRef = useRef(false);
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     const res = await fetchSupportTickets();
@@ -12418,8 +12419,13 @@ function ProfileSupportTab() {
       // focus fell to the page. Hand it to Retry instead.
       const a = document.activeElement;
       if (a && a.closest && a.closest('tr[data-ticket-id], [aria-label="Ticket status"]')) retryFocusRef.current = true;
+      // Retry pressed and failed again: it had handed focus to the tab bar
+      // while it read, and stayed there, so Enter could not try once more.
+      if (retryPressedRef.current && (!a || a === document.body || (a.matches && a.matches(PROFILE_TAB_NOW)))) retryFocusRef.current = true;
+      retryPressedRef.current = false;
       setTicketsErr(true); return;
     }
+    retryPressedRef.current = false;
     setTicketsErr(false);
     setTickets(res);
     // Keep the Support tab's "waiting on you" badge in step: it was only
@@ -12435,7 +12441,7 @@ function ProfileSupportTab() {
     if (!ticketsErr || !retryFocusRef.current) return;
     retryFocusRef.current = false;
     const a = document.activeElement;
-    if (!a || a === document.body) retryBtnRef.current?.focus();
+    if (!a || a === document.body || (a.matches && a.matches(PROFILE_TAB_NOW))) retryBtnRef.current?.focus();
   }, [ticketsErr]);
   // Show a ticket only when it actually loaded; a failed fetch used to
   // set null, which silently closed the thread or ignored the click.
@@ -12973,7 +12979,7 @@ function ProfileSupportTab() {
       // Also after a refresh fails: the old list (or "No tickets yet") is stale.
       if (ticketsErr) return h('div', { className: 'empty-inline', role: 'alert' },
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your support tickets.'),
-          h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
+          h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { if (e.currentTarget.contains(document.activeElement)) retryPressedRef.current = true; focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
       if (tickets === null) return h('div', { className: 'spinner' });
       if (tickets.length === 0) return creating ? null : h('div', { className: 'empty-inline' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -13019,11 +13025,18 @@ function ProfileSupportTab() {
                 filtered.map(t => h('tr', {
                   key: t.id, className: 'db-row',
                   'data-ticket-id': t.id,
-                  onClick: () => openTicket(t.id),
+                  // Ctrl/Cmd/Shift-click or Ctrl+Enter opens the ticket in a new
+                  // tab, as Database, loadout and notification rows do; it
+                  // replaced the list here instead.
+                  onClick: (e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/support?ticket=' + t.id, '_blank', 'noopener'); return; }
+                    openTicket(t.id);
+                  },
                   role: 'button',
                   tabIndex: 0,
                   'aria-label': `Open ticket #${t.id} — ${t.subject} (${ticketStatusLabel(t.status)})`,
                   onKeyDown: (e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); window.open('/support?ticket=' + t.id, '_blank', 'noopener'); return; }
                     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTicket(t.id); }
                   }
                 },
