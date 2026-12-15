@@ -2199,8 +2199,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             toast(`Cloned to "${res?.name || 'your loadouts'}".`, 'ok');
             // Left that loadout (another page or loadout) meanwhile: stay where the user is.
             if (!labMountedRef.current || !stillViewing(srcId)) return;
-            // Re-open the copy so the user lands directly on the new loadout.
-            if (res?.id) goLoadout(res.id);
+            // Re-open the copy so the user lands directly on the new loadout,
+            // with focus on it as after Create (Clone is gone there: not <body>).
+            if (res?.id) { loadoutCreatedFocus = String(res.id); goLoadout(res.id); }
             else load();
           }
         }, '⎘ Clone'),
@@ -2248,11 +2249,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               'ok');
           }
         }, viewing.favorited ? '♥ Favorited' : '♡ Favorite'),
+        // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
           className: 'btn btn-ghost',
           title: 'Sign in with Steam to favorite this loadout',
-          onClick: () => signInWithSteam()
-        }, '♡ Favorite'),
+          onClick: () => signInWithSteam(),
+          style: { whiteSpace: 'nowrap' }
+        }, 'Sign in to favorite'),
         isOwner && h('button', {
           className: 'btn btn-ghost',
           ref: renameBtnRef,
@@ -2828,6 +2831,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 'aria-label': `Copy link to ${l.name || 'this loadout'}`,
                 onClick: async (e) => {
                   e.stopPropagation();
+                  // A double click copied twice and stacked two "copied" toasts.
+                  if (e.detail > 1) return;
                   const url = `${window.location.origin}/loadout/${l.id}`;
                   // Batch 879 — personalise the share payload so a
                   // Discord/X preview reads "Wizard cosplay loadout on

@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=501'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=502'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4539,7 +4539,10 @@ export function App() {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       // The drawer hides; hand focus from inside it back to the Filters button.
-      const inDrawer = document.activeElement?.closest?.('.sidebar');
+      // A tap on the sheet's blank space left focus on <body>; the backdrop
+      // tap already counts that as inside, so Escape does too.
+      const a = document.activeElement;
+      const inDrawer = !a || a === document.body || a.closest?.('.sidebar');
       setMobileFiltersOpen(false);
       if (inDrawer) document.querySelector('.mobile-filters-fab')?.focus();
     };
@@ -8592,7 +8595,8 @@ export function App() {
         className: 'mobile-filters-fab',
         onClick: () => setMobileFiltersOpen(o => !o),
         // Shift+Tab from here left the open drawer for the page under it.
-        onBlur: (e) => { const to = e.relatedTarget; if (mobileFiltersOpen && to && !to.closest?.('aside.sidebar')) setMobileFiltersOpen(false); },
+        // A dialog opened over the drawer ("?") hands focus back on closing.
+        onBlur: (e) => { const to = e.relatedTarget; if (mobileFiltersOpen && to && !to.closest?.('aside.sidebar') && !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false); },
         'aria-label': mobileFiltersOpen ? 'Close filters' : 'Open filters',
         'aria-expanded': mobileFiltersOpen
       },
@@ -8603,10 +8607,13 @@ export function App() {
         className: 'sidebar' + (mobileFiltersOpen ? ' mobile-drawer-open' : ''),
         'aria-label': 'Filters',
         // Tabbing out of the open phone drawer put focus on the page hidden
-        // under its backdrop; close it, as the bell and pickers do.
+        // under its backdrop; close it, as the bell and pickers do. Not for a
+        // dialog opened over it (the "?" shortcuts): closing that hands focus
+        // back to the filter it came from, which the closed drawer had hidden.
         onBlur: (e) => {
           const to = e.relatedTarget;
-          if (mobileFiltersOpen && to && !e.currentTarget.contains(to) && !to.closest?.('.mobile-filters-fab')) setMobileFiltersOpen(false);
+          if (mobileFiltersOpen && to && !e.currentTarget.contains(to) && !to.closest?.('.mobile-filters-fab') &&
+            !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false);
         }
       },
         // Batch 935 — sidebar filter sections use role=radiogroup +
