@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=489'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=490'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4076,12 +4076,22 @@ export function App() {
   // no filters, so the hero remains stable across the session.
   const [homeFeatured, setHomeFeatured] = useState([]);
   const [homeTotalListings, setHomeTotalListings] = useState(null);
+  const [loading, setLoading]           = useState(true);
+  // Capture fetch failures so the empty-state can offer a Retry CTA
+  // instead of misreporting "Marketplace is empty" when the network
+  // (or backend) blew up. Cleared on every successful load.
+  const [loadError, setLoadError]       = useState(null);
+  // A first read that failed is read again once the market answers (Retry
+  // or the poll), so the front page's count and empty state come back too.
+  const homeReadRef = useRef('idle');
   useEffect(() => {
-    let cancelled = false;
+    if (loadError || homeReadRef.current !== 'idle') return;
+    homeReadRef.current = 'reading';
     fetch('/api/listings?sort=price_desc&limit=8')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        if (cancelled || !data) return;
+        homeReadRef.current = data ? 'done' : 'idle';
+        if (!data) return;
         // The endpoint returns either a bare array or `{ items, total, ... }`
         // when paginated. Accept both shapes.
         const items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : null);
@@ -4099,14 +4109,8 @@ export function App() {
         }
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-  const [loading, setLoading]           = useState(true);
-  // Capture fetch failures so the empty-state can offer a Retry CTA
-  // instead of misreporting "Marketplace is empty" when the network
-  // (or backend) blew up. Cleared on every successful load.
-  const [loadError, setLoadError]       = useState(null);
+      .catch(() => { homeReadRef.current = 'idle'; });
+  }, [loadError]);
   // Batch 812 — grid/table view choice is persisted in localStorage so
   // a user who prefers the table view (wider density, more fields per
   // row) doesn't have to flip the toggle every session.
@@ -6088,7 +6092,9 @@ export function App() {
         // deliberate choice there per feedback_pages_not_popups.md), and that
         // branch fires first so this guarded catch-all never sees it.
         else if (routeName !== 'market' && !document.querySelector('.site-root.full-page-mode')) navigate(paths.market());
-      } else if (e.key === 'v' && routeName === 'market') {
+      } else if (e.key === 'v' && routeName === 'market' && window.innerWidth > 768) {
+        // At phone width the grid is forced and the toggle hidden: a flip
+        // there changed nothing on screen yet set the remembered view.
         // Grid ↔ Table view toggle. Scoped to /market so pressing `v`
         // on a modal-heavy page (profile / wallet / cart) doesn't
         // silently flip the marketplace view the user can't see.
@@ -7201,6 +7207,9 @@ export function App() {
   // stays as a slide-in overlay on top of the grid.
   const FULL_PAGE_ROUTES = ['profile','wallet','cart','help','faq','watchlist','database','loadouts','loadout','sell','mystall','offers','buyorders','notifications','support','settings','affiliate','admin','csr','notfound','stall','item'];
   const isFullPage = FULL_PAGE_ROUTES.includes(routeName);
+  // The account chip's name: one of only zero-width or filler characters (a
+  // "blank" Steam name) left the chip and its label empty; say Player, as for no name.
+  const chipName = me && cleanSearchText(me.displayName) ? me.displayName : 'Player';
 
   return h('div', {
     className: `site-root ${isFullPage ? 'full-page-mode' : ''}`
@@ -7496,7 +7505,7 @@ export function App() {
               // menu panel rendered below gets a stable id so SRs can
               // resolve which popup the chip activates.
               'aria-controls': 'user-menu-panel',
-              'aria-label': `User menu · @${me.displayName || 'Player'}${
+              'aria-label': `User menu · @${chipName}${
                 pendingActions && pendingActions.total > 0 ? ` · ${pendingActions.total} ${pendingActions.total === 1 ? 'action needs' : 'actions need'} attention` : ''
               }`,
               onKeyDown: (e) => {
@@ -7561,8 +7570,8 @@ export function App() {
               h('div', { className: 'user-chip-avatar', style: { position: 'relative' } },
                 h(Avatar, {
                   src: me.avatarUrl,
-                  name: me.displayName || 'Player',
-                  alt: me.displayName,
+                  name: chipName,
+                  alt: chipName,
                   style: { width: '100%', height: '100%', borderRadius: 'inherit',
                            background: 'transparent', border: 'none', fontSize: 11 }
                 }),
@@ -7581,7 +7590,7 @@ export function App() {
                   }
                 }, pendingActions.total > 99 ? '99+' : pendingActions.total)
               ),
-              h('span', { className: 'user-chip-name', title: me.displayName || 'Player' }, me.displayName || 'Player'),
+              h('span', { className: 'user-chip-name', title: chipName }, chipName),
               menuOpen && h('div', {
                 className: 'user-menu-backdrop',
                 onClick: (e) => { e.stopPropagation(); setMenuOpen(false); }
@@ -7589,7 +7598,15 @@ export function App() {
               // A laptop screen under ~900px tall cut Settings and Logout off below
               // the fixed bar; the menu scrolls inside the window instead (phones
               // keep their own, tab-bar-aware height).
-              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', style: { maxHeight: 'calc(100dvh - var(--nav-h, 56px) - 10px)' }, onClick: e => { e.stopPropagation(); followInternalLink(e); } },
+              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', style: { maxHeight: 'calc(100dvh - var(--nav-h, 56px) - 10px)' }, onClick: e => {
+                e.stopPropagation();
+                // An item for the page already open goes nowhere, and the
+                // menu takes the focused item with it: focus fell to <body>.
+                const a = e.target.closest?.('a[role="menuitem"][href]');
+                const here = !!a && a.pathname + a.search === window.location.pathname + window.location.search;
+                followInternalLink(e);
+                if (here) userChipRef.current?.focus();
+              } },
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.profile(),       'aria-current': menuCur('profile'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'person', size: 18, fill: true, color: 'var(--ink-2)' }), 'Profile'),
                 h('div', { className: 'user-menu-divider' }),
                 h('button', { role: 'menuitem', className: 'user-menu-item', onClick: () => { setWalletInitialTab('deposit');  navigate(paths.wallet()); setMenuOpen(false); } }, h(MaterialIcon, { name: 'upload', size: 18, fill: true, color: 'var(--ink-2)' }), 'Deposit'),
