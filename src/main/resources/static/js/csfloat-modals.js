@@ -1990,8 +1990,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           fontSize: 12, lineHeight: 1.5
         }
       },
+        // The server answers a private id the same way as a missing one, so
+        // say both: an owner who signed out was told their loadout was gone.
         h('strong', { style: { color: 'var(--text-primary)' } },
-          `Loadout #${redirectedFrom} doesn't exist`),
+          `Loadout #${redirectedFrom} doesn't exist or is private`),
         ' — showing the lowest-id public loadout instead. ',
         h('a', {
           href: '/loadout',
