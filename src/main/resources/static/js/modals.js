@@ -10274,7 +10274,11 @@ function ProfileTradesTab({ me, privacy }) {
                     style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
-                (isSeller || isBuyer) && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state) &&
+                // A buyer can cancel only before the seller accepts, or while an
+                // automated send is pending: the server refuses a buyer cancel on a
+                // hand-delivered trade once the seller has accepted it.
+                ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
+                  || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
                   h('button', {
                     className: 'btn btn-ghost',
                     style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },
