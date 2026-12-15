@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=487'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=488'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4475,7 +4475,9 @@ export function App() {
   }, [routeName]);
   useEffect(() => {
     const onDoc = (e) => {
-      if (!e.target.closest?.('.search-wrap')) setSuggestOpen(false);
+      // Drop the highlight too: reopened, the list showed the old row
+      // picked, and Enter opened that item instead of running the search.
+      if (!e.target.closest?.('.search-wrap')) { setSuggestOpen(false); setSuggestIdx(-1); }
     };
     document.addEventListener('click', onDoc);
     return () => document.removeEventListener('click', onDoc);
@@ -6976,6 +6978,20 @@ export function App() {
     filteredPool.forEach(l => { if (l?.item?.rarity) counts[l.item.rarity] = (counts[l.item.rarity] || 0) + 1; });
     return counts;
   }, [filteredPool]);
+  // A picked rarity loads only its own rows, so the other rarities lost
+  // their counts and read as empty ("Scarce 3" went blank on picking
+  // Limited). They keep the counts of the last "All" load with the same
+  // other filters; stored once a load lands, never from the rows of the
+  // filters before it.
+  const rarityPeersKey = JSON.stringify([search, category, minPrice, maxPrice, sort, listingTypeFilter,
+    minDiscountPct, dealsOnly, newOnly, affordableOnly, hideMine]);
+  const allRarityCountsRef = useRef(null);
+  useEffect(() => {
+    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts };
+  }, [loading, rarityCounts]);
+  const shownRarityCounts = rarity !== 'All' && allRarityCountsRef.current?.key === rarityPeersKey
+    ? { ...allRarityCountsRef.current.counts, [rarity]: rarityCounts[rarity] || 0 }
+    : rarityCounts;
 
   // Representative hero item per category — the highest-priced listing
   // with an image wins so the tile never degrades to a blank poster.
@@ -8514,6 +8530,8 @@ export function App() {
               onClick: () => setCategory(c),
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCategory(c); return; }
+                // Alt+Left / Alt+Right is the browser's Back / Forward; it changed the filter instead.
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
                 const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
                   : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
                 const next = e.key === 'Home' ? 0 : e.key === 'End' ? CATEGORIES.length - 1
@@ -8551,6 +8569,8 @@ export function App() {
               onClick: () => setRarity(r),
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRarity(r); return; }
+                // Alt+Left / Alt+Right is the browser's Back / Forward; it changed the filter instead.
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
                 const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
                   : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
                 const next = e.key === 'Home' ? 0 : e.key === 'End' ? RARITIES.length - 1
@@ -8575,7 +8595,7 @@ export function App() {
               // set), silent on a 0 bucket so the filter doesn't read as
               // broken before any listings load. CSFloat shows counts to
               // signal which buckets are populated.
-              r !== 'All' && !loading && (rarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, rarityCounts[r])
+              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r])
             )
           )
           )
@@ -8879,6 +8899,8 @@ export function App() {
                     // This row (and the list, if it was the last) unmounts; keep focus in the search box.
                     e.currentTarget.closest('.search-wrap')?.querySelector('.search-input')?.focus();
                     const next = recentSearches.filter(x => x !== q);
+                    // The highlight stays on the search it was on, not the one sliding into its place.
+                    if (recentNav) setSuggestIdx(k => (k === i ? -1 : k > i ? k - 1 : k));
                     setRecentSearches(next);
                     try { localStorage.setItem('sb_recent_searches', JSON.stringify(next)); } catch (_) {}
                   },

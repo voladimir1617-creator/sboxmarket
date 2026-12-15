@@ -2808,6 +2808,10 @@ export function NotificationsModal({ onClose, me }) {
   const [filter, setFilter] = useState(initQs.get('show') === 'unread' ? 'UNREAD' : 'ALL');
   const [typeFilter, setTypeFilter] = useState(() => kindFromQs(initQs));
   const [search, setSearch] = useState(() => (initQs.get('find') || '').slice(0, 100));
+  // What the list is searched for: inner runs of spaces as one, and zero-width
+  // characters dropped, as in the market search. A title pasted with a
+  // trailing U+200B matched nothing, and one alone read "No notifications match".
+  const searchQ = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
   // A link to this page (the bell's View all, the account menu, the footer)
   // keeps it mounted: follow the new URL's filters instead of keeping the old
   // ones under a bare /notifications.
@@ -2937,7 +2941,7 @@ export function NotificationsModal({ onClose, me }) {
     return { ...prev, items, unread: only ? Math.max(0, (prev.unread || 0) - n) : 0 };
   });
   const clearOnce = async () => {
-    const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (search.trim().length > 0) || mutedSet.size > 0;
+    const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
     if (filterActive) {
       const ids = groups.flatMap(g => g.items).filter(n => !n.read).map(n => n.id);
       if (ids.length === 0) { load(); return; }
@@ -3004,7 +3008,7 @@ export function NotificationsModal({ onClose, me }) {
     try { await clearReadOnce(); } finally { clearReadBusyRef.current = false; }
   };
   const clearReadOnce = async () => {
-    const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (search.trim().length > 0) || mutedSet.size > 0;
+    const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
     if (filterActive) {
       const ids = groups.flatMap(g => g.items).filter(n => n.read).map(n => n.id);
       if (ids.length === 0) { load(); return; }
@@ -3119,7 +3123,7 @@ export function NotificationsModal({ onClose, me }) {
       : data.items;
     const base = filter === 'UNREAD' ? muteFiltered.filter(n => !n.read) : muteFiltered;
     const typed = (typeFilter === 'ALL') ? base : base.filter(n => typeOf(n.kind) === typeFilter);
-    const q = search.trim().replace(/\s+/g, ' ').toLowerCase();
+    const q = searchQ.toLowerCase();
     const source = q.length === 0 ? typed : typed.filter(n =>
       (n.title || '').toLowerCase().includes(q) ||
       (n.body  || '').toLowerCase().includes(q));
@@ -3133,7 +3137,7 @@ export function NotificationsModal({ onClose, me }) {
     return Object.entries(buckets)
       .sort(([a], [b]) => (a < b ? 1 : -1))
       .map(([k, v]) => ({ key: k, day: v.day, items: v.items }));
-  }, [data.items, filter, typeFilter, search, mutedKey]);
+  }, [data.items, filter, typeFilter, searchQ, mutedKey]);
 
   const count = groups.reduce((s, g) => s + g.items.length, 0);
   // Muted rows are hidden from the list, so the title and chips count
@@ -3182,7 +3186,7 @@ export function NotificationsModal({ onClose, me }) {
       data.items.length > 0 && (() => {
         // Batch 635 — dynamic label: when a filter is active, show the
         // visible-unread count so the user knows the click is scoped.
-        const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (search.trim().length > 0) || mutedSet.size > 0;
+        const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleUnread = filterActive ? groups.flatMap(g => g.items).filter(n => !n.read).length : 0;
         return h('button', {
           className: 'btn btn-ghost',
@@ -3202,7 +3206,7 @@ export function NotificationsModal({ onClose, me }) {
         // Batch 636 — dynamic label mirrors the Mark-visible-read button:
         // when a filter is active, the count shows only the visible-and-
         // read rows so the user knows exactly what's about to be deleted.
-        const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (search.trim().length > 0) || mutedSet.size > 0;
+        const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleRead = filterActive ? groups.flatMap(g => g.items).filter(n => n.read).length : 0;
         return h('button', {
           className: 'btn btn-ghost',
@@ -3259,7 +3263,7 @@ export function NotificationsModal({ onClose, me }) {
     // Read the narrowed count out: a search or filter changed the list
     // under the controls with nothing said.
     !(loading || loadErr) && h('div', { className: 'visually-hidden', role: 'status', 'aria-atomic': 'true' },
-      (filter === 'UNREAD' || typeFilter !== 'ALL' || search.trim())
+      (filter === 'UNREAD' || typeFilter !== 'ALL' || searchQ)
         ? `${count.toLocaleString()} notification${count === 1 ? '' : 's'} shown` : ''),
     loadErr
       /* Audit fix — fetchNotifications() rejected. Without this branch
@@ -3306,7 +3310,7 @@ export function NotificationsModal({ onClose, me }) {
           // filtered-zero states keep the tight message since the
           // user already knows what they have and is just adjusting
           // scope.
-          if (search.trim()) {
+          if (searchQ) {
             return h('div', { className: 'empty-inline' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
@@ -3387,8 +3391,8 @@ export function NotificationsModal({ onClose, me }) {
                   }
                 }
               },
-                h('div', { className: 'notif-feed-title', style: { overflowWrap: 'anywhere' } }, highlightMatch(n.title || '', search.trim().replace(/\s+/g, ' '))),
-                n.body && h('div', { className: 'notif-feed-body', dir: 'auto' }, highlightMatch(n.body, search.trim().replace(/\s+/g, ' '))),
+                h('div', { className: 'notif-feed-title', style: { overflowWrap: 'anywhere' } }, highlightMatch(n.title || '', searchQ)),
+                n.body && h('div', { className: 'notif-feed-body', dir: 'auto' }, highlightMatch(n.body, searchQ)),
                 h('div', { className: 'notif-feed-time' }, timeAgo(n.createdAt))
               ),
               !n.read && h('div', { className: 'notif-feed-dot' }),
