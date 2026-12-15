@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=493'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=494'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6039,16 +6039,25 @@ export function App() {
       }
     };
     document.addEventListener('keydown', onMetaKey);
+    // Typing places only: a ticked checkbox or radio (Database "Listed only",
+    // the email categories) kept every shortcut dead until the user clicked away.
+    const isTyping = (t) => {
+      const tag = (t?.tagName || '').toLowerCase();
+      if (tag === 'textarea' || tag === 'select' || t?.isContentEditable) return true;
+      return tag === 'input' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(t.type || '');
+    };
     const onKey = (e) => {
-      const tag = (e.target?.tagName || '').toLowerCase();
       // Ignore keys typed inside any input/textarea/select/contenteditable
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+      if (isTyping(e.target)) return;
       // Single-key shortcuts only: Ctrl/Cmd+V must paste, not flip the
       // grid view, and Cmd+G must not arm the "g" prefix.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '/') {
         e.preventDefault();
-        const el = document.querySelector('.search-input');
+        // Off the market, the page's own search box (Database, a stall, Help,
+        // FAQ, Loadout Lab): '/' did nothing there though the list says "Focus search".
+        const el = document.querySelector('.search-input') ||
+          [...document.querySelectorAll('#main input[type="search"], #main input[aria-label^="Search"]')].find(i => i.offsetParent && !i.disabled);
         if (el) { closeShortcutsFirst(); el.focus(); el.select(); }
       } else if (e.key === '?') {
         e.preventDefault();
@@ -6057,8 +6066,7 @@ export function App() {
         // Gmail-style two-key prefix — arm a timer and wait for the next key
         const timer = setTimeout(() => { document.removeEventListener('keydown', onTarget); }, 1200);
         const onTarget = (ev) => {
-          const t2 = (ev.target?.tagName || '').toLowerCase();
-          if (t2 === 'input' || t2 === 'textarea' || t2 === 'select') return;
+          if (isTyping(ev.target)) return;
           clearTimeout(timer);
           document.removeEventListener('keydown', onTarget);
           const map = {
@@ -6690,6 +6698,13 @@ export function App() {
           // ItemModal under this not-found URL. Without this, navigating
           // to a dead /item/:id left the last item's modal on screen.
           setSelected(null);
+          // Drop the dead id from the recently-viewed rail: the item page's
+          // rail kept offering a card that only ever led back here.
+          try {
+            const prev = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]');
+            const kept = Array.isArray(prev) ? prev.filter(x => String(x?.id) !== String(route.params.id)) : prev;
+            if (Array.isArray(prev) && kept.length !== prev.length) localStorage.setItem('sb_recently_viewed', JSON.stringify(kept));
+          } catch (_) {}
           // Set a meaningful page title so the browser tab + history
           // reflect the not-found state instead of leaving the generic
           // "Item · SkinBox" placeholder. Crawlers indexing a removed

@@ -1422,12 +1422,16 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   /* Use innerHTML so the Material icon span survives the
                      "Copied" flash. Otherwise textContent overwrites the
                      icon and only the literal word "Copied" remains. */
-                  if (btn.dataset.flashing) return;
-                  btn.dataset.flashing = '1';
-                  const prev = btn.innerHTML;
-                  btn.textContent = 'Copied';
-                  btn.style.color = 'var(--green)';
-                  setTimeout(() => { btn.innerHTML = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1400);
+                  // A second copy restarts the flash: the first copy's timer
+                  // used to cut the second "Copied" short.
+                  if (btn.dataset.flashing) clearTimeout(btn._copiedTimer);
+                  else {
+                    btn.dataset.flashing = '1';
+                    btn._copiedPrev = btn.innerHTML;
+                    btn.textContent = 'Copied';
+                    btn.style.color = 'var(--green)';
+                  }
+                  btn._copiedTimer = setTimeout(() => { btn.innerHTML = btn._copiedPrev; btn.style.color = ''; delete btn.dataset.flashing; }, 1400);
                 };
                 // Native share sheet: Discord, Twitter/X, Messages,
                 // AirDrop, etc. — the standard mobile experience and
@@ -12516,6 +12520,12 @@ function ProfileSupportTab() {
         try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
         setReply('');
       }
+      // Show the sent reply now: when the re-read below failed, the thread
+      // stayed without it (the box already emptied) and it looked unsent.
+      if (res && res.id != null) {
+        setViewing(v => (v && v.ticket.id === id && !v.messages.some(m => m.id === res.id)
+          ? { ...v, ticket: { ...v.ticket, status: 'WAITING_STAFF' }, messages: [...v.messages, res] } : v));
+      }
       // The new message pushes the reply box down; bring it back into view.
       replyInViewRef.current = id;
       showTicket(id);
@@ -12613,7 +12623,8 @@ function ProfileSupportTab() {
       h('div', { className: 'support-thread', role: 'log', 'aria-label': 'Messages in ticket #' + viewing.ticket.id },
         viewing.messages.map(m => h('div', { key: m.id, className: `support-msg ${m.author === 'STAFF' ? 'staff' : 'user'}` },
           h('div', { className: 'support-msg-head' },
-            m.authorName,
+            // A blank (or invisible-only) name left the head as " · 2m ago".
+            blankReply(m.authorName) ? (m.author === 'STAFF' ? 'Staff' : 'You') : m.authorName,
             // Staff badge (batch 406). Makes it unmistakable which
             // messages are official replies vs the user's own posts —
             // a social-engineering defence (no one can fake a "staff
