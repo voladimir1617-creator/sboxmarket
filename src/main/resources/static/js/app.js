@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=485'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=486'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4984,6 +4984,42 @@ export function App() {
       if (url !== window.location.pathname + window.location.search) window.history.replaceState(window.history.state, '', url);
     } catch (_) { /* no URL API: the filters just are not kept */ }
   }, [routeName, stallRarity, stallSort, stallSearch, stallStarFilter]);
+  // Back from a listing put the stall at the top: on a desktop the stall
+  // scrolls inside its page panel, not the window the router remembers, and
+  // the listings are only drawn again once the stall has been re-read. Keep
+  // the place on the stall's history entry when a link leaves it, and go
+  // back there once the stall is drawn after Back.
+  useEffect(() => {
+    if (routeName !== 'stall') return;
+    const keep = (e) => {
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      // Only a link that leaves for another page of the app (not ↗ Steam).
+      if (!a || a.target === '_blank' || !(a.getAttribute('href') || '').startsWith('/')) return;
+      const panel = document.querySelector('.modal-backdrop');
+      const top = Math.max(panel ? panel.scrollTop : 0, window.scrollY || 0);
+      try { window.history.replaceState({ ...(window.history.state || {}), stallScroll: top }, ''); } catch (_) {}
+    };
+    document.addEventListener('click', keep, true);
+    return () => document.removeEventListener('click', keep, true);
+  }, [routeName]);
+  // Only when the stall is first drawn: a later re-read (a follow, a block)
+  // must not jump the page.
+  const stallDrawnRef = useRef(false);
+  useEffect(() => {
+    const drawn = routeName === 'stall' && !!stallData && !stallData.__error && !stallData.__notFound;
+    const first = drawn && !stallDrawnRef.current;
+    stallDrawnRef.current = drawn;
+    if (!first) return;
+    let top = 0;
+    try { top = Number(window.history.state && window.history.state.stallScroll) || 0; } catch (_) {}
+    if (!(top > 0)) return;
+    try { const { stallScroll, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
+    requestAnimationFrame(() => {
+      const panel = document.querySelector('.modal-backdrop');
+      if (panel) panel.scrollTop = top;
+      window.scrollTo({ top, behavior: 'instant' });
+    });
+  }, [routeName, stallData]);
   // Deep-link support for Profile → Reviews → Pending "Leave review →"
   // (batch 341). If the URL carries ?leaveReview={tradeId} AND that
   // trade is actually un-reviewed between this viewer and this seller,
@@ -10522,7 +10558,13 @@ export function App() {
                     border: '1px dashed var(--border)', color: 'var(--text-secondary)'
                   },
                   'aria-expanded': stallReviewsExpanded,
-                  onClick: () => setStallReviewsExpanded(v => !v)
+                  onClick: (e) => {
+                    const btn = e.currentTarget;
+                    setStallReviewsExpanded(v => !v);
+                    // Collapse drops up to 190 rows above the button: a phone was
+                    // left far below it, at the page's foot. Bring it back into view.
+                    if (stallReviewsExpanded) requestAnimationFrame(() => btn.isConnected && btn.scrollIntoView({ block: 'center' }));
+                  }
                 }, h('span', { 'aria-hidden': 'true' }, stallReviewsExpanded ? '↑ ' : '↓ '), stallReviewsExpanded
                      ? 'Collapse to 10 most relevant'
                      : `Show all ${displayReviews.length} reviews`)

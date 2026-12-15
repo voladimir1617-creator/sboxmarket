@@ -260,8 +260,11 @@ async function writeJson(url, opts) {
 // The Personal tab's email and Anonymous shop switches too: reopened mid-save,
 // it showed the old setting and kept it after the save landed.
 const WRITE_GROUPS = [['follows', /\/api\/follows(?:\/([^/?]*))?(?:[/?]|$)/], ['blocks', /\/api\/profile\/blocks(?:\/([^/?]*))?(?:[/?]|$)/], ['loadouts', /\/api\/loadouts(?:\/([^/?]*))?(?:[/?]|$)/],
-  ['prefs', /\/api\/profile\/(?:email-notifications|anonymous-shop|email-mutes)()(?:[/?]|$)/]];
-const writesOut = { follows: new Set(), blocks: new Set(), loadouts: new Set(), prefs: new Set() };
+  ['prefs', /\/api\/profile\/(?:email-notifications|anonymous-shop|email-mutes)()(?:[/?]|$)/],
+  // Mark all read, read-batch, clear read: the Notifications page reopened
+  // mid-write showed the rows unread under the write's "Marked N read" toast.
+  ['notifications', /\/api\/notifications(?:\/([^/?]*))?(?:[/?]|$)/]];
+const writesOut = { follows: new Set(), blocks: new Set(), loadouts: new Set(), prefs: new Set(), notifications: new Set() };
 // With an id, only writes to that seller or loadout (and, for follows, the
 // whole-list ones) are waited for: another stall or loadout opens at once.
 function writesLanded(group, id) {
@@ -1294,6 +1297,7 @@ export async function cancelAllAutoBids() {
  *  to shave ~85% off the payload. */
 export async function fetchNotifications(limit) {
   const qs = (limit != null && Number.isFinite(limit)) ? `?limit=${limit}` : '';
+  await writesLanded('notifications');
   try {
     const r = await fetch(`${API}/notifications${qs}`, { credentials: 'same-origin' });
     // `error: true` lets the full NotificationsModal distinguish a real failure
@@ -1311,6 +1315,7 @@ export async function fetchNotifications(limit) {
  *  last known count: returning 0 blanked the badge on a network blip
  *  and the next good poll then re-played the ding for old rows. */
 export async function fetchUnreadNotificationCount() {
+  await writesLanded('notifications');
   try {
     const r = await fetch(`${API}/notifications/unread-count`, { credentials: 'same-origin' });
     if (!r.ok) return null;
@@ -1325,7 +1330,16 @@ export async function fetchUnreadNotificationCount() {
 // Raw fetch (callers read res.ok), but a 401 takes the same signed-out path
 // writeJson does: the session ended, so the page must stop acting signed in
 // instead of toasting "try again" for a request that can never succeed.
-async function notificationWrite(url, method) {
+function notificationWrite(url, method) {
+  // Tracked like writeJson's writes, so a feed read waits for it.
+  const m = url.match(/\/api\/notifications\/(\d+)/);
+  const w = { id: m ? m[1] : null, p: notificationWriteOnce(url, method) };
+  writesOut.notifications.add(w);
+  const done = () => writesOut.notifications.delete(w);
+  w.p.then(done, done);
+  return w.p;
+}
+async function notificationWriteOnce(url, method) {
   const r = await fetch(url, { method, credentials: 'same-origin' });
   if (r.status === 401) {
     try { window.dispatchEvent(new CustomEvent('sb:session-expired')); } catch (_) {}

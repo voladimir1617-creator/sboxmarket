@@ -12101,6 +12101,8 @@ const TICKET_STATUS_LABEL = { OPEN: 'Open', WAITING_STAFF: 'Waiting staff', WAIT
 const ticketStatusLabel = (s) => TICKET_STATUS_LABEL[s] || s;
 const TICKET_CATEGORY_LABEL = { TRADE: 'Trade', PAYMENT: 'Payment', REFUND: 'Refund', ACCOUNT: 'Account', BUG: 'Bug report', OTHER: 'Other', FRAUD: 'User report' };
 const ticketCategoryLabel = (c) => TICKET_CATEGORY_LABEL[c] || c;
+// Zero-width or filler characters alone: the server refuses the reply as blank.
+const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
 
 function ProfileSupportTab() {
   const [tickets, setTickets] = useState(null);
@@ -12118,6 +12120,7 @@ function ProfileSupportTab() {
     try { return JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null'); } catch (_) { return null; }
   })();
   const [reply, setReply] = useState(savedReply?.body || '');
+  const replyNowRef = useRef(reply); replyNowRef.current = reply;
   // The ticket the reply box was typed for: a bell link to another ticket
   // opened it with this draft still in the box, and Send posted it there.
   const replyForIdRef = useRef(savedReply?.id ?? null);
@@ -12382,26 +12385,30 @@ function ProfileSupportTab() {
   };
 
   const submitReply = async () => {
-    if (!reply.trim() || !viewing?.ticket) return;
+    if (blankReply(reply) || !viewing?.ticket) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     // "← Tickets" or another ticket opened while this posts bumps the sequence.
     const seq = showSeqRef.current;
     const id = viewing.ticket.id;
+    const sent = reply;
     let res;
     // Free once the server answers, not after the thread re-read: a Mark
     // Resolved or a second reply pressed meanwhile did nothing.
-    try { res = await replySupportTicket(id, reply); }
+    try { res = await replySupportTicket(id, sent); }
     finally { busyRef.current = false; setBusy(false); }
     if (res && res.code === 'SESSION_EXPIRED') {
-      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: reply })); } catch (_) {}
+      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent })); } catch (_) {}
     }
     if (res && res.error) { toast(failedWrite(`send your reply on ticket #${id}`, res), 'err'); return; }
     // Left the thread meanwhile: do not reopen it over the list or another ticket.
     if (seq === showSeqRef.current) {
-      try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
-      setReply('');
+      // Text typed while this one posted is the next reply: keep it.
+      if (replyNowRef.current === sent) {
+        try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
+        setReply('');
+      }
       showTicket(id);
     }
     // A reply moves the ticket to "Waiting staff"; refresh the list too
@@ -12521,11 +12528,11 @@ function ProfileSupportTab() {
       ),
       viewing.ticket.status !== 'RESOLVED' && h('div', { style: { display: 'flex', gap: 8, marginTop: 14 } },
         // Enter that ends an IME composition picks the word; it must not send the half-typed reply.
-        h('input', { className: 'chat-input', style: { flex: 1 }, placeholder: 'Reply…', 'aria-label': 'Reply to support', value: reply, maxLength: 2000, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy && reply.trim()) submitReply(); } }),
+        h('input', { className: 'chat-input', style: { flex: 1 }, placeholder: 'Reply…', 'aria-label': 'Reply to support', value: reply, maxLength: 2000, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy && !blankReply(reply)) submitReply(); } }),
         // btn-primary: the panel's full-width btn-accent rule squeezed the
         // reply box to a sliver on a phone.
         // aria-disabled keeps focus on Send while the reply posts; submitReply ignores empty or in-flight sends.
-        h('button', { className: 'btn btn-primary', 'aria-disabled': (busy || !reply.trim()) || undefined, onClick: submitReply }, 'Send')
+        h('button', { className: 'btn btn-primary', 'aria-disabled': (busy || blankReply(reply)) || undefined, onClick: submitReply }, 'Send')
       )
     );
   }
@@ -12664,8 +12671,13 @@ function ProfileDevelopersTab() {
   const newKeyBtnRef = useRef(null);
 
   const [keysErr, setKeysErr] = useState(false);
+  // Only the newest read lands: the first one answering after a key was
+  // minted or revoked put back the list from before.
+  const loadSeqRef = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     const res = await fetchApiKeys();
+    if (seq !== loadSeqRef.current) return;
     if (res === null) { setKeysErr(true); return; }
     setKeysErr(false);
     setKeys(res);
