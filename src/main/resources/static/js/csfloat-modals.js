@@ -1913,19 +1913,21 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // pin-slot click looked silent — slot didn't update, no toast, no
     // hint why. Same fix-pattern handleCreate (line 890) and
     // handleLockSlot (line 916) already use.
+    // false: the slot picker stays open with its search for another try.
     if (res && (res.error || res.code)) {
       toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, res), 'err');
-      return;
+      return false;
     }
     const seq = ++reloadSeqRef.current;
     const fresh = await fetchLoadout(id);
-    if (!stillViewing(id) || seq !== reloadSeqRef.current) return;
+    if (!stillViewing(id) || seq !== reloadSeqRef.current) return true;
     // A failed reload must not blank the open loadout into a spinner.
-    if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return; }
+    if (!fresh) { toast('Saved, but the loadout did not reload. Refresh to see the change.', 'err'); return true; }
     // Clearing a slot unmounts its ✕ button; hand focus to the slot's + Add.
     // Picking an item unmounts the picker and its + Add; hand it to the ✕.
     clearedSlotRef.current = { slot, cleared: itemId == null };
     setViewing(fresh);
+    return true;
   };
   const clearedSlotRef = useRef(null);
   useEffect(() => {
@@ -2199,8 +2201,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             toast(`Cloned to "${res?.name || 'your loadouts'}".`, 'ok');
             // Left that loadout (another page or loadout) meanwhile: stay where the user is.
             if (!labMountedRef.current || !stillViewing(srcId)) return;
-            // Re-open the copy so the user lands directly on the new loadout.
-            if (res?.id) goLoadout(res.id);
+            // Re-open the copy so the user lands directly on the new loadout,
+            // with focus on it as after Create (Clone is gone there: not <body>).
+            if (res?.id) { loadoutCreatedFocus = String(res.id); goLoadout(res.id); }
             else load();
           }
         }, '⎘ Clone'),
@@ -2248,11 +2251,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               'ok');
           }
         }, viewing.favorited ? '♥ Favorited' : '♡ Favorite'),
+        // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
           className: 'btn btn-ghost',
           title: 'Sign in with Steam to favorite this loadout',
-          onClick: () => signInWithSteam()
-        }, '♡ Favorite'),
+          onClick: () => signInWithSteam(),
+          style: { whiteSpace: 'nowrap' }
+        }, 'Sign in to favorite'),
         isOwner && h('button', {
           className: 'btn btn-ghost',
           ref: renameBtnRef,
@@ -2828,6 +2833,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 'aria-label': `Copy link to ${l.name || 'this loadout'}`,
                 onClick: async (e) => {
                   e.stopPropagation();
+                  // A double click copied twice and stacked two "copied" toasts.
+                  if (e.detail > 1) return;
                   const url = `${window.location.origin}/loadout/${l.id}`;
                   // Batch 879 — personalise the share payload so a
                   // Discord/X preview reads "Wizard cosplay loadout on
@@ -2882,12 +2889,31 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
   // button instead of dropping it to <body>.
   const addBtnRef = useRef(null);
   const wasOpenRef = useRef(false);
+  // A pick that closes the picker after focus moved on leaves focus there.
+  const keepFocusRef = useRef(false);
+  const openSeqRef = useRef(0);
   useEffect(() => {
     // Cancel and Escape abandon the search too: + Add reopened the list
     // still filtered by it.
-    if (wasOpenRef.current && !open) { addBtnRef.current?.focus(); setQ(''); }
+    if (wasOpenRef.current && !open) { if (!keepFocusRef.current) addBtnRef.current?.focus(); setQ(''); }
+    if (open && !wasOpenRef.current) openSeqRef.current++;
+    keepFocusRef.current = false;
     wasOpenRef.current = open;
   }, [open]);
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  const boxRef = useRef(null);
+  // The picker closes once the pick is saved, not before: a failed save threw
+  // away the search typed, and the second click of a double click landed on
+  // the slot that moved up under the pointer and opened its picker.
+  const pick = async (id) => {
+    const at = openSeqRef.current;
+    const ok = await onPick(id);
+    if (ok === false || !mountedRef.current || at !== openSeqRef.current) return;
+    const a = document.activeElement;
+    keepFocusRef.current = !!(a && a !== document.body && a.isConnected && !(boxRef.current && boxRef.current.contains(a)));
+    setOpen(false);
+  };
   const filtered = useMemo(() => {
     let pool = allItems;
     if (slot !== 'Wild') pool = pool.filter(i => i.category === slot);
@@ -2905,7 +2931,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
     return h('button', { className: 'loadout-add-btn', ref: addBtnRef, 'aria-label': `Add an item to the ${slot} slot`, onClick: () => setOpen(true) }, '+ Add');
   }
   // Escape closes the picker from its items and Cancel too, not only the filter box.
-  return h('div', { className: 'loadout-picker', onKeyDown: e => {
+  return h('div', { className: 'loadout-picker', ref: boxRef, onKeyDown: e => {
     if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); return; }
     // Up / Down step through the filter box and the items (Home / End from an
     // item): Down from the filter did nothing and, on an item, scrolled the
@@ -2949,7 +2975,8 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
           : poolLoaded ? 'No items match.' : 'Loading items…')),
       filtered.map(it => h('div', {
         key: it.id, className: 'loadout-picker-item',
-        onClick: () => { onPick(it.id); setOpen(false); },
+        // The second click of a double click is not another pick.
+        onClick: (e) => { if (e.detail > 1) return; pick(it.id); },
         role: 'button',
         tabIndex: 0,
         // Same no-listing rule as the visible price cell, which shows a dash.
@@ -2957,8 +2984,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
         onKeyDown: (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onPick(it.id);
-            setOpen(false);
+            if (!e.repeat) pick(it.id);
           }
         }
       },
@@ -3038,6 +3064,11 @@ export function NotificationsModal({ onClose, me }) {
   // Where focus goes when the control that had it unmounts (the empty
   // states' buttons, Clear read once nothing read is left).
   const searchRef = useRef(null);
+  // Once used, the search box and type chips stay: they were shown only while
+  // a search or type was on (or the list was long enough), so clearing the
+  // box or picking All under a short list took them away with focus in them.
+  const [searchKept, setSearchKept] = useState(false);
+  const [chipsKept, setChipsKept] = useState(false);
   const allBtnRef = useRef(null);
   const allChipRef = useRef(null);
   const markAllRef = useRef(null);
@@ -3272,7 +3303,22 @@ export function NotificationsModal({ onClose, me }) {
     // Ctrl/Cmd/Shift-click (or Ctrl/Cmd/Shift+Enter) opens the target in a
     // new tab, as the item and loadout rows do: it replaced this page instead.
     // The list stays here, so re-read it once the mark-read lands.
-    if (target && newTab) { window.open(target, '_blank', 'noopener'); await marked; load(); return; }
+    if (target && newTab) {
+      // Under Unread the row leaves the list as it goes read: hand focus to
+      // the next row (or the one above), not to the page.
+      if (filter === 'UNREAD' && !n.read) {
+        const allRows = [...document.querySelectorAll('.notif-feed-row')];
+        const at = allRows.indexOf(document.activeElement && document.activeElement.closest && document.activeElement.closest('.notif-feed-row'));
+        if (at >= 0) {
+          const neighbours = [allRows[at + 1], allRows[at - 1]];
+          pendingFocusRef.current = () => {
+            const r = neighbours.find(r => r && r.isConnected);
+            (r ? r.querySelector('[role="button"]') : allBtnRef.current)?.focus();
+          };
+        }
+      }
+      window.open(target, '_blank', 'noopener'); await marked; load(); return;
+    }
     // The route change unmounts this page; calling onClose() first pushed
     // /market in between, so Back from the target skipped /notifications.
     if (target) navigate(target);
@@ -3422,7 +3468,7 @@ export function NotificationsModal({ onClose, me }) {
     ),
     // Kept while a search is on, so a delete that drops the list to 5 rows
     // doesn't hide the box that is still filtering it.
-    (data.items.length > 5 || search) && h('div', { style: { marginBottom: 12 } },
+    (data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
       h('input', {
         className: 'price-input',
         style: { width: '100%', fontSize: 12 },
@@ -3430,10 +3476,11 @@ export function NotificationsModal({ onClose, me }) {
         placeholder: 'Search notifications…',
         value: search,
         ref: searchRef,
+        onFocus: () => setSearchKept(true),
         onChange: e => setSearch(e.target.value)
       })
     ),
-    (data.items.length > 3 || typeFilter !== 'ALL') && h('div', { role: 'group', 'aria-label': 'Notification type', style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
+    (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', onFocus: () => setChipsKept(true), style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
       [
         { id: 'ALL',      label: 'All' },
         { id: 'TRADES',   label: 'Trades' },
@@ -3488,9 +3535,9 @@ export function NotificationsModal({ onClose, me }) {
           // land where the skeleton rows were.
           // Not when the real ones already show (a ?find= or ?kind= link):
           // the page drew the box and chips twice.
-          !(data.items.length > 5 || search) && h('div', { style: { marginBottom: 12 } },
+          !(data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
             h('div', { className: 'skeleton-thumb', style: { width: '100%', height: 36, aspectRatio: 'auto' } })),
-          !(data.items.length > 3 || typeFilter !== 'ALL') && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
+          !(data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
             [66, 90, 95, 80, 93, 80, 76].map((w, i) =>
               h('div', { key: 'chip-' + i, className: 'skeleton-thumb', style: { width: w, height: 32, aspectRatio: 'auto' } }))),
           h('div', { className: 'notif-feed' },
@@ -3516,16 +3563,20 @@ export function NotificationsModal({ onClose, me }) {
             ? `${typeFilter.charAt(0) + typeFilter.slice(1).toLowerCase()} notifications are muted — unmute them in Settings to see them here.`
             : null;
           if (searchQ) {
+            // Say which view was searched: under Unread or a type, read or
+            // other-type rows can still match, and "No notifications match"
+            // read as if none did.
+            const scope = [filter === 'UNREAD' ? 'unread' : '', typeFilter !== 'ALL' ? typeFilter.toLowerCase() : ''].filter(Boolean).join(' ');
             return h('div', { className: 'empty-inline' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
-                'No notifications match "', h('strong', null, search.trim()), '".'),
+                `No ${scope ? scope + ' ' : ''}notifications match "`, h('strong', null, search.trim()), '".'),
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid var(--border)' },
                 // The button goes away with this state; keep focus in the
                 // search box (or on the All filter if the box goes too).
-                onClick: () => { setSearch(''); (data.items.length > 5 ? searchRef : allBtnRef).current?.focus(); }
+                onClick: () => { setSearch(''); (data.items.length > 5 || searchKept ? searchRef : allBtnRef).current?.focus(); }
               }, 'Clear search'));
           }
           if (filter === 'UNREAD') {
@@ -3550,7 +3601,7 @@ export function NotificationsModal({ onClose, me }) {
               h('button', {
                 className: 'btn btn-ghost',
                 style: { border: '1px solid var(--border)' },
-                onClick: () => { setTypeFilter('ALL'); (data.items.length > 3 ? allChipRef : allBtnRef).current?.focus(); }
+                onClick: () => { setTypeFilter('ALL'); (data.items.length > 3 || chipsKept ? allChipRef : allBtnRef).current?.focus(); }
               }, 'Clear type filter'));
           }
           return h('div', { className: 'empty-inline' },
@@ -3707,7 +3758,8 @@ function dayLabel(d) {
                          a.getDate() === b.getDate();
   if (same(d, today)) return 'Today';
   if (same(d, yest))  return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  // An older year is named: last December's rows read as days still to come.
+  return d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
 }
 
 // Kind-based routing fallback for notifications that don't carry a server

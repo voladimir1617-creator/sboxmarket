@@ -249,7 +249,8 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
   if (listing.sellerAnonymous) return null;
   const id = listing.sellerUserId;
   const rec = trust ? trust[id] : undefined;
-  const name = listing.sellerName || 'Seller';
+  // A Steam name of only filler characters (U+3164) drew "Sold by" over nothing.
+  const name = shownName(listing.sellerName, 'Seller');
   const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
   const online = !!(rec && rec.lastSeenAt && (Date.now() - Number(rec.lastSeenAt)) < PRESENCE_WINDOW_MS);
   const since = rec && rec.memberSince
@@ -329,7 +330,8 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
           ? h('img', { src: avatarUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
               onError: (e) => { e.currentTarget.style.display = 'none'; } })
           : null,
-        h('span', { className: 'seller-trust-initials' }, name.slice(0, 2).toUpperCase())),
+        // Two characters, not two UTF-16 units: "B💀b" gave "B" and half an emoji.
+        h('span', { className: 'seller-trust-initials' }, Array.from(name.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim()).slice(0, 2).join('').toUpperCase())),
       h('span', { className: 'seller-trust-id' },
         h('span', { className: 'seller-trust-eyebrow' }, 'Sold by' + (since ? ' · since ' + since : '')),
         verified
@@ -489,9 +491,12 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const layout = document.querySelector('.layout');
       const top = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
-      // A Recently viewed card also keeps which card it was, for Back.
-      const rvCard = a.closest('section.recently-viewed') ? a.getAttribute('href') : undefined;
-      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard }, ''); } catch (_) {}
+      // A Recently viewed card, the "Sold by" card or the "Visit stall" link
+      // also keeps which link it was, for Back.
+      // Both seller links lead to the same stall, so which one it was is kept too.
+      const rvCard = a.closest('section.recently-viewed, section.seller-trust, [data-more-from]') ? a.getAttribute('href') : undefined;
+      const backIn = rvCard && (a.closest('[data-more-from]') ? 'more' : a.closest('section.seller-trust') ? 'seller' : undefined);
+      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard, itemBackIn: backIn }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
     return () => document.removeEventListener('click', keep, true);
@@ -510,18 +515,27 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // user started over from the top of the page. Focus the card they opened.
   const [rvBackCard] = useState(() => {
     if (!isPageMode) return null;
-    try { const v = window.history.state && window.history.state.itemRvCard; return typeof v === 'string' && v.startsWith('/item/') ? v : null; }
+    try { const v = window.history.state && window.history.state.itemRvCard; return typeof v === 'string' && v.startsWith('/') ? v : null; }
     catch (_) { return null; }
   });
+  const [backIn] = useState(() => {
+    try { return (isPageMode && window.history.state && window.history.state.itemBackIn) || null; } catch (_) { return null; }
+  });
   const rvFocusedRef = useRef(rvBackCard == null);
+  // The "More from" rail can arrive after the rest: its Visit stall link waits here.
+  const backLinkLaterRef = useRef(null);
   useEffect(() => {
     if (rvFocusedRef.current || similar === null) return;
     rvFocusedRef.current = true;
-    try { const { itemRvCard, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
+    try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
     requestAnimationFrame(() => {
-      const card = [...document.querySelectorAll('section.recently-viewed a.recently-viewed-card')]
+      const scope = backIn === 'more' ? '[data-more-from] a'
+        : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
+        : 'section.recently-viewed a.recently-viewed-card';
+      const card = [...document.querySelectorAll(scope)]
         .find(el => el.getAttribute('href') === rvBackCard);
       if (card) card.focus({ preventScroll: restoreTop != null });
+      else if (backIn === 'more') backLinkLaterRef.current = rvBackCard;
     });
   }, [similar]);
   useEffect(() => {
@@ -563,6 +577,17 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // listings}` or null when: no listings, system-listed (no seller id),
   // or seller has no other active items (batch 312).
   const [otherFromSeller, setOtherFromSeller] = useState(null);
+  useEffect(() => {
+    const href = backLinkLaterRef.current;
+    if (!href || !otherFromSeller) return;
+    backLinkLaterRef.current = null;
+    requestAnimationFrame(() => {
+      // Only while nothing else has taken focus since.
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const link = [...document.querySelectorAll('[data-more-from] a')].find(el => el.getAttribute('href') === href);
+      if (link) link.focus({ preventScroll: restoreTop != null });
+    });
+  }, [otherFromSeller]);
   // Pull the offer thread for the cheapest listing so buyers can see any
   // existing counter conversation before they bargain themselves. The
   // `alive` guard prevents a stale fetch from an earlier item/listing
@@ -904,7 +929,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           const rows = await fetchOtherFromSeller(cheapest.sellerUserId, item.id, 8);
           if (!alive) return;
           setOtherFromSeller(rows.length > 0
-            ? { sellerId: cheapest.sellerUserId, sellerName: cheapest.sellerName, listings: rows }
+            ? { sellerId: cheapest.sellerUserId, sellerName: shownName(cheapest.sellerName, ''), listings: rows }
             : null);
         } catch (_) { /* quiet fail — rail just doesn't render */ }
       })();
@@ -2689,7 +2714,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         // item from Y than a random similar-SKU match.
         otherFromSeller && otherFromSeller.listings.length > 0 && h('div', null,
           // Named without its "Visit stall →" link, like Price History.
-          h('h2', { className: 'modal-section-title', style: { marginTop: 22 }, 'aria-label': `More from ${otherFromSeller.sellerName || 'this seller'}` },
+          h('h2', { className: 'modal-section-title', style: { marginTop: 22 }, 'data-more-from': '', 'aria-label': `More from ${otherFromSeller.sellerName || 'this seller'}` },
             h('div', { className: 'section-title-dot' }),
             `More from ${otherFromSeller.sellerName || 'this seller'}`,
             otherFromSeller.sellerId && h('a', {
@@ -10249,7 +10274,11 @@ function ProfileTradesTab({ me, privacy }) {
                     style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
-                (isSeller || isBuyer) && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state) &&
+                // A buyer can cancel only before the seller accepts, or while an
+                // automated send is pending: the server refuses a buyer cancel on a
+                // hand-delivered trade once the seller has accepted it.
+                ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
+                  || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
                   h('button', {
                     className: 'btn btn-ghost',
                     style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },
