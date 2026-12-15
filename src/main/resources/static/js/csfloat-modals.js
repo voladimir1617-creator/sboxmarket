@@ -2680,7 +2680,9 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
   const addBtnRef = useRef(null);
   const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (wasOpenRef.current && !open) addBtnRef.current?.focus();
+    // Cancel and Escape abandon the search too: + Add reopened the list
+    // still filtered by it.
+    if (wasOpenRef.current && !open) { addBtnRef.current?.focus(); setQ(''); }
     wasOpenRef.current = open;
   }, [open]);
   const filtered = useMemo(() => {

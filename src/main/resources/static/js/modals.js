@@ -12331,8 +12331,11 @@ function ProfileSupportTab() {
   useEffect(() => { setViewParam(statusFilter === 'OPEN' ? null : statusFilter.toLowerCase(), 'status'); }, [statusFilter]);
 
   const submitCreate = async () => {
-    if (!form.subject.trim() || !form.body.trim()) {
-      const miss = { subject: !form.subject.trim(), body: !form.body.trim() };
+    // Invisible characters alone (a zero-width space) are blank too: the
+    // server refused them and the toast quoted an empty subject.
+    const blank = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+    if (blank(form.subject) || blank(form.body)) {
+      const miss = { subject: blank(form.subject), body: blank(form.body) };
       setTicketMissing(miss);
       // Focus the first blank field so the keyboard user lands on it.
       (miss.subject ? ticketSubjectRef : ticketBodyRef).current?.focus();
