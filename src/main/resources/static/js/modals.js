@@ -6410,7 +6410,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
   };
   const saveEmailInner = async () => {
     setEmailResult(null);
-    const trimmed = emailDraft.trim();
+    // An address never holds zero-width, soft-hyphen or direction marks; one
+    // pasted along with it passed the check below, and the server answered
+    // "Please enter a valid email address" for what looked like a good one.
+    const trimmed = emailDraft.replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').trim();
     // An empty box used to return silently, so Save read as a dead button.
     if (!trimmed) {
       setEmailResult({ err: 'Enter your email address, then press Save.' });
@@ -6798,8 +6801,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         // Mail was sent (no token comes back when real mail is on): say so,
         // otherwise Save and Resend look like they did nothing.
         // role=status: Save closes the editor, so this line is the only word it worked.
+        // A resend mints a new code and the earlier email's stops working: say so.
         emailResult?.ok && !emailResult.token && !emailResult.verified && h('div', { role: 'status', style: { fontSize: 11, color: 'var(--green)' } },
-          `Verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Check your inbox.`),
+          emailResult.resent
+            ? `New verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Use the link or code in it: the ones in earlier emails no longer work.`
+            : `Verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Check your inbox.`),
         // The email tells the user to paste its code here, so the box shows
         // whenever the address is unverified, not only in dev mode.
         (emailResult?.token || (hasEmail && !emailVerified && !editingEmail)) && h('div', { style: { padding: 10, background: 'var(--accent-dim)', border: '1px solid var(--accent-border)', borderRadius: 6, width: '100%' } },
@@ -6836,7 +6842,16 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             try {
               const res = await resendEmailVerification();
               if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error }); return; }
-              setEmailResult({ ok: true, resent: true, token: res.token });
+              // Verified meanwhile (the link opened in another tab): nothing was
+              // sent, so say it is verified and re-read the row, not "email sent".
+              if (res && res.verified === true) {
+                setEmailResult({ ok: true, verified: true });
+                verifyFocusRef.current = true;
+                try { refreshProfile && await refreshProfile(); } catch (_) { /* verified either way */ }
+                try { onMeChanged && onMeChanged(); } catch (_) { /* same */ }
+                return;
+              }
+              setEmailResult({ ok: true, resent: true, token: res && res.token, sentTo: res && res.email });
             } finally { resendBusyRef.current = false; }
           }
         }, '↻ Resend verification email')
@@ -12291,6 +12306,10 @@ const TICKET_CATEGORY_LABEL = { TRADE: 'Trade', PAYMENT: 'Payment', REFUND: 'Ref
 const ticketCategoryLabel = (c) => TICKET_CATEGORY_LABEL[c] || c;
 // Zero-width or filler characters alone: the server refuses the reply as blank.
 const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+// A New Ticket still sending: { form, done }. The tab left and reopened
+// meanwhile restored the kept draft with Submit live again, and the form
+// stayed open after the ticket was filed, so a second Submit filed it twice.
+let ticketCreateOut = null;
 
 function ProfileSupportTab() {
   const [tickets, setTickets] = useState(null);
@@ -12401,6 +12420,27 @@ function ProfileSupportTab() {
   // that answers after Cancel must not close or empty the form typed since.
   const formSeqRef = useRef(0);
   useEffect(() => { formSeqRef.current++; }, [creating]);
+  // Reopened while the ticket typed here is still sending: wait for it, and
+  // once it is filed close the form and land on its row, as a Submit does.
+  useEffect(() => {
+    const out = ticketCreateOut;
+    if (!out || !creating || JSON.stringify(out.form) !== JSON.stringify(form)) return;
+    let live = true;
+    const seq = formSeqRef.current;
+    busyRef.current = true; setBusy(true);
+    out.done.then(async (res) => {
+      if (!live) return;
+      busyRef.current = false; setBusy(false);
+      if (!res || res.error || seq !== formSeqRef.current) return;
+      await load();
+      if (!live || seq !== formSeqRef.current) return;
+      setStatusFilter(f => (f === 'ALL' || f === 'OPEN' ? f : 'OPEN'));
+      createdTicketRef.current = res.id ?? null;
+      setCreating(false);
+      setForm({ subject: '', category: 'OTHER', body: '' });
+    });
+    return () => { live = false; };
+  }, []);
   useEffect(() => {
     if (wasCreatingRef.current && !creating) {
       const id = createdTicketRef.current;
@@ -12601,12 +12641,27 @@ function ProfileSupportTab() {
     busyRef.current = true;
     setBusy(true);
     const formSeq = formSeqRef.current;
+    const sending = createSupportTicket(form);
+    ticketCreateOut = { form, done: sending };
     try {
-      const res = await createSupportTicket(form);
+      const res = await sending;
+      if (ticketCreateOut && ticketCreateOut.done === sending) ticketCreateOut = null;
       if (res && res.code === 'SESSION_EXPIRED') {
         try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form)); } catch (_) {}
       }
-      if (res && res.error) { toast(failedWrite(`open the ticket "${form.subject.trim()}"`, res), 'err'); return; }
+      if (res && res.error) {
+        // The server found nothing left of a field once it stripped tags
+        // ("<Trade 55>"): mark and focus that field, as the blank check does,
+        // instead of leaving focus on Submit with nothing marked.
+        const bad = /^(INVALID_SUBJECT|SUBJECT_TOO_LONG)$/.test(res.code || '') ? 'subject'
+          : /^(INVALID_BODY|BODY_TOO_LONG)$/.test(res.code || '') ? 'body' : null;
+        if (bad && formSeq === formSeqRef.current) {
+          setTicketMissing({ [bad]: true });
+          (bad === 'subject' ? ticketSubjectRef : ticketBodyRef).current?.focus();
+        }
+        toast(failedWrite(`open the ticket "${form.subject.trim()}"`, res), 'err');
+        return;
+      }
       const ticketId = res?.id;
       // Cancelled meanwhile (and maybe a new ticket started): file it, but
       // leave the form, its kept draft and the filter as they are now.
