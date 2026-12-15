@@ -4254,7 +4254,11 @@ export function App() {
     try { return JSON.parse(localStorage.getItem('sb_saved_searches') || '[]'); }
     catch { return []; }
   });
+  // The list as it is now: a save or delete that fails after another
+  // change undoes only itself, not the change made meanwhile.
+  const savedSearchesRef = useRef(savedSearches);
   const persistSavedSearches = (next) => {
+    savedSearchesRef.current = next;
     try { localStorage.setItem('sb_saved_searches', JSON.stringify(next)); } catch (_) {}
     setSavedSearches(next);
   };
@@ -4349,8 +4353,9 @@ export function App() {
         listingType: entry.listingType
       });
       if (res && (res.error || res.code)) {
-        persistSavedSearches(savedSearches);
-        showToast(res.message || res.error, 'err');
+        const now = savedSearchesRef.current.filter(s => s !== entry);
+        persistSavedSearches(existing && !now.includes(existing) ? [existing, ...now] : now);
+        showToast(failedWrite(`save search "${entry.name}"`, res), 'err');
         return;
       }
       const { fetchSavedSearches } = await import('./api.js');
@@ -4380,9 +4385,9 @@ export function App() {
   };
   const deleteSavedSearch = async (id) => {
     if (!confirm('Delete this saved search?')) return;
-    const prev = savedSearches;
+    const prev = savedSearchesRef.current;
     const target = prev.find(s => s.id === id);
-    persistSavedSearches(savedSearches.filter(s => s.id !== id));
+    persistSavedSearches(prev.filter(s => s.id !== id));
     // Pre-fix: deleteSavedSearch was silent on success while
     // commitSaveSearch and deleteAllSavedSearchesHandler both toasted.
     // The drawer is a tight popover so a row disappearing isn't always
@@ -4397,8 +4402,14 @@ export function App() {
       const { deleteSavedSearchById } = await import('./api.js');
       const res = await deleteSavedSearchById(id);
       if (res && (res.error || res.code)) {
-        persistSavedSearches(prev);
-        showToast(res.message || res.error, 'err');
+        // Back where it was, beside whatever was saved or deleted meanwhile.
+        const now = savedSearchesRef.current;
+        if (target && !now.some(s => s.id === id)) {
+          const after = prev.slice(prev.indexOf(target) + 1).find(s => now.includes(s));
+          const at = after ? now.indexOf(after) : now.length;
+          persistSavedSearches([...now.slice(0, at), target, ...now.slice(at)]);
+        }
+        showToast(failedWrite(target?.name ? `delete saved search "${target.name}"` : 'delete the saved search', res), 'err');
       }
     } catch (_) { /* offline — keep local delete */ }
   };
@@ -4416,8 +4427,8 @@ export function App() {
       const { deleteAllSavedSearches } = await import('./api.js');
       const res = await deleteAllSavedSearches();
       if (res && (res.error || res.code)) {
-        persistSavedSearches(prev);
-        showToast(res.message || res.error, 'err');
+        persistSavedSearches([...savedSearchesRef.current.filter(s => !prev.includes(s)), ...prev]);
+        showToast(failedWrite(`delete ${prev.length === 1 ? 'your saved search' : `your ${prev.length} saved searches`}`, res), 'err');
         return;
       }
       showToast(`Cleared ${res?.removed || prev.length} saved search${(res?.removed || prev.length) === 1 ? '' : 'es'}.`, 'ok');
@@ -4681,6 +4692,9 @@ export function App() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [menuOpen]);
+  // Signed out (in another tab, or the session ran out) with the menu open:
+  // it went with the chip, but a later sign-in brought it back open unasked.
+  useEffect(() => { if (!me) setMenuOpen(false); }, [me]);
   const [isAdmin, setIsAdmin]           = useState(false);
   const [isCsr, setIsCsrRole]           = useState(false);
   // Pending-actions counts — drives the red dot on the user-chip avatar.

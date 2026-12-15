@@ -1346,6 +1346,9 @@ let loadoutListTab = null;
 let loadoutReturn = null;
 // The Discover search, so leaving a loadout opened at /loadout/:id gets it back.
 let loadoutListQ = '';
+// A name of only zero-width or filler characters (the "invisible name"
+// trick) shows as nothing and the server refuses it as blank.
+const looksBlank = (name) => !String(name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
 const loadoutsDiscoverPath = () => paths.loadouts() + (loadoutListQ ? '?q=' + encodeURIComponent(loadoutListQ) : '');
 export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // A shared /loadout/:id opens straight on its view (spinner until it
@@ -1702,7 +1705,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const createSeqRef = useRef(0);
   useEffect(() => { createSeqRef.current++; }, [creating]);
   const handleCreate = async () => {
-    if (!newName.trim() || createBusyRef.current) return;
+    if (looksBlank(newName) || createBusyRef.current) return;
     const trimmed = newName.trim();
     const seq = createSeqRef.current;
     createBusyRef.current = true;
@@ -2205,7 +2208,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               e.preventDefault();
               // The server collapses runs of spaces too, so "My  kit" is the name "My kit".
               const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
-              if (!trimmed || trimmed === viewing.loadout.name) {
+              if (looksBlank(trimmed) || trimmed === viewing.loadout.name) {
                 setRenaming(false); return;
               }
               renameBusyRef.current = true;
@@ -2246,11 +2249,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           className: 'btn btn-accent',
           style: { padding: '4px 12px', fontSize: 11 },
           // aria-disabled while saving keeps focus here on a refusal; the latch ignores clicks.
-          disabled: !renameDraft.trim() || renameDraft.replace(/\s+/g, ' ').trim() === viewing.loadout.name,
+          disabled: looksBlank(renameDraft) || renameDraft.replace(/\s+/g, ' ').trim() === viewing.loadout.name,
           'aria-disabled': renameBusy || undefined,
           onClick: async () => {
             const trimmed = (renameDraft || '').replace(/\s+/g, ' ').trim();
-            if (!trimmed || trimmed === viewing.loadout.name || renameBusyRef.current) return;
+            if (looksBlank(trimmed) || trimmed === viewing.loadout.name || renameBusyRef.current) return;
             renameBusyRef.current = true;
             setRenameBusy(true);
             try {
@@ -2443,7 +2446,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           else if (e.key === 'Escape') { e.stopPropagation(); setCreating(false); setNewName(''); }
         },
         style: { flex: 1 } }),
-      h('button', { className: 'btn btn-accent', onClick: handleCreate, disabled: !newName.trim() }, 'Create')
+      h('button', { className: 'btn btn-accent', onClick: handleCreate, disabled: looksBlank(newName) }, 'Create')
     ),
     tab === 'discover' && h('input', {
       ref: discoverSearchRef,
