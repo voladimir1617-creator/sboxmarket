@@ -4,6 +4,8 @@ import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.repository.SteamUserRepository
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import org.springframework.web.context.request.RequestAttributes
+import org.springframework.web.context.request.RequestContextHolder
 
 /**
  * Narrow admin-role check. Separated from AdminService so that cross-cutting
@@ -28,6 +30,13 @@ class AdminAuthorization {
         if (userId == null) {
             throw new ForbiddenException("Admin privileges required")
         }
+        // Staff powers never ride an API key. ApiKeyAuthFilter already keeps
+        // keys off /api/admin and /api/csr, but shared routes (trade cancel,
+        // trade chat, hidden listings) have admin branches of their own; a
+        // leaked admin key must not reach them.
+        if (viaApiKey()) {
+            throw new ForbiddenException("Admin privileges required")
+        }
         def user = steamUserRepository.findById(userId)
                 .orElseThrow { new ForbiddenException("Unknown user") }
         if (user.role != 'ADMIN') {
@@ -42,7 +51,15 @@ class AdminAuthorization {
 
     boolean isAdmin(Long userId) {
         if (userId == null) return false
+        if (viaApiKey()) return false
         def user = steamUserRepository.findById(userId).orElse(null)
         user?.role == 'ADMIN' && !Boolean.TRUE.equals(user?.banned)
+    }
+
+    /** True when the current request was authenticated by an API key. */
+    static boolean viaApiKey() {
+        def attrs = RequestContextHolder.getRequestAttributes()
+        attrs != null && Boolean.TRUE.equals(
+            attrs.getAttribute('sbox.apiAuth', RequestAttributes.SCOPE_REQUEST))
     }
 }
