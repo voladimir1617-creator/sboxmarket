@@ -4100,6 +4100,45 @@ export function App() {
   // no filters, so the hero remains stable across the session.
   const [homeFeatured, setHomeFeatured] = useState([]);
   const [homeTotalListings, setHomeTotalListings] = useState(null);
+  // Home FAQ questions left open, and the hero/FAQ link the visitor
+  // followed, are kept on this history entry: Back from that link reopened
+  // the page with every question shut and focus on <body>.
+  const [homeFaq, setHomeFaq] = useState({ route: null, open: [] });
+  if (routeName === 'home' && homeFaq.route !== route) {
+    let open = [];
+    try { const st = window.history.state; if (st && Array.isArray(st.homeFaqOpen)) open = st.homeFaqOpen.filter(n => Number.isInteger(n)); } catch (_) {}
+    setHomeFaq({ route, open });
+  }
+  const homeFaqOpen = homeFaq.route === route ? homeFaq.open : [];
+  const keepHomeFaqOpen = (e) => {
+    const list = e.currentTarget.parentElement;
+    if (!list) return;
+    const open = [...list.children].map((d, j) => (d.open ? j : -1)).filter(j => j >= 0);
+    setHomeFaq(cur => ({ ...cur, open }));
+    try { window.history.replaceState({ ...(window.history.state || {}), homeFaqOpen: open }, '', window.location.href); } catch (_) {}
+  };
+  const followHomeLink = (key) => (e) => {
+    if (!e.defaultPrevented && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+      try { window.history.replaceState({ ...(window.history.state || {}), homeReturn: key }, '', window.location.href); } catch (_) {}
+    }
+    followInternalLink(e);
+  };
+  useEffect(() => {
+    if (routeName !== 'home') return;
+    let back = null;
+    try { back = window.history.state && window.history.state.homeReturn; } catch (_) {}
+    if (typeof back !== 'string') return;
+    try { const { homeReturn, ...rest } = window.history.state; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    // Two frames: the router puts the scroll back on the first.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.querySelector('[data-home-return="' + back.replace(/[^a-z-]/g, '') + '"]');
+      const a = document.activeElement;
+      if (!el || (a && a !== document.body && a !== document.documentElement)) return;
+      const r = el.getBoundingClientRect();
+      if ((r.top < 0 || r.bottom > window.innerHeight) && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+      try { el.focus({ preventScroll: true }); } catch (_) {}
+    }));
+  }, [route]);
   const [loading, setLoading]           = useState(true);
   // Capture fetch failures so the empty-state can offer a Retry CTA
   // instead of misreporting "Marketplace is empty" when the network
@@ -8136,7 +8175,8 @@ export function App() {
             h('a', {
               className: 'csfloat-home-hero-cta primary',
               href: '/market',
-              onClick: followInternalLink
+              'data-home-return': 'hero-market',
+              onClick: followHomeLink('hero-market')
             },
               h(MaterialIcon, { name: 'storefront', size: 18 }),
               ' Marketplace'
@@ -8144,7 +8184,8 @@ export function App() {
             h('a', {
               className: 'csfloat-home-hero-cta secondary',
               href: '/db',
-              onClick: followInternalLink
+              'data-home-return': 'hero-db',
+              onClick: followHomeLink('hero-db')
             },
               h(MaterialIcon, { name: 'database', size: 18 }),
               ' Database'
@@ -8522,7 +8563,7 @@ export function App() {
             { q: `What does ${BRAND.name} charge?`,                       a: 'Buyers pay exactly the listed price — no buyer fee at checkout. Sellers pay a 2% platform fee, deducted from the sale price after confirmed delivery. No surprise add-ons.' },
             { q: 'Is my Steam account safe?',                       a: `${BRAND.name} uses Valve’s OpenID flow. We never see your password and never request your mobile authenticator. Trades go through your normal Steam offer screen.` },
             { q: 'Can I cancel a listing?',                          a: 'Yes — anytime before a buyer commits. After a Buy Now or accepted Bargain, the trade is locked and proceeds to Steam confirmation.' }
-          ].map((row, i) => h('details', { key: i, className: 'csfloat-home-faq-item' },
+          ].map((row, i) => h('details', { key: i, className: 'csfloat-home-faq-item', open: homeFaqOpen.includes(i), onToggle: keepHomeFaqOpen },
             h('summary', { className: 'csfloat-home-faq-q' },
               h('span', null, row.q),
               h('span', { className: 'csfloat-home-faq-q-arrow', 'aria-hidden': 'true' },
@@ -8541,7 +8582,8 @@ export function App() {
         h('a', {
           className: 'csfloat-home-faq-more',
           href: paths.faq(),
-          onClick: followInternalLink,
+          'data-home-return': 'faq-more',
+          onClick: followHomeLink('faq-more'),
           style: {
             display: 'inline-flex', alignItems: 'center', gap: 6,
             marginTop: 18, fontSize: 13, fontWeight: 600,
