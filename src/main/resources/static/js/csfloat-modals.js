@@ -378,13 +378,17 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     requestAnimationFrame(() => {
       const layout = document.querySelector('.layout');
       if (layout) layout.scrollTop = restoreTop;
+      // A desktop scrolls the page inside its panel, not the window.
+      const panel = searchRef.current && searchRef.current.closest('.modal-backdrop');
+      if (panel) panel.scrollTop = restoreTop;
       window.scrollTo({ top: restoreTop, behavior: 'instant' });
     });
   }, [loading, loaded]);
   const pickItem = (item) => {
     try {
       const layout = document.querySelector('.layout');
-      const top = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
+      const panel = searchRef.current && searchRef.current.closest('.modal-backdrop');
+      const top = Math.max(layout ? layout.scrollTop : 0, panel ? panel.scrollTop : 0, window.scrollY || 0);
       window.history.replaceState({ ...(window.history.state || {}), dbScrollTop: top }, '', window.location.href);
     } catch (_) {}
     if (typeof onPickItem === 'function') onPickItem(item);
@@ -1766,7 +1770,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // even sighted users seeing a slot grid full of "Empty slot" rows
     // couldn't tell at a glance whether their loadout was actually
     // saved. Mirror handleDelete's named-success toast at line 952.
-    toast(`Created loadout "${trimmed}". Generate items or pin slots from your wishlist to fill it.`, 'ok');
+    toast(`Created loadout "${trimmed}". Generate items or add them slot by slot to fill it.`, 'ok');
   };
 
   const handleSlot = async (slot, itemId) => {
@@ -1897,10 +1901,19 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         .filter(s => s.itemId == null && !s.locked)
         .map(s => s.slot);
       const totalFilled = slotsAfter.filter(s => s.itemId != null).length;
+      // An unlocked slot nothing fits the budget for is emptied, so name the
+      // items Generate took out; and only a locked slot can be unlocked.
+      const clearedNames = slotsAfter.filter(s => s.itemId == null && beforeById.get(s.slot) != null).map(s => s.slot);
+      const stillEmpty = emptyNames.filter(n => !clearedNames.includes(n));
+      const shortfall = [
+        clearedNames.length > 0 ? `removed the ${clearedNames.join(', ')} item${clearedNames.length === 1 ? '' : 's'} to stay within the budget` : '',
+        stillEmpty.length > 0 ? `not enough budget to fill ${stillEmpty.join(', ')}` : ''
+      ].filter(Boolean).join('; ');
+      const retry = `Raise the budget${slotsAfter.some(s => s.locked) ? ' or unlock a slot' : ''} to retry.`;
       if (changed === 0 && emptyNames.length > 0) {
-        toast('Generate ran but filled no new slots — raise the budget or unlock a slot.', 'err');
+        toast(`Generate ran but filled no new slots — ${shortfall}. ${retry}`, 'err');
       } else if (emptyNames.length > 0) {
-        toast(`Generated ${changed} slot${changed === 1 ? '' : 's'} — not enough budget to fill ${emptyNames.join(', ')}. Raise the cap or relock to retry.`, 'ok');
+        toast(`Generated ${changed} slot${changed === 1 ? '' : 's'} — ${shortfall}. ${retry}`, 'ok');
       } else if (changed === 0) {
         toast(`Loadout already complete — all ${totalFilled} slots filled.`, 'ok');
       } else {
@@ -2438,6 +2451,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       const labels = { discover: 'Discover', mine: 'My Loadouts', favorites: 'Favorites' };
       const onKey = (e) => {
         if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+        // Alt+Left / Alt+Right are the browser's Back and Forward.
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
         const idx = TABS.indexOf(tab);
         let n = idx;
