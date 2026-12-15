@@ -1,5 +1,5 @@
 // Top-right nav icons: notification bell + theme picker.
-import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast } from './utils.js';
+import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite } from './utils.js';
 import { fetchNotifications, fetchUnreadNotificationCount, markAllNotificationsRead, markNotificationRead, markNotificationsReadBatch } from './api.js';
 import { navigate, paths } from './router.js';
 import { MaterialIcon } from './primitives.js';
@@ -242,6 +242,20 @@ function tellNotificationsPage() {
   try { window.dispatchEvent(new CustomEvent('sb:notifications-changed', { detail: { from: 'bell' } })); } catch (_) {}
 }
 
+// Mark all read is a raw fetch: read the server's reason as the
+// Notifications page does, so a rate-limited press says how long to wait.
+async function bellWriteError(r) {
+  let body = null;
+  try { body = await r.json(); } catch (_) {}
+  let msg = body && (body.error || body.message);
+  if (r.status === 401) return { error: msg || 'Your session expired — sign in again to continue.' };
+  if (r.status === 429) {
+    const wait = parseInt(r.headers.get('Retry-After'), 10);
+    msg = (msg || 'Too many requests.') + (wait > 0 ? ` Try again in ${wait}s.` : ' Slow down a moment.');
+  }
+  return msg ? { error: msg } : null;
+}
+
 export function NotificationBell({ me }) {
   const [open, setOpen]     = useState(false);
   const [items, setItems]   = useState([]);
@@ -264,6 +278,9 @@ export function NotificationBell({ me }) {
   // Ids this open already marked read on the server (rows keep their unread
   // accent for the open). A click on one must not count the badge down again.
   const markedOnOpenRef = React.useRef(new Set());
+  // Retry re-runs the open load below, so the rows it shows are marked
+  // read and leave the badge as a normal open's rows do.
+  const [openTick, setOpenTick] = useState(0);
 
   // Full fetch — 100 notification rows + unread count. Called on first
   // mount and whenever the user opens the dropdown (so the flyout
@@ -376,7 +393,7 @@ export function NotificationBell({ me }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [open, loadFull]);
+  }, [open, loadFull, openTick]);
 
   // Play the notify ding when the unread count *grows* between polls.
   // Sentinel -1 on first render means "don't ding yet"; we just set
@@ -587,7 +604,7 @@ export function NotificationBell({ me }) {
         ? await markNotificationsReadBatch(visibleUnreadIds)
         : await markAllNotificationsRead();
       if (visibleUnreadIds && res && (res.error || res.code)) {
-        toast('Could not mark notifications read — try again.', 'err');
+        toast(failedWrite(`mark ${visibleUnreadIds.length} notification${visibleUnreadIds.length === 1 ? '' : 's'} read`, res), 'err');
         return;
       }
       // markAllNotificationsRead returns the raw fetch Response (not
@@ -596,7 +613,7 @@ export function NotificationBell({ me }) {
       // csfloat-modals.js:1548. A 401/4xx/5xx surfaces as a toast
       // instead of silently leaving the dropdown stale.
       if (res && res.ok === false) {
-        toast('Could not mark notifications read — try again.', 'err');
+        toast(failedWrite('mark all notifications read', await bellWriteError(res)), 'err');
         return;
       }
       await load();
@@ -605,11 +622,24 @@ export function NotificationBell({ me }) {
         toast(`Marked ${before} notification${before === 1 ? '' : 's'} read.`, 'ok');
       }
     } catch (_) {
-      toast('Could not mark notifications read — try again in a moment.', 'err');
+      toast(failedWrite('mark all notifications read', { error: 'Check your connection and try again.' }), 'err');
     }
   };
 
-  const onItemClick = async (n) => {
+  // A target that is the page already open goes nowhere, and the closing
+  // panel took the focused row with it: focus fell to <body>. Hand it back
+  // to the bell, as the account menu does.
+  const go = (target) => {
+    let here = false;
+    try {
+      const u = new URL(target, window.location.href);
+      here = u.pathname + u.search === window.location.pathname + window.location.search;
+    } catch (_) {}
+    navigate(target);
+    if (here) wrapRef.current?.querySelector('button')?.focus();
+  };
+
+  const onItemClick = async (n, newTab) => {
     let marked = null;
     if (!n.read && markedOnOpenRef.current.has(n.id)) {
       setItems(prev => prev.map(row => row.id === n.id ? { ...row, read: true } : row));
@@ -627,7 +657,6 @@ export function NotificationBell({ me }) {
       // on pulled them to this row's page anyway.
       marked = markNotificationRead(n.id).catch(() => {}).then(() => tellNotificationsPage());
     }
-    setOpen(false);
     let target = n.path || fallbackPath(n.kind, n.refId);
     // Batch 744 — mirror of the NotificationsModal logic: append
     // `?highlight=<tradeId>` for TRADE_* so the trades tab scrolls the
@@ -640,7 +669,12 @@ export function NotificationBell({ me }) {
         && target.includes('tab=trades')) {
       target += (target.includes('?') ? '&' : '?') + 'highlight=' + n.refId;
     }
-    if (target) navigate(target);
+    // Ctrl/Cmd/Shift-click (or with Enter) opens it in a new tab, as the
+    // Notifications page rows do; it replaced the page under the bell.
+    // The dropdown stays open here for the next row.
+    if (target && newTab) { window.open(target, '_blank', 'noopener'); return; }
+    setOpen(false);
+    if (target) go(target);
     else { await marked; load(); }
   };
 
@@ -654,7 +688,12 @@ export function NotificationBell({ me }) {
   },
     h('button', {
       className: 'nav-icon-btn',
-      onClick: () => setOpen(v => !v),
+      onClick: () => {
+        // A reopen after a failed load showed "Couldn't load" (and announced
+        // it) while the new read was still out; it is loading again.
+        if (!open && fullState === 'error') setFullState('idle');
+        setOpen(v => !v);
+      },
       title: 'Notifications',
       'aria-label': unread > 0 ? `Notifications (${unread} unread)` : 'Notifications',
       // Batch 948 — aria-haspopup="menu" lets screen readers announce
@@ -749,7 +788,7 @@ export function NotificationBell({ me }) {
                 fullState === 'error' && h('div', null, h('button', {
                   className: 'btn btn-ghost',
                   style: { marginTop: 8, border: '1px solid var(--border)', padding: '4px 12px', fontSize: 12 },
-                  onClick: () => { wrapRef.current?.querySelector('button')?.focus(); setFullState('idle'); loadFull(); }
+                  onClick: () => { wrapRef.current?.querySelector('button')?.focus(); setFullState('idle'); setOpenTick(t => t + 1); }
                 }, 'Retry')))
             : h('div', { className: 'notif-empty', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', padding: '14px 12px' } },
                 h('div', { style: { fontSize: 12, color: 'var(--text-secondary)' } },
@@ -775,13 +814,13 @@ export function NotificationBell({ me }) {
               // The name replaces the row's text, so it carries the body too
               // (that is where "click Confirm Receipt", "$1.08 credited" and
               // the item live), and the time shown under it, as the page rows do.
-              // The row opens a page in this tab, not a new one.
+              // A plain press opens the page in this tab (Ctrl/Cmd/Shift: a new one).
               'aria-label': `${n.read ? '' : 'Unread: '}${n.title}${n.body ? '. ' + n.body : ''} — ${timeAgo(n.createdAt)}`,
-              onClick: () => onItemClick(n),
+              onClick: (e) => onItemClick(n, e.metaKey || e.ctrlKey || e.shiftKey),
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  onItemClick(n);
+                  onItemClick(n, e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey));
                 }
               }
             },
@@ -817,13 +856,13 @@ export function NotificationBell({ me }) {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) return;
                 e.preventDefault();
                 setOpen(false);
-                navigate(paths.notifications());
+                go(paths.notifications());
               },
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   setOpen(false);
-                  navigate(paths.notifications());
+                  go(paths.notifications());
                 }
               },
               style: {

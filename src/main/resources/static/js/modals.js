@@ -12303,11 +12303,21 @@ function ProfileSupportTab() {
   // Only the newest list read lands: one started on "← Tickets" while Mark
   // Resolved was still sending answered last and showed the ticket Open.
   const loadSeqRef = useRef(0);
+  // Set when a failed refresh takes away the focused row or chip (see load).
+  const retryBtnRef = useRef(null);
+  const retryFocusRef = useRef(false);
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     const res = await fetchSupportTickets();
     if (seq !== loadSeqRef.current) return;
-    if (res === null) { setTicketsErr(true); return; }
+    if (res === null) {
+      // The failure notice replaces the list: a ticket row or status chip
+      // that had focus (the row "← Tickets" returned it to) unmounts, and
+      // focus fell to the page. Hand it to Retry instead.
+      const a = document.activeElement;
+      if (a && a.closest && a.closest('tr[data-ticket-id], [aria-label="Ticket status"]')) retryFocusRef.current = true;
+      setTicketsErr(true); return;
+    }
     setTicketsErr(false);
     setTickets(res);
     // Keep the Support tab's "waiting on you" badge in step: it was only
@@ -12319,6 +12329,12 @@ function ProfileSupportTab() {
     } catch (_) {}
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!ticketsErr || !retryFocusRef.current) return;
+    retryFocusRef.current = false;
+    const a = document.activeElement;
+    if (!a || a === document.body) retryBtnRef.current?.focus();
+  }, [ticketsErr]);
   // Show a ticket only when it actually loaded; a failed fetch used to
   // set null, which silently closed the thread or ignored the click.
   // Opening a ticket swaps the whole panel, so the row that had focus
@@ -12413,7 +12429,7 @@ function ProfileSupportTab() {
     if (t && t.ticket) {
       if (String(replyForIdRef.current) !== String(t.ticket.id)) setReply('');
       replyForIdRef.current = t.ticket.id;
-      setViewing(t); return true;
+      setViewing(t); return t;
     }
     toast('Could not load that ticket — try again.', 'err');
     return false;
@@ -12485,7 +12501,7 @@ function ProfileSupportTab() {
     // here while /support is already mounted.
   }, [window.location.search]);
 
-  const openTicket = async (id) => { lastOpenedTicketRef.current = id; await showTicket(id); };
+  const openTicket = async (id) => { lastOpenedTicketRef.current = id; return showTicket(id); };
   // Same for a reply typed in an open thread: Back reopens the thread with it.
   useEffect(() => {
     if (viewingId == null) return;
@@ -12499,16 +12515,20 @@ function ProfileSupportTab() {
     try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {}
     openTicket(savedReply.id);
   }, []);
-  // `/support?ticket=<id>` from a "ticket closed" bell entry: open that
-  // ticket and show every status, since the default filter hides
-  // resolved tickets.
+  // `/support?ticket=<id>` from a bell entry: open that ticket, and show
+  // every status only when the list's filter would hide it (a resolved
+  // ticket under the default Open). A "staff replied" link used to switch
+  // the list to All for an open ticket too.
   useEffect(() => {
     try {
       const qs = new URLSearchParams(window.location.search);
       const id = Number(qs.get('ticket'));
       if (!Number.isFinite(id) || id <= 0) return;
-      setStatusFilter('ALL');
-      openTicket(id);
+      openTicket(id).then((t) => {
+        const st = t && t.ticket && t.ticket.status;
+        if (!st) return;
+        setStatusFilter(f => (f === 'ALL' || f === st || (f === 'OPEN' && st !== 'RESOLVED') ? f : 'ALL'));
+      });
       qs.delete('ticket');
       const next = qs.toString();
       window.history.replaceState({}, '', window.location.pathname + (next ? '?' + next : ''));
@@ -12782,7 +12802,7 @@ function ProfileSupportTab() {
       // Also after a refresh fails: the old list (or "No tickets yet") is stale.
       if (ticketsErr) return h('div', { className: 'empty-inline', role: 'alert' },
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your support tickets.'),
-          h('button', { className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
+          h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
       if (tickets === null) return h('div', { className: 'spinner' });
       if (tickets.length === 0) return creating ? null : h('div', { className: 'empty-inline' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -12842,7 +12862,9 @@ function ProfileSupportTab() {
                   // is hidden and "Other" / "Waiting you" stood alone.
                   h('td', { className: 'db-cat', 'data-label': 'Category' }, ticketCategoryLabel(t.category)),
                   h('td', { 'data-label': 'Status', style: { fontSize: 10, fontWeight: 700 } }, ticketStatusLabel(t.status)),
-                  h('td', { className: 'right', 'data-label': 'Updated', style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(t.updatedAt))
+                  // The exact time, as on the thread's messages: "40d ago" alone could not be checked.
+                  h('td', { className: 'right', 'data-label': 'Updated', style: { fontSize: 11, color: 'var(--text-muted)' } },
+                    Number(t.updatedAt) > 0 ? h('time', { dateTime: new Date(t.updatedAt).toISOString(), title: 'Updated ' + new Date(t.updatedAt).toLocaleString() }, timeAgo(t.updatedAt)) : timeAgo(t.updatedAt))
                 ))
               )
             )
