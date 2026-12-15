@@ -784,7 +784,10 @@ export function NotificationBell({ me }) {
               h('div', { className: 'notif-text', style: { overflowWrap: 'anywhere' } },
                 n.title,
                 n.body && h('div', { dir: 'auto', style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, n.body),
-                h('div', { className: 'notif-time' }, timeAgo(n.createdAt))
+                // The exact time on hover, as in the support thread: "3d ago" alone could not be checked.
+                h('div', { className: 'notif-time' }, Number(n.createdAt) > 0
+                  ? h('time', { dateTime: new Date(Number(n.createdAt)).toISOString(), title: new Date(Number(n.createdAt)).toLocaleString() }, timeAgo(n.createdAt))
+                  : timeAgo(n.createdAt))
               )
             )),
             // View-all footer (batch 366) — navigates to the full
