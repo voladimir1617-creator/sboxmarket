@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=492'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=493'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -172,6 +172,9 @@ function cleanPriceParam(raw) {
 function cleanSearchText(raw) {
   return String(raw || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
 }
+// A seller's Steam name of only blank characters (U+3164 and the like) is no
+// name: the stall's heading, tab title and toasts read "'s Stall" and "@" with it.
+const sellerShownName = (name) => (cleanSearchText(name) ? name : '');
 
 function PendingTradeReminder({ me }) {
   const [pending, setPending] = useState([]);
@@ -2754,7 +2757,7 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
       // a user who has bounced between several stalls sees exactly
       // which one just flipped. Falls back to plain copy when no name
       // is in scope (legacy callers).
-      const who = sellerName ? `@${sellerName}` : 'seller';
+      const who = sellerName ? `@${sellerName}` : 'this seller';
       showToast && showToast(
         nowFollowing
           ? `Following ${who} — you'll be notified of new listings.`
@@ -2960,6 +2963,9 @@ function ContactSellerButton({ seller }) {
 // Keeps the stall-hero compact; no floating-menu popover.
 function ShareStallButton({ userId, sellerName, showToast }) {
   const [copied, setCopied] = useState(false);
+  // A second copy restarts the "Copied" flash: the first copy's timer cut it short.
+  const copiedTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
   const share = async () => {
     const url = `${window.location.origin}/stall/${userId}`;
     // Batch 877 — personalise the native share title so the receiving
@@ -2989,7 +2995,8 @@ function ShareStallButton({ userId, sellerName, showToast }) {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopied(false), 1800);
         // Same words as My Stall's and Profile's Copy stall link.
         showToast && showToast('Stall link copied.', 'ok');
       } else {
@@ -4996,10 +5003,16 @@ export function App() {
       setStallData(stall || { __notFound: true });
       try {
         const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
-        if (stall?.seller?.displayName) {
+        if (sellerShownName(stall?.seller?.displayName)) {
           document.title = currentPrefix + stall.seller.displayName + `'s Stall · ${BRAND.name}`;
         } else if (!stall) {
           document.title = currentPrefix + `Stall not found · ${BRAND.name}`;
+        } else if (stall.__error) {
+          // As the item page's: the panel says it could not load; the tab said "Seller Stall".
+          document.title = currentPrefix + `Couldn't load stall · ${BRAND.name}`;
+        } else {
+          // A blank name: the route's own title, not the last stall's name.
+          document.title = currentPrefix + `Seller Stall · ${BRAND.name}`;
         }
       } catch (_) {}
       setStallReviews(reviews);
@@ -9772,7 +9785,7 @@ export function App() {
           )
     ),
     routeName === 'stall' && h(InfoModal, {
-      title: stallData?.seller?.displayName
+      title: sellerShownName(stallData?.seller?.displayName)
         ? `${stallData.seller.displayName}'s Stall`
         : stallData?.__notFound ? 'Stall not found' : 'Stall',
       onClose: () => closeToPrevious(paths.market())
@@ -9901,16 +9914,16 @@ export function App() {
               h('div', { className: 'stall-avatar' },
                 h(Avatar, {
                   src: stallData.seller.avatarUrl,
-                  name: stallData.seller.displayName || 'Player',
-                  alt: stallData.seller.displayName,
+                  name: sellerShownName(stallData.seller.displayName) || 'Player',
+                  alt: sellerShownName(stallData.seller.displayName) || 'Player',
                   style: { width: '100%', height: '100%', borderRadius: 'inherit',
                            background: 'transparent', border: 'none', fontSize: 22 }
                 })
               ),
               h('div', { style: { flex: 1, minWidth: 0 } },
                 // Named without its "↗ Steam" link, like the item page's rails.
-                h('h2', { className: 'stall-name', 'aria-label': (stallData.seller.displayName || 'Player') + (stallData.seller.verified ? ', Verified' : '') },
-                  stallData.seller.displayName || 'Player',
+                h('h2', { className: 'stall-name', 'aria-label': (sellerShownName(stallData.seller.displayName) || 'Player') + (stallData.seller.verified ? ', Verified' : '') },
+                  sellerShownName(stallData.seller.displayName) || 'Player',
                   // Verified trust badge — 10+ completed sales AND either
                   // no reviews OR 4+ star average. Backend computes it so
                   // the threshold is uniform across every surface.
@@ -10125,7 +10138,7 @@ export function App() {
               // Share button copies the canonical stall URL to the clipboard.
               // Useful for sellers promoting their stall on Discord / Steam
               // groups — CSFloat has the same affordance and users expect it.
-              h(ShareStallButton, { userId: stallData.seller.id, sellerName: stallData.seller.displayName, showToast }),
+              h(ShareStallButton, { userId: stallData.seller.id, sellerName: sellerShownName(stallData.seller.displayName), showToast }),
               // Batch 1058 — when the viewer IS the seller, surface a
               // direct affordance to /me/stall. Previously a self-visit
               // showed the same UI as any other visitor (minus the
@@ -10154,7 +10167,7 @@ export function App() {
               // state so signed-out users see the social proof chip; the
               // click path nudges them to sign in if needed.
               me && me.id !== stallData.seller.id &&
-                h(FollowSellerButton, { sellerId: stallData.seller.id, sellerName: stallData.seller.displayName || stallData.seller.name, showToast,
+                h(FollowSellerButton, { sellerId: stallData.seller.id, sellerName: sellerShownName(stallData.seller.displayName || stallData.seller.name), showToast,
                   // sid is this render's stall: a count that lands after another stall opened is dropped.
                   onCountChange: (n, sid = stallData.seller.id) => setStallData(d => isStallOf(d, sid) ? { ...d, seller: { ...d.seller, followerCount: n } } : d) }),
               // Block seller — only on someone else's stall (can't block
@@ -10162,7 +10175,7 @@ export function App() {
               // time from Profile → Personal → Blocked. Batch 344.
               me && me.id !== stallData.seller.id &&
                 h(BlockSellerButton, {
-                  sellerId: stallData.seller.id, sellerName: stallData.seller.displayName || stallData.seller.name, showToast,
+                  sellerId: stallData.seller.id, sellerName: sellerShownName(stallData.seller.displayName || stallData.seller.name), showToast,
                   blockedByViewer: stallData.blockedByViewer,
                   onChanged: async (nowBlocked) => {
                     const sid = stallData.seller.id;
