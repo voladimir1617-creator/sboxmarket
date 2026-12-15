@@ -244,6 +244,17 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // result with stale data. Only the latest call's response commits
   // setData / setLoadErr / setLoading.
   const loadReqId = useRef(0);
+  // A page that fails to load takes the pager (and the focused Prev / Next)
+  // away with it; focus then lands on the error panel's Retry, not <body>.
+  const pagerRef = useRef(null);
+  const dbRetryRef = useRef(null);
+  const retryFocusRef = useRef(false);
+  const failFocus = () => { if (pagerRef.current && pagerRef.current.contains(document.activeElement)) retryFocusRef.current = true; };
+  useEffect(() => {
+    if (!loadErr || !retryFocusRef.current) return;
+    retryFocusRef.current = false;
+    dbRetryRef.current?.focus();
+  }, [loadErr]);
   const load = useCallback(async () => {
     const reqId = ++loadReqId.current;
     setLoading(true);
@@ -270,7 +281,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       // error / network drop, exactly like fetchNotifications (api.js) and
       // exactly as the NotificationsModal consumer below reads it. Detect
       // that explicitly: the catch beneath is a backstop, not the mechanism.
-      if (res && res.error) setLoadErr(true);
+      if (res && res.error) { failFocus(); setLoadErr(true); }
       else {
         setData(res); setLoaded(true);
         // A ?page= past the end (an old link, or rows that sold since) came
@@ -282,7 +293,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     } catch (_) {
       // Backstop only — an unexpected throw (a future refactor, a bug in
       // the helper) must not fall through to the "Catalogue is empty" copy.
-      if (reqId === loadReqId.current) setLoadErr(true);
+      if (reqId === loadReqId.current) { failFocus(); setLoadErr(true); }
     } finally {
       if (reqId === loadReqId.current) setLoading(false);
     }
@@ -339,7 +350,6 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
   // Reaching the first or last page disables the arrow that was pressed,
   // which drops keyboard focus to <body>; move it to the other arrow.
-  const pagerRef = useRef(null);
   const pagerEdgeRef = useRef(null);
   useEffect(() => {
     const which = pagerEdgeRef.current;
@@ -547,6 +557,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           h('div', { className: 'empty-state-actions' },
             h('button', {
               className: 'btn btn-accent',
+              ref: dbRetryRef,
               // The panel gives way to the table; land on the search box, not <body>.
               onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.db-controls input[type="search"]'); load(); }
             }, 'Retry'))
@@ -626,7 +637,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
             // aria-sort names the column the Sort select orders by.
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'rarest' ? 'ascending' : undefined }, 'Supply'),
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'most_traded' ? 'descending' : undefined }, 'Sold'),
-            h('th', { scope: 'col', className: 'right', title: 'Lifetime GET /api/items/{id} hits', 'aria-sort': sort === 'most_viewed' ? 'descending' : undefined }, 'Views'),
+            h('th', { scope: 'col', className: 'right', title: 'Times the item page was viewed', 'aria-sort': sort === 'most_viewed' ? 'descending' : undefined }, 'Views'),
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : undefined }, 'Floor'),
             // Boss QA D5 — last column was just a glyph (★ / ☆) which
             // read like a stray chevron at viewport scale. Rename the
