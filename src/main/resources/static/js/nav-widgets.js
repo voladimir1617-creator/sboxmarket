@@ -539,11 +539,14 @@ export function NotificationBell({ me }) {
     // Browser Back/Forward changes the page under the panel; close it
     // like any other navigation instead of leaving it over the new page.
     const onPop = () => setOpen(false);
-    document.addEventListener('click', onDoc);
+    // Capture: the Profile, Settings, Support and other panel pages stop
+    // clicks inside their panel, so a click on the page never reached the
+    // document and the dropdown stayed open over it.
+    document.addEventListener('click', onDoc, true);
     document.addEventListener('keydown', onKey);
     window.addEventListener('popstate', onPop);
     return () => {
-      document.removeEventListener('click', onDoc);
+      document.removeEventListener('click', onDoc, true);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('popstate', onPop);
     };

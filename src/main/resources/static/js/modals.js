@@ -2022,6 +2022,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             // actually clamp the series to fewer points).
             CHART_RANGES.map(r => {
               const insufficient = !chartRangeUsable(history, r);
+              // Off because the history is shorter than the range before it,
+              // not because there is too little to draw: it would show ALL.
+              const sameAsAll = insufficient && !historyFailed && r.needs > 0
+                && historyWithinDays(history, r.days, true).length >= 2;
               return h('button', {
                 key: r.id,
                 className: `chart-range-btn ${chartRange === r.id ? 'active' : ''}${insufficient ? ' is-disabled' : ''}`,
@@ -2029,10 +2033,14 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 onClick: () => { if (!insufficient) setChartRange(r.id); },
                 disabled: insufficient,
                 // A failed load is not "not enough history".
-                title: insufficient
+                title: sameAsAll
+                  ? `Price history covers less than ${CHART_RANGES.find(x => x.days === r.needs)?.label || r.label}, so ${r.label} would show the same chart as ALL.`
+                  : insufficient
                   ? (historyFailed ? 'Price history could not be loaded.' : `Not enough price history in the last ${r.label} to draw a chart${history.length >= 2 ? ' — try ALL' : ''}.`)
                   : null,
-                'aria-label': insufficient
+                'aria-label': sameAsAll
+                  ? `${r.label} (same as ALL)`
+                  : insufficient
                   ? `${r.label} (${historyFailed ? 'price history unavailable' : 'insufficient history'})`
                   : `Show ${r.label} price history`
               }, r.label);

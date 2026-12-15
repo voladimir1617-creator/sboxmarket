@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=488'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=489'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4284,10 +4284,8 @@ export function App() {
       showToast('Adjust at least one filter before saving a search.', 'err');
       return;
     }
-    if (savedSearches.length >= 10) {
-      showToast('Saved-search slot limit (10) reached — delete one first.', 'err');
-      return;
-    }
+    // At the cap the drawer still opens: saving under an existing name
+    // replaces that preset (commitSaveSearch refuses a new name there).
     // Batch 958 — default name covers the full filter set. Each segment
     // stays terse so the whole name fits the 60-char cap in the input.
     const listingTypeLabel = listingTypeFilter === 'AUCTION'  ? 'Auctions'
@@ -4425,7 +4423,8 @@ export function App() {
     if (!confirm(`Delete all ${savedSearches.length} saved search${savedSearches.length === 1 ? '' : 'es'}? This cannot be undone.`)) return;
     const prev = savedSearches;
     persistSavedSearches([]);
-    if (!me) return;
+    // Signed out the list just went with no word; say so as the signed-in path does.
+    if (!me) { showToast(`Cleared ${prev.length} saved search${prev.length === 1 ? '' : 'es'}.`, 'ok'); return; }
     try {
       const { deleteAllSavedSearches } = await import('./api.js');
       const res = await deleteAllSavedSearches();
@@ -4919,7 +4918,11 @@ export function App() {
     setStallSearch(stallQs.get('name') || '');
     // The reviews star filter too (?stars=), so Back from a listing keeps it.
     setStallStarFilter([1, 2, 3, 4, 5].includes(Number(stallQs.get('stars'))) ? Number(stallQs.get('stars')) : 0);
-    setStallReviewsExpanded(false);
+    // Back to this stall's history entry keeps "Show all" open: collapsed, the
+    // place kept for Back landed far above where the user had been.
+    let revAll = false;
+    try { revAll = !!(window.history.state && window.history.state.stallReviewsAll); } catch (_) {}
+    setStallReviewsExpanded(revAll);
     setStallSoldExpanded(false);
     setReviewTradeId(null);
     setReviewText('');
@@ -8997,6 +9000,9 @@ export function App() {
               onChange: (e) => {
                 const v = e.target.value;
                 if (!v) return;
+                // Deleting the last one (or all) removes this list; focus
+                // goes on to Save search instead of falling to <body>.
+                if (v.startsWith('del:')) focusPastOnUnmount(e.target);
                 if (v === 'del:all') {
                   deleteAllSavedSearchesHandler();
                 } else if (v.startsWith('del:')) {
@@ -10602,6 +10608,7 @@ export function App() {
                   onClick: (e) => {
                     const btn = e.currentTarget;
                     setStallReviewsExpanded(v => !v);
+                    try { window.history.replaceState({ ...(window.history.state || {}), stallReviewsAll: !stallReviewsExpanded }, ''); } catch (_) {}
                     // Collapse drops up to 190 rows above the button: a phone was
                     // left far below it, at the page's foot. Bring it back into view.
                     if (stallReviewsExpanded) requestAnimationFrame(() => btn.isConnected && btn.scrollIntoView({ block: 'center' }));
@@ -10708,6 +10715,9 @@ export function App() {
                   h('div', { style: { fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 } },
                     me && me.id !== stallData.seller.id && eligibleTrades.length > 0
                       ? "You've traded with this seller — leave the first review above to help future buyers."
+                      // The seller on their own stall has no purchase to wait for.
+                      : me && me.id === stallData.seller.id
+                      ? "Reviews appear here once buyers complete a trade with you and rate it."
                       : "Reviews appear here once buyers complete a trade and rate the seller. Check back after your first purchase.")
                 )
               ),
