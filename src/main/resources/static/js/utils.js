@@ -366,9 +366,10 @@ export function linkifyText(text, keyPrefix = 'lnk', trimTrail = false) {
   while ((match = re.exec(src)) !== null) {
     if (match.index > last) parts.push(src.slice(last, match.index));
     // Sentence punctuation after a URL ("see https://x.gg/a.") is not part
-    // of it; a ")" stays only when it closes a "(" inside the URL.
+    // of it; a ")" stays only when it closes a "(" inside the URL. Curly
+    // quotes, an ellipsis and CJK stops (phone keyboards type these) too.
     let url = match[0];
-    while (trimTrail && /[.,;:!?)\]]$/.test(url)) {
+    while (trimTrail && /[.,;:!?)\]\u2026\u201D\u2019\u00BB\u3002\uFF0C\u3001\uFF01\uFF1F]$/.test(url)) {
       if (url.endsWith(')') && url.split('(').length > url.split(')').length - 1) break;
       url = url.slice(0, -1);
     }

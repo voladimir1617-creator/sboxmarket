@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=490'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=491'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1913,7 +1913,12 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   // Nothing changed: Save would only re-send the same bio and toast "Bio updated."
   // The server trims the bio, so pasted leading/trailing spaces or blank lines change nothing.
   // It also collapses space runs inside each line and keeps at most one blank line in a row.
-  const bioUnchanged = !!bio && draft.replace(/\r\n?/g, '\n').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim() === bio;
+  // Zero-width characters at a line's ends go like spaces, and a line of only
+  // invisible characters is blank: a pasted trailing U+200B toasted "Bio updated."
+  const bioUnchanged = !!bio && draft.replace(/\r\n?/g, '\n').split('\n').map(l => {
+    const t = l.replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
+    return /^[\s\p{Z}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]*$/u.test(t) ? '' : t;
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim() === bio;
   const save = async () => {
     if (bioBusyRef.current || bioUnchanged) return;
     bioBusyRef.current = true;
@@ -4185,8 +4190,11 @@ export function App() {
   // returning users.
   let __storedSort = null;
   try { __storedSort = localStorage.getItem('sb_market_sort'); } catch (_) {}
-  const __initialSort     = ALLOWED_SORTS.includes(__urlParams.get('sort'))
-    ? __urlParams.get('sort')
+  // `?sort=NEWEST` names Newest first: the listings API reads it in any
+  // case, so read it the same way instead of dropping it from the URL.
+  const __urlSort         = String(__urlParams.get('sort') || '').toLowerCase();
+  const __initialSort     = ALLOWED_SORTS.includes(__urlSort)
+    ? __urlSort
     : (ALLOWED_SORTS.includes(__storedSort) ? __storedSort : 'price_desc');
   const __initialCategory = canonFilter(ALLOWED_CATEGORIES, __urlParams.get('category')) || 'All';
   const __initialRarity   = canonFilter(ALLOWED_RARITIES, __urlParams.get('rarity')) || 'All';
@@ -4486,6 +4494,14 @@ export function App() {
     return () => document.removeEventListener('click', onDoc);
   }, []);
   const [category, setCategory]         = useState(__initialCategory);
+  // The tab names the category as the page heading does ("Marketplace:
+  // Hats"): a category link, and Back/Forward between them, all read
+  // "Marketplace" in the tab and in the browser's history list.
+  useEffect(() => {
+    if (routeName !== 'market') return;
+    const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
+    document.title = currentPrefix + (category && category !== 'All' ? `Marketplace: ${category}` : 'Marketplace') + ` · ${BRAND.name}`;
+  }, [routeName, route.path, category]);
   const [rarity, setRarity]             = useState(__initialRarity);
   const [sort, setSort]                 = useState(__initialSort);
   // Mobile filters bottom-sheet — at <768px the sidebar collapses out of
@@ -4994,7 +5010,7 @@ export function App() {
       const put = (k, v, d) => { if (v && v !== d) qs.set(k, v); else qs.delete(k); };
       put('filter', stallRarity, 'All');
       put('order', stallSort, 'price_asc');
-      put('name', (stallSearch || '').trim() ? stallSearch : '', '');
+      put('name', cleanSearchText(stallSearch) ? stallSearch : '', '');
       put('stars', stallStarFilter ? String(stallStarFilter) : '', '');
       const next = qs.toString();
       const url = window.location.pathname + (next ? '?' + next : '');
@@ -6099,9 +6115,12 @@ export function App() {
         // on a modal-heavy page (profile / wallet / cart) doesn't
         // silently flip the marketplace view the user can't see.
         e.preventDefault();
+        // As with `/`: the shortcuts panel closes first, or the view flipped
+        // unseen behind it.
+        closeShortcutsFirst();
         // The focused card or row goes away with the old view: land on the
         // same item's link in the new one instead of <body>.
-        const href = e.target?.closest?.('.listing-grid .grid-card, .listing-table tr')?.querySelector('a[href^="/item/"]')?.getAttribute('href');
+        const href = (document.activeElement || e.target)?.closest?.('.listing-grid .grid-card, .listing-table tr')?.querySelector('a[href^="/item/"]')?.getAttribute('href');
         ReactDOM.flushSync(() => setView(view === 'grid' ? 'table' : 'grid'));
         if (href) document.querySelector(`.grid-card-link[href="${href}"], .listing-table .item-name a[href="${href}"]`)?.focus();
       }
@@ -6322,7 +6341,7 @@ export function App() {
       // remembered sort.
       if (!has('sort') && sort !== 'price_desc') setSort('price_desc');
     }
-    const urlSort = params.get('sort');
+    const urlSort = params.get('sort')?.toLowerCase();
     const urlCategory = canonFilter(ALLOWED_CATEGORIES, params.get('category'));
     const urlRarity = canonFilter(ALLOWED_RARITIES, params.get('rarity'));
     // Accept `min`/`max` (canonical) and `minPrice`/`maxPrice` (common typo /
@@ -8997,7 +9016,10 @@ export function App() {
               // callback, then animates each named element from its old box
               // to its new box. Browsers without API support invoke apply()
               // directly — no animation, no breakage.
-              if (typeof document !== 'undefined' && document.startViewTransition) {
+              // Settings > Reduce motion turns the reorder off too: the
+              // stylesheet's switch does not reach the transition layer.
+              if (typeof document !== 'undefined' && document.startViewTransition
+                  && !document.documentElement.classList.contains('reduce-motion')) {
                 document.startViewTransition(apply);
               } else {
                 apply();
@@ -10227,7 +10249,9 @@ export function App() {
                   // A ?filter= or ?name= this stall cannot show (no such rarity
                   // here, or too few listings for the search box) is ignored.
                   const stallRarityOn = rarities.includes(stallRarity) ? stallRarity : 'All';
-                  const search = stallData.listings.length > 10 ? (stallSearch || '').trim().replace(/\s+/g, ' ').toLowerCase() : '';
+                  // Zero-width and filler characters (a name pasted with a trailing
+                  // U+200B) search as nothing, as on the market: one alone emptied the grid.
+                  const search = stallData.listings.length > 10 ? cleanSearchText(stallSearch).toLowerCase() : '';
                   let rows = stallRarityOn === 'All'
                     ? stallData.listings
                     : stallData.listings.filter(l => (l?.item?.rarity || 'Standard') === stallRarityOn);
