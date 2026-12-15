@@ -184,8 +184,9 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const urlParam = (k, allowed, dflt) => {
     try {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return dflt;
-      const v = new URLSearchParams(window.location.search).get(k);
-      return allowed.includes(v) ? v : dflt;
+      // In any case, as the market reads its links: /db?category=hats is Hats.
+      const v = String(new URLSearchParams(window.location.search).get(k) || '').toLowerCase();
+      return allowed.find(a => a.toLowerCase() === v) || dflt;
     } catch (_) { return dflt; }
   };
   const DB_CATS = ['Hats','Jackets','Shirts','Pants','Gloves','Boots','Accessories'];
@@ -384,6 +385,28 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       window.scrollTo({ top: restoreTop, behavior: 'instant' });
     });
   }, [loading, loaded]);
+  // Keep that place up to date while the list is scrolled: a stale one from
+  // an earlier item pick put the list back there after leaving by another link.
+  useEffect(() => {
+    let t = null;
+    const onScroll = () => {
+      if (!restoredRef.current) return;
+      clearTimeout(t);
+      t = setTimeout(() => {
+        try {
+          if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
+          const layout = document.querySelector('.layout');
+          const panel = searchRef.current && searchRef.current.closest('.modal-backdrop');
+          const top = Math.max(layout ? layout.scrollTop : 0, panel ? panel.scrollTop : 0, window.scrollY || 0);
+          const st = window.history.state || {};
+          if ((st.dbScrollTop || 0) === top) return;
+          window.history.replaceState({ ...st, dbScrollTop: top }, '', window.location.href);
+        } catch (_) {}
+      }, 150);
+    };
+    document.addEventListener('scroll', onScroll, true);
+    return () => { clearTimeout(t); document.removeEventListener('scroll', onScroll, true); };
+  }, []);
   const pickItem = (item) => {
     try {
       const layout = document.querySelector('.layout');
@@ -561,7 +584,13 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               hasFilters
                 ? (dbQ && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice
                     ? 'No catalogue item names match your search. Check the spelling or clear the search.'
-                    : `Try clearing the search, category, rarity, ${listedOnly ? 'price range or Listed only' : 'or price range'} to broaden the view.`)
+                    : (() => {
+                        // Name only the filters that are on.
+                        const on = [dbQ && 'search', category !== 'All' && 'category', rarity !== 'All' && 'rarity',
+                          (minPrice || maxPrice) && 'price range', listedOnly && 'Listed only'].filter(Boolean);
+                        const named = on.length > 1 ? on.slice(0, -1).join(', ') + ' or ' + on[on.length - 1] : on[0];
+                        return `Try clearing the ${named} to broaden the view.`;
+                      })())
                 : 'The item catalogue is still syncing. Check back in a minute.'),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
@@ -1647,6 +1676,27 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     deepRetryFocusRef.current = false;
     document.querySelector('.loadout-action-row button, [data-loadout-retry], .empty-inline button')?.focus();
   }, [viewing]);
+  // Back from a slot's item: the page is a short spinner until the loadout
+  // answers, so the router's scroll fell short and the grid then pushed the
+  // slot off the top of the screen. Put it back once the loadout shows, with
+  // focus on the item link that was followed.
+  const slotBackRef = useRef((() => {
+    try { const b = window.history.state && window.history.state.loadoutSlotBack; return b && Number.isFinite(b.top) ? b : null; }
+    catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const back = slotBackRef.current;
+    if (!back || !viewing || !viewing.loadout || viewing.__redirectedFrom != null) return;
+    slotBackRef.current = null;
+    requestAnimationFrame(() => {
+      const layout = document.querySelector('.layout');
+      const panel = document.querySelector('.loadout-grid')?.closest('.modal-backdrop');
+      if (layout) layout.scrollTop = back.top;
+      if (panel) panel.scrollTop = back.top;
+      window.scrollTo({ top: back.top, behavior: 'instant' });
+      document.getElementById('loadout-slot-' + back.slot)?.parentElement?.querySelector('.loadout-slot-name a')?.focus({ preventScroll: true });
+    });
+  }, [viewing]);
   // Name the browser tab after the open loadout, like item and stall pages
   // do. The route-level title is a generic "Loadout · SkinBox", which
   // replaced the loadout's name the server put in the page title.
@@ -1735,6 +1785,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // A card opens its own /loadout/:id URL so Back returns to the list;
   // navigate() is a no-op on the current path, so reopen in place then.
   const goLoadout = (id) => (String(loadoutId) === String(id) ? openLoadout(id) : navigate(paths.loadout(id)));
+  // A Favorite or Clone refused as not found: its owner made it private (or
+  // deleted it) since it loaded. Say so, and read it again so the page shows
+  // what a reload would instead of still offering it.
+  const goneWrite = (id, res) => {
+    if (!res || res.code !== 'NOT_FOUND') return res;
+    if (stillViewing(id) && loadoutId != null && String(loadoutId) === String(id)) setDeepRetry(n => n + 1);
+    return { error: 'It is private now or was deleted.' };
+  };
 
   // A double click used to create two loadouts with the same name.
   const createBusyRef = useRef(false);
@@ -2055,7 +2113,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             const srcId = viewing.loadout.id;
             try { res = await cloneLoadout(srcId); }
             finally { createBusyRef.current = false; }
-            if (res && (res.error || res.code)) { toast(failedWrite(`clone "${viewing.loadout.name || 'this loadout'}"`, res), 'err'); return; }
+            if (res && (res.error || res.code)) { toast(failedWrite(`clone "${viewing.loadout.name || 'this loadout'}"`, goneWrite(srcId, res)), 'err'); return; }
             toast(`Cloned to "${res?.name || 'your loadouts'}".`, 'ok');
             // Left that loadout (another page or loadout) meanwhile: stay where the user is.
             if (!labMountedRef.current || !stillViewing(srcId)) return;
@@ -2093,7 +2151,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             try { res = await favoriteLoadout(id); }
             finally { dropBusy('fav:' + id); }
             if (res && (res.error || res.code)) {
-              toast(failedWrite(wasFavorited ? `remove "${lname}" from Favorites` : `save "${lname}" to Favorites`, res), 'err');
+              toast(failedWrite(wasFavorited ? `remove "${lname}" from Favorites` : `save "${lname}" to Favorites`, goneWrite(id, res)), 'err');
               return;
             }
             if (stillViewing(id)) setViewing(prev => prev ? {
@@ -2392,6 +2450,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                       onClick: (e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
                         e.preventDefault();
+                        // Back from the item comes back to this slot (see slotBackRef).
+                        try {
+                          const layout = document.querySelector('.layout');
+                          const panel = e.currentTarget.closest('.modal-backdrop');
+                          const top = Math.max(layout ? layout.scrollTop : 0, panel ? panel.scrollTop : 0, window.scrollY || 0);
+                          window.history.replaceState({ ...(window.history.state || {}), loadoutSlotBack: { slot: slotName, top } }, '', window.location.href);
+                        } catch (_) {}
                         navigate(paths.item(s.itemId));
                       }
                     }, s.itemName)),
@@ -2756,7 +2821,24 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
     return h('button', { className: 'loadout-add-btn', ref: addBtnRef, 'aria-label': `Add an item to the ${slot} slot`, onClick: () => setOpen(true) }, '+ Add');
   }
   // Escape closes the picker from its items and Cancel too, not only the filter box.
-  return h('div', { className: 'loadout-picker', onKeyDown: e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } } },
+  return h('div', { className: 'loadout-picker', onKeyDown: e => {
+    if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); return; }
+    // Up / Down step through the filter box and the items (Home / End from an
+    // item): Down from the filter did nothing and, on an item, scrolled the
+    // list away from the focused row instead of moving to the next one.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const box = e.currentTarget;
+    const stops = [box.querySelector('input'), ...box.querySelectorAll('.loadout-picker-item')];
+    const at = stops.indexOf(document.activeElement);
+    if (at < 0) return;
+    let to = null;
+    if (e.key === 'ArrowDown') to = Math.min(at + 1, stops.length - 1);
+    else if (e.key === 'ArrowUp') to = Math.max(at - 1, 0);
+    else if ((e.key === 'Home' || e.key === 'End') && at > 0) to = e.key === 'Home' ? 1 : stops.length - 1;
+    if (to == null) return;
+    e.preventDefault();
+    stops[to].focus();
+  } },
     // Audit fix — aria-label was a stale "Filter loadouts" copy-paste
     // from the Discover search box. This input filters the ITEM pool for
     // a specific clothing slot, so a screen-reader user heard the wrong

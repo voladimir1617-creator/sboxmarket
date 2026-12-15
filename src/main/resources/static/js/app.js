@@ -3191,7 +3191,11 @@ function RecentlyViewedPills({ kind, privacy }) {
     return () => { cancelled = true; };
   }, []);
   if (!rows || rows.length === 0) return null;
-  const heading = kind === 'recovery' ? '⟲ Try one of these instead' : '⟲ Recently viewed';
+  // The ⟲ is decoration: the recovery heading's name is "Try one of these instead",
+  // not "anticlockwise gapped circle arrow Try one of these instead".
+  const heading = kind === 'recovery'
+    ? [h('span', { key: 'g', 'aria-hidden': 'true' }, '⟲ '), 'Try one of these instead']
+    : '⟲ Recently viewed';
   const wrapStyle = kind === 'recovery'
     ? { marginTop: 30, position: 'relative', zIndex: 1 }
     : { marginTop: 28 };
