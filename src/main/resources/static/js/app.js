@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=507'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=508'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -1228,6 +1228,22 @@ function ShortcutsOverlay({ onClose }) {
   const panelRef = useRef(null);
   const gridRef = useRef(null);
   useDialogA11y(panelRef, onClose, true);
+  // "?" pressed inside the Sort list, a currency/language picker or the
+  // account menu: that menu closes as focus moves in here, and closing this
+  // panel dropped focus on <body>. Land on the button that opened the menu.
+  useEffect(() => {
+    const opener = document.activeElement;
+    let ctl = null;
+    for (let n = opener; n && n !== document.body && !ctl; n = n.parentElement) {
+      if (n.id) ctl = document.querySelector(`[aria-controls="${CSS.escape(n.id)}"]`);
+    }
+    return () => {
+      if (!ctl || opener.isConnected || !ctl.isConnected) return;
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      ctl.focus({ preventScroll: true });
+    };
+  }, []);
   // The dialog takes Escape before any layer under it (the Save search
   // drawer, a picker) sees it, so one press closes this dialog alone.
   useEffect(() => {
@@ -4163,8 +4179,7 @@ export function App() {
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     try { window.history.replaceState({ ...(window.history.state || {}), nfReturn: a.getAttribute('data-nf-return') }, '', window.location.href); } catch (_) {}
   };
-  useEffect(() => {
-    if (routeName !== 'notfound') return;
+  const focusNotFoundReturn = () => {
     let back = null;
     try { back = window.history.state && window.history.state.nfReturn; } catch (_) {}
     if (typeof back !== 'string') return;
@@ -4177,6 +4192,9 @@ export function App() {
       if ((r.top < 0 || r.bottom > window.innerHeight) && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
       try { el.focus({ preventScroll: true }); } catch (_) {}
     }));
+  };
+  useEffect(() => {
+    if (routeName === 'notfound') focusNotFoundReturn();
   }, [route]);
   const [loading, setLoading]           = useState(true);
   // Capture fetch failures so the empty-state can offer a Retry CTA
@@ -4749,6 +4767,14 @@ export function App() {
       if (t) t.focus(); else if (Date.now() < until) requestAnimationFrame(go);
     };
     requestAnimationFrame(go);
+  }, [modalLoading]);
+  // The item page's own "Item not found" panel: Back from its link lands there
+  // too, once the lookup has answered.
+  const itemWasLoadingRef = useRef(modalLoading);
+  useEffect(() => {
+    const was = itemWasLoadingRef.current;
+    itemWasLoadingRef.current = modalLoading;
+    if (was && !modalLoading && routeName === 'item' && !selected) focusNotFoundReturn();
   }, [modalLoading]);
 
   // wallet
@@ -11829,7 +11855,8 @@ export function App() {
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
-          'aria-labelledby': 'item-not-found-title'
+          'aria-labelledby': 'item-not-found-title',
+          onClick: markNotFoundReturn
         },
           // Two different facts, two different panels. `itemLoadError` set
           // means the lookup FAILED; only its absence licenses the
@@ -11858,7 +11885,8 @@ export function App() {
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
               style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
-              href: '/market'
+              href: '/market',
+              'data-nf-return': 'market'
             }, 'Back to marketplace'))
         )
       )

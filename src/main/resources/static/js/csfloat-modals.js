@@ -2707,7 +2707,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       'aria-label': 'Search public loadouts',
       style: { width: '100%', marginBottom: 14 },
       value: searchInput,
-      onChange: e => setSearchInput(e.target.value)
+      onChange: e => setSearchInput(e.target.value),
+      // Escape clears the search, as it does in the Database, Help and FAQ boxes.
+      onKeyDown: e => { if (e.key === 'Escape' && searchInput) { e.preventDefault(); setSearchInput(''); setSearch(''); } }
     }),
     // Wrap the result-region ternary so the role=tab buttons above can
     // resolve their aria-controls="loadout-results" pointer (WCAG 4.1.2).
@@ -2805,7 +2807,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ? h('button', {
                     className: 'btn btn-accent',
                     style: { padding: '10px 18px', fontWeight: 700 },
-                    onClick: () => { setTab('mine'); setCreating(true); }
+                    // + Create's box already open: go to its name box, as
+                    // "Create my first loadout" does, not drop focus to <body>.
+                    onClick: () => { setTab('mine'); if (creating) newNameRef.current?.focus(); else setCreating(true); }
                   }, 'Create the first loadout')
                 /* Anon empty state used to dead-end with copy and no CTA.
                    Send them to Steam OpenID so they can become the first

@@ -494,8 +494,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       // A Recently viewed card, the "Sold by" card or the "Visit stall" link
       // also keeps which link it was, for Back.
       // Both seller links lead to the same stall, so which one it was is kept too.
-      const rvCard = a.closest('section.recently-viewed, section.seller-trust, [data-more-from]') ? a.getAttribute('href') : undefined;
-      const backIn = rvCard && (a.closest('[data-more-from]') ? 'more' : a.closest('section.seller-trust') ? 'seller' : undefined);
+      // So does a Similar offers card, a breadcrumb or the rarity link.
+      const zone = a.closest('section.recently-viewed') ? 'rv'
+        : a.closest('[data-more-from], [data-more-from] + .similar-strip') ? 'more'
+        : a.closest('section.seller-trust') ? 'seller'
+        : a.closest('.similar-strip') ? 'similar'
+        : a.closest('nav.modal-breadcrumb, a.modal-name-rarity') ? 'head'
+        : null;
+      const rvCard = zone ? a.getAttribute('href') : undefined;
+      const backIn = zone && zone !== 'rv' ? zone : undefined;
       try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard, itemBackIn: backIn }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
@@ -522,6 +529,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     try { return (isPageMode && window.history.state && window.history.state.itemBackIn) || null; } catch (_) { return null; }
   });
   const rvFocusedRef = useRef(rvBackCard == null);
+  // The "More from" heading's Visit stall link and the cards under it.
+  const MORE_FROM_LINKS = '[data-more-from] a, [data-more-from] + .similar-strip a';
   // The "More from" rail can arrive after the rest: its Visit stall link waits here.
   const backLinkLaterRef = useRef(null);
   useEffect(() => {
@@ -529,8 +538,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     rvFocusedRef.current = true;
     try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
     requestAnimationFrame(() => {
-      const scope = backIn === 'more' ? '[data-more-from] a'
+      const scope = backIn === 'more' ? MORE_FROM_LINKS
         : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
+        : backIn === 'similar' ? '.similar-strip a.similar-card'
+        : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
         : 'section.recently-viewed a.recently-viewed-card';
       const card = [...document.querySelectorAll(scope)]
         .find(el => el.getAttribute('href') === rvBackCard);
@@ -584,7 +595,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     requestAnimationFrame(() => {
       // Only while nothing else has taken focus since.
       if (document.activeElement && document.activeElement !== document.body) return;
-      const link = [...document.querySelectorAll('[data-more-from] a')].find(el => el.getAttribute('href') === href);
+      const link = [...document.querySelectorAll(MORE_FROM_LINKS)].find(el => el.getAttribute('href') === href);
       if (link) link.focus({ preventScroll: restoreTop != null });
     });
   }, [otherFromSeller]);
@@ -5707,6 +5718,42 @@ function EmailBucketMutes() {
   );
 }
 
+// Retry hides its failure row while the list re-reads, and focus is handed to
+// whatever follows: on Following that was Blocked's "Unblock all users". If
+// the re-read fails too, focus the new Retry instead, so Enter tries again,
+// unless focus has moved on since.
+function noteRetryHandoff(ref) {
+  const mark = { handed: null };
+  ref.current = mark;
+  const grab = (ev) => { mark.handed = ev.target; document.removeEventListener('focusin', grab, true); };
+  document.addEventListener('focusin', grab, true);
+  setTimeout(() => document.removeEventListener('focusin', grab, true), 1000);
+}
+function refocusRetry(ref, btn) {
+  const mark = ref.current;
+  ref.current = null;
+  const a = document.activeElement;
+  if (mark && btn && (!a || a === document.body || a === mark.handed)) btn.focus();
+}
+// Back from a stall opened from Following or Blocked focuses that user's link.
+function noteStallBack(e, key, id) {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  try { window.history.replaceState({ ...(window.history.state || {}), [key]: String(id) }, '', window.location.href); } catch (_) {}
+}
+function useStallBackFocus(key, listRef, rows) {
+  const backRef = useRef((() => {
+    try { const v = window.history.state && window.history.state[key]; return v != null ? String(v) : null; } catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const id = backRef.current;
+    if (id == null || !rows || !listRef.current) return;
+    backRef.current = null;
+    try { const { [key]: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    if (document.activeElement && document.activeElement !== document.body) return;
+    listRef.current.querySelector(`a[href="/stall/${id}"]`)?.focus({ preventScroll: true });
+  }, [rows]);
+}
+
 // "Sellers you follow" row inside ProfilePersonalTab. Compact list +
 // per-row unfollow. Silently hidden when the user follows nobody.
 // Lazy-imports the API helpers so this file doesn't gain a new
@@ -5723,6 +5770,12 @@ function FollowingListRow() {
   });
   const [loadErr, setLoadErr] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const retryMarkRef = useRef(null);
+  const retryBtnRef = useRef(null);
+  useEffect(() => {
+    if (loadErr && !rows) refocusRetry(retryMarkRef, retryBtnRef.current);
+    else if (rows) retryMarkRef.current = null;
+  }, [loadErr, rows]);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -5751,6 +5804,7 @@ function FollowingListRow() {
   // the ✕ now in its place, or the last one, instead of dropping to <body>.
   const followListRef = useRef(null);
   const refocusUnfollowRef = useRef(null);
+  useStallBackFocus('followsBack', followListRef, rows);
   useEffect(() => {
     const idx = refocusUnfollowRef.current;
     if (idx == null) return;
@@ -5867,9 +5921,9 @@ function FollowingListRow() {
     h('div', { className: 'profile-row-label' }, 'Following'),
     h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
       'Could not load the sellers you follow. ',
-      h('button', { className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
         // This row goes while the list reloads; focus what follows, not <body>.
-        onClick: (e) => { focusPastOnUnmount(e.currentTarget); setLoadErr(false); setReloadKey(k => k + 1); } }, 'Retry')));
+        onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); setReloadKey(k => k + 1); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
   return h('div', { className: 'profile-row' },
     h('div', { className: 'profile-row-label' },
@@ -5905,6 +5959,7 @@ function FollowingListRow() {
       },
         h('a', {
           href: '/stall/' + r.sellerUserId,
+          onClick: (e) => noteStallBack(e, 'followsBack', r.sellerUserId),
           title: who,
           style: { color: 'var(--accent)', textDecoration: 'none', flex: 1 }
         }, who),
@@ -5959,6 +6014,12 @@ function BlockedListRow() {
   const [showAll, setShowAll] = useState(() => {
     try { return !!(window.history.state && window.history.state.blockedAll); } catch (_) { return false; }
   });
+  const retryMarkRef = useRef(null);
+  const retryBtnRef = useRef(null);
+  useEffect(() => {
+    if (loadErr && !rows) refocusRetry(retryMarkRef, retryBtnRef.current);
+    else if (rows) retryMarkRef.current = null;
+  }, [loadErr, rows]);
   const loadRows = useCallback(async () => {
     try {
       const { fetchBlockedUsers } = await import('./api.js');
@@ -5974,6 +6035,7 @@ function BlockedListRow() {
   // Unblock now in its place, or the last one, as the Following list does.
   const blockListRef = useRef(null);
   const refocusUnblockRef = useRef(null);
+  useStallBackFocus('blockedBack', blockListRef, rows);
   useEffect(() => {
     const idx = refocusUnblockRef.current;
     if (idx == null) return;
@@ -6024,15 +6086,18 @@ function BlockedListRow() {
     }
     focusPastOnUnmount(blockListRef.current?.closest('.profile-row'));
     setRows([]);
-    toast(`Cleared ${res?.removed || rows.length} block${(res?.removed || rows.length) === 1 ? '' : 's'}.`, 'ok');
+    // removed: 0 (already cleared elsewhere) said "Cleared N blocks" for the
+    // rows on screen; say so, as Unfollow all does.
+    const n = typeof res?.removed === 'number' ? res.removed : rows.length;
+    toast(n === 0 ? 'Nothing to unblock.' : `Cleared ${n} block${n === 1 ? '' : 's'}.`, 'ok');
   };
   // Same failure row as Following: hiding the list left no way to unblock.
   if (loadErr && !rows) return h('div', { className: 'profile-row', role: 'alert' },
     h('div', { className: 'profile-row-label' }, 'Blocked'),
     h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
       'Could not load the users you blocked. ',
-      h('button', { className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
-        onClick: (e) => { focusPastOnUnmount(e.currentTarget); setLoadErr(false); loadRows(); } }, 'Retry')));
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+        onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); loadRows(); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
   return h('div', { className: 'profile-row' },
     h('div', { className: 'profile-row-label' },
@@ -6059,6 +6124,7 @@ function BlockedListRow() {
       },
         h('a', {
           href: '/stall/' + r.blockedUserId,
+          onClick: (e) => noteStallBack(e, 'blockedBack', r.blockedUserId),
           style: { color: 'var(--text-secondary)', textDecoration: 'none', flex: 1 },
           title: "View their stall (you won't see their listings in the main grid)"
         }, who),
