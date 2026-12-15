@@ -359,6 +359,33 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     (sc && sc.scrollTop > 0 ? sc : window).scrollBy({ top: -gap, behavior: 'instant' });
   }, [loading]);
 
+  // Back from an item: the router puts the scroll back a frame after the
+  // route renders, while only the ten loading rows show, so the page was cut
+  // short and then landed at its foot once the rows came. The list keeps its
+  // own scroll in this history entry and puts it back once the rows render.
+  const [restoreTop] = useState(() => {
+    try { const v = window.history.state && window.history.state.dbScrollTop; return Number.isFinite(v) && v > 0 ? v : null; }
+    catch (_) { return null; }
+  });
+  const restoredRef = useRef(restoreTop == null);
+  useEffect(() => {
+    if (restoredRef.current || loading || !loaded) return;
+    restoredRef.current = true;
+    requestAnimationFrame(() => {
+      const layout = document.querySelector('.layout');
+      if (layout) layout.scrollTop = restoreTop;
+      window.scrollTo({ top: restoreTop, behavior: 'instant' });
+    });
+  }, [loading, loaded]);
+  const pickItem = (item) => {
+    try {
+      const layout = document.querySelector('.layout');
+      const top = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
+      window.history.replaceState({ ...(window.history.state || {}), dbScrollTop: top }, '', window.location.href);
+    } catch (_) {}
+    if (typeof onPickItem === 'function') onPickItem(item);
+  };
+
   // The header must not assert a catalogue size we could not read.
   // "Database · 0 indexed" was the FIRST thing the walk saw under a forced
   // 500, and it survived the fix below it — the table told the truth while
@@ -585,7 +612,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               onClick: (e) => {
                 // A row has no new-tab default: Ctrl/Cmd/Shift-click opens the item like its name link.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/item/' + item.id, '_blank', 'noopener'); return; }
-                onPickItem && onPickItem(item);
+                pickItem(item);
               }
             },
               h('td', { className: 'db-rank' }, '#' + (page * PAGE_SIZE + i + 1)),
@@ -605,7 +632,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { e.stopPropagation(); return; }
                         e.preventDefault();
                         e.stopPropagation();
-                        if (typeof onPickItem === 'function') onPickItem(item);
+                        pickItem(item);
                       }
                     }, highlightMatch(item.name || '', search.trim().replace(/\s+/g, ' '))),
                   )
