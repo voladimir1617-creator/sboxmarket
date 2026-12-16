@@ -5230,10 +5230,18 @@ export function App() {
         if (panel) panel.scrollTop = top;
         window.scrollTo({ top, behavior: 'instant' });
       }
-      if (!back || typeof back.href !== 'string' || (document.activeElement && document.activeElement !== document.body)) return;
-      const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
-      const link = same[back.n] || same[0];
-      if (link) link.focus({ preventScroll: true });
+      if (!back || typeof back.href !== 'string') return;
+      // The stall's listings can be drawn a moment after the stall itself:
+      // look again for a short while, and stop once focus is elsewhere.
+      let tries = 0;
+      const refocus = () => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
+        const link = same[back.n] || same[0];
+        if (link) { link.focus({ preventScroll: true }); return; }
+        if (++tries < 30) setTimeout(refocus, 100);
+      };
+      refocus();
     });
   }, [routeName, stallData]);
   // Deep-link support for Profile → Reviews → Pending "Leave review →"
