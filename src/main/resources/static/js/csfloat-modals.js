@@ -1980,7 +1980,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // handleLockSlot (line 916) already use.
     // false: the slot picker stays open with its search for another try.
     if (res && (res.error || res.code)) {
-      toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, res), 'err');
+      // Deleted in another tab: say so and show what a reload would, as Favorite does.
+      toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, goneWrite(id, res)), 'err');
       return false;
     }
     const seq = ++reloadSeqRef.current;
@@ -2017,9 +2018,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const lockSlotOnce = async (slot) => {
     const id = viewing.loadout.id;
     const lname = viewing.loadout.name || 'this loadout';
+    // Name the press made: "lock or unlock" left the user guessing which failed.
+    const wasLocked = !!(Array.isArray(viewing.slots) && viewing.slots.find(s => s && s.slot === slot)?.locked);
     const res = await lockLoadoutSlot(id, slot);
     if (res && (res.error || res.code)) {
-      toast(failedWrite(`lock or unlock the ${slot} slot of "${lname}"`, res), 'err');
+      toast(failedWrite(`${wasLocked ? 'unlock' : 'lock'} the ${slot} slot of "${lname}"`, goneWrite(id, res)), 'err');
       return;
     }
     const seq = ++reloadSeqRef.current;
