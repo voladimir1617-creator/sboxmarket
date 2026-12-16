@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=507'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=511'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -712,7 +712,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
 // account is a footgun six months in when the user can't reset their 2FA.
 // Dismissable for 7 days via localStorage so the banner isn't permanent
 // noise for long power sessions; the day-bucket cooldown resets naturally.
-function EmailVerifyNag({ me }) {
+function EmailVerifyNag({ me, onVerified }) {
   const [dismissedAt, setDismissedAt] = useState(() => {
     try { return Number(localStorage.getItem('sb_email_nag_dismissed_at') || 0); }
     catch { return 0; }
@@ -731,7 +731,8 @@ function EmailVerifyNag({ me }) {
     try { localStorage.setItem('sb_email_nag_dismissed_at', String(Date.now())); } catch (_) {}
     setDismissedAt(Date.now());
   };
-  const doResend = async () => {
+  const doResend = async (e) => {
+    const banner = e && e.currentTarget && e.currentTarget.closest('.announce-banner');
     if (resendBusyRef.current) return;
     resendBusyRef.current = true;
     setResendState('busy');
@@ -749,6 +750,16 @@ function EmailVerifyNag({ me }) {
         } catch (_) {}
         setResendState('err');
         setTimeout(() => setResendState(''), 4000);
+        return;
+      }
+      // Verified meanwhile (the link opened in another tab): nothing was
+      // sent, so the banner said "Sent" and kept asking. Say so and re-read
+      // the account, which takes the banner down.
+      if (res && res.verified === true) {
+        setResendState('');
+        try { window.dispatchEvent(new CustomEvent('sb:toast', { detail: { text: 'Your email is already verified.', kind: 'ok' } })); } catch (_) {}
+        focusPastOnUnmount(banner);
+        try { onVerified && await onVerified(); } catch (_) { /* the banner stays; no harm */ }
         return;
       }
       setResendState('sent');
@@ -1228,6 +1239,22 @@ function ShortcutsOverlay({ onClose }) {
   const panelRef = useRef(null);
   const gridRef = useRef(null);
   useDialogA11y(panelRef, onClose, true);
+  // "?" pressed inside the Sort list, a currency/language picker or the
+  // account menu: that menu closes as focus moves in here, and closing this
+  // panel dropped focus on <body>. Land on the button that opened the menu.
+  useEffect(() => {
+    const opener = document.activeElement;
+    let ctl = null;
+    for (let n = opener; n && n !== document.body && !ctl; n = n.parentElement) {
+      if (n.id) ctl = document.querySelector(`[aria-controls="${CSS.escape(n.id)}"]`);
+    }
+    return () => {
+      if (!ctl || opener.isConnected || !ctl.isConnected) return;
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      ctl.focus({ preventScroll: true });
+    };
+  }, []);
   // The dialog takes Escape before any layer under it (the Save search
   // drawer, a picker) sees it, so one press closes this dialog alone.
   useEffect(() => {
@@ -4163,8 +4190,7 @@ export function App() {
     if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     try { window.history.replaceState({ ...(window.history.state || {}), nfReturn: a.getAttribute('data-nf-return') }, '', window.location.href); } catch (_) {}
   };
-  useEffect(() => {
-    if (routeName !== 'notfound') return;
+  const focusNotFoundReturn = () => {
     let back = null;
     try { back = window.history.state && window.history.state.nfReturn; } catch (_) {}
     if (typeof back !== 'string') return;
@@ -4177,6 +4203,9 @@ export function App() {
       if ((r.top < 0 || r.bottom > window.innerHeight) && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
       try { el.focus({ preventScroll: true }); } catch (_) {}
     }));
+  };
+  useEffect(() => {
+    if (routeName === 'notfound') focusNotFoundReturn();
   }, [route]);
   const [loading, setLoading]           = useState(true);
   // Capture fetch failures so the empty-state can offer a Retry CTA
@@ -4545,9 +4574,12 @@ export function App() {
       showToast(`Cleared ${res?.removed || prev.length} saved search${(res?.removed || prev.length) === 1 ? '' : 'es'}.`, 'ok');
     } catch (_) { /* offline — keep local wipe */ }
   };
+  // The text the grid searches for: "wizard  hat" suggests Wizard Hat, as the grid finds it.
+  // The lookup follows it, not the raw box: a typed space (the gap in
+  // "wizard hat") dropped the list and fetched the same rows again.
+  const suggestQ = cleanSearchText(searchInput);
   useEffect(() => {
-    // The text the grid searches for: "wizard  hat" suggests Wizard Hat, as the grid finds it.
-    const q = cleanSearchText(searchInput);
+    const q = suggestQ;
     // Drop the previous query's items at once: until the new lookup lands,
     // ArrowDown + Enter would otherwise open an item for the old text.
     setSuggest([]);
@@ -4575,7 +4607,7 @@ export function App() {
       } catch (_) { if (alive) setSuggest([]); }
     }, 180);
     return () => { alive = false; clearTimeout(t); };
-  }, [searchInput]);
+  }, [suggestQ]);
   // The toolbar unmounts off /market; a list left open (Back or Forward
   // while typing) came back open, row highlighted, over the grid.
   useEffect(() => {
@@ -4750,6 +4782,14 @@ export function App() {
     };
     requestAnimationFrame(go);
   }, [modalLoading]);
+  // The item page's own "Item not found" panel: Back from its link lands there
+  // too, once the lookup has answered.
+  const itemWasLoadingRef = useRef(modalLoading);
+  useEffect(() => {
+    const was = itemWasLoadingRef.current;
+    itemWasLoadingRef.current = modalLoading;
+    if (was && !modalLoading && routeName === 'item' && !selected) focusNotFoundReturn();
+  }, [modalLoading]);
 
   // wallet
   const [wallet, setWallet]             = useState(null);
@@ -4810,7 +4850,9 @@ export function App() {
   // links do; every item read the same on its own page. Watchlist left as is.
   const menuCur = (name) => {
     const tab = route.params && route.params.tab;
-    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? 'page' : undefined;
+    // Profile > Reviews (or any tab but Personal Info) is under Profile, not the
+    // page the Profile link opens.
+    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? (!tab || tab === 'personal' ? 'page' : 'true') : undefined;
     if (name === 'trades') return routeName === 'profile' && tab === 'trades' ? 'page' : undefined;
     if (name === 'loadouts') return routeName === 'loadouts' ? 'page' : routeName === 'loadout' ? 'true' : undefined;
     return routeName === name ? 'page' : undefined;
@@ -5188,10 +5230,18 @@ export function App() {
         if (panel) panel.scrollTop = top;
         window.scrollTo({ top, behavior: 'instant' });
       }
-      if (!back || typeof back.href !== 'string' || (document.activeElement && document.activeElement !== document.body)) return;
-      const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
-      const link = same[back.n] || same[0];
-      if (link) link.focus({ preventScroll: true });
+      if (!back || typeof back.href !== 'string') return;
+      // The stall's listings can be drawn a moment after the stall itself:
+      // look again for a short while, and stop once focus is elsewhere.
+      let tries = 0;
+      const refocus = () => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
+        const link = same[back.n] || same[0];
+        if (link) { link.focus({ preventScroll: true }); return; }
+        if (++tries < 30) setTimeout(refocus, 100);
+      };
+      refocus();
     });
   }, [routeName, stallData]);
   // Deep-link support for Profile → Reviews → Pending "Leave review →"
@@ -7466,7 +7516,7 @@ export function App() {
         title: 'Open a support ticket to appeal'
       }, 'Appeal →')
     ),
-    h(EmailVerifyNag, { me }),
+    h(EmailVerifyNag, { me, onVerified: loadMe }),
 
     /* Pending-trade reminder — nudges users whose escrow has been
        waiting on them > 2h. Dismissible per-trade via localStorage. */
@@ -7477,7 +7527,9 @@ export function App() {
       h('div', { className: 'nav-inner' },
       // The wordmark beside the icon is display:none in this layout and the
       // icon is aria-hidden, so without a label the link had no name.
-      h('a', { className: 'nav-logo', href: '/', 'aria-label': `${BRAND.name} home` },
+      h('a', { className: 'nav-logo', href: '/', 'aria-label': `${BRAND.name} home`,
+        // The home page is this link's page, as the Market tab marks it on phones.
+        'aria-current': routeName === 'home' ? 'page' : undefined },
         // Batch 1068 — isometric-crate SVG logo per the operator's template
         // (~/Downloads/skinbox_files/chrome.jsx), recolored with a blue
         // fade. Top facet is the lightest blue, right facet mid, left
@@ -8953,6 +9005,9 @@ export function App() {
               value: searchInput,
               onChange: e => { setSearchInput(e.target.value); setSuggestOpen(true); setSuggestIdx(-1); },
               onFocus: () => { setSuggestOpen(true); },
+              // A list closed by Enter or Escape came back only with ArrowDown
+              // or typing; a tap on the box (a phone has no arrow keys) did nothing.
+              onClick: () => { if (!suggestOpen) { setSuggestOpen(true); setSuggestIdx(-1); } },
               onKeyDown: (e) => {
                 // Keys that drive an IME composition (Enter picks the word,
                 // arrows walk the candidates) are not ours.
@@ -9018,6 +9073,8 @@ export function App() {
                     e.preventDefault();
                     const item = suggest[suggestIdx];
                     pushRecentSearch(searchInput);
+                    // Ctrl/Cmd/Shift+Enter opens the item in a new tab; the market and its list stay.
+                    if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open(paths.item(item.id), '_blank', 'noopener'); return; }
                     setSuggestOpen(false); setSuggestIdx(-1);
                     navigate(paths.item(item.id));
                   } else if (searchInput && searchInput.trim().length >= 2) {
@@ -9139,10 +9196,24 @@ export function App() {
                 role: 'option',
                 'aria-selected': i === suggestIdx,
                 onMouseEnter: () => setSuggestIdx(i),
+                // A middle-click opens the item in a new tab, as Ctrl-click does.
+                onAuxClick: (e) => {
+                  if (e.button !== 1) return;
+                  e.preventDefault();
+                  pushRecentSearch(searchInput);
+                  window.open(paths.item(item.id), '_blank', 'noopener');
+                },
                 onClick: (e) => {
                   e.preventDefault();
                   // Same as Enter on the row: the search goes in Recent searches.
                   pushRecentSearch(searchInput);
+                  // Ctrl/Cmd/Shift-click opened the item in place of the market.
+                  // The click blurred the box to <body>; keep the arrow keys working there.
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                    e.currentTarget.closest('.search-wrap')?.querySelector('.search-input')?.focus();
+                    window.open(paths.item(item.id), '_blank', 'noopener');
+                    return;
+                  }
                   setSuggestOpen(false); setSuggestIdx(-1);
                   navigate(paths.item(item.id));
                 }
@@ -11829,7 +11900,8 @@ export function App() {
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
-          'aria-labelledby': 'item-not-found-title'
+          'aria-labelledby': 'item-not-found-title',
+          onClick: markNotFoundReturn
         },
           // Two different facts, two different panels. `itemLoadError` set
           // means the lookup FAILED; only its absence licenses the
@@ -11858,7 +11930,8 @@ export function App() {
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
               style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
-              href: '/market'
+              href: '/market',
+              'data-nf-return': 'market'
             }, 'Back to marketplace'))
         )
       )
@@ -12099,7 +12172,8 @@ export function App() {
               + (active ? ' is-active' : ''),
             // "page" only on the tab's own page; a page under it (Offers under
             // Profile, an item under Market) marks the tab current, not the page.
-            'aria-current': routeName === t.key ? 'page' : active ? 'true' : undefined,
+            'aria-current': t.key === 'profile' && routeName === 'profile' ? menuCur('profile') || 'true'
+              : routeName === t.key ? 'page' : active ? 'true' : undefined,
             'aria-label': t.label
           },
             h('span', { className: 'csfloat-mobile-nav-link-icon' },

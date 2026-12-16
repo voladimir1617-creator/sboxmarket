@@ -1576,6 +1576,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // which dropped keyboard focus to <body>; hand it back to the button
   // that opened them.
   const renameBtnRef = useRef(null);
+  const renameInputRef = useRef(null);
   const createBtnRef = useRef(null);
   // The empty state's Create button can open the name box too: closing it
   // goes back there, not up to the toolbar's + Create.
@@ -1734,6 +1735,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     const back = slotBackRef.current;
     if (!back || !viewing || !viewing.loadout || viewing.__redirectedFrom != null) return;
     slotBackRef.current = null;
+    // Used up, as the list's card place is: a reload, or Back here from the
+    // list later, jumped down to that slot again and focused its item.
+    try { const { loadoutSlotBack, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
     requestAnimationFrame(() => {
       const layout = document.querySelector('.layout');
       const panel = document.querySelector('.loadout-grid')?.closest('.modal-backdrop');
@@ -2209,6 +2213,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         ' — showing the lowest-id public loadout instead. ',
         h('a', {
           href: '/loadout',
+          // Lands on Discover with its tab focused, as "Browse public loadouts" does, not <body>.
+          onClick: (e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) loadoutReturn = { tab: 'discover', id: null }; },
           style: { color: 'var(--accent)', textDecoration: 'none', fontWeight: 700 }
         }, 'Browse all public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
       ),
@@ -2223,7 +2229,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         } }, '← Back'),
         h('div', { className: 'loadout-action-spacer', style: { flex: 1, minWidth: 0 } }),
         h('div', { style: { color: 'var(--text-muted)', fontSize: 12, alignSelf: 'center', whiteSpace: 'nowrap', minWidth: 0 } },
-          'By ', h('strong', { style: { color: 'var(--text-secondary)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, viewing.loadout.ownerName || 'anon'),
+          // A blank (U+3164-only) Steam name read "By ㅤ"; name no one then.
+          'By ', h('strong', { style: { color: 'var(--text-secondary)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
           // "6 favorites", not "red heart 6".
           ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
@@ -2309,6 +2316,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           // focuses the input; Enter saves, Esc cancels, the in-
           // flight save is busy-guarded.
           onClick: () => {
+            // Already open: go to the box, not back to the old name over what was typed.
+            if (renaming) { renameInputRef.current?.focus(); return; }
             setRenameDraft(viewing.loadout.name || '');
             setRenaming(true);
           }
@@ -2436,6 +2445,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       },
         h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Rename:'),
         h('input', {
+          ref: renameInputRef,
           className: 'price-input',
           'aria-label': 'New loadout name',
           value: renameDraft,
@@ -2707,7 +2717,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       'aria-label': 'Search public loadouts',
       style: { width: '100%', marginBottom: 14 },
       value: searchInput,
-      onChange: e => setSearchInput(e.target.value)
+      onChange: e => setSearchInput(e.target.value),
+      // Escape clears the search, as it does in the Database, Help and FAQ boxes.
+      onKeyDown: e => { if (e.key === 'Escape' && searchInput) { e.preventDefault(); setSearchInput(''); setSearch(''); } }
     }),
     // Wrap the result-region ternary so the role=tab buttons above can
     // resolve their aria-controls="loadout-results" pointer (WCAG 4.1.2).
@@ -2805,7 +2817,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ? h('button', {
                     className: 'btn btn-accent',
                     style: { padding: '10px 18px', fontWeight: 700 },
-                    onClick: () => { setTab('mine'); setCreating(true); }
+                    // + Create's box already open: go to its name box, as
+                    // "Create my first loadout" does, not drop focus to <body>.
+                    onClick: () => { setTab('mine'); if (creating) newNameRef.current?.focus(); else setCreating(true); }
                   }, 'Create the first loadout')
                 /* Anon empty state used to dead-end with copy and no CTA.
                    Send them to Steam OpenID so they can become the first

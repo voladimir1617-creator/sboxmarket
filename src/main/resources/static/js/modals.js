@@ -494,8 +494,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       // A Recently viewed card, the "Sold by" card or the "Visit stall" link
       // also keeps which link it was, for Back.
       // Both seller links lead to the same stall, so which one it was is kept too.
-      const rvCard = a.closest('section.recently-viewed, section.seller-trust, [data-more-from]') ? a.getAttribute('href') : undefined;
-      const backIn = rvCard && (a.closest('[data-more-from]') ? 'more' : a.closest('section.seller-trust') ? 'seller' : undefined);
+      // So does a Similar offers card, a breadcrumb or the rarity link.
+      const zone = a.closest('section.recently-viewed') ? 'rv'
+        : a.closest('[data-more-from], [data-more-from] + .similar-strip') ? 'more'
+        : a.closest('section.seller-trust') ? 'seller'
+        : a.closest('.similar-strip') ? 'similar'
+        : a.closest('nav.modal-breadcrumb, a.modal-name-rarity') ? 'head'
+        : null;
+      const rvCard = zone ? a.getAttribute('href') : undefined;
+      const backIn = zone && zone !== 'rv' ? zone : undefined;
       try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard, itemBackIn: backIn }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
@@ -522,6 +529,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     try { return (isPageMode && window.history.state && window.history.state.itemBackIn) || null; } catch (_) { return null; }
   });
   const rvFocusedRef = useRef(rvBackCard == null);
+  // The "More from" heading's Visit stall link and the cards under it.
+  const MORE_FROM_LINKS = '[data-more-from] a, [data-more-from] + .similar-strip a';
   // The "More from" rail can arrive after the rest: its Visit stall link waits here.
   const backLinkLaterRef = useRef(null);
   useEffect(() => {
@@ -529,8 +538,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     rvFocusedRef.current = true;
     try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
     requestAnimationFrame(() => {
-      const scope = backIn === 'more' ? '[data-more-from] a'
+      const scope = backIn === 'more' ? MORE_FROM_LINKS
         : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
+        : backIn === 'similar' ? '.similar-strip a.similar-card'
+        : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
         : 'section.recently-viewed a.recently-viewed-card';
       const card = [...document.querySelectorAll(scope)]
         .find(el => el.getAttribute('href') === rvBackCard);
@@ -584,7 +595,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     requestAnimationFrame(() => {
       // Only while nothing else has taken focus since.
       if (document.activeElement && document.activeElement !== document.body) return;
-      const link = [...document.querySelectorAll('[data-more-from] a')].find(el => el.getAttribute('href') === href);
+      const link = [...document.querySelectorAll(MORE_FROM_LINKS)].find(el => el.getAttribute('href') === href);
       if (link) link.focus({ preventScroll: restoreTop != null });
     });
   }, [otherFromSeller]);
@@ -4282,8 +4293,10 @@ export function FaqModal({ onClose }) {
   useTestMode();
   const entries = ENTRIES.map(([qq, aa]) => [qq, testModeCopy(aa)]);
   // Inner runs of spaces as one, and zero-width characters dropped, as on the Help Center.
-  const t = q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const filtered = t ? entries.filter(([qq, aa]) => (qq + ' ' + aa).toLowerCase().includes(t)) : entries;
+  // Curly quotes as straight ones too: a phone keyboard types "can’t".
+  const foldQuotes = (v) => v.replace(/[\u2018\u2019\u201B\u2032\u02BC]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
+  const t = foldQuotes(q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase());
+  const filtered = t ? entries.filter(([qq, aa]) => foldQuotes(qq + ' ' + aa).toLowerCase().includes(t)) : entries;
   return h(InfoModal, { title: 'FAQ', onClose },
     // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
     // questions sit above the fold. The previous block was a wrapping
@@ -5034,7 +5047,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       // toast either way so the "Re-sync from Steam" button feels live.
       const res = await syncSteam();
       if (res && res.ok === false) {
-        toast(res.error || 'Steam sync failed — try again in a minute.', 'err');
+        // A refused request (signed out, stale CSRF token, rate limit) names
+        // its reason; "try again in a minute" fixed none of them.
+        toast(res.error || (res.message ? failedWrite('sync your profile from Steam', { error: res.message })
+          : 'Steam sync failed — try again in a minute.'), 'err');
         return;
       }
       // Inside the server's cooldown the call returns ok without
@@ -5042,6 +5058,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       if (res && res.throttled) {
         const wait = Number(res.retryInSec) > 0 ? ` in ${Number(res.retryInSec)}s` : ' in a few seconds';
         toast(`Just synced — try again${wait}.`, 'warn');
+        // That sync ran elsewhere (another tab, the Sell page): show it, or
+        // Last Steam Sync kept its old time beside "Just synced".
+        const fresh = await fetchProfile();
+        if (fresh) setProfile(fresh);
         return;
       }
       const fresh = await fetchProfile();
@@ -5467,7 +5487,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
       tab === 'offers'      && h(ProfileOffersTab, null),
       tab === 'reviews'     && h(ProfileReviewsTab, { me }),
-      tab === 'support'     && h(ProfileSupportTab, null),
+      tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
     )
   );
@@ -5707,6 +5727,42 @@ function EmailBucketMutes() {
   );
 }
 
+// Retry hides its failure row while the list re-reads, and focus is handed to
+// whatever follows: on Following that was Blocked's "Unblock all users". If
+// the re-read fails too, focus the new Retry instead, so Enter tries again,
+// unless focus has moved on since.
+function noteRetryHandoff(ref) {
+  const mark = { handed: null };
+  ref.current = mark;
+  const grab = (ev) => { mark.handed = ev.target; document.removeEventListener('focusin', grab, true); };
+  document.addEventListener('focusin', grab, true);
+  setTimeout(() => document.removeEventListener('focusin', grab, true), 1000);
+}
+function refocusRetry(ref, btn) {
+  const mark = ref.current;
+  ref.current = null;
+  const a = document.activeElement;
+  if (mark && btn && (!a || a === document.body || a === mark.handed)) btn.focus();
+}
+// Back from a stall opened from Following or Blocked focuses that user's link.
+function noteStallBack(e, key, id) {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  try { window.history.replaceState({ ...(window.history.state || {}), [key]: String(id) }, '', window.location.href); } catch (_) {}
+}
+function useStallBackFocus(key, listRef, rows) {
+  const backRef = useRef((() => {
+    try { const v = window.history.state && window.history.state[key]; return v != null ? String(v) : null; } catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const id = backRef.current;
+    if (id == null || !rows || !listRef.current) return;
+    backRef.current = null;
+    try { const { [key]: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    if (document.activeElement && document.activeElement !== document.body) return;
+    listRef.current.querySelector(`a[href="/stall/${id}"]`)?.focus({ preventScroll: true });
+  }, [rows]);
+}
+
 // "Sellers you follow" row inside ProfilePersonalTab. Compact list +
 // per-row unfollow. Silently hidden when the user follows nobody.
 // Lazy-imports the API helpers so this file doesn't gain a new
@@ -5723,6 +5779,12 @@ function FollowingListRow() {
   });
   const [loadErr, setLoadErr] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const retryMarkRef = useRef(null);
+  const retryBtnRef = useRef(null);
+  useEffect(() => {
+    if (loadErr && !rows) refocusRetry(retryMarkRef, retryBtnRef.current);
+    else if (rows) retryMarkRef.current = null;
+  }, [loadErr, rows]);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -5751,6 +5813,7 @@ function FollowingListRow() {
   // the ✕ now in its place, or the last one, instead of dropping to <body>.
   const followListRef = useRef(null);
   const refocusUnfollowRef = useRef(null);
+  useStallBackFocus('followsBack', followListRef, rows);
   useEffect(() => {
     const idx = refocusUnfollowRef.current;
     if (idx == null) return;
@@ -5867,9 +5930,9 @@ function FollowingListRow() {
     h('div', { className: 'profile-row-label' }, 'Following'),
     h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
       'Could not load the sellers you follow. ',
-      h('button', { className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
         // This row goes while the list reloads; focus what follows, not <body>.
-        onClick: (e) => { focusPastOnUnmount(e.currentTarget); setLoadErr(false); setReloadKey(k => k + 1); } }, 'Retry')));
+        onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); setReloadKey(k => k + 1); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
   return h('div', { className: 'profile-row' },
     h('div', { className: 'profile-row-label' },
@@ -5905,6 +5968,7 @@ function FollowingListRow() {
       },
         h('a', {
           href: '/stall/' + r.sellerUserId,
+          onClick: (e) => noteStallBack(e, 'followsBack', r.sellerUserId),
           title: who,
           style: { color: 'var(--accent)', textDecoration: 'none', flex: 1 }
         }, who),
@@ -5959,6 +6023,12 @@ function BlockedListRow() {
   const [showAll, setShowAll] = useState(() => {
     try { return !!(window.history.state && window.history.state.blockedAll); } catch (_) { return false; }
   });
+  const retryMarkRef = useRef(null);
+  const retryBtnRef = useRef(null);
+  useEffect(() => {
+    if (loadErr && !rows) refocusRetry(retryMarkRef, retryBtnRef.current);
+    else if (rows) retryMarkRef.current = null;
+  }, [loadErr, rows]);
   const loadRows = useCallback(async () => {
     try {
       const { fetchBlockedUsers } = await import('./api.js');
@@ -5974,6 +6044,7 @@ function BlockedListRow() {
   // Unblock now in its place, or the last one, as the Following list does.
   const blockListRef = useRef(null);
   const refocusUnblockRef = useRef(null);
+  useStallBackFocus('blockedBack', blockListRef, rows);
   useEffect(() => {
     const idx = refocusUnblockRef.current;
     if (idx == null) return;
@@ -6024,15 +6095,18 @@ function BlockedListRow() {
     }
     focusPastOnUnmount(blockListRef.current?.closest('.profile-row'));
     setRows([]);
-    toast(`Cleared ${res?.removed || rows.length} block${(res?.removed || rows.length) === 1 ? '' : 's'}.`, 'ok');
+    // removed: 0 (already cleared elsewhere) said "Cleared N blocks" for the
+    // rows on screen; say so, as Unfollow all does.
+    const n = typeof res?.removed === 'number' ? res.removed : rows.length;
+    toast(n === 0 ? 'Nothing to unblock.' : `Cleared ${n} block${n === 1 ? '' : 's'}.`, 'ok');
   };
   // Same failure row as Following: hiding the list left no way to unblock.
   if (loadErr && !rows) return h('div', { className: 'profile-row', role: 'alert' },
     h('div', { className: 'profile-row-label' }, 'Blocked'),
     h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
       'Could not load the users you blocked. ',
-      h('button', { className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
-        onClick: (e) => { focusPastOnUnmount(e.currentTarget); setLoadErr(false); loadRows(); } }, 'Retry')));
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+        onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); loadRows(); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
   return h('div', { className: 'profile-row' },
     h('div', { className: 'profile-row-label' },
@@ -6059,6 +6133,7 @@ function BlockedListRow() {
       },
         h('a', {
           href: '/stall/' + r.blockedUserId,
+          onClick: (e) => noteStallBack(e, 'blockedBack', r.blockedUserId),
           style: { color: 'var(--text-secondary)', textDecoration: 'none', flex: 1 },
           title: "View their stall (you won't see their listings in the main grid)"
         }, who),
@@ -6261,8 +6336,11 @@ function SecurityActivityRow() {
                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
                     }, r.summary)
                   ),
+                  // "3 months ago" alone could not be matched against a sign-in
+                  // or the user's own memory of the event: give the exact time.
                   h('span', {
-                    style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' }
+                    style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' },
+                    title: r.createdAt ? new Date(r.createdAt).toLocaleString() : undefined
                   }, r.createdAt ? timeAgo(r.createdAt) : '—')
                 );
               })
@@ -6470,7 +6548,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // mail to it bounced or was marked as spam, where re-saving it is how
     // the user gets a fresh link (the bell tells them to do exactly that).
     const res = await setEmail(trimmed);
-    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); return; }
+    // Back to the box the error is about, as the checks above do; a clicked
+    // Save kept focus, so fixing the address meant tabbing back first.
+    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); document.getElementById('profile-email-input')?.focus(); return; }
     setEmailResult({ ok: true, token: res.token, verified: res.verified === true, sentTo: res.verified ? null : res.email });
     setEditingEmail(false);
     // Same stale-prop trap as the trade URL above: re-read so the row shows
@@ -6493,7 +6573,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // (setEmailToken + confirmEmail in the same tick would otherwise
     // see stale empty state). Explicit button click still uses the
     // input value.
-    const raw = (tokenArg != null ? tokenArg : emailToken).trim();
+    // A code copied out of an email can carry zero-width or direction marks;
+    // the server compares it exactly and answered "does not match".
+    const raw = (tokenArg != null ? tokenArg : emailToken).replace(/[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').trim();
     // An empty box used to return silently, so Verify read as a dead button.
     if (!raw) {
       setEmailResult({ err: 'Paste the code from your verification email into the box, then press Verify.' });
@@ -6501,7 +6583,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       return;
     }
     const res = await verifyEmail(raw);
-    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); return; }
+    // Same as the empty-box case: focus the code the error is about.
+    if (res.code || res.error) { setEmailResult({ err: res.message || res.error }); document.getElementById('profile-email-code-input')?.focus(); return; }
     setEmailResult({ ok: true, verified: true });
     setEmailToken('');
     verifyFocusRef.current = true;
@@ -6851,8 +6934,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Paste token', 'aria-label': 'Email verification code',
               // Tied to the error below, like the other boxes on this tab.
               id: 'profile-email-code-input',
-              'aria-invalid': emailResult?.err && !editingEmail ? 'true' : undefined,
-              'aria-describedby': emailResult?.err && !editingEmail ? 'profile-email-error' : undefined,
+              // A Resend failure (the 60s cooldown) is not about the code: the box stays unmarked.
+              'aria-invalid': emailResult?.err && !editingEmail && !emailResult.resend ? 'true' : undefined,
+              'aria-describedby': emailResult?.err && !editingEmail && !emailResult.resend ? 'profile-email-error' : undefined,
               // The code is lower-case hex and checked exactly: no phone auto-capital or autocorrect.
               autoComplete: 'one-time-code', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false,
               // Same for the code: the error was about the one before this edit.
@@ -6876,7 +6960,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             resendBusyRef.current = true;
             try {
               const res = await resendEmailVerification();
-              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error }); return; }
+              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error, resend: true }); return; }
               // Verified meanwhile (the link opened in another tab): nothing was
               // sent, so say it is verified and re-read the row, not "email sent".
               if (res && res.verified === true) {
@@ -7326,7 +7410,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Last Steam Sync'),
       h('div', { className: 'profile-row-value' },
-        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : 'Never',
+        // "Never" while /profile/me loads read as a fact about the account.
+        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
         h('button', { className: 'btn btn-ghost', style: { marginLeft: 12, padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, 'aria-disabled': syncing || undefined, onClick: onSync },
           syncing ? 'Syncing…' : 'Sync Now')
       )
@@ -7484,7 +7569,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   const { cancelAccountDeletion } = await import('./api.js');
                   const res = await cancelAccountDeletion();
                   if (res && (res.error || res.code)) {
-                    toast(res.message || res.error || 'Could not cancel deletion request', 'err');
+                    // The bare reason ("Sign in required") did not say what failed.
+                    toast(failedWrite('cancel your account deletion request', { error: res.message || res.error }), 'err');
                     return;
                   }
                   // Batch 929 — replace location.reload() with a profile
@@ -7508,7 +7594,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   const { requestAccountDeletion } = await import('./api.js');
                   const res = await requestAccountDeletion();
                   if (res && (res.error || res.code)) {
-                    toast(res.message || res.error || 'Could not request account deletion', 'err');
+                    // The bare reason ("Resolve your open trades first.") did not say what failed.
+                    toast(failedWrite('request account deletion', { error: res.message || res.error }), 'err');
                     return;
                   }
                   // Batch 929 — same in-place refresh as the cancel path,
@@ -11741,6 +11828,7 @@ function ProfileReviewsTab({ me }) {
   // a list may land, or a slow one from an earlier save put back a review
   // deleted (or a reply posted) after it.
   const readSeqRef = useRef({ received: 0, given: 0, pending: 0 });
+  const receivedRef = useRef(received); receivedRef.current = received;
   const loadReceived = useCallback(async () => {
     if (!me) return;
     const seq = ++readSeqRef.current.received;
@@ -11760,7 +11848,9 @@ function ProfileReviewsTab({ me }) {
       setReceived(Array.isArray(list) ? list : []);
       setSummary(sum || { count: 0, average: null });
     } catch (_) {
-      if (seq === readSeqRef.current.received) setReviewsErr(true);
+      // A failed re-read (after a reply) keeps the list already shown; it
+      // used to swap the reviews for "Couldn't load your reviews".
+      if (seq === readSeqRef.current.received && !Array.isArray(receivedRef.current)) setReviewsErr(true);
     }
   }, [me?.id]);
   const loadGiven = useCallback(async () => {
@@ -12010,13 +12100,16 @@ function ProfileReviewsTab({ me }) {
       try { sessionStorage.setItem('sb_review_reply_unsent', JSON.stringify({ reviewId, text: draft })); } catch (_) {}
     }
     if (res && (res.error || res.code)) { toast(res.message || res.error || 'Reply failed', 'err'); return; }
+    // The row shows what the server saved, even if the re-read below fails.
+    setReceived(list => Array.isArray(list) ? list.map(x => x.id === reviewId
+      ? { ...x, sellerReply: res && res.id === reviewId ? res.sellerReply : (clear ? null : (draft || '').trim()) } : x) : list);
     // Remove reply goes away with the reply; keep focus on the row's Reply.
     if (clear) document.querySelector(`[data-reply-review="${reviewId}"]`)?.focus();
     // Remove reply on one review closed a reply being written on another
     // and threw its text away; only a posted reply closes its own box.
     else if (editIdRef.current === reviewId) { setEditId(null); setDraft(''); dropReplyUnsent(); }
     await loadReceived();
-    const who = r?.fromDisplayName ? `@${r.fromDisplayName}` : 'reviewer';
+    const who = shownName(r?.fromDisplayName, '') ? `@${r.fromDisplayName}` : 'reviewer';
     toast(clear
       ? `Reply removed from ${who}'s review.`
       : `Reply posted to ${who}'s review.`,
@@ -12195,7 +12288,7 @@ function ProfileReviewsTab({ me }) {
                 // Received rows: who wrote it. Given rows: who it's about,
                 // linked to their stall.
                 mode === 'received'
-                  ? (r.fromDisplayName || 'Anonymous')
+                  ? shownName(r.fromDisplayName, 'Anonymous')
                   : h('a', {
                       href: '/stall/' + r.toUserId,
                       style: { color: 'inherit', textDecoration: 'none' },
@@ -12290,7 +12383,7 @@ function ProfileReviewsTab({ me }) {
                   }, (draft || '').length, ' / 300'),
                   h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
                     h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: closeReplyEditor }, 'Cancel'),
-                    h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !draft.trim()) || undefined, onClick: () => { if (draft.trim()) submit(r.id, false); } }, busy ? 'Saving…' : 'Post reply')
+                    h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || blankReply(draft)) || undefined, onClick: () => { if (!blankReply(draft)) submit(r.id, false); } }, busy ? 'Saving…' : 'Post reply')
                   )
                 )
               : mode === 'received'
@@ -12302,14 +12395,14 @@ function ProfileReviewsTab({ me }) {
                       style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
                       'data-reply-review': r.id,
                       // Every row's button otherwise read the same "Reply".
-                      'aria-label': `${r.sellerReply ? 'Edit reply' : 'Reply'} to ${r.fromDisplayName || 'Anonymous'}'s review`,
+                      'aria-label': `${r.sellerReply ? 'Edit reply' : 'Reply'} to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => { setDraft(r.sellerReply || ''); setEditId(r.id); }
                     }, r.sellerReply ? '✎ Edit reply' : '↩ Reply'),
                     r.sellerReply && h('button', {
                       className: 'btn btn-ghost',
                       style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
                       'aria-disabled': busy || undefined,
-                      'aria-label': `Remove reply to ${r.fromDisplayName || 'Anonymous'}'s review`,
+                      'aria-label': `Remove reply to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => submit(r.id, true)
                     }, 'Remove reply')
                   ))
@@ -12356,20 +12449,31 @@ const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uF
 // stayed open after the ticket was filed, so a second Submit filed it twice.
 let ticketCreateOut = null;
 
-function ProfileSupportTab() {
+function ProfileSupportTab({ me }) {
   const [tickets, setTickets] = useState(null);
+  // Kept drafts name the account that typed them: signed out and back in
+  // as someone else in the same tab, the next account's Support page
+  // opened with the last one's ticket still typed in the form.
+  const meId = me?.id ?? null;
   const [viewing, setViewing] = useState(null);
   // A ticket whose submit hit an expired session is kept for this tab, so
   // signing back in reopens the form with the message still typed (the
   // signed-out Support page unmounts the form and the text was lost).
   const savedTicket = (() => {
-    try { return JSON.parse(sessionStorage.getItem('sb_ticket_unsent') || 'null'); } catch (_) { return null; }
+    try {
+      const v = JSON.parse(sessionStorage.getItem('sb_ticket_unsent') || 'null');
+      if (!v || v.uid !== meId) return null;
+      return { subject: String(v.subject || ''), category: v.category || 'OTHER', body: String(v.body || '') };
+    } catch (_) { return null; }
   })();
   const [creating, setCreating] = useState(!!savedTicket);
   const [form, setForm] = useState(savedTicket || { subject: '', category: 'OTHER', body: '' });
   // Same for a reply: the thread reopens with it still in the box.
   const savedReply = (() => {
-    try { return JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null'); } catch (_) { return null; }
+    try {
+      const v = JSON.parse(sessionStorage.getItem('sb_ticket_reply_unsent') || 'null');
+      return v && v.uid === meId ? v : null;
+    } catch (_) { return null; }
   })();
   const [reply, setReply] = useState(savedReply?.body || '');
   const replyNowRef = useRef(reply); replyNowRef.current = reply;
@@ -12377,6 +12481,11 @@ function ProfileSupportTab() {
   // opened it with this draft still in the box, and Send posted it there.
   const replyForIdRef = useRef(savedReply?.id ?? null);
   const [busy, setBusy] = useState(false);
+  // The form being filed. Its fields stay put until the server answers:
+  // text added to the message while "Submitting…" was not in the ticket
+  // and was wiped when the form closed.
+  const [filing, setFiling] = useState(null);
+  const formLocked = filing !== null && filing === form;
   // Which New Ticket fields were blank on Submit (marked aria-invalid).
   const [ticketMissing, setTicketMissing] = useState({});
   // Keep a typed ticket for this tab while the form is open, so leaving for
@@ -12385,7 +12494,7 @@ function ProfileSupportTab() {
   useEffect(() => {
     if (!creating) return;
     try {
-      if (form.subject.trim() || form.body.trim()) sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form));
+      if (form.subject.trim() || form.body.trim()) sessionStorage.setItem('sb_ticket_unsent', JSON.stringify({ ...form, uid: meId }));
       else sessionStorage.removeItem('sb_ticket_unsent');
     } catch (_) {}
   }, [creating, form]);
@@ -12478,10 +12587,10 @@ function ProfileSupportTab() {
     if (!out || !creating || JSON.stringify(out.form) !== JSON.stringify(form)) return;
     let live = true;
     const seq = formSeqRef.current;
-    busyRef.current = true; setBusy(true);
+    busyRef.current = true; setBusy(true); setFiling(form);
     out.done.then(async (res) => {
       if (!live) return;
-      busyRef.current = false; setBusy(false);
+      busyRef.current = false; setBusy(false); setFiling(null);
       if (!res || res.error || seq !== formSeqRef.current) return;
       await load();
       if (!live || seq !== formSeqRef.current) return;
@@ -12648,7 +12757,7 @@ function ProfileSupportTab() {
   useEffect(() => {
     if (viewingId == null) return;
     try {
-      if (reply.trim()) sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewingId, body: reply }));
+      if (reply.trim()) sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id: viewingId, body: reply, uid: meId }));
       else sessionStorage.removeItem('sb_ticket_reply_unsent');
     } catch (_) {}
   }, [viewingId, reply]);
@@ -12694,6 +12803,7 @@ function ProfileSupportTab() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setFiling(form);
     const formSeq = formSeqRef.current;
     const sending = createSupportTicket(form);
     ticketCreateOut = { form, done: sending };
@@ -12701,7 +12811,7 @@ function ProfileSupportTab() {
       const res = await sending;
       if (ticketCreateOut && ticketCreateOut.done === sending) ticketCreateOut = null;
       if (res && res.code === 'SESSION_EXPIRED') {
-        try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify(form)); } catch (_) {}
+        try { sessionStorage.setItem('sb_ticket_unsent', JSON.stringify({ ...form, uid: meId })); } catch (_) {}
       }
       if (res && res.error) {
         // The server found nothing left of a field once it stripped tags
@@ -12742,7 +12852,7 @@ function ProfileSupportTab() {
         `Ticket ${ticketId ? '#' + ticketId : ''} opened — staff will reply in this thread as soon as they can.`,
         'ok'
       );
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setFiling(null); }
   };
 
   const submitReply = async () => {
@@ -12760,7 +12870,7 @@ function ProfileSupportTab() {
     try { res = await replySupportTicket(id, sent); }
     finally { busyRef.current = false; setBusy(false); }
     if (res && res.code === 'SESSION_EXPIRED') {
-      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent })); } catch (_) {}
+      try { sessionStorage.setItem('sb_ticket_reply_unsent', JSON.stringify({ id, body: sent, uid: meId })); } catch (_) {}
     }
     if (res && res.error) {
       toast(failedWrite(`send your reply on ticket #${id}`, res), 'err');
@@ -12969,19 +13079,19 @@ function ProfileSupportTab() {
         h('div', null,
           ['TRADE','PAYMENT','REFUND'].includes(form.category)
             ? 'Staff answer tickets as soon as they can. Include transaction IDs in the message to speed up review.'
-            : 'Staff answer tickets as soon as they can. Include any relevant IDs, screenshots, or Steam offer URLs.')
+            : 'Staff answer tickets as soon as they can. Include any relevant IDs, Steam offer URLs, or links to screenshots.')
       ),
       h('div', { className: 'wallet-input-label' }, 'Subject'),
       // a11y audit — visible label exists but wasn't programmatically tied
       // to the input. Screen-reader users heard "edit, blank" instead of
       // "Ticket subject, edit". Same fix for the Message textarea below.
-      h('input', { ref: ticketSubjectRef, className: 'wallet-amount-input', 'aria-label': 'Ticket subject', 'aria-required': 'true', 'aria-invalid': ticketMissing.subject ? 'true' : undefined, autoFocus: true, value: form.subject, onChange: e => { setForm({ ...form, subject: e.target.value }); setTicketMissing(m => ({ ...m, subject: false })); }, maxLength: 80, placeholder: 'Short subject line…' }),
+      h('input', { ref: ticketSubjectRef, className: 'wallet-amount-input', 'aria-label': 'Ticket subject', 'aria-required': 'true', 'aria-invalid': ticketMissing.subject ? 'true' : undefined, autoFocus: true, readOnly: formLocked || undefined, value: form.subject, onChange: e => { if (formLocked) return; setForm({ ...form, subject: e.target.value }); setTicketMissing(m => ({ ...m, subject: false })); }, maxLength: 80, placeholder: 'Short subject line…' }),
       h('div', { className: 'wallet-input-label' }, 'Category'),
-      h('select', { className: 'sort-select', 'aria-label': 'Ticket category', value: form.category, onChange: e => setForm({ ...form, category: e.target.value }) },
+      h('select', { className: 'sort-select', 'aria-label': 'Ticket category', value: form.category, onChange: e => { if (!formLocked) setForm({ ...form, category: e.target.value }); } },
         ['TRADE','PAYMENT','REFUND','ACCOUNT','BUG','OTHER'].map(c => h('option', { key: c, value: c }, ticketCategoryLabel(c)))
       ),
       h('div', { className: 'wallet-input-label' }, 'Message'),
-      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100, fontFamily: 'inherit' }, value: form.body, onChange: e => { setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
+      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100, fontFamily: 'inherit' }, readOnly: formLocked || undefined, value: form.body, onChange: e => { if (formLocked) return; setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
       // aria-disabled keeps focus on the button; submitCreate ignores in-flight sends.
       h('button', { className: 'btn btn-accent wallet-submit', 'aria-disabled': busy || undefined, onClick: submitCreate }, busy ? 'Submitting…' : 'Submit Ticket')
     ),
@@ -13657,7 +13767,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       const res = await syncSteam();
       await loadSteam();
       if (res && res.ok === false) {
-        toast(res.error || 'Steam sync failed — try again in a few minutes.', 'err');
+        // A refused request (signed out, stale CSRF token, rate limit) names its reason, as on Profile.
+        toast(res.error || (res.message ? failedWrite('sync your Steam inventory', { error: res.message })
+          : 'Steam sync failed — try again in a few minutes.'), 'err');
         return;
       }
       if (res && res.throttled) {
@@ -14735,7 +14847,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         h('button', {
           className: 'btn btn-accent',
           'aria-disabled': syncing || undefined,
-          onClick: resync,
+          // A sync that finds items swaps this card for the grid; keep focus on the Steam Inventory tab, not <body>.
+          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); },
           style: {
             display: 'inline-flex', alignItems: 'center', gap: 6,
             height: 32, padding: '0 14px', fontSize: 12, lineHeight: 1,
@@ -15655,6 +15768,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // Analytics read the same listings; drop them so a price edit,
     // cancel or hide refetches instead of showing stale rows.
     setAnalytics(null);
+    // A failed read is retried too, not left showing its old error.
+    setAnalyticsErr(false);
     // Same for the sale history: a reload that drops a listing that just
     // sold (or a Match that fills a buy order) has to show that sale on
     // the Sold tab too, not the list cached from its first open while the
@@ -15695,6 +15810,43 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     if (document.activeElement && document.activeElement !== document.body) return;
     document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]')?.focus();
   }, [stall]);
+  // A saved type chip whose bucket has emptied (or whose chip row is gone)
+  // shows as All; forget it too, or hiding one listing later brought the
+  // old Hidden filter back and every other listing vanished from the list.
+  useEffect(() => {
+    if (!stall || stallTypeFilter === 'ALL') return;
+    const count = (k) => stall.filter(l => l && (k === 'HIDDEN' ? l.hidden
+      : !l.hidden && (k === 'AUCTION') === (l.listingType === 'AUCTION'))).length;
+    const chipsShown = stall.length > 3 && ['BUY_NOW', 'AUCTION', 'HIDDEN'].filter(k => count(k) > 0).length > 1;
+    if (!chipsShown || count(stallTypeFilter) === 0) setStallTypeFilterPersist('ALL');
+  }, [stall, stallTypeFilter]);
+  // Back from a page opened by a link here (an empty state's Sell or Browse
+  // catalogue, the offers chip) focuses that link again, not <body>.
+  const BACK_LINKS = '.stall-toolbar a[href^="/"], [id^="mystall-panel-"] .empty-inline a[href^="/"]';
+  const backLinkRef = useRef((() => {
+    try { return (window.history.state && window.history.state.mystallBack) || null; } catch (_) { return null; }
+  })());
+  useEffect(() => {
+    const keep = (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest && e.target.closest(BACK_LINKS);
+      if (!a) return;
+      try { window.history.replaceState({ ...(window.history.state || {}), mystallBack: a.getAttribute('href') }, '', window.location.href); } catch (_) {}
+    };
+    document.addEventListener('click', keep, true);
+    return () => document.removeEventListener('click', keep, true);
+  }, []);
+  useEffect(() => {
+    const href = backLinkRef.current;
+    if (!href || stall == null) return;
+    const link = [...document.querySelectorAll(BACK_LINKS)].find(el => el.getAttribute('href') === href);
+    const ready = tab === 'active' || (tab === 'sold' ? (sold != null || soldErr) : (analytics != null || analyticsErr));
+    if (!link && !ready) return;
+    backLinkRef.current = null;
+    try { const { mystallBack: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
+    if (!link || (document.activeElement && document.activeElement !== document.body)) return;
+    link.focus({ preventScroll: true });
+  }, [stall, tab, sold, soldErr, analytics, analyticsErr]);
   // A deposit offer the seller still has to accept in Steam.
   const heldAwaitingSeller = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller);
   // An offer he can actually go and accept: not one the bot never sent.
@@ -15811,6 +15963,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       .catch(() => { if (alive) setAnalyticsErr(true); });
     return () => { alive = false; };
   }, [me, tab, analytics, analyticsErr]);
+  // Leaving the tab forgets a failed read, so coming back tries again
+  // instead of showing the old "Could not load" card.
+  useEffect(() => { if (tab !== 'analytics') setAnalyticsErr(false); }, [tab]);
 
   // Hoisted above the early-return for anon viewers so hook order stays
   // stable across the null→authed transition (React rules of hooks).
@@ -16474,11 +16629,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         title: `Share your public stall link (${window.location.origin}/stall/${me.id})`,
         onClick: async (e) => {
           const url = `${window.location.origin}/stall/${me.id}`;
-          const title = me.displayName
-            ? `${me.displayName}'s stall on ${BRAND.name}`
+          // A blank (filler-character) Steam name shared as "'s stall".
+          const myName = shownName(me.displayName, '');
+          const title = myName
+            ? `${myName}'s stall on ${BRAND.name}`
             : `My ${BRAND.name} stall`;
-          const text  = me.displayName
-            ? `Browse ${me.displayName}'s listings on ${BRAND.name} — s&box skin marketplace with auctions, buy orders, and secure escrow.`
+          const text  = myName
+            ? `Browse ${myName}'s listings on ${BRAND.name} — s&box skin marketplace with auctions, buy orders, and secure escrow.`
             : `Browse my ${BRAND.name} stall — s&box skin marketplace.`;
           const btn = e.currentTarget;
           // A second copy restarts the "Copied" flash: the first copy's timer cut it short.
@@ -16622,11 +16779,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           bulkInFlight.add('stall-cancel-all');
           try {
             const r = await fetch('/api/listings/my-stall', { method: 'DELETE', credentials: 'same-origin' });
-            const data = await r.json();
-            if (!r.ok) { toast(data?.message || 'Bulk cancel failed', 'err'); return; }
-            const parts = [`Cancelled ${data.cancelled || 0}`];
-            if (data.skippedAuctions) parts.push(`${data.skippedAuctions} auction${data.skippedAuctions === 1 ? '' : 's'} with live bids skipped`);
-            if (data.failed)          parts.push(`${data.failed} failed`);
+            // A server error (or a proxy's HTML page) is not a network error;
+            // say what failed, and why when the server says.
+            const data = await r.json().catch(() => null);
+            if (!r.ok) { toast(failedWrite('cancel your listings', data), 'err'); load(); return; }
+            const parts = [`Cancelled ${data?.cancelled || 0}`];
+            if (data?.skippedAuctions) parts.push(`${data.skippedAuctions} auction${data.skippedAuctions === 1 ? '' : 's'} with live bids skipped`);
+            if (data?.failed)          parts.push(`${data.failed} failed`);
             toast(parts.join(' · ') + '.', 'ok');
             // This button goes once one listing or none is left; land on the selected tab.
             focusPastOnUnmount(btn, '.mystall-tabs [role="tab"][aria-selected="true"]');
@@ -16777,6 +16936,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       const counts = { active: stall.length, sold: sold ? sold.length : null, analytics: analytics ? analytics.length : null };
       const pickTab = (id) => { setTab(id); navigate('/me/stall/' + id); };
       const onKey = (e) => {
+        // Alt/Ctrl/Cmd+arrow belong to the browser (Back/Forward), not the tabs.
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
         e.preventDefault();
         const idx = TABS.indexOf(tab);
