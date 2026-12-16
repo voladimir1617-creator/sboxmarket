@@ -5291,8 +5291,14 @@ export function App() {
       // The stall's listings can be drawn a moment after the stall itself:
       // look again for a short while, and stop once focus is elsewhere.
       let tries = 0;
+      let held = null;
       const refocus = () => {
-        if (document.activeElement && document.activeElement !== document.body) return;
+        const cur = document.activeElement;
+        if (cur && cur !== document.body) {
+          // Still on the card we focused: keep watching; anywhere else: stop.
+          if (cur === held && watch-- > 0) setTimeout(refocus, 100);
+          return;
+        }
         const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
         let link = same[back.n] || same[0];
         // The listing opened has sold or been taken down since: the card now
@@ -5301,9 +5307,18 @@ export function App() {
           const grid = document.querySelectorAll('#main .info-modal-body .listing-grid .grid-card-link');
           if (grid.length) link = grid[Math.min(back.g, grid.length - 1)];
         }
-        if (link) { link.focus({ preventScroll: true }); return; }
+        if (link) {
+          link.focus({ preventScroll: true });
+          held = link;
+          // A re-read of the listings can redraw the cards a moment later,
+          // taking the focused one with it: watch briefly and put focus
+          // back on the redrawn card if it fell to <body>.
+          if (watch-- > 0) setTimeout(refocus, 100);
+          return;
+        }
         if (++tries < 30) setTimeout(refocus, 100);
       };
+      let watch = 20;
       refocus();
     });
   }, [routeName, stallData]);
@@ -7931,6 +7946,15 @@ export function App() {
                 // An item for the page already open goes nowhere, and the
                 // menu takes the focused item with it: focus fell to <body>.
                 const a = e.target.closest?.('a[role="menuitem"][href]');
+                // A Ctrl/Cmd/Shift press opens the item in a new tab the way
+                // the bell and the nav pickers do, with window.open: the
+                // browser's own background tab sometimes never started
+                // loading, leaving a blank tab.
+                if (a && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.defaultPrevented) {
+                  e.preventDefault();
+                  window.open(a.href, '_blank', 'noopener');
+                  return;
+                }
                 const here = !!a && !newTabPress(e) && a.pathname + a.search === window.location.pathname + window.location.search;
                 followInternalLink(e);
                 if (here) userChipRef.current?.focus();
