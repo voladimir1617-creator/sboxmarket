@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=511'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=512'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -335,6 +335,9 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   const replyBtnRef = useRef(null);
   const rowRef = useRef(null);
   const wasEditingRef = useRef(false);
+  // Read by a Remove reply that lands after Edit reply was opened meanwhile.
+  const editingRef = useRef(false);
+  editingRef.current = editing;
   useEffect(() => {
     if (wasEditingRef.current && !editing && (!document.activeElement || document.activeElement === document.body)) replyBtnRef.current?.focus();
     wasEditingRef.current = editing;
@@ -439,13 +442,21 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     try {
       const res = await replyToReview(review.id, clear ? '' : (draft || '').trim());
       if (res && res.code === 'SESSION_EXPIRED' && !clear) keepUnsent('sb_review_reply_unsent', { reviewId: review.id, text: draft });
-      if (res && (res.error || res.code)) { setErr(res.message || res.error); return; }
+      // A failed Remove reply shows under the row (or in a reply box opened
+      // meanwhile) and did not say what failed; `error` keeps a 5xx's ref.
+      if (res && (res.error || res.code)) {
+        const whose = sellerShownName(review.fromDisplayName) ? `${review.fromDisplayName}'s review` : 'this review';
+        setErr(clear ? failedWrite(`remove your reply to ${whose}`, res) : (res.message || res.error));
+        return;
+      }
       dropUnsent('sb_review_reply_unsent');
       // Remove reply goes away with the reply; keep focus on the row's Reply.
-      if (clear) replyBtnRef.current?.focus();
-      setEditing(false);
-      setDraft('');
-      onSaved && onSaved({ id: review.id, sellerReply: clear ? null : (draft || '').trim() });
+      // A reply box opened while the removal was out keeps its text.
+      if (clear) { if (!editingRef.current) replyBtnRef.current?.focus(); }
+      else { setEditing(false); setDraft(''); }
+      // The row shows what the server saved (tags and repeated spaces are
+      // dropped there), even if the re-read after it fails.
+      onSaved && onSaved({ id: review.id, sellerReply: clear ? null : (res && res.id === review.id ? res.sellerReply : (draft || '').trim()) });
     } finally { stallReviewInFlight.delete(review.id); setBusy(false); }
   };
   // Buyer-side delete for their own reviews. Only shown to the review's
@@ -695,7 +706,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
         h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
         // Empty: disabled, so it looks off; busy: aria-disabled, so a refusal keeps focus here.
-        h('button', { className: 'btn btn-accent', disabled: !draft.trim(), 'aria-disabled': busy || undefined, onClick: () => { if (draft.trim()) submit(false); } }, busy ? 'Saving…' : 'Post reply')
+        // Only invisible characters ("ㅤ", U+200B) is blank too: the server saves it as no reply.
+        h('button', { className: 'btn btn-accent', disabled: !cleanSearchText(draft), 'aria-disabled': busy || undefined, onClick: () => { if (cleanSearchText(draft)) submit(false); } }, busy ? 'Saving…' : 'Post reply')
       ),
       err && h('div', { id: 'review-reply-err-' + review.id, className: 'wallet-error', role: 'alert' }, err)
     )

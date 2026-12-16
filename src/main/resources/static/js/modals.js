@@ -11998,7 +11998,7 @@ function ProfileReviewsTab({ me }) {
                   h('a', {
                     href: '/stall/' + t.sellerUserId,
                     style: { color: 'var(--accent)', textDecoration: 'none' }
-                  }, t.sellerName || ('user #' + t.sellerUserId)),
+                  }, shownName(t.sellerName, 'user #' + t.sellerUserId)),
                   t.price ? (' · ' + fmt(t.price)) : '')
               ),
               h('a', {
@@ -12129,13 +12129,13 @@ function ProfileReviewsTab({ me }) {
       let res;
       // The other rows' Edit and Delete work again once this one answers.
       try { res = await deleteReview(reviewId); } finally { setBusy(false); }
-      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Delete failed', 'err'); return; }
+      const who = shownName(r?.toUserName || r?.sellerName, null);
+      if (res && (res.error || res.code)) { toast(failedWrite(`delete your review of ${who ? '@' + who : 'this seller'}`, res), 'err'); return; }
       // The row goes away with the review; move on to what follows it.
       focusPastOnUnmount(document.querySelector(`[data-edit-given="${reviewId}"]`)?.closest('.stall-review'));
       // The deleted review's trade is reviewable again, so Pending (and its
       // count chip) has to refresh too, not just the Given list.
       await Promise.all([loadGiven(), loadPending()]);
-      const who = r?.toUserName || r?.sellerName || null;
       toast(who ? `Review for @${who} deleted.` : 'Review deleted.', 'ok');
     } finally { bulkInFlight.delete('review-delete:' + reviewId); setDeletingId(d => (d === reviewId ? null : d)); }
   };
@@ -12174,8 +12174,10 @@ function ProfileReviewsTab({ me }) {
     if (res && res.code === 'SESSION_EXPIRED') {
       try { sessionStorage.setItem('sb_review_edit_unsent', JSON.stringify({ reviewId: r.id, stars, text: editGivenComment })); } catch (_) {}
     }
+    // Blank-looking names read as no name, here and in the toasts.
+    const who = shownName(r.toUserName || r.sellerName, null);
     if (res && (res.error || res.code)) {
-      toast(res.message || res.error || 'Save failed', 'err');
+      toast(failedWrite(`update your review of ${who ? '@' + who : 'this seller'}`, res), 'err');
       return;
     }
     if (editGivenIdRef.current === r.id) cancelEditGiven();
@@ -12184,7 +12186,6 @@ function ProfileReviewsTab({ me }) {
     // toast so the user sees which review they just edited. Matches
     // the review-post toast style (batch 890).
     const starGlyphs = '★'.repeat(stars) + '☆'.repeat(5 - stars);
-    const who = r.toUserName || r.sellerName || null;
     toast(who
       ? `${starGlyphs} review for @${who} updated.`
       : `${starGlyphs} review updated.`,
@@ -12274,7 +12275,8 @@ function ProfileReviewsTab({ me }) {
             pending && pending.length > 0 && h('button', {
               className: 'btn btn-accent',
               style: { padding: '10px 18px', fontWeight: 700 },
-              onClick: () => setMode('pending')
+              // The button goes with the Given view; focus the Pending tab.
+              onClick: (e) => { focusPastOnUnmount(e.currentTarget, '#profile-reviews-tab-pending'); setMode('pending'); }
             }, `Check ${pending.length} pending review${pending.length === 1 ? '' : 's'}`, h('span', { 'aria-hidden': 'true' }, ' →'))
           ),
           rows.length > 0 && h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } },
@@ -12293,7 +12295,7 @@ function ProfileReviewsTab({ me }) {
                       href: '/stall/' + r.toUserId,
                       style: { color: 'inherit', textDecoration: 'none' },
                       title: "View this seller's stall"
-                    }, h('span', { 'aria-hidden': 'true' }, '→ '), 'about ' + (r.toUserName || ('seller #' + r.toUserId)))
+                    }, h('span', { 'aria-hidden': 'true' }, '→ '), 'about ' + shownName(r.toUserName, 'seller #' + r.toUserId))
               ),
               // Verified buyer chip — every review is trade-gated.
               h('span', {
@@ -12413,7 +12415,7 @@ function ProfileReviewsTab({ me }) {
                       'aria-disabled': busy || undefined,
                       'data-edit-given': r.id,
                       // Every row's button otherwise read the same "Edit".
-                      'aria-label': `Edit your review of ${r.toUserName || ('seller #' + r.toUserId)}`,
+                      'aria-label': `Edit your review of ${shownName(r.toUserName, 'seller #' + r.toUserId)}`,
                       onClick: () => { if (!busy) startEditGiven(r); },
                       title: 'Edit your rating or comment — the stall page will show "· edited" next to the original date.'
                     }, '✎ Edit'),
@@ -12421,7 +12423,7 @@ function ProfileReviewsTab({ me }) {
                       className: 'btn btn-ghost',
                       style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
                       'aria-disabled': busy || undefined,
-                      'aria-label': deletingId === r.id ? undefined : `Delete your review of ${r.toUserName || ('seller #' + r.toUserId)}`,
+                      'aria-label': deletingId === r.id ? undefined : `Delete your review of ${shownName(r.toUserName, 'seller #' + r.toUserId)}`,
                       onClick: () => deleteMine(r.id),
                       title: 'Permanently delete your review'
                     }, deletingId === r.id ? 'Deleting…' : 'Delete')

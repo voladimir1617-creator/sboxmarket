@@ -439,6 +439,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     document.addEventListener('scroll', onScroll, true);
     return () => { clearTimeout(t); document.removeEventListener('scroll', onScroll, true); };
   }, []);
+  // The selected text when a row was last pressed (see the row's onClick).
+  const rowSelRef = useRef('');
   const pickItem = (item) => {
     try {
       const layout = document.querySelector('.layout');
@@ -679,10 +681,23 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                  lives on a real <a> wrapping the item name (focusable, named).
                  Watchlist button stops propagation so cell clicks don't
                  double-fire. */
+              // Dragging across the row to copy its text ended in a click
+              // that opened the item: a selection made by this press stays put.
+              onMouseDown: () => { rowSelRef.current = String(window.getSelection?.() || ''); },
               onClick: (e) => {
+                const sel = window.getSelection && window.getSelection();
+                if (sel && !sel.isCollapsed && String(sel) !== rowSelRef.current &&
+                    (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
                 // A row has no new-tab default: Ctrl/Cmd/Shift-click opens the item like its name link.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/item/' + item.id, '_blank', 'noopener'); return; }
                 pickItem(item);
+              },
+              // A middle-click opens it in a new tab too, as on the name link
+              // (the link and the star keep their own middle-click).
+              onAuxClick: (e) => {
+                if (e.button !== 1 || (e.target.closest && e.target.closest('a, button, .db-row-star-cell'))) return;
+                e.preventDefault();
+                window.open('/item/' + item.id, '_blank', 'noopener');
               }
             },
               h('td', { className: 'db-rank' }, '#' + (page * PAGE_SIZE + i + 1)),
@@ -3154,16 +3169,25 @@ export function NotificationsModal({ onClose, me }) {
   // Only the latest reload may land: a slow one started before a delete or
   // mark-read (the bell's reload) brought the old rows back after it.
   const loadSeqRef = useRef(0);
+  // A reload that fails under a row action (Delete, Mark as unread, a new-tab
+  // open under Unread) or with focus in the list swaps the list for the error
+  // panel: focus fell to the page. Set here, read once the panel is drawn.
+  const errFocusRef = useRef(false);
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     setLoadErr(false);
+    const failed = () => {
+      const a = document.activeElement;
+      errFocusRef.current = !!pendingFocusRef.current || !!(a && a.closest && a.closest('.notif-feed'));
+      setLoadErr(true);
+    };
     try {
       // fetchNotifications never throws — it returns {error:true} on an HTTP
       // error / network drop. Detect that explicitly so the error + Retry UI
       // shows instead of a deceptive "all caught up" empty state.
       const res = await fetchNotifications();
       if (seq !== loadSeqRef.current) return;
-      if (res && res.error) setLoadErr(true);
+      if (res && res.error) failed();
       else {
         setData(res);
         // Every mutation on this page reloads through here: let the nav
@@ -3171,7 +3195,7 @@ export function NotificationsModal({ onClose, me }) {
         try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {}
       }
     } catch (_) {
-      if (seq === loadSeqRef.current) setLoadErr(true);
+      if (seq === loadSeqRef.current) failed();
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
@@ -3206,6 +3230,15 @@ export function NotificationsModal({ onClose, me }) {
   // A row action that removes its own button sets this; it runs once the
   // reloaded list has rendered.
   const pendingFocusRef = useRef(null);
+  // ...onto its Retry, as the Retry button's own failed reload does.
+  useEffect(() => {
+    if (!loadErr || !errFocusRef.current) return;
+    errFocusRef.current = false;
+    pendingFocusRef.current = null;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    retryRef.current?.focus();
+  }, [loadErr]);
   useEffect(() => {
     const f = pendingFocusRef.current;
     if (!f) return;
@@ -3463,8 +3496,12 @@ export function NotificationsModal({ onClose, me }) {
     : data.items;
   // With mutes the count comes from the loaded rows, which the server caps
   // at 100; when that cap is hit there may be more unread, so say "N+".
+  // ...but not when the server's unread count shows every unread row is
+  // loaded: 100 read rows under a mute read "0+ unread".
+  const moreUnread = data.items.length >= 100
+    && !(Number.isFinite(data.unread) && data.unread <= data.items.filter(n => !n.read).length);
   const shownUnread = mutedSet.size > 0
-    ? shownItems.filter(n => !n.read).length + (data.items.length >= 100 ? '+' : '')
+    ? shownItems.filter(n => !n.read).length + (moreUnread ? '+' : '')
     : (Number.isFinite(data.unread) ? data.unread.toLocaleString() : data.unread);
 
   if (!me) return h(InfoModal, { title: 'Notifications', onClose },
@@ -3547,7 +3584,9 @@ export function NotificationsModal({ onClose, me }) {
         value: search,
         ref: searchRef,
         onFocus: () => setSearchKept(true),
-        onChange: e => setSearch(e.target.value)
+        onChange: e => setSearch(e.target.value),
+        // Escape clears the search, as in the Help Center and FAQ boxes.
+        onKeyDown: e => { if (e.key === 'Escape' && search) { e.preventDefault(); setSearch(''); } }
       })
     ),
     (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', onFocus: () => setChipsKept(true), style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
