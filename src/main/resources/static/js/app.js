@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=513'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=514'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6788,6 +6788,23 @@ export function App() {
   // off so the button hides itself.
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
+    // The rows on screen belong to the filters before a failed change: a
+    // next page for the new filters was appended to them (from row 75 on),
+    // mixing two answers under one count. Load the new filters' first page
+    // instead, as the notice's Retry does, and land on its first card.
+    if (loadError) {
+      setLoadError(null);
+      const ok = await load(false);
+      const until = Date.now() + 3000;
+      const land = () => {
+        if (document.activeElement !== document.body) return;
+        const t = ok ? document.querySelector('.grid-card-link, tr .item-name a')
+          : document.querySelector('[data-testid="market-stale-warning"] button, .empty-state-actions button');
+        if (t) t.focus(); else if (Date.now() < until) requestAnimationFrame(land);
+      };
+      requestAnimationFrame(land);
+      return;
+    }
     setLoadingMore(true);
     // 2026-05-20 — snapshot the load generation so a filter change that
     // fires a fresh load() while this page-2 fetch is in flight makes us
@@ -6848,13 +6865,15 @@ export function App() {
       const until = Date.now() + 3000;
       const go = () => {
         if (btn && btn.tagName === 'BUTTON' && !btn.isConnected && document.activeElement === document.body) {
-          const l = cardLinks(); (l[before] || l[l.length - 1])?.focus();
+          // A last page with nothing matching leaves no card: the empty
+          // state's own action, not <body>.
+          const l = cardLinks(); (l[before] || l[l.length - 1] || document.querySelector('.empty-state-actions button, .empty-state-actions a') || document.querySelector('.csfloat-subnav-tab'))?.focus();
         } else if (btn && btn.isConnected && Date.now() < until) requestAnimationFrame(go);
       };
       if (seqAtStart === loadSeqRef.current) requestAnimationFrame(go);
     }
   }, [loadingMore, hasMore, sort, category, rarity, minPrice, maxPrice,
-      search, listingTypeFilter, listings.length]);
+      search, listingTypeFilter, listings.length, loadError, load]);
   useEffect(() => { load(); }, [load]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
@@ -9523,8 +9542,8 @@ export function App() {
             title: loading ? 'Refreshing…' : 'Refresh listings'
           }, h(Icon, { name: 'refresh-cw', size: 16 })),
           h('div', { className: 'view-btns', role: 'group', 'aria-label': 'View mode' },
-            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
-            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
+            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  title: 'Grid view', 'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
+            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', title: 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
           )
         ),
         // Active filter chips — visible whenever a non-default filter is set.

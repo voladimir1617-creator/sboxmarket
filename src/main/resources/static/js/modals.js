@@ -494,12 +494,14 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       // A Recently viewed card, the "Sold by" card or the "Visit stall" link
       // also keeps which link it was, for Back.
       // Both seller links lead to the same stall, so which one it was is kept too.
-      // So does a Similar offers card, a breadcrumb or the rarity link.
+      // So does a Similar offers card, a breadcrumb or the rarity link,
+      // and the "No active listings" Database link.
       const zone = a.closest('section.recently-viewed') ? 'rv'
         : a.closest('[data-more-from], [data-more-from] + .similar-strip') ? 'more'
         : a.closest('section.seller-trust') ? 'seller'
         : a.closest('.similar-strip') ? 'similar'
         : a.closest('nav.modal-breadcrumb, a.modal-name-rarity') ? 'head'
+        : a.matches('a[data-item-db]') ? 'db'
         : null;
       const rvCard = zone ? a.getAttribute('href') : undefined;
       const backIn = zone && zone !== 'rv' ? zone : undefined;
@@ -542,6 +544,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
         : backIn === 'similar' ? '.similar-strip a.similar-card'
         : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
+        : backIn === 'db' ? 'a[data-item-db]'
         : 'section.recently-viewed a.recently-viewed-card';
       const card = [...document.querySelectorAll(scope)]
         .find(el => el.getAttribute('href') === rvBackCard);
@@ -2365,7 +2368,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
    underline (or other non-color affordance) per WCAG 1.4.1: links
    distinguishable without color. axe-link-in-text-block flagged
    the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
+                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', 'data-item-db': '', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
                           ' to look it up.')
                       : h(React.Fragment, null,
                           'Sign in to set a restock alert or place a standing buy order — or browse ',
@@ -2373,7 +2376,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
    underline (or other non-color affordance) per WCAG 1.4.1: links
    distinguishable without color. axe-link-in-text-block flagged
    the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
+                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', 'data-item-db': '', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
                           ' to look it up.'))
                 ),
                 me
@@ -4297,6 +4300,22 @@ export function FaqModal({ onClose }) {
   const foldQuotes = (v) => v.replace(/[\u2018\u2019\u201B\u2032\u02BC]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
   const t = foldQuotes(q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase());
   const filtered = t ? entries.filter(([qq, aa]) => foldQuotes(qq + ' ' + aa).toLowerCase().includes(t)) : entries;
+  // Marks found on the folded text, cut from the text as written: an answer
+  // with curly quotes ("the ‘Sign in through Steam’ button") was listed for a
+  // search of ‘sign in, but nothing in it was marked.
+  const mark = (text) => {
+    const low = foldQuotes(text).toLowerCase();
+    if (!t || low.length !== text.length) return highlightMatch(text, t);
+    const parts = [];
+    let cur = 0;
+    for (let at = low.indexOf(t); at !== -1; at = low.indexOf(t, cur)) {
+      if (at > cur) parts.push(text.slice(cur, at));
+      parts.push(h('mark', { key: 'm-' + at, style: { background: 'rgba(30,165,255,0.35)', color: 'inherit', padding: '0 1px', borderRadius: 2 } }, text.slice(at, at + t.length)));
+      cur = at + t.length;
+    }
+    if (cur < text.length) parts.push(text.slice(cur));
+    return parts.length === 1 ? parts[0] : parts;
+  };
   return h(InfoModal, { title: 'FAQ', onClose },
     // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
     // questions sit above the fold. The previous block was a wrapping
@@ -4385,8 +4404,8 @@ export function FaqModal({ onClose }) {
           // questions without reading every answer. Visual styling matches
           // the previous div: bold ink-primary, 14px, 6px bottom margin.
           // h2: the page title is the h1, so a question is the next level down.
-          h('h2', { style: { fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', fontSize: 14 } }, highlightMatch(question, t)),
-          h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 13 } }, highlightMatch(answer, t))
+          h('h2', { style: { fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', fontSize: 14 } }, mark(question)),
+          h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 13 } }, mark(answer))
         )),
     // A way out at the end of the list, so a reader who scrolled every
     // answer is not left at a dead end. Same support route as the banner.

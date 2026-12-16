@@ -160,6 +160,38 @@ const cleanSearch = (v) => v.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu,
 // matched nothing in answers written with "can't" (and the reverse).
 const foldQuotes = (v) => v.replace(/[\u2018\u2019\u201B\u2032\u02BC]/g, "'").replace(/[\u201C\u201D\u201F\u2033]/g, '"');
 
+// Marks a search in `text` (or in its [from, to) piece), found on the folded
+// text and cut from the text as written. highlightMatch compares the text as
+// written: an answer with curly quotes ("the ‘Sign in through Steam’ button")
+// was listed for a search of ‘sign in but nothing in it was marked, and a match
+// running into a link in an answer ("/status.html probes") was split across the
+// pieces and marked in neither.
+const MARK_STYLE = { background: 'rgba(30,165,255,0.35)', color: 'inherit', padding: '0 1px', borderRadius: 2 };
+const matchRanges = (text, q) => {
+  const low = foldQuotes(text).toLowerCase();
+  // A letter whose lower case is longer would shift every position after it.
+  if (!q || low.length !== text.length) return null;
+  const out = [];
+  for (let at = low.indexOf(q); at !== -1; at = low.indexOf(q, at + q.length)) out.push([at, at + q.length]);
+  return out;
+};
+const highlightIn = (text, q, from = 0, to = text.length, ranges = matchRanges(text, q)) => {
+  const piece = text.slice(from, to);
+  if (!q) return piece;
+  if (!ranges) return highlightMatch(piece, q);
+  const parts = [];
+  let cur = from;
+  for (const [s, e] of ranges) {
+    const a = Math.max(s, from), b = Math.min(e, to);
+    if (a >= b) continue;
+    if (a > cur) parts.push(text.slice(cur, a));
+    parts.push(h('mark', { key: 'm-' + a, style: MARK_STYLE }, text.slice(a, b)));
+    cur = b;
+  }
+  if (cur < to) parts.push(text.slice(cur, to));
+  return parts.length === 1 ? parts[0] : parts;
+};
+
 // The FAQ in four groups, problems together (White.market and Waxpeer
 // both group theirs the same way). Order here is display order; each
 // question's `s` names its group, and no question moves between groups
@@ -513,7 +545,7 @@ export function HelpModal({ onClose }) {
               key: 'sec-' + sec.key,
               className: 'help-faq-group',
               'data-testid': 'help-faq-group'
-            }, highlightMatch(sec.title, q))].concat(rows.map(item => {
+            }, highlightIn(sec.title, q))].concat(rows.map(item => {
             const isOpen = openIdx === item.origIdx;
             const panelId = `help-faq-panel-${item.origIdx}`;
             const btnId = `help-faq-q-${item.origIdx}`;
@@ -539,7 +571,7 @@ export function HelpModal({ onClose }) {
                 // <mark> so screen-readers can optionally announce emphasis.
                 // One span: the button is a flex row with a gap, so bare
                 // text + <mark> pieces were spaced apart mid-word.
-                h('span', null, highlightMatch(item.q, q)),
+                h('span', null, highlightIn(item.q, q)),
                 h(MaterialIcon, { name: isOpen ? 'expand_less' : 'expand_more', size: 20 })
               )),
               // role=region needs a discernible name or axe flags it; point
@@ -547,10 +579,20 @@ export function HelpModal({ onClose }) {
               // panel as "<question>, region".
               // Contact addresses in an answer are mailto links, and site pages
               // it names (/api-reference.html, /status.html) are links, still highlighted.
-              isOpen && h('div', { id: panelId, role: 'region', 'aria-labelledby': btnId, className: 'help-faq-a' },
-                item.a.split(/([\w.+-]+@skinbox\.market|\/[\w./-]+\.(?:html|txt))/).map((part, i) => i % 2
-                  ? h('a', { key: i, href: part.startsWith('/') ? part : 'mailto:' + part, style: { textDecoration: 'underline', textUnderlineOffset: 3 } }, highlightMatch(part, q))
-                  : h('span', { key: i }, highlightMatch(part, q))))
+              // Matches are found on the whole answer, then cut at the links.
+              isOpen && (() => {
+                const ranges = matchRanges(item.a, q);
+                let at = 0;
+                return h('div', { id: panelId, role: 'region', 'aria-labelledby': btnId, className: 'help-faq-a' },
+                  item.a.split(/([\w.+-]+@skinbox\.market|\/[\w./-]+\.(?:html|txt))/).map((part, i) => {
+                    const from = at;
+                    at += part.length;
+                    const shown = highlightIn(item.a, q, from, at, ranges);
+                    return i % 2
+                      ? h('a', { key: i, href: part.startsWith('/') ? part : 'mailto:' + part, style: { textDecoration: 'underline', textUnderlineOffset: 3 } }, shown)
+                      : h('span', { key: i }, shown);
+                  }));
+              })()
             );
             }));
           })
