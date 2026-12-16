@@ -26,6 +26,11 @@ const fmtUsd = (v) => '$' + (Math.round((Number(v) || 0) * 100) / 100).toLocaleS
 const suggestedMax = (it) => { const f = parseFloat(it?.lowestPrice) || 0; return f > 0 ? (f * 0.9).toFixed(2) : ''; };
 
 // ── Database ────────────────────────────────────────────────────
+// Search-box text -> the catalogue query: zero-width and filler characters
+// (a name pasted with a trailing U+200B) drop out, as on the market, so a
+// pasted name finds its item and an invisible-only search is no search.
+const cleanDbQ = (v) => String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+
 export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const [data, setData]       = useState({ items: [], total: 0, indexed: 0 });
   // False until the first page lands, so the heading and result line don't
@@ -123,7 +128,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     try {
       // /database is a route alias for the same page.
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return '';
-      return (new URLSearchParams(window.location.search).get('q') || '').slice(0, 100);
+      return cleanDbQ((new URLSearchParams(window.location.search).get('q') || '').slice(0, 100));
     } catch (_) { return ''; }
   })();
   const [searchInput, setSearchInput] = useState(initialQ);
@@ -131,7 +136,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // The text the catalogue is searched for: zero-width and filler characters
   // (a name pasted with a trailing U+200B) drop out, as on the market, so a
   // pasted name finds its item and an invisible-only search is no search.
-  const dbQ = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+  const dbQ = cleanDbQ(search);
   const searchRef = useRef(null);
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 300);
@@ -143,13 +148,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     try {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
       const params = new URLSearchParams(window.location.search);
-      const q = (search || '').trim();
+      // The search as it runs, as the market writes its ?q=: an invisible-only
+      // search left "?q=%E2%80%8B" in the address and in a copied link.
+      const q = dbQ;
       if ((params.get('q') || '') === q) return;
       if (q) params.set('q', q); else params.delete('q');
       const qs = params.toString();
       window.history.replaceState(window.history.state, '', window.location.pathname + (qs ? '?' + qs : ''));
     } catch (_) { /* history unavailable */ }
-  }, [search]);
+  }, [dbQ]);
   // A link to this page (the nav Database link, a /db?q= link) pushes a new
   // URL while the page stays mounted: follow its ?q= instead of the old search.
   // The other filters and the page follow it too: the nav link on a filtered
@@ -160,9 +167,9 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     const onPop = () => {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
       let next = '';
-      try { next = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 100); } catch (_) {}
-      setSearchInput(cur => (cur.trim() === next.trim() ? cur : next));
-      setSearch(cur => (cur.trim() === next.trim() ? cur : next));
+      try { next = cleanDbQ((new URLSearchParams(window.location.search).get('q') || '').slice(0, 100)); } catch (_) {}
+      setSearchInput(cur => (cleanDbQ(cur) === next ? cur : next));
+      setSearch(cur => (cleanDbQ(cur) === next ? cur : next));
       setCat(urlParam('category', DB_CATS, 'All'));
       setRar(urlParam('rarity', DB_RARS, 'All'));
       setSort(urlParam('sort', DB_SORTS, 'rarest'));
@@ -367,6 +374,10 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // first rows into view (a phone was left on the footer of a short page).
   const metaRef = useRef(null);
   const pagerScrollRef = useRef(false);
+  // The filters stay in view beside the rows on a desktop: a pick made with
+  // the results line scrolled off (as the rarity legend does) brings the new
+  // rows' top into view instead of leaving the page at the foot of the list.
+  const topOnLoad = () => { if ((metaRef.current?.getBoundingClientRect().top ?? 0) < 0) pagerScrollRef.current = true; };
   useEffect(() => {
     if (loading || !pagerScrollRef.current) return;
     pagerScrollRef.current = false;
@@ -439,6 +450,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     document.addEventListener('scroll', onScroll, true);
     return () => { clearTimeout(t); document.removeEventListener('scroll', onScroll, true); };
   }, []);
+  // The selected text when a row was last pressed (see the row's onClick).
+  const rowSelRef = useRef('');
   const pickItem = (item) => {
     try {
       const layout = document.querySelector('.layout');
@@ -468,15 +481,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         className: 'price-input', style: { flex: 1, minWidth: 180 },
         placeholder: 'Search items…', value: searchInput,
         ref: searchRef,
-        onChange: e => setSearchInput(e.target.value),
+        onChange: e => { if (cleanDbQ(e.target.value) !== dbQ) topOnLoad(); setSearchInput(e.target.value); },
         type: 'search', enterKeyHint: 'search',
         'aria-label': 'Search items in catalogue'
       }),
-      h('select', { className: 'sort-select', value: category, onChange: e => setCat(e.target.value), 'aria-label': 'Filter catalogue by category' },
+      h('select', { className: 'sort-select', value: category, onChange: e => { topOnLoad(); setCat(e.target.value); }, 'aria-label': 'Filter catalogue by category' },
         CATS.map(c => h('option', { key: c, value: c }, c === 'All' ? 'All categories' : c))),
-      h('select', { className: 'sort-select', value: rarity, onChange: e => setRar(e.target.value), 'aria-label': 'Filter catalogue by rarity' },
+      h('select', { className: 'sort-select', value: rarity, onChange: e => { topOnLoad(); setRar(e.target.value); }, 'aria-label': 'Filter catalogue by rarity' },
         RARS.map(r => h('option', { key: r, value: r }, r === 'All' ? 'All rarities' : r === 'Off-Market' ? 'Scarce' : r))),
-      h('select', { className: 'sort-select', value: sort, onChange: e => setSort(e.target.value), 'aria-label': 'Sort catalogue by' },
+      h('select', { className: 'sort-select', value: sort, onChange: e => { topOnLoad(); setSort(e.target.value); }, 'aria-label': 'Sort catalogue by' },
         SORTS.map(s => h('option', { key: s.v, value: s.v }, s.l))),
       h('label', {
         style: {
@@ -492,7 +505,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         h('input', {
           type: 'checkbox',
           checked: listedOnly,
-          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
+          onChange: e => { topOnLoad(); listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
           style: { margin: 0 }
         }),
         'Listed only'
@@ -679,10 +692,23 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                  lives on a real <a> wrapping the item name (focusable, named).
                  Watchlist button stops propagation so cell clicks don't
                  double-fire. */
+              // Dragging across the row to copy its text ended in a click
+              // that opened the item: a selection made by this press stays put.
+              onMouseDown: () => { rowSelRef.current = String(window.getSelection?.() || ''); },
               onClick: (e) => {
+                const sel = window.getSelection && window.getSelection();
+                if (sel && !sel.isCollapsed && String(sel) !== rowSelRef.current &&
+                    (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
                 // A row has no new-tab default: Ctrl/Cmd/Shift-click opens the item like its name link.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/item/' + item.id, '_blank', 'noopener'); return; }
                 pickItem(item);
+              },
+              // A middle-click opens it in a new tab too, as on the name link
+              // (the link and the star keep their own middle-click).
+              onAuxClick: (e) => {
+                if (e.button !== 1 || (e.target.closest && e.target.closest('a, button, .db-row-star-cell'))) return;
+                e.preventDefault();
+                window.open('/item/' + item.id, '_blank', 'noopener');
               }
             },
               h('td', { className: 'db-rank' }, '#' + (page * PAGE_SIZE + i + 1)),
@@ -784,7 +810,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         // It sits under the table: once the new rows land, bring their top
         // into view, as Prev / Next do, when the results line is scrolled off.
         onClick: () => {
-          if ((metaRef.current?.getBoundingClientRect().top ?? 0) < 0) pagerScrollRef.current = true;
+          topOnLoad();
           setRar(rarity === r.v ? 'All' : r.v);
         }
       },
@@ -1449,6 +1475,8 @@ let loadoutListQ = '';
 // A name of only zero-width or filler characters (the "invisible name"
 // trick) shows as nothing and the server refuses it as blank.
 const looksBlank = (name) => !String(name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+// A Discover card's owner: a blank (U+3164-only) Steam name read "by ㅤ"; say anon, as the loadout page does.
+const cardOwner = (name) => (name && looksBlank(name) ? 'anon' : name);
 // The Discover query: those characters dropped too, so a name pasted with a
 // trailing U+200B still finds its loadout and an invisible-only search is none.
 const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
@@ -1569,6 +1597,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const [adminRemoveDraft, setAdminRemoveDraft] = useState(null);
   const [adminRemoveBusy, setAdminRemoveBusy]   = useState(false);
   const [renameBusy, setRenameBusy]     = useState(false);
+  // The box's text now: text typed while a rename saved is newer than what
+  // was sent, and closing the box on success threw it away.
+  const renameDraftRef = useRef('');
+  renameDraftRef.current = renameDraft;
+  const renameTypedSince = (sent) => (renameDraftRef.current || '').replace(/\s+/g, ' ').trim() !== sent;
   // Shared by the rename button and Enter: the busy state lags a
   // re-render, so a quick second press sent the rename twice.
   const renameBusyRef = useRef(false);
@@ -1770,6 +1803,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // because both completions called setList directly. Bump a request
   // id so only the most-recent in-flight load commits its result.
   const listReqId = useRef(0);
+  // The selection already on the page when a card was pressed (see the card's onClick).
+  const cardSelRef = useRef('');
   const load = useCallback(async () => {
     const reqId = ++listReqId.current;
     setList(null);
@@ -1961,7 +1996,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // handleLockSlot (line 916) already use.
     // false: the slot picker stays open with its search for another try.
     if (res && (res.error || res.code)) {
-      toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, res), 'err');
+      // Deleted in another tab: say so and show what a reload would, as Favorite does.
+      toast(failedWrite(`${itemId == null ? 'clear' : 'fill'} the ${slot} slot of "${lname}"`, goneWrite(id, res)), 'err');
       return false;
     }
     const seq = ++reloadSeqRef.current;
@@ -1998,9 +2034,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const lockSlotOnce = async (slot) => {
     const id = viewing.loadout.id;
     const lname = viewing.loadout.name || 'this loadout';
+    // Name the press made: "lock or unlock" left the user guessing which failed.
+    const wasLocked = !!(Array.isArray(viewing.slots) && viewing.slots.find(s => s && s.slot === slot)?.locked);
     const res = await lockLoadoutSlot(id, slot);
     if (res && (res.error || res.code)) {
-      toast(failedWrite(`lock or unlock the ${slot} slot of "${lname}"`, res), 'err');
+      toast(failedWrite(`${wasLocked ? 'unlock' : 'lock'} the ${slot} slot of "${lname}"`, goneWrite(id, res)), 'err');
       return;
     }
     const seq = ++reloadSeqRef.current;
@@ -2124,22 +2162,28 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Pre-fix: missed `code`-shaped errors (FORBIDDEN if the user isn't
     // the owner, RATE_LIMITED, etc). Same baseline gap fixed in
     // handleSlot + handleCreate this lap.
-    if (res && (res.error || res.code)) {
+    // Not found: deleted already (in another tab), which is what was asked;
+    // "Could not delete… Not found" left the page offering a gone loadout.
+    const already = !!(res && res.code === 'NOT_FOUND');
+    if (res && (res.error || res.code) && !already) {
       toast(failedWrite(`delete "${name}"`, res), 'err');
       return;
     }
+    const done = already ? `Loadout "${name}" was already deleted.` : `Loadout "${name}" deleted.`;
     // Left for another page or loadout meanwhile: say so, but stay there.
-    if (!labMountedRef.current || !stillViewing(id)) { toast(`Loadout "${name}" deleted.`, 'ok'); return; }
+    if (!labMountedRef.current || !stillViewing(id)) { toast(done, 'ok'); return; }
     // Back to My Loadouts with its tab focused (the /loadout list mounts anew).
     loadoutReturn = { tab: 'mine', id };
     setViewing(null);
     setTab('mine');
-    // Opened at /loadout/:id: leave that URL, or a reload lands on a deleted loadout.
-    if (loadoutId) navigate(paths.loadouts());
+    // Opened at /loadout/:id: leave that URL, or a reload lands on a deleted
+    // loadout. In its place: browser Back went to the deleted one's URL and
+    // showed "Loadout #N doesn't exist" over someone else's loadout.
+    if (loadoutId) navigate(paths.loadouts(), true);
     load();
     // Batch 920 — name the deleted loadout in the toast so a user
     // deleting multiple in a row sees which one just went.
-    toast(`Loadout "${name}" deleted.`, 'ok');
+    toast(done, 'ok');
   };
 
   // 404 branch — deep-link to a missing or private loadout. Kept above
@@ -2468,11 +2512,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 const res = await updateLoadout(id, { name: trimmed });
                 if (res && (res.error || res.code)) {
                   keepRenameIfExpired(res);
-                  toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
+                  toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, goneWrite(id, res)), 'err');
                   return;
                 }
-                // A rename box opened on the loadout shown since stays open.
-                if (stillViewing(id)) setRenaming(false);
+                // A rename box opened on the loadout shown since stays open,
+                // and so does one holding text typed while this saved.
+                if (stillViewing(id) && !renameTypedSince(trimmed)) setRenaming(false);
                 // 2026-05-20 audit fix — `load()` refetches the list, not
                 // the open loadout, so the modal title (viewing.loadout.name)
                 // and the Save-disabled comparison stayed on the old name
@@ -2512,11 +2557,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               const res = await updateLoadout(id, { name: trimmed });
               if (res && (res.error || res.code)) {
                 keepRenameIfExpired(res);
-                toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
+                toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, goneWrite(id, res)), 'err');
                 return;
               }
-              // A rename box opened on the loadout shown since stays open.
-              if (stillViewing(id)) setRenaming(false);
+              // A rename box opened on the loadout shown since stays open,
+              // and so does one holding text typed while this saved.
+              if (stillViewing(id) && !renameTypedSince(trimmed)) setRenaming(false);
               // 2026-05-20 audit fix — see the Enter-key handler above:
               // `load()` doesn't refresh the open loadout, so the title
               // stayed stale. Update `viewing` in place.
@@ -2838,10 +2884,23 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // Mouse convenience only. Keyboard and screen readers open the
               // card through the name link below; a role=button card could
               // not contain the Copy link button as a separate control.
+              // Dragging across the card to copy its text ended in a click
+              // that opened the loadout: a selection made by this press stays put.
+              onMouseDown: () => { cardSelRef.current = String(window.getSelection?.() || ''); },
               onClick: (e) => {
+                const sel = window.getSelection && window.getSelection();
+                if (sel && !sel.isCollapsed && String(sel) !== cardSelRef.current &&
+                    (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
                 // Ctrl/Cmd/Shift-click opens the loadout in a new tab, as its name link does.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/loadout/' + l.id, '_blank', 'noopener'); return; }
                 openCard(l.id);
+              },
+              // A middle-click opens it in a new tab too, as on the name link
+              // (the link and Copy link keep their own middle-click).
+              onAuxClick: (e) => {
+                if (e.button !== 1 || (e.target.closest && e.target.closest('a, button'))) return;
+                e.preventDefault();
+                window.open('/loadout/' + l.id, '_blank', 'noopener');
               }
             },
               // title: a long name is cut with an ellipsis (phone width).
@@ -2849,7 +2908,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 h('a', {
                   href: '/loadout/' + l.id,
                   style: { color: 'inherit', textDecoration: 'none' },
-                  'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + l.ownerName : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
+                  'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + cardOwner(l.ownerName) : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
                   onClick: (e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) { e.stopPropagation(); return; }
                     e.preventDefault();
@@ -2883,7 +2942,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ))
               ),
               l.ownerName && h('div', { className: 'loadout-card-owner' },
-                'by ', highlightMatch(l.ownerName, loadoutQuery(search))),
+                'by ', highlightMatch(cardOwner(l.ownerName), loadoutQuery(search))),
               // Share / copy-link — stops the card-open click, grabs the
               // canonical /loadout/:id URL, and drops it on the clipboard.
               // Sellers / loadout curators paste this into Discord / Steam
@@ -2908,7 +2967,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     : `${BRAND.name} loadout`;
                   const text = [
                     l.name ? `"${l.name}"` : 'Loadout',
-                    l.ownerName ? `by @${l.ownerName}` : null,
+                    l.ownerName && !looksBlank(l.ownerName) ? `by @${l.ownerName}` : null,
                     l.totalValue != null && parseFloat(l.totalValue) > 0
                       ? `${fmt(l.totalValue)} total`
                       : null
@@ -3154,16 +3213,25 @@ export function NotificationsModal({ onClose, me }) {
   // Only the latest reload may land: a slow one started before a delete or
   // mark-read (the bell's reload) brought the old rows back after it.
   const loadSeqRef = useRef(0);
+  // A reload that fails under a row action (Delete, Mark as unread, a new-tab
+  // open under Unread) or with focus in the list swaps the list for the error
+  // panel: focus fell to the page. Set here, read once the panel is drawn.
+  const errFocusRef = useRef(false);
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     setLoadErr(false);
+    const failed = () => {
+      const a = document.activeElement;
+      errFocusRef.current = !!pendingFocusRef.current || !!(a && a.closest && a.closest('.notif-feed'));
+      setLoadErr(true);
+    };
     try {
       // fetchNotifications never throws — it returns {error:true} on an HTTP
       // error / network drop. Detect that explicitly so the error + Retry UI
       // shows instead of a deceptive "all caught up" empty state.
       const res = await fetchNotifications();
       if (seq !== loadSeqRef.current) return;
-      if (res && res.error) setLoadErr(true);
+      if (res && res.error) failed();
       else {
         setData(res);
         // Every mutation on this page reloads through here: let the nav
@@ -3171,7 +3239,7 @@ export function NotificationsModal({ onClose, me }) {
         try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {}
       }
     } catch (_) {
-      if (seq === loadSeqRef.current) setLoadErr(true);
+      if (seq === loadSeqRef.current) failed();
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
@@ -3206,6 +3274,15 @@ export function NotificationsModal({ onClose, me }) {
   // A row action that removes its own button sets this; it runs once the
   // reloaded list has rendered.
   const pendingFocusRef = useRef(null);
+  // ...onto its Retry, as the Retry button's own failed reload does.
+  useEffect(() => {
+    if (!loadErr || !errFocusRef.current) return;
+    errFocusRef.current = false;
+    pendingFocusRef.current = null;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    retryRef.current?.focus();
+  }, [loadErr]);
   useEffect(() => {
     const f = pendingFocusRef.current;
     if (!f) return;
@@ -3463,8 +3540,12 @@ export function NotificationsModal({ onClose, me }) {
     : data.items;
   // With mutes the count comes from the loaded rows, which the server caps
   // at 100; when that cap is hit there may be more unread, so say "N+".
+  // ...but not when the server's unread count shows every unread row is
+  // loaded: 100 read rows under a mute read "0+ unread".
+  const moreUnread = data.items.length >= 100
+    && !(Number.isFinite(data.unread) && data.unread <= data.items.filter(n => !n.read).length);
   const shownUnread = mutedSet.size > 0
-    ? shownItems.filter(n => !n.read).length + (data.items.length >= 100 ? '+' : '')
+    ? shownItems.filter(n => !n.read).length + (moreUnread ? '+' : '')
     : (Number.isFinite(data.unread) ? data.unread.toLocaleString() : data.unread);
 
   if (!me) return h(InfoModal, { title: 'Notifications', onClose },
@@ -3547,7 +3628,9 @@ export function NotificationsModal({ onClose, me }) {
         value: search,
         ref: searchRef,
         onFocus: () => setSearchKept(true),
-        onChange: e => setSearch(e.target.value)
+        onChange: e => setSearch(e.target.value),
+        // Escape clears the search, as in the Help Center and FAQ boxes.
+        onKeyDown: e => { if (e.key === 'Escape' && search) { e.preventDefault(); setSearch(''); } }
       })
     ),
     (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', onFocus: () => setChipsKept(true), style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },

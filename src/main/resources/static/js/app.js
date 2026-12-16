@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=511'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=514'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -335,6 +335,9 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   const replyBtnRef = useRef(null);
   const rowRef = useRef(null);
   const wasEditingRef = useRef(false);
+  // Read by a Remove reply that lands after Edit reply was opened meanwhile.
+  const editingRef = useRef(false);
+  editingRef.current = editing;
   useEffect(() => {
     if (wasEditingRef.current && !editing && (!document.activeElement || document.activeElement === document.body)) replyBtnRef.current?.focus();
     wasEditingRef.current = editing;
@@ -439,13 +442,21 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     try {
       const res = await replyToReview(review.id, clear ? '' : (draft || '').trim());
       if (res && res.code === 'SESSION_EXPIRED' && !clear) keepUnsent('sb_review_reply_unsent', { reviewId: review.id, text: draft });
-      if (res && (res.error || res.code)) { setErr(res.message || res.error); return; }
+      // A failed Remove reply shows under the row (or in a reply box opened
+      // meanwhile) and did not say what failed; `error` keeps a 5xx's ref.
+      if (res && (res.error || res.code)) {
+        const whose = sellerShownName(review.fromDisplayName) ? `${review.fromDisplayName}'s review` : 'this review';
+        setErr(clear ? failedWrite(`remove your reply to ${whose}`, res) : (res.message || res.error));
+        return;
+      }
       dropUnsent('sb_review_reply_unsent');
       // Remove reply goes away with the reply; keep focus on the row's Reply.
-      if (clear) replyBtnRef.current?.focus();
-      setEditing(false);
-      setDraft('');
-      onSaved && onSaved({ id: review.id, sellerReply: clear ? null : (draft || '').trim() });
+      // A reply box opened while the removal was out keeps its text.
+      if (clear) { if (!editingRef.current) replyBtnRef.current?.focus(); }
+      else { setEditing(false); setDraft(''); }
+      // The row shows what the server saved (tags and repeated spaces are
+      // dropped there), even if the re-read after it fails.
+      onSaved && onSaved({ id: review.id, sellerReply: clear ? null : (res && res.id === review.id ? res.sellerReply : (draft || '').trim()) });
     } finally { stallReviewInFlight.delete(review.id); setBusy(false); }
   };
   // Buyer-side delete for their own reviews. Only shown to the review's
@@ -695,7 +706,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
         h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
         // Empty: disabled, so it looks off; busy: aria-disabled, so a refusal keeps focus here.
-        h('button', { className: 'btn btn-accent', disabled: !draft.trim(), 'aria-disabled': busy || undefined, onClick: () => { if (draft.trim()) submit(false); } }, busy ? 'Saving…' : 'Post reply')
+        // Only invisible characters ("ㅤ", U+200B) is blank too: the server saves it as no reply.
+        h('button', { className: 'btn btn-accent', disabled: !cleanSearchText(draft), 'aria-disabled': busy || undefined, onClick: () => { if (cleanSearchText(draft)) submit(false); } }, busy ? 'Saving…' : 'Post reply')
       ),
       err && h('div', { id: 'review-reply-err-' + review.id, className: 'wallet-error', role: 'alert' }, err)
     )
@@ -1290,7 +1302,8 @@ function ShortcutsOverlay({ onClose }) {
       h('div', { ref: gridRef, className: 'shortcuts-grid', style: { maxHeight: 'calc(96vh - 120px)', overflowY: 'auto' } },
         [
           ['/',       'Focus search'],
-          ['⌘/Ctrl+K','Focus search (works from anywhere)'],
+          // Off the Market it opens the Market's search, not the page's own.
+          ['⌘/Ctrl+K','Search the Market (works from anywhere)'],
           ['?',       'Toggle this panel'],
           // Escape leaves only the item page; on Settings, Profile and the
           // other pages it closes a dialog and stays put (as /help says).
@@ -1948,6 +1961,15 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   useEffect(() => {
     if (refocusRef.current && !editing) editBtnRef.current?.focus();
   }, [editing, bio]);
+  // The box opens with the caret at the end: on Edit it sat before the
+  // bio, so what the seller typed to add to it went in front.
+  const bioBoxRef = useRef(null);
+  useEffect(() => {
+    const el = bioBoxRef.current;
+    if (editing && el && document.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+  }, [editing, canEdit]);
+  // Text typed while a save is out is newer than what was sent.
+  const draftNowRef = useRef(draft); draftNowRef.current = draft;
   const cancel = () => {
     dropUnsent('sb_stall_bio_unsent');
     setEditing(false); setDraft(''); setErr('');
@@ -1977,17 +1999,22 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
       return;
     }
     setBusy(true); setErr('');
+    const sent = draft;
     try {
       const { setStallBio } = await import('./api.js');
-      const res = await setStallBio(draft);
+      const res = await setStallBio(sent);
       if (res && (res.error || res.code)) {
-        if (res.code === 'SESSION_EXPIRED') keepUnsent('sb_stall_bio_unsent', { seller: sellerId, text: draft });
-        setErr(res.message || res.error || 'Could not save');
+        if (res.code === 'SESSION_EXPIRED') keepUnsent('sb_stall_bio_unsent', { seller: sellerId, text: draftNowRef.current });
+        // Say what failed, with the server's reason and its error ref.
+        setErr(failedWrite('save your bio', res));
         return;
       }
       dropUnsent('sb_stall_bio_unsent');
-      refocusRef.current = true;
-      setEditing(false);
+      // Text typed while this one saved stays in the box to save next.
+      if (draftNowRef.current === sent) {
+        refocusRef.current = true;
+        setEditing(false);
+      }
       onSaved && onSaved(res);
       // Batch 923 — surface save success. Previously the block collapsed
       // back to read-mode silently, and a user who'd scrolled away while
@@ -2023,6 +2050,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
         // The error was about the text before this edit.
         onChange: e => { setDraft(e.target.value); setErr(''); },
         'aria-label': 'Stall bio',
+        ref: bioBoxRef,
         // The error below names this box, not just the page.
         'aria-invalid': err ? 'true' : undefined,
         'aria-describedby': err ? 'stall-bio-err' : undefined,
@@ -4343,6 +4371,15 @@ export function App() {
   })();
 
   const [searchInput, setSearchInput]   = useState(__initialQ);
+  // Where focus was when "/" or Ctrl+K jumped to the market search: Escape
+  // out of the search goes back there instead of dropping to the page top.
+  const searchReturnRef = useRef(null);
+  const leaveSearch = (input) => {
+    const back = searchReturnRef.current;
+    searchReturnRef.current = null;
+    if (back && back.isConnected) { try { back.focus(); } catch (_) {} }
+    if (document.activeElement === input) { try { input.blur(); } catch (_) {} }
+  };
   const [search, setSearch]             = useState(__initialQ);
   useEffect(() => {
     const t = setTimeout(() => setSearch(cleanSearchText(searchInput)), 300);
@@ -4357,10 +4394,26 @@ export function App() {
   // Recent search strings — persists last 6 across sessions. Populated
   // when the user presses Enter or selects a suggestion; surfaced when
   // the input is empty-focused so users can re-run a prior query.
-  const [recentSearches, setRecentSearches] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sb_recent_searches') || '[]'); }
-    catch { return []; }
-  });
+  // Read back as the grid runs them: a search kept before the box dropped
+  // invisible characters and doubled spaces ("hat\u200b", "wizard  hat")
+  // showed as a second "hat" row next to the clean one, and ran as typed.
+  const readRecentSearches = () => {
+    let raw;
+    try { raw = JSON.parse(localStorage.getItem('sb_recent_searches') || '[]'); } catch { return []; }
+    const out = [];
+    for (const x of (Array.isArray(raw) ? raw : [])) {
+      const v = typeof x === 'string' ? cleanSearchText(x) : '';
+      if (v.length >= 2 && !out.some(y => y.toLowerCase() === v.toLowerCase())) out.push(v);
+    }
+    return out.slice(0, 6);
+  };
+  const [recentSearches, setRecentSearches] = useState(readRecentSearches);
+  // Clear all or Forget in another tab came back with this tab's next search.
+  useEffect(() => {
+    const onStorage = (e) => { if (e.key === 'sb_recent_searches' || e.key === null) setRecentSearches(readRecentSearches()); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const pushRecentSearch = (q) => {
     // Kept as the grid ran it: "wizard  hat" is the search "wizard hat".
     const val = cleanSearchText(q);
@@ -4373,7 +4426,9 @@ export function App() {
   };
   // Recent searches show when the box is focused with under 2 characters;
   // they own the arrow keys whenever no autocomplete rows are on screen.
-  const recentShown = suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0;
+  // Measured as the search runs: a box holding only invisible characters
+  // (a pasted U+3164 or U+200B) looked empty but hid the list.
+  const recentShown = suggestOpen && cleanSearchText(searchInput).length < 2 && recentSearches.length > 0;
   const recentNav = recentShown && suggest.length === 0;
   // The list scrolls past about seven rows; keep the row the arrow keys highlight in view.
   useEffect(() => {
@@ -5206,7 +5261,9 @@ export function App() {
       // keyboard focus on <body>, not on the listing opened.
       const href = a.getAttribute('href');
       const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === href);
-      const back = same.includes(a) ? { href, n: same.indexOf(a) } : null;
+      // And its place in the listings grid, for when that listing is gone on Back.
+      const grid = Array.from(document.querySelectorAll('#main .info-modal-body .listing-grid .grid-card-link'));
+      const back = same.includes(a) ? { href, n: same.indexOf(a), g: grid.indexOf(a) } : null;
       try { window.history.replaceState({ ...(window.history.state || {}), stallScroll: top, stallBackLink: back }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
@@ -5234,13 +5291,34 @@ export function App() {
       // The stall's listings can be drawn a moment after the stall itself:
       // look again for a short while, and stop once focus is elsewhere.
       let tries = 0;
+      let held = null;
       const refocus = () => {
-        if (document.activeElement && document.activeElement !== document.body) return;
+        const cur = document.activeElement;
+        if (cur && cur !== document.body) {
+          // Still on the card we focused: keep watching; anywhere else: stop.
+          if (cur === held && watch-- > 0) setTimeout(refocus, 100);
+          return;
+        }
         const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
-        const link = same[back.n] || same[0];
-        if (link) { link.focus({ preventScroll: true }); return; }
+        let link = same[back.n] || same[0];
+        // The listing opened has sold or been taken down since: the card now
+        // in its place in the grid, not <body>.
+        if (!link && back.g >= 0) {
+          const grid = document.querySelectorAll('#main .info-modal-body .listing-grid .grid-card-link');
+          if (grid.length) link = grid[Math.min(back.g, grid.length - 1)];
+        }
+        if (link) {
+          link.focus({ preventScroll: true });
+          held = link;
+          // A re-read of the listings can redraw the cards a moment later,
+          // taking the focused one with it: watch briefly and put focus
+          // back on the redrawn card if it fell to <body>.
+          if (watch-- > 0) setTimeout(refocus, 100);
+          return;
+        }
         if (++tries < 30) setTimeout(refocus, 100);
       };
+      let watch = 20;
       refocus();
     });
   }, [routeName, stallData]);
@@ -6185,13 +6263,20 @@ export function App() {
     // the search behind it (focus left the open dialog, and closing it later
     // pulled focus back off the search).
     const closeShortcutsFirst = () => { if (shortcutsOpen) ReactDOM.flushSync(() => setShortcutsOpen(false)); };
+    const rememberSearchFrom = (el, from) => {
+      if (from === el || !el.classList.contains('search-input')) return;
+      searchReturnRef.current = from && from !== document.body && !el.closest('.search-wrap')?.contains(from) ? from : null;
+    };
+    // Caps Lock turns "g m" or "v" into "G M" / "V" (Shift is not held);
+    // Ctrl+K above already ignores the case.
+    const keyOf = (ev) => (ev.key.length === 1 && !ev.shiftKey ? ev.key.toLowerCase() : ev.key);
     const onMetaKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         closeShortcutsFirst();
         const tryFocus = () => {
           const el = document.querySelector('.search-input');
-          if (el) { el.focus(); el.select(); return true; }
+          if (el) { const from = document.activeElement; el.focus(); el.select(); rememberSearchFrom(el, from); return true; }
           return false;
         };
         // Batch 802 — off-route Ctrl+K now bounces to /market first and
@@ -6220,16 +6305,17 @@ export function App() {
       // grid view, and Cmd+G must not arm the "g" prefix.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === '/') {
-        e.preventDefault();
         // Off the market, the page's own search box (Database, a stall, Help,
         // FAQ, Loadout Lab): '/' did nothing there though the list says "Focus search".
         const el = document.querySelector('.search-input') ||
           [...document.querySelectorAll('#main input[type="search"], #main input[aria-label^="Search"]')].find(i => i.offsetParent && !i.disabled);
-        if (el) { closeShortcutsFirst(); el.focus(); el.select(); }
+        // A page with no search box leaves '/' to the browser (Firefox's
+        // quick find) instead of swallowing it.
+        if (el) { e.preventDefault(); closeShortcutsFirst(); const from = document.activeElement; el.focus(); el.select(); rememberSearchFrom(el, from); }
       } else if (e.key === '?') {
         e.preventDefault();
         setShortcutsOpen(v => !v);
-      } else if (e.key === 'g') {
+      } else if (keyOf(e) === 'g') {
         // Gmail-style two-key prefix — arm a timer and wait for the next key
         const timer = setTimeout(() => { document.removeEventListener('keydown', onTarget); }, 1200);
         const onTarget = (ev) => {
@@ -6245,7 +6331,8 @@ export function App() {
           };
           // The panel closes too: "g m" on the Market (the page already
           // open) navigated nowhere and left the panel up over it.
-          if (map[ev.key]) { ev.preventDefault(); closeShortcutsFirst(); navigate(map[ev.key]); }
+          const k = keyOf(ev);
+          if (map[k]) { ev.preventDefault(); closeShortcutsFirst(); navigate(map[k]); }
         };
         document.addEventListener('keydown', onTarget);
       } else if (e.key === 'Escape') {
@@ -6311,7 +6398,7 @@ export function App() {
         // The home page is a page too: Escape there with nothing open threw
         // the user to the Market.
         else if (routeName !== 'market' && routeName !== 'home' && !document.querySelector('.site-root.full-page-mode')) navigate(paths.market());
-      } else if (e.key === 'v' && routeName === 'market' && window.innerWidth > 768) {
+      } else if (keyOf(e) === 'v' && routeName === 'market' && window.innerWidth > 768) {
         // At phone width the grid is forced and the toggle hidden: a flip
         // there changed nothing on screen yet set the remembered view.
         // Grid ↔ Table view toggle. Scoped to /market so pressing `v`
@@ -6716,6 +6803,23 @@ export function App() {
   // off so the button hides itself.
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
+    // The rows on screen belong to the filters before a failed change: a
+    // next page for the new filters was appended to them (from row 75 on),
+    // mixing two answers under one count. Load the new filters' first page
+    // instead, as the notice's Retry does, and land on its first card.
+    if (loadError) {
+      setLoadError(null);
+      const ok = await load(false);
+      const until = Date.now() + 3000;
+      const land = () => {
+        if (document.activeElement !== document.body) return;
+        const t = ok ? document.querySelector('.grid-card-link, tr .item-name a')
+          : document.querySelector('[data-testid="market-stale-warning"] button, .empty-state-actions button');
+        if (t) t.focus(); else if (Date.now() < until) requestAnimationFrame(land);
+      };
+      requestAnimationFrame(land);
+      return;
+    }
     setLoadingMore(true);
     // 2026-05-20 — snapshot the load generation so a filter change that
     // fires a fresh load() while this page-2 fetch is in flight makes us
@@ -6776,13 +6880,15 @@ export function App() {
       const until = Date.now() + 3000;
       const go = () => {
         if (btn && btn.tagName === 'BUTTON' && !btn.isConnected && document.activeElement === document.body) {
-          const l = cardLinks(); (l[before] || l[l.length - 1])?.focus();
+          // A last page with nothing matching leaves no card: the empty
+          // state's own action, not <body>.
+          const l = cardLinks(); (l[before] || l[l.length - 1] || document.querySelector('.empty-state-actions button, .empty-state-actions a') || document.querySelector('.csfloat-subnav-tab'))?.focus();
         } else if (btn && btn.isConnected && Date.now() < until) requestAnimationFrame(go);
       };
       if (seqAtStart === loadSeqRef.current) requestAnimationFrame(go);
     }
   }, [loadingMore, hasMore, sort, category, rarity, minPrice, maxPrice,
-      search, listingTypeFilter, listings.length]);
+      search, listingTypeFilter, listings.length, loadError, load]);
   useEffect(() => { load(); }, [load]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
@@ -7840,6 +7946,15 @@ export function App() {
                 // An item for the page already open goes nowhere, and the
                 // menu takes the focused item with it: focus fell to <body>.
                 const a = e.target.closest?.('a[role="menuitem"][href]');
+                // A Ctrl/Cmd/Shift press opens the item in a new tab the way
+                // the bell and the nav pickers do, with window.open: the
+                // browser's own background tab sometimes never started
+                // loading, leaving a blank tab.
+                if (a && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.defaultPrevented) {
+                  e.preventDefault();
+                  window.open(a.href, '_blank', 'noopener');
+                  return;
+                }
                 const here = !!a && !newTabPress(e) && a.pathname + a.search === window.location.pathname + window.location.search;
                 followInternalLink(e);
                 if (here) userChipRef.current?.focus();
@@ -8978,6 +9093,7 @@ export function App() {
             // relatedTarget), so that still reaches the row.
             onBlur: (e) => {
               const to = e.relatedTarget;
+              if (!to || !e.currentTarget.contains(to)) searchReturnRef.current = null;
               if (to && !e.currentTarget.contains(to)) { setSuggestOpen(false); setSuggestIdx(-1); }
             },
             // Escape on Clear all or a Forget button left the list open; close
@@ -9032,7 +9148,7 @@ export function App() {
                   } else if (searchInput) {
                     setSearchInput(''); setSearch('');
                     setSuggestOpen(false); setSuggestIdx(-1);
-                    try { e.target.blur(); } catch (_) {}
+                    leaveSearch(e.target);
                   } else {
                     // Empty input + no visible dropdown → blur back to
                     // body so global shortcuts (`g m`, `g s`, etc.) work
@@ -9040,7 +9156,7 @@ export function App() {
                     // in the search input forever and the user must
                     // click outside to escape.
                     setSuggestOpen(false); setSuggestIdx(-1);
-                    try { e.target.blur(); } catch (_) {}
+                    leaveSearch(e.target);
                   }
                   return;
                 }
@@ -9096,11 +9212,10 @@ export function App() {
               role: 'combobox',
               'aria-autocomplete': 'list',
               'aria-expanded': !!((suggestOpen && suggest.length > 0)
-                || (suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0)),
+                || recentShown),
               'aria-controls': (suggestOpen && suggest.length > 0)
                 ? 'search-suggest-listbox'
-                : ((suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0)
-                    ? 'search-recent-listbox' : undefined),
+                : (recentShown ? 'search-recent-listbox' : undefined),
               'aria-activedescendant': (suggestOpen && suggest.length > 0 && suggestIdx >= 0)
                 ? ('search-opt-' + suggestIdx)
                 : ((recentNav && suggestIdx >= 0 && suggestIdx < recentSearches.length)
@@ -9122,7 +9237,7 @@ export function App() {
             // item autocomplete.
             // The heading and Clear all sit outside the listbox: a listbox
             // holds options only, so they were read as stray list content.
-            suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0 && h('div', {
+            recentShown && h('div', {
               className: 'search-suggest'
             },
               // Batch 922 — header row now includes a "Clear all" affordance
@@ -9451,8 +9566,8 @@ export function App() {
             title: loading ? 'Refreshing…' : 'Refresh listings'
           }, h(Icon, { name: 'refresh-cw', size: 16 })),
           h('div', { className: 'view-btns', role: 'group', 'aria-label': 'View mode' },
-            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
-            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
+            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  title: 'Grid view', 'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
+            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', title: 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
           )
         ),
         // Active filter chips — visible whenever a non-default filter is set.
@@ -10490,7 +10605,10 @@ export function App() {
                       ? (me && me.id === stallData.seller.id
                         ? "You're away — your listings are hidden from buyers until " + (stallData.awayUntil ? "you're back." : 'you turn away mode off.')
                         : 'The seller is away — check back once they return.')
-                      : 'This seller has no active listings right now.'),
+                      // The seller on their own stall is not "this seller".
+                      : (me && me.id === stallData.seller.id
+                        ? 'You have no listings on show to buyers right now.'
+                        : 'This seller has no active listings right now.')),
                   // Batch 900 — concrete CTAs on the empty stall.
                   // Dead-end "0 listings" copy gave the user nothing to
                   // do next. Now they can follow the seller for a
@@ -10599,10 +10717,12 @@ export function App() {
                           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: search ? 8 : 0, overflowWrap: 'anywhere' } },
                             // Under a rarity chip the search only looked at that
                             // rarity, so "in this stall" was not true.
+                            // The words searched for, as the search ran them: outer
+                            // spaces and zero-width characters showed inside the quotes.
                             search
                               ? (stallRarityOn !== 'All'
-                                  ? `No ${stallRarityOn === 'Off-Market' ? 'Scarce' : stallRarityOn} listings match "${stallSearch}".`
-                                  : `No listings match "${stallSearch}" in this stall.`)
+                                  ? `No ${stallRarityOn === 'Off-Market' ? 'Scarce' : stallRarityOn} listings match "${cleanSearchText(stallSearch)}".`
+                                  : `No listings match "${cleanSearchText(stallSearch)}" in this stall.`)
                               : 'No listings match this filter.'),
                           search && h('button', {
                             className: 'btn btn-ghost',

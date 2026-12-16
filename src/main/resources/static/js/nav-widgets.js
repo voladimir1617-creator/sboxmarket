@@ -655,8 +655,18 @@ export function NotificationBell({ me }) {
       // Go at once, as the Notifications page does: waiting on the write
       // held the click, and an answer that came after the user had moved
       // on pulled them to this row's page anyway.
-      marked = markNotificationRead(n.id).catch(() => {}).then(() => tellNotificationsPage());
+      // Resolves to why the write failed (null once it landed): a row opened
+      // in a new tab leaves the dropdown here, where the row went read and
+      // then quietly came back unread on the re-read.
+      marked = markNotificationRead(n.id)
+        .then(r => (r && r.ok === false) ? bellWriteError(r).then(e => e || {}) : null,
+              () => ({ error: 'Check your connection and try again.' }))
+        .then(err => { tellNotificationsPage(); return err; });
     }
+    const markFailed = async () => {
+      const err = await marked;
+      if (err) toast(failedWrite(`mark "${n.title || 'notification'}" read`, err), 'err');
+    };
     let target = n.path || fallbackPath(n.kind, n.refId);
     // Batch 744 — mirror of the NotificationsModal logic: append
     // `?highlight=<tradeId>` for TRADE_* so the trades tab scrolls the
@@ -672,10 +682,10 @@ export function NotificationBell({ me }) {
     // Ctrl/Cmd/Shift-click (or with Enter) opens it in a new tab, as the
     // Notifications page rows do; it replaced the page under the bell.
     // The dropdown stays open here for the next row.
-    if (target && newTab) { window.open(target, '_blank', 'noopener'); return; }
+    if (target && newTab) { window.open(target, '_blank', 'noopener'); await markFailed(); return; }
     setOpen(false);
     if (target) go(target);
-    else { await marked; load(); }
+    else { await markFailed(); load(); }
   };
 
   return h('div', {
@@ -709,7 +719,9 @@ export function NotificationBell({ me }) {
       // Arrow keys from the open bell enter its menu, like the user menu.
       onKeyDown: (e) => {
         if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-        const items = wrapRef.current ? wrapRef.current.querySelectorAll('[role="menuitem"]') : [];
+        let items = wrapRef.current ? wrapRef.current.querySelectorAll('[role="menuitem"]') : [];
+        // A failed load has no rows: its Retry is what the arrows reach.
+        if (!items.length && wrapRef.current) items = wrapRef.current.querySelectorAll('#notif-dropdown-panel button');
         if (!items.length) return;
         e.preventDefault();
         items[e.key === 'ArrowDown' || e.key === 'Home' ? 0 : items.length - 1].focus();
@@ -819,10 +831,14 @@ export function NotificationBell({ me }) {
               // the item live), and the time shown under it, as the page rows do.
               // A plain press opens the page in this tab (Ctrl/Cmd/Shift: a new one).
               'aria-label': `${n.read ? '' : 'Unread: '}${n.title}${n.body ? '. ' + n.body : ''} — ${timeAgo(n.createdAt)}`,
-              onClick: (e) => onItemClick(n, e.metaKey || e.ctrlKey || e.shiftKey),
+              // The second click of a double click is not another open: with
+              // Ctrl/Shift held it opened the target in two new tabs.
+              onClick: (e) => { if (e.detail > 1) return; onItemClick(n, e.metaKey || e.ctrlKey || e.shiftKey); },
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
+                  // A held key repeats: a held Ctrl+Enter opened a tab per repeat.
+                  if (e.repeat) return;
                   onItemClick(n, e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey));
                 }
               }
@@ -864,6 +880,13 @@ export function NotificationBell({ me }) {
               onKeyDown: (e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
+                  if (e.repeat) return;
+                  // Ctrl/Cmd/Shift+Enter opens a new tab, as on the rows above
+                  // and on any link; it replaced the page under the bell.
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+                    window.open(paths.notifications(), '_blank', 'noopener');
+                    return;
+                  }
                   setOpen(false);
                   go(paths.notifications());
                 }
