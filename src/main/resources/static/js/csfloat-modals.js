@@ -1464,6 +1464,8 @@ let loadoutListQ = '';
 // A name of only zero-width or filler characters (the "invisible name"
 // trick) shows as nothing and the server refuses it as blank.
 const looksBlank = (name) => !String(name || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+// A Discover card's owner: a blank (U+3164-only) Steam name read "by ㅤ"; say anon, as the loadout page does.
+const cardOwner = (name) => (name && looksBlank(name) ? 'anon' : name);
 // The Discover query: those characters dropped too, so a name pasted with a
 // trailing U+200B still finds its loadout and an invisible-only search is none.
 const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
@@ -1785,6 +1787,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // because both completions called setList directly. Bump a request
   // id so only the most-recent in-flight load commits its result.
   const listReqId = useRef(0);
+  // The selection already on the page when a card was pressed (see the card's onClick).
+  const cardSelRef = useRef('');
   const load = useCallback(async () => {
     const reqId = ++listReqId.current;
     setList(null);
@@ -2853,10 +2857,23 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // Mouse convenience only. Keyboard and screen readers open the
               // card through the name link below; a role=button card could
               // not contain the Copy link button as a separate control.
+              // Dragging across the card to copy its text ended in a click
+              // that opened the loadout: a selection made by this press stays put.
+              onMouseDown: () => { cardSelRef.current = String(window.getSelection?.() || ''); },
               onClick: (e) => {
+                const sel = window.getSelection && window.getSelection();
+                if (sel && !sel.isCollapsed && String(sel) !== cardSelRef.current &&
+                    (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
                 // Ctrl/Cmd/Shift-click opens the loadout in a new tab, as its name link does.
                 if (e.metaKey || e.ctrlKey || e.shiftKey) { window.open('/loadout/' + l.id, '_blank', 'noopener'); return; }
                 openCard(l.id);
+              },
+              // A middle-click opens it in a new tab too, as on the name link
+              // (the link and Copy link keep their own middle-click).
+              onAuxClick: (e) => {
+                if (e.button !== 1 || (e.target.closest && e.target.closest('a, button'))) return;
+                e.preventDefault();
+                window.open('/loadout/' + l.id, '_blank', 'noopener');
               }
             },
               // title: a long name is cut with an ellipsis (phone width).
@@ -2864,7 +2881,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 h('a', {
                   href: '/loadout/' + l.id,
                   style: { color: 'inherit', textDecoration: 'none' },
-                  'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + l.ownerName : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
+                  'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + cardOwner(l.ownerName) : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
                   onClick: (e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) { e.stopPropagation(); return; }
                     e.preventDefault();
@@ -2898,7 +2915,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 ))
               ),
               l.ownerName && h('div', { className: 'loadout-card-owner' },
-                'by ', highlightMatch(l.ownerName, loadoutQuery(search))),
+                'by ', highlightMatch(cardOwner(l.ownerName), loadoutQuery(search))),
               // Share / copy-link — stops the card-open click, grabs the
               // canonical /loadout/:id URL, and drops it on the clipboard.
               // Sellers / loadout curators paste this into Discord / Steam
@@ -2923,7 +2940,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     : `${BRAND.name} loadout`;
                   const text = [
                     l.name ? `"${l.name}"` : 'Loadout',
-                    l.ownerName ? `by @${l.ownerName}` : null,
+                    l.ownerName && !looksBlank(l.ownerName) ? `by @${l.ownerName}` : null,
                     l.totalValue != null && parseFloat(l.totalValue) > 0
                       ? `${fmt(l.totalValue)} total`
                       : null

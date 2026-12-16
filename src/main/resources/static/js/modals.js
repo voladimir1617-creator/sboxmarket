@@ -5793,15 +5793,18 @@ function FollowingListRow() {
         const r = await fetchFollowing();
         if (!alive) return;
         if (r === null) { setLoadErr(true); return; }
-        setLoadErr(false);
-        setRows(r);
         // One bulk round-trip for every followed seller's displayName —
         // replaces the prior N+1 stall-fetch-per-row pattern that fired
         // the full /api/listings/stall/{id} (listings + reviews + aggregates)
-        // just to grab a name.
+        // just to grab a name. The rows wait for it: drawn first, every
+        // seller read "Seller #N" until the names came, then changed.
         const ids = [...new Set((r || []).map(x => x.sellerUserId))];
-        const namesMap = await fetchSellerNames(ids);
-        if (alive) setNames(namesMap || {});
+        let namesMap = {};
+        try { namesMap = await fetchSellerNames(ids); } catch (_) {}
+        if (!alive) return;
+        setLoadErr(false);
+        setNames(namesMap || {});
+        setRows(r);
       } catch (_) { if (alive) setLoadErr(true); }
     })();
     return () => { alive = false; };
@@ -5813,12 +5816,18 @@ function FollowingListRow() {
   // the ✕ now in its place, or the last one, instead of dropping to <body>.
   const followListRef = useRef(null);
   const refocusUnfollowRef = useRef(null);
+  // Which button the removed row's place takes focus on: its ✕, or its bell.
+  const refocusAttrRef = useRef('data-unfollow');
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   useStallBackFocus('followsBack', followListRef, rows);
   useEffect(() => {
     const idx = refocusUnfollowRef.current;
     if (idx == null) return;
     refocusUnfollowRef.current = null;
-    const btns = followListRef.current?.querySelectorAll('[data-unfollow]') || [];
+    const attr = refocusAttrRef.current;
+    refocusAttrRef.current = 'data-unfollow';
+    const btns = followListRef.current?.querySelectorAll(`[${attr}]`) || [];
     const next = btns[Math.min(idx, btns.length - 1)];
     if (next) next.focus();
   }, [rows]);
@@ -5840,7 +5849,7 @@ function FollowingListRow() {
       // meanwhile moved it up, and the click-time rows sent focus one too far.
       const at = Array.from(followListRef.current?.querySelectorAll('[data-unfollow]') || [])
         .findIndex(b => b.getAttribute('data-unfollow') === String(sellerId));
-      if (at >= 0 && followListRef.current?.contains(document.activeElement)) refocusUnfollowRef.current = at;
+      if (at >= 0 && followListRef.current?.contains(document.activeElement)) { refocusUnfollowRef.current = at; refocusAttrRef.current = 'data-unfollow'; }
       // The last unfollow removes the whole row; focus what follows it.
       focusPastOnUnmount(followListRef.current?.closest('.profile-row'));
       setRows(rs => (rs || []).filter(r => r.sellerUserId !== sellerId));
@@ -5863,6 +5872,19 @@ function FollowingListRow() {
     setRows(rs => (rs || []).map(r =>
       r.sellerUserId === sellerId ? { ...r, notificationsMuted: !currentlyMuted } : r));
     const res = await setSellerMuted(sellerId, !currentlyMuted);
+    if (res && res.code === 'NOT_FOUND') {
+      // Unfollowed meanwhile (on the stall, in another tab, or by Unfollow
+      // all here): the row is stale and its bell can never save. Reverting
+      // it left the row up under "Could not mute pings… Not found".
+      if (!(rowsRef.current || []).some(r => r.sellerUserId === sellerId)) return;
+      const at = Array.from(followListRef.current?.querySelectorAll('[data-mute]') || [])
+        .findIndex(b => b.getAttribute('data-mute') === String(sellerId));
+      if (at >= 0 && followListRef.current?.contains(document.activeElement)) { refocusUnfollowRef.current = at; refocusAttrRef.current = 'data-mute'; }
+      focusPastOnUnmount(followListRef.current?.closest('.profile-row'));
+      setRows(rs => (rs || []).filter(r => r.sellerUserId !== sellerId));
+      toast(`You no longer follow ${who ? '@' + who : 'this seller'}.`, 'ok');
+      return;
+    }
     if (res && (res.error || res.code)) {
       // Revert.
       setRows(rs => (rs || []).map(r =>
@@ -5981,6 +6003,7 @@ function FollowingListRow() {
             color: r.notificationsMuted ? 'var(--text-muted)' : 'var(--accent)'
           },
           onClick: () => toggleMute(r.sellerUserId, !!r.notificationsMuted),
+          'data-mute': String(r.sellerUserId),
           title: r.notificationsMuted
             ? 'New-listing pings muted — click to re-enable'
             : 'Mute new-listing pings (you stay following)',
@@ -12444,6 +12467,11 @@ const ticketToastSubject = (subject) => {
   const chars = Array.from(String(subject || ''));
   return chars.length ? ` — "${chars.length > 40 ? chars.slice(0, 40).join('') + '…' : chars.join('')}"` : '';
 };
+// A subject still in the form, quoted as the server would store it: a bidi
+// override typed in it reversed the rest of the toast, and zero-width or
+// doubled spaces showed as gaps inside the quotes.
+const typedSubject = (v) => String(v || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ')
+  .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
 // Zero-width or filler characters alone: the server refuses the reply as blank.
 const blankReply = (v) => !String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
 // A New Ticket still sending: { form, done }. The tab left and reopened
@@ -12582,6 +12610,9 @@ function ProfileSupportTab({ me }) {
   // that answers after Cancel must not close or empty the form typed since.
   const formSeqRef = useRef(0);
   useEffect(() => { formSeqRef.current++; }, [creating]);
+  // The last ?topic= template put in the form, so an untouched one is not
+  // mistaken for a typed ticket when another topic link arrives.
+  const ticketTemplateRef = useRef(null);
   // Reopened while the ticket typed here is still sending: wait for it, and
   // once it is filed close the form and land on its row, as a Submit does.
   useEffect(() => {
@@ -12731,7 +12762,21 @@ function ProfileSupportTab({ me }) {
             `Browser / OS: ${navigator.userAgent || 'unknown'}\n`
         };
       }
-      if (draft) {
+      // A ticket typed here (or kept from before Back) is not swapped for the
+      // link's template: the footer's Report a Bug wiped it with no way back.
+      // An untouched template from an earlier link is still replaced.
+      const typed = (v) => !!String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim();
+      const keepTyped = draft && creating && (typed(form.subject) || typed(form.body))
+        && JSON.stringify(form) !== JSON.stringify(draft)
+        && JSON.stringify(form) !== JSON.stringify(ticketTemplateRef.current);
+      if (keepTyped) {
+        setCreating(true);
+        showSeqRef.current++;
+        lastOpenedTicketRef.current = null;
+        setViewing(null);
+        toast(`Your unsent ticket${ticketToastSubject(typedSubject(form.subject)).replace(' — ', ' ')} is still in the form. Submit or Cancel it to start a new one.`, 'ok');
+      } else if (draft) {
+        ticketTemplateRef.current = draft;
         setForm(draft);
         formSeqRef.current++;
         // The blank-field marks were for the form this draft replaces.
@@ -12825,7 +12870,7 @@ function ProfileSupportTab({ me }) {
           setTicketMissing({ [bad]: true });
           (bad === 'subject' ? ticketSubjectRef : ticketBodyRef).current?.focus();
         }
-        toast(failedWrite(`open the ticket "${form.subject.trim()}"`, res), 'err');
+        toast(failedWrite(`open the ticket${ticketToastSubject(typedSubject(form.subject))}`, res), 'err');
         return;
       }
       const ticketId = res?.id;

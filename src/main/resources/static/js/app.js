@@ -26,7 +26,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=512'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=513'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4369,10 +4369,26 @@ export function App() {
   // Recent search strings — persists last 6 across sessions. Populated
   // when the user presses Enter or selects a suggestion; surfaced when
   // the input is empty-focused so users can re-run a prior query.
-  const [recentSearches, setRecentSearches] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sb_recent_searches') || '[]'); }
-    catch { return []; }
-  });
+  // Read back as the grid runs them: a search kept before the box dropped
+  // invisible characters and doubled spaces ("hat\u200b", "wizard  hat")
+  // showed as a second "hat" row next to the clean one, and ran as typed.
+  const readRecentSearches = () => {
+    let raw;
+    try { raw = JSON.parse(localStorage.getItem('sb_recent_searches') || '[]'); } catch { return []; }
+    const out = [];
+    for (const x of (Array.isArray(raw) ? raw : [])) {
+      const v = typeof x === 'string' ? cleanSearchText(x) : '';
+      if (v.length >= 2 && !out.some(y => y.toLowerCase() === v.toLowerCase())) out.push(v);
+    }
+    return out.slice(0, 6);
+  };
+  const [recentSearches, setRecentSearches] = useState(readRecentSearches);
+  // Clear all or Forget in another tab came back with this tab's next search.
+  useEffect(() => {
+    const onStorage = (e) => { if (e.key === 'sb_recent_searches' || e.key === null) setRecentSearches(readRecentSearches()); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const pushRecentSearch = (q) => {
     // Kept as the grid ran it: "wizard  hat" is the search "wizard hat".
     const val = cleanSearchText(q);
@@ -4385,7 +4401,9 @@ export function App() {
   };
   // Recent searches show when the box is focused with under 2 characters;
   // they own the arrow keys whenever no autocomplete rows are on screen.
-  const recentShown = suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0;
+  // Measured as the search runs: a box holding only invisible characters
+  // (a pasted U+3164 or U+200B) looked empty but hid the list.
+  const recentShown = suggestOpen && cleanSearchText(searchInput).length < 2 && recentSearches.length > 0;
   const recentNav = recentShown && suggest.length === 0;
   // The list scrolls past about seven rows; keep the row the arrow keys highlight in view.
   useEffect(() => {
@@ -9108,11 +9126,10 @@ export function App() {
               role: 'combobox',
               'aria-autocomplete': 'list',
               'aria-expanded': !!((suggestOpen && suggest.length > 0)
-                || (suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0)),
+                || recentShown),
               'aria-controls': (suggestOpen && suggest.length > 0)
                 ? 'search-suggest-listbox'
-                : ((suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0)
-                    ? 'search-recent-listbox' : undefined),
+                : (recentShown ? 'search-recent-listbox' : undefined),
               'aria-activedescendant': (suggestOpen && suggest.length > 0 && suggestIdx >= 0)
                 ? ('search-opt-' + suggestIdx)
                 : ((recentNav && suggestIdx >= 0 && suggestIdx < recentSearches.length)
@@ -9134,7 +9151,7 @@ export function App() {
             // item autocomplete.
             // The heading and Clear all sit outside the listbox: a listbox
             // holds options only, so they were read as stray list content.
-            suggestOpen && (!searchInput || searchInput.trim().length < 2) && recentSearches.length > 0 && h('div', {
+            recentShown && h('div', {
               className: 'search-suggest'
             },
               // Batch 922 — header row now includes a "Clear all" affordance
