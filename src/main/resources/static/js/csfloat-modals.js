@@ -26,6 +26,11 @@ const fmtUsd = (v) => '$' + (Math.round((Number(v) || 0) * 100) / 100).toLocaleS
 const suggestedMax = (it) => { const f = parseFloat(it?.lowestPrice) || 0; return f > 0 ? (f * 0.9).toFixed(2) : ''; };
 
 // ── Database ────────────────────────────────────────────────────
+// Search-box text -> the catalogue query: zero-width and filler characters
+// (a name pasted with a trailing U+200B) drop out, as on the market, so a
+// pasted name finds its item and an invisible-only search is no search.
+const cleanDbQ = (v) => String(v || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+
 export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const [data, setData]       = useState({ items: [], total: 0, indexed: 0 });
   // False until the first page lands, so the heading and result line don't
@@ -123,7 +128,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     try {
       // /database is a route alias for the same page.
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return '';
-      return (new URLSearchParams(window.location.search).get('q') || '').slice(0, 100);
+      return cleanDbQ((new URLSearchParams(window.location.search).get('q') || '').slice(0, 100));
     } catch (_) { return ''; }
   })();
   const [searchInput, setSearchInput] = useState(initialQ);
@@ -131,7 +136,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // The text the catalogue is searched for: zero-width and filler characters
   // (a name pasted with a trailing U+200B) drop out, as on the market, so a
   // pasted name finds its item and an invisible-only search is no search.
-  const dbQ = search.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+  const dbQ = cleanDbQ(search);
   const searchRef = useRef(null);
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 300);
@@ -143,13 +148,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     try {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
       const params = new URLSearchParams(window.location.search);
-      const q = (search || '').trim();
+      // The search as it runs, as the market writes its ?q=: an invisible-only
+      // search left "?q=%E2%80%8B" in the address and in a copied link.
+      const q = dbQ;
       if ((params.get('q') || '') === q) return;
       if (q) params.set('q', q); else params.delete('q');
       const qs = params.toString();
       window.history.replaceState(window.history.state, '', window.location.pathname + (qs ? '?' + qs : ''));
     } catch (_) { /* history unavailable */ }
-  }, [search]);
+  }, [dbQ]);
   // A link to this page (the nav Database link, a /db?q= link) pushes a new
   // URL while the page stays mounted: follow its ?q= instead of the old search.
   // The other filters and the page follow it too: the nav link on a filtered
@@ -160,9 +167,9 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
     const onPop = () => {
       if (!/^\/(db|database)\/?$/.test(window.location.pathname)) return;
       let next = '';
-      try { next = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 100); } catch (_) {}
-      setSearchInput(cur => (cur.trim() === next.trim() ? cur : next));
-      setSearch(cur => (cur.trim() === next.trim() ? cur : next));
+      try { next = cleanDbQ((new URLSearchParams(window.location.search).get('q') || '').slice(0, 100)); } catch (_) {}
+      setSearchInput(cur => (cleanDbQ(cur) === next ? cur : next));
+      setSearch(cur => (cleanDbQ(cur) === next ? cur : next));
       setCat(urlParam('category', DB_CATS, 'All'));
       setRar(urlParam('rarity', DB_RARS, 'All'));
       setSort(urlParam('sort', DB_SORTS, 'rarest'));
@@ -367,6 +374,10 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // first rows into view (a phone was left on the footer of a short page).
   const metaRef = useRef(null);
   const pagerScrollRef = useRef(false);
+  // The filters stay in view beside the rows on a desktop: a pick made with
+  // the results line scrolled off (as the rarity legend does) brings the new
+  // rows' top into view instead of leaving the page at the foot of the list.
+  const topOnLoad = () => { if ((metaRef.current?.getBoundingClientRect().top ?? 0) < 0) pagerScrollRef.current = true; };
   useEffect(() => {
     if (loading || !pagerScrollRef.current) return;
     pagerScrollRef.current = false;
@@ -470,15 +481,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         className: 'price-input', style: { flex: 1, minWidth: 180 },
         placeholder: 'Search items…', value: searchInput,
         ref: searchRef,
-        onChange: e => setSearchInput(e.target.value),
+        onChange: e => { if (cleanDbQ(e.target.value) !== dbQ) topOnLoad(); setSearchInput(e.target.value); },
         type: 'search', enterKeyHint: 'search',
         'aria-label': 'Search items in catalogue'
       }),
-      h('select', { className: 'sort-select', value: category, onChange: e => setCat(e.target.value), 'aria-label': 'Filter catalogue by category' },
+      h('select', { className: 'sort-select', value: category, onChange: e => { topOnLoad(); setCat(e.target.value); }, 'aria-label': 'Filter catalogue by category' },
         CATS.map(c => h('option', { key: c, value: c }, c === 'All' ? 'All categories' : c))),
-      h('select', { className: 'sort-select', value: rarity, onChange: e => setRar(e.target.value), 'aria-label': 'Filter catalogue by rarity' },
+      h('select', { className: 'sort-select', value: rarity, onChange: e => { topOnLoad(); setRar(e.target.value); }, 'aria-label': 'Filter catalogue by rarity' },
         RARS.map(r => h('option', { key: r, value: r }, r === 'All' ? 'All rarities' : r === 'Off-Market' ? 'Scarce' : r))),
-      h('select', { className: 'sort-select', value: sort, onChange: e => setSort(e.target.value), 'aria-label': 'Sort catalogue by' },
+      h('select', { className: 'sort-select', value: sort, onChange: e => { topOnLoad(); setSort(e.target.value); }, 'aria-label': 'Sort catalogue by' },
         SORTS.map(s => h('option', { key: s.v, value: s.v }, s.l))),
       h('label', {
         style: {
@@ -494,7 +505,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         h('input', {
           type: 'checkbox',
           checked: listedOnly,
-          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
+          onChange: e => { topOnLoad(); listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
           style: { margin: 0 }
         }),
         'Listed only'
@@ -799,7 +810,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         // It sits under the table: once the new rows land, bring their top
         // into view, as Prev / Next do, when the results line is scrolled off.
         onClick: () => {
-          if ((metaRef.current?.getBoundingClientRect().top ?? 0) < 0) pagerScrollRef.current = true;
+          topOnLoad();
           setRar(rarity === r.v ? 'All' : r.v);
         }
       },
@@ -1586,6 +1597,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   const [adminRemoveDraft, setAdminRemoveDraft] = useState(null);
   const [adminRemoveBusy, setAdminRemoveBusy]   = useState(false);
   const [renameBusy, setRenameBusy]     = useState(false);
+  // The box's text now: text typed while a rename saved is newer than what
+  // was sent, and closing the box on success threw it away.
+  const renameDraftRef = useRef('');
+  renameDraftRef.current = renameDraft;
+  const renameTypedSince = (sent) => (renameDraftRef.current || '').replace(/\s+/g, ' ').trim() !== sent;
   // Shared by the rename button and Enter: the busy state lags a
   // re-render, so a quick second press sent the rename twice.
   const renameBusyRef = useRef(false);
@@ -2146,22 +2162,28 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Pre-fix: missed `code`-shaped errors (FORBIDDEN if the user isn't
     // the owner, RATE_LIMITED, etc). Same baseline gap fixed in
     // handleSlot + handleCreate this lap.
-    if (res && (res.error || res.code)) {
+    // Not found: deleted already (in another tab), which is what was asked;
+    // "Could not delete… Not found" left the page offering a gone loadout.
+    const already = !!(res && res.code === 'NOT_FOUND');
+    if (res && (res.error || res.code) && !already) {
       toast(failedWrite(`delete "${name}"`, res), 'err');
       return;
     }
+    const done = already ? `Loadout "${name}" was already deleted.` : `Loadout "${name}" deleted.`;
     // Left for another page or loadout meanwhile: say so, but stay there.
-    if (!labMountedRef.current || !stillViewing(id)) { toast(`Loadout "${name}" deleted.`, 'ok'); return; }
+    if (!labMountedRef.current || !stillViewing(id)) { toast(done, 'ok'); return; }
     // Back to My Loadouts with its tab focused (the /loadout list mounts anew).
     loadoutReturn = { tab: 'mine', id };
     setViewing(null);
     setTab('mine');
-    // Opened at /loadout/:id: leave that URL, or a reload lands on a deleted loadout.
-    if (loadoutId) navigate(paths.loadouts());
+    // Opened at /loadout/:id: leave that URL, or a reload lands on a deleted
+    // loadout. In its place: browser Back went to the deleted one's URL and
+    // showed "Loadout #N doesn't exist" over someone else's loadout.
+    if (loadoutId) navigate(paths.loadouts(), true);
     load();
     // Batch 920 — name the deleted loadout in the toast so a user
     // deleting multiple in a row sees which one just went.
-    toast(`Loadout "${name}" deleted.`, 'ok');
+    toast(done, 'ok');
   };
 
   // 404 branch — deep-link to a missing or private loadout. Kept above
@@ -2490,11 +2512,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 const res = await updateLoadout(id, { name: trimmed });
                 if (res && (res.error || res.code)) {
                   keepRenameIfExpired(res);
-                  toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
+                  toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, goneWrite(id, res)), 'err');
                   return;
                 }
-                // A rename box opened on the loadout shown since stays open.
-                if (stillViewing(id)) setRenaming(false);
+                // A rename box opened on the loadout shown since stays open,
+                // and so does one holding text typed while this saved.
+                if (stillViewing(id) && !renameTypedSince(trimmed)) setRenaming(false);
                 // 2026-05-20 audit fix — `load()` refetches the list, not
                 // the open loadout, so the modal title (viewing.loadout.name)
                 // and the Save-disabled comparison stayed on the old name
@@ -2534,11 +2557,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               const res = await updateLoadout(id, { name: trimmed });
               if (res && (res.error || res.code)) {
                 keepRenameIfExpired(res);
-                toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, res), 'err');
+                toast(failedWrite(`rename "${viewing.loadout.name || 'this loadout'}"`, goneWrite(id, res)), 'err');
                 return;
               }
-              // A rename box opened on the loadout shown since stays open.
-              if (stillViewing(id)) setRenaming(false);
+              // A rename box opened on the loadout shown since stays open,
+              // and so does one holding text typed while this saved.
+              if (stillViewing(id) && !renameTypedSince(trimmed)) setRenaming(false);
               // 2026-05-20 audit fix — see the Enter-key handler above:
               // `load()` doesn't refresh the open loadout, so the title
               // stayed stale. Update `viewing` in place.

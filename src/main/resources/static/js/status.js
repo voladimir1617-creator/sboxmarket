@@ -40,7 +40,13 @@ const CHECKS = [
 // "Checking…" with no rows at all: Promise.all waited on it for ever.
 const PROBE_TIMEOUT_MS = 10_000;
 
+// A re-check (the reconnect one, say) can finish before an older run still
+// waiting out a silent probe; that older run then drew its stale outage over
+// the fresh result. Only the latest run draws.
+let checkRun = 0;
+
 async function runChecks() {
+  const run = ++checkRun;
   const results = await Promise.all(CHECKS.map(async c => {
     const t0 = performance.now();
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -89,6 +95,7 @@ async function runChecks() {
       if (timer) clearTimeout(timer);
     }
   }));
+  if (run !== checkRun) return;
   render(results);
 }
 
@@ -131,9 +138,14 @@ function render(results) {
     row.className = 'status-row';
     // On a phone the endpoint text ran into the badge with no space between.
     row.style.gap = '12px';
-    const subText = r.subOverride
-      ? (r.subOverride + ' · ' + r.endpoint + ' · ' + r.ms + 'ms')
-      : (r.sub + ' · ' + r.endpoint + ' · ' + r.ms + 'ms');
+    // At 320px a "·" wrapped to the start of a line, and the endpoint broke
+    // mid-word ("/api/listings/s" "tats"): keep each "·" with the text before
+    // it, and let the endpoint break after its slashes.
+    const sep = '\u00a0· ';
+    const endpoint = r.endpoint.replace(/(?!^)[/?]/g, '$&<wbr>');
+    // A probe that was never sent has no response time to show.
+    const subText = (r.subOverride || r.sub).replace(/ · /g, sep) + sep + endpoint +
+      (r.status === 'offline' ? '' : sep + r.ms + 'ms');
     row.innerHTML =
       // At 320px a long endpoint held the row wider than the page: let the text wrap anywhere.
       '<div style="min-width:0;overflow-wrap:anywhere">' +
