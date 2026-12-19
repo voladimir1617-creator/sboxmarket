@@ -33,6 +33,22 @@ async function useJar(page, { write = () => json({ ok: true }) } = {}) {
     return r.fallback();
   });
 }
+// Records whether the app cancelled the last click: a capture listener keeps
+// the event and reads defaultPrevented once dispatch has finished. A
+// modifier press the app leaves alone is what makes the browser open the link
+// in a new tab. Waiting on the new tab itself failed in CI: the background tab
+// sometimes stayed on about:blank, or never opened (as pass108 found too).
+async function recordClicks(page) {
+  await page.addInitScript(() => {
+    window.__click = null;
+    window.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a[href]');
+      const mod = e.ctrlKey || e.metaKey;
+      setTimeout(() => { window.__click = { href: a ? a.getAttribute('href') : null, mod, prevented: e.defaultPrevented }; }, 0);
+    }, true);
+  });
+}
+const lastClick = (page) => page.evaluate(() => window.__click);
 const signIn = (page, id) => page.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/`);
 async function openMenu(page) {
   const chip = page.locator('.user-chip');
@@ -45,17 +61,17 @@ async function openMenu(page) {
 test.describe('pass238b · account menu (real jar, writes stubbed)', () => {
   test('Ctrl+Enter on Profile opens a new tab and leaves the menu open with focus on Profile', async ({ page }) => {
     await useJar(page);
+    await recordClicks(page);
     await signIn(page, 3);
     await page.goto(`${JAR}/market`);
     await openMenu(page);
     const profile = page.getByRole('menuitem', { name: 'Profile' });
     await page.keyboard.press('ArrowDown');
     await expect(profile).toBeFocused();
-    const opened = page.context().waitForEvent('page');
     await page.keyboard.press('Control+Enter');
-    const tab = await opened;
-    await expect.poll(() => tab.url()).toMatch(/\/profile$/);
-    await tab.close();
+    // The press reached Profile's link with Ctrl held, and the app left the
+    // browser to open it in a new tab.
+    await expect.poll(() => lastClick(page)).toEqual({ href: '/profile', mod: true, prevented: false });
     await expect(page).toHaveURL(/\/market$/);
     // The menu stays for the next pick; focus did not drop to <body>.
     await expect(page.locator('#user-menu-panel')).toBeVisible();
@@ -64,15 +80,14 @@ test.describe('pass238b · account menu (real jar, writes stubbed)', () => {
 
   test('Ctrl+click on Settings while on Settings opens a new tab and keeps the menu open', async ({ page }) => {
     await useJar(page);
+    await recordClicks(page);
     await signIn(page, 3);
     await page.goto(`${JAR}/settings`);
     await openMenu(page);
     const settings = page.getByRole('menuitem', { name: 'Settings' });
-    const opened = page.context().waitForEvent('page');
     await settings.click({ modifiers: ['ControlOrMeta'] });
-    const tab = await opened;
-    await expect.poll(() => tab.url()).toMatch(/\/settings$/);
-    await tab.close();
+    await expect.poll(() => lastClick(page)).toEqual({ href: '/settings', mod: true, prevented: false });
+    await expect(page).toHaveURL(/\/settings$/);
     await expect(page.locator('#user-menu-panel')).toBeVisible();
     await expect(settings).toBeFocused();
   });
