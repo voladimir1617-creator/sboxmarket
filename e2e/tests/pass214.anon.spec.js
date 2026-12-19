@@ -119,10 +119,13 @@ test.describe('pass214 · failed Support, Developers and Notifications writes na
       return r.fulfill(p.endsWith('unread-count') ? json({ unread: 2 }) : json({ items: [row(1, false), row(2, false), row(3, true)], unread: 2 }));
     });
     await page.goto('/notifications');
-    await page.getByRole('button', { name: /^Unread/ }).click();
+    // The filter toggle, not an unread row: each row's name also starts "Unread.",
+    // so once the list had drawn the bare pattern matched three buttons.
+    const readStatus = page.getByRole('group', { name: 'Read status' });
+    await readStatus.getByRole('button', { name: /^Unread/ }).click();
     await page.getByRole('button', { name: 'Mark visible read (2)' }).click();
     await expect(toasts(page).filter({ hasText: /Could not mark 2 notifications read\. Something went wrong/ })).toHaveCount(1);
-    await page.getByRole('button', { name: /^All/ }).click();
+    await readStatus.getByRole('button', { name: /^All/ }).click();
     await page.getByRole('button', { name: 'Clear read', exact: true }).click();
     await expect(toasts(page).filter({ hasText: /Could not delete your read notifications\. Something went wrong/ })).toHaveCount(1);
   });
