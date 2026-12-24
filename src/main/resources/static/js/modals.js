@@ -1424,7 +1424,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               // a sale until the sweep, and is 0.00 for a sold-out item.
               floorPrice > 0
                 ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
-                : h('div', { className: 'modal-stat-val' }, 'Not listed')),
+                : h('div', { className: 'modal-stat-val' }, 'Not listed'),
+              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice))),
             h('div', { className: 'modal-stat-box item-steam' },
               h('div', { className: 'visually-hidden' }, 'Steam reference'),
               h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),

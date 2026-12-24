@@ -25,7 +25,7 @@ test.describe('market price filter in the currency shown', () => {
     await max.press('Enter');
     const usd = Number(new URL((await asked).url()).searchParams.get('maxPrice'));
     expect(usd).toBeGreaterThan(5);
-    await expect(page.getByRole('button', { name: /Remove.*€5\.00/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Remove maximum price filter €5(\.00)?$/ })).toBeVisible();
     await expect.poll(async () => {
       const prices = (await page.locator('.grid-card .grid-price').allInnerTexts()).map(euros);
       return prices.length > 0 && prices.every((p) => p <= 5);
@@ -35,15 +35,21 @@ test.describe('market price filter in the currency shown', () => {
   });
 });
 
+test('the item page says what a converted price costs in dollars', async ({ page }) => {
+  await eur(page);
+  await page.goto('/item/12');
+  await expect(page.getByTestId('item-price-approx')).toHaveText(/^approx\. You pay \$\d+\.\d\d USD\.$/, { timeout: 20_000 });
+});
+
 test.describe('deposit page', () => {
   test('is in US dollars, with the viewer\'s currency marked approx.', async ({ page }) => {
     await eur(page);
     await login(page, 2);
     await noWrites(page);
     await page.goto('/wallet');
-    const amount = page.locator('.wallet-amount-input').first();
+    const amount = page.getByRole('textbox', { name: 'Deposit amount' });
     await amount.fill('25', { timeout: 20_000 });
-    const main = page.locator('main');
+    const main = page.getByRole('dialog', { name: 'Wallet' });
     await expect(main).toContainText(/US dollars · approx\. €/);
     await expect(main).toContainText(/approx\. €\d/);
     // Every euro figure on the page is one of the marked ones.

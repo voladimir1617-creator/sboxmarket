@@ -107,8 +107,8 @@ test.describe('changelog and status page (real app)', () => {
   test('changelog: the back link is named without its arrow and dates are time elements', async ({ page }) => {
     await page.goto(`${base}/changelog.html`);
     await expect(page.getByRole('main').getByRole('link', { name: 'Back to SkinBox', exact: true })).toBeVisible();
-    const first = page.getByRole('heading', { level: 2, name: /^May 3, 2026/ });
-    await expect(first.locator('time')).toHaveAttribute('datetime', '2026-05-03');
+    const first = page.getByRole('heading', { level: 2, name: /^December 2026/ });
+    await expect(first.locator('time')).toHaveAttribute('datetime', '2026-12');
     await expect(page.locator('h2.changelog-date:not(:has(time[datetime]))')).toHaveCount(0);
   });
 
