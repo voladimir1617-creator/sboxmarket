@@ -2395,4 +2395,17 @@ class BidServiceSpec extends Specification {
         BidService.incrementFor(null) == new BigDecimal("0.05")
     }
 
+    def "a live bid carries the item's name and picture for the Active Bids row"() {
+        given:
+        def item = new Item(id: 5L, name: 'Wizard Hat', imageUrl: 'https://img.test/hat.png')
+        bidRepository.findLiveBidsForUser(7L) >> [new Bid(id: 1L, listingId: 9L, bidderUserId: 7L, amount: 2.00, status: 'WINNING')]
+        listingRepository.findAllById([9L]) >> [new Listing(id: 9L, item: item)]
+
+        when:
+        def row = service.liveBidsForUser(7L)[0]
+
+        then:
+        row.itemName == 'Wizard Hat'
+        row.itemImageUrl == 'https://img.test/hat.png'
+    }
 }

@@ -1093,15 +1093,15 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
       }, 'Open Profile')
     ),
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
+    // No trade URL: the notice above holds the one thing to do next. A dead
+    // Create button under it read as a second, broken way forward.
+    !tradeUrlMissing && h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
       h('button', {
         // Once the form is open this button only closes it, so it steps
         // down to the ghost style every other Cancel uses; as a solid
         // accent button it out-shouted "Place Buy Order" below it.
         className: creating ? 'btn btn-ghost' : 'btn btn-accent',
         style: creating ? { border: '1px solid var(--border)' } : undefined,
-        disabled: tradeUrlMissing,
-        title: tradeUrlMissing ? 'Set your Steam trade URL in Profile first' : null,
         onClick: () => { setCreating(c => !c); setErr(''); }
       }, creating ? 'Cancel' : '+ Create Buy Order')
     ),
@@ -1333,6 +1333,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }
             return h('div', { className: 'buyorder-list' },
               filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
+              h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: o.itemName || o.category || 'Item', category: o.category, imageUrl: o.itemImageUrl }, alt: '', variant: 'mini' })),
               h('div', { className: 'buyorder-main' },
                 h('div', { className: 'buyorder-title' },
                   o.itemName || ('Any ' + (o.category || 'item'))
@@ -2270,6 +2271,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             } finally { setAdminRemoveBusy(false); }
           }
         })
+      ),
+      // What the whole outfit costs is the first thing a visitor asks too.
+      !isOwner && h('div', { className: 'loadout-tools' },
+        h('div', { className: 'loadout-total' },
+          'Total value ',
+          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+        )
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
@@ -3720,7 +3728,7 @@ function kindIcon(kind) {
     AUCTION_OUTBID: '↑', AUCTION_ENDING: '◐', AUCTION_CANCELLED: '✕',
     AUCTION_EXPIRED_NO_BIDS: '—',
     // Offers ⇆
-    OFFER_RECEIVED: '✉', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
+    OFFER_RECEIVED: '⇆', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
     // Buy orders ↗
     BUY_ORDER_FILLED: '↗', BUY_ORDER_EXPIRED: '—', LISTING_MATCH: '↗',
     // Wallet $

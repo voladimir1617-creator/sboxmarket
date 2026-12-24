@@ -45,6 +45,7 @@ class OpenGraphControllerSpec extends Specification {
   <meta property="og:image" content="https://skinbox.test/img/favicon-512.png">
   <meta property="og:url" content="https://skinbox.test">
   <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SkinBox">
 </head>
 <body></body>
@@ -378,6 +379,8 @@ class OpenGraphControllerSpec extends Specification {
         body.contains('og:url" content="https://skinbox.test/stall/42"')
         body.contains('og:type" content="profile"')
         body.contains('og:image" content="https://steamcdn.example/ab.jpg"')
+        // A square avatar must not be cropped into the home page's wide banner.
+        body.contains('twitter:card" content="summary"')
     }
 
     def "stallPage injects schema.org Store JSON-LD with seller name + avatar"() {
@@ -514,6 +517,22 @@ class OpenGraphControllerSpec extends Specification {
         body.contains('og:type" content="article"')
         body.contains('$123.45')
         body.contains('by Neo')
+        body.contains('og:image" content="https://skinbox.test/img/share-card.jpg"')
+        body.contains('twitter:card" content="summary_large_image"')
+    }
+
+    def "the home page's share card is the 1200x630 image its tags promise, under 200 KB"() {
+        given:
+        def html = getClass().getResource('/static/index.html').getText('UTF-8')
+        def bytes = getClass().getResource('/static/img/share-card.jpg').bytes
+        def img = javax.imageio.ImageIO.read(new ByteArrayInputStream(bytes))
+
+        expect:
+        html.contains('og:image" content="https://skinbox.market/img/share-card.jpg"')
+        html.contains("og:image:width\" content=\"${img.width}\"")
+        html.contains("og:image:height\" content=\"${img.height}\"")
+        [img.width, img.height] == [1200, 630]
+        bytes.length < 200_000
     }
 
     def "loadoutPage injects og:image:alt + CreativeWork JSON-LD for SEO parity with item + stall"() {

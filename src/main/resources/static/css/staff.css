@@ -26,7 +26,7 @@
 /* ── Dashboard ──────────────────────────────────────────────────────── */
 .staff-group + .staff-group { margin-top: var(--s-32); }
 .staff-shell .admin-stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s-20) var(--s-24); margin-top: var(--s-12); padding-top: var(--s-16); border-top: 1px solid var(--line); }
-.staff-shell .admin-stat { display: flex; flex-direction: column; min-width: 0; }
+.staff-shell .admin-stat { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; }
 .staff-shell .admin-stat-label { order: 1; margin-top: 2px; color: var(--ink-3); font-size: var(--t-13); }
 .staff-shell .admin-stat-val { font-size: var(--t-24); font-weight: 680; line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .staff-shell .admin-stat-delta { order: 2; margin-top: 2px; color: var(--ink-4); font-size: var(--t-12); }
@@ -97,7 +97,7 @@
 .staff-shell .wallet-amount-input + .wallet-input-label { margin-top: var(--s-16); }
 .staff-form { display: grid; gap: var(--s-14); }
 .staff-text { width: 100%; }
-.staff-shell .wallet-submit { margin-top: var(--s-14); }
+.staff-shell .wallet-submit { display: flex; width: auto; min-width: 200px; margin-top: var(--s-14); }
 .staff-link { color: var(--blue-t); font-weight: 550; text-align: left; }
 .staff-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .staff-result { margin-top: var(--s-10); font-size: var(--t-13); }

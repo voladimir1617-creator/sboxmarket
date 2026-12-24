@@ -886,6 +886,7 @@ class BidService {
             if (l != null) {
                 b.itemId            = l.item?.id
                 b.itemName          = l.item?.name
+                b.itemImageUrl      = l.item?.imageUrl
                 b.listingExpiresAt  = l.expiresAt
                 b.listingCurrentBid = l.currentBid
             }

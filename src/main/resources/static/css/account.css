@@ -290,6 +290,9 @@ a.trade-party:hover { color: var(--ink); }
 .offer-counter-form .price-input { width: 140px; }
 .offer-counter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .buyorder-main { flex: 1 1 0; min-width: 0; }
+.acct-thumb { flex: none; width: 48px; border-radius: var(--r-md); }
+.acct-item-cell > * { display: inline-block; vertical-align: middle; }
+.acct-item-cell > .acct-thumb { width: 40px; margin-right: 12px; }
 .buyorder-price { text-align: right; }
 .buyorder-status { color: var(--ink-3); font-size: 13px; }
 .buyorder-status.ACTIVE { color: var(--up); }
@@ -335,6 +338,7 @@ a.trade-party:hover { color: var(--ink); }
 .support-msg { max-width: 78%; padding: 12px 16px; border-radius: var(--r-lg); background: var(--bg-1); }
 .support-msg.user { justify-self: end; background: var(--bg-3); }
 .support-msg-head { color: var(--ink-3); font-size: 13px; }
+.support-msg-head > .acct-tag { margin-left: 6px; }
 .support-msg-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ── Affiliate programme ────────────────────────────────────────────── */
@@ -346,7 +350,7 @@ a.trade-party:hover { color: var(--ink); }
 /* The page itself must not stack above the sticky header, and keeps the
    footer below the fold while its data loads. */
 .full-page-mode > .modal-backdrop { z-index: auto; min-height: 100vh; }
-.dlg-body { padding: 18px 26px 0; }
+.dlg-body { padding-top: 18px; }
 .dlg-body .price-input { width: 100%; margin-bottom: 14px; }
 .dlg-body textarea { min-height: 96px; margin-bottom: 6px; resize: vertical; }
 .dlg-label { margin-bottom: 6px; color: var(--ink-2); font-size: 14px; font-weight: 600; }
@@ -387,7 +391,7 @@ a.trade-party:hover { color: var(--ink); }
   .wallet-activity.is-loading { min-height: 290px; }
   .buyorder-row { gap: 12px 8px; }
   .buyorder-price:has(.btn) { flex: 1 1 100%; }
-  .buyorder-main { flex-basis: calc(100% - 110px); }
+  .buyorder-main { flex-basis: calc(100% - 170px); }
   .wallet-preset-row { gap: 6px; }
   .wallet-preset-btn { font-size: 13px; }
   .offer-row { gap: 12px 14px; }

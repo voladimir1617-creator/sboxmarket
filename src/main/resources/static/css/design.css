@@ -533,6 +533,8 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-link { display: inline-block; margin-top: 6px; color: var(--blue-t); font-size: 13px; font-weight: 600; }
 .sale-toast-close { flex: none; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); text-align: center; }
 .sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
+/* a site-wide line pushes the nav down; so do the toasts, or they cover it */
+body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
 @media (min-width: 761px) { .toast-stack { justify-items: end; } }
 .toast-out { opacity: 0; transition: opacity .18s; }
 
@@ -965,12 +967,15 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
   .layout { padding: 16px var(--gutter) 56px; }
   .csfloat-subnav-inner { gap: 22px; }
   .search-kbd, .view-btns { display: none; }
-  .toolbar { grid-template: "search search" "filters sort" "types types" / 1fr 1fr; gap: 10px; }
+  .toolbar { grid-template: "search filters filters" "types types sort" / minmax(0, 1fr) auto 46px; gap: 10px; }
   .type-toggle { justify-self: stretch; }
   .type-toggle-btn { flex: 1 1 auto; padding: 0 8px; }
-  .sort-picker-chip { width: 100%; }
-  .sort-picker-label { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-  .results-head { margin: 14px 0; }
+  .sort-picker, .mobile-filters-fab { justify-self: end; }
+  .mobile-filters-fab { padding: 0 14px; }
+  /* the order in use sits under the icon's list, ticked */
+  .sort-picker-chip { width: 46px; padding: 0; justify-content: center; }
+  .sort-picker-label, .sort-picker-caret { display: none; }
+  .results-head { margin: 6px 0; }
   .results-actions > .btn { padding: 0 10px; }
   .listing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .just-listed-track { grid-auto-columns: 160px; gap: 12px; }
@@ -1004,8 +1009,11 @@ body:has(.ask) { overflow: hidden; }
   /* iOS zooms the whole page into any field under 16px */
   :root input, :root select, :root textarea, .search-wrap .search-input { font-size: 16px; }
   :root input:not(:where([type="checkbox"], [type="radio"], [type="range"])), :root select, .btn, .btn-sm, .results-actions > .btn, .toolbar-refresh, .search-clear, .notif-clear, .user-menu-item, .sort-picker-row, .seg-btn, .type-toggle-btn, .nav-icon-btn, .wallet-btn, .steam-btn { min-height: 44px; }
-  .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close { width: 44px; }
-  .modal-close { height: 44px; }
+  .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close, .pending-trade-nudge-close { width: 44px; }
+  .modal-close, .pending-trade-nudge-close { height: 44px; }
+  .pending-trade-nudge-icon, .pending-trade-nudge-sep { display: none; }
+  .pending-trade-nudge-cta { padding-block: 12px; }
+  .pending-trade-nudge-more { display: block; overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .nav-right { gap: 0; }
   .wallet-btn { margin-left: 8px; }
   .nav-logo { min-width: 44px; min-height: 44px; }
@@ -1018,7 +1026,7 @@ body:has(.ask) { overflow: hidden; }
   .grid-thumb:has(.grid-auction-badge) .grid-rarity, .grid-thumb:has(.grid-auction-badge) .grid-views { display: none; }
   /* a strip that scrolls fades at the edge instead of ending mid-word */
   .csfloat-subnav-inner { padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
-  .date-range-filter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); flex: 1 1 100%; }
+  .date-range-filter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); flex: 1 1 100%; order: 1; }
   .date-range-filter input { min-width: 0; padding: 0 8px; }
   /* confirm dialogs rise from the bottom, their buttons always in reach */
   .cart-confirm-backdrop { place-items: end stretch; padding: 0; }

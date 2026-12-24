@@ -104,7 +104,7 @@ const KIND_ICONS = {
   ACCOUNT_UNBANNED:  '↩',
   TWOFA_RESET:       '!',
   // Staff
-  SUPPORT_REPLY:     '"',
+  SUPPORT_REPLY:     '✉',
   TICKET_AUTO_RESOLVED: '—',
   LISTING_REMOVED:   '⚠',
   REPORT_ACTIONED:   '⚠',
@@ -119,7 +119,7 @@ const KIND_ICONS = {
   REVIEW_RECEIVED:   '★',
   REVIEW_UPDATED:    '★',
   REVIEW_DELETED:    '✕',
-  REVIEW_REPLIED:    '"',
+  REVIEW_REPLIED:    '✉',
   // Auctions
   AUCTION_WON:       '✓',
   AUCTION_SOLD:      '$',

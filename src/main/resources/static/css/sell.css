@@ -388,10 +388,10 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-slot-emoji { position: absolute; inset: 0; display: grid; place-items: center; color: #8f98a3; }
 .loadout-slot-name { margin-top: 10px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .loadout-slot-price { font-size: 16px; font-weight: 700; }
-.loadout-slot-lock, .loadout-slot-clear { position: absolute; top: 8px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--plate-ink); }
-.loadout-slot-lock { left: 8px; }
-.loadout-slot-clear { right: 8px; }
-.loadout-slot-lock:hover, .loadout-slot-clear:hover { background: rgba(255, 255, 255, .55); }
+.loadout-slot-lock, .loadout-slot-clear { position: absolute; top: 6px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .8) 16px, transparent 16.5px); color: var(--plate-ink); }
+.loadout-slot-lock { left: 6px; }
+.loadout-slot-clear { right: 6px; }
+.loadout-slot-lock:hover, .loadout-slot-clear:hover { background: rgba(255, 255, 255, .9); }
 .loadout-slot-filled.is-locked .loadout-slot-lock { background: var(--bg); color: var(--ink); }
 .loadout-slot-empty { display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--line-2); border-radius: var(--r-lg); }
 .loadout-slot-empty:has(.loadout-picker) { display: block; aspect-ratio: auto; padding: 10px; border-style: solid; }
@@ -518,7 +518,8 @@ tbody .db-row:hover { background: var(--bg-1); }
   /* who made it, on its own line; the buttons share the next */
   .loadout-action-row > .loadout-by { order: -1; flex: 1 0 100%; }
   .loadout-action-spacer { display: none; }
-  .loadout-action-row > .btn { flex: 1 1 auto; }
+  .loadout-action-row { gap: 10px 8px; }
+  .loadout-action-row > .btn { flex: 1 1 auto; padding: 0 10px; }
   .dk-dialog { max-width: none; max-height: 90dvh; padding: 24px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
   .dk-dialog-back { place-items: end stretch; padding: 0; }
 }

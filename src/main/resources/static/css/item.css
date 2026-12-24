@@ -87,7 +87,7 @@
 .seller-trust-presence.is-online { color: var(--up); }
 .seller-trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-5); }
 .seller-trust-presence.is-online .seller-trust-dot { background: var(--up); }
-.seller-trust-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 12px 16px; margin-top: 14px; }
+.seller-trust-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; }
 .seller-trust-stat { display: flex; flex-direction: column; }
 .seller-trust-val { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 650; }
 .seller-trust-label { color: var(--ink-3); font-size: 12px; }
@@ -364,7 +364,9 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .modal-preview .item-img { inset: 0; height: 100%; mask: linear-gradient(90deg, transparent 13.9%, #000 17%, #000 83%, transparent 86.1%); }
   .auction-bid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .item-panel .price-suggest-chip, .item-offer-drawer .price-suggest-chip { justify-content: space-between; min-height: 36px; }
+  .item-alert-panel .price-suggest-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .item-offer-drawer .price-suggest-chip { justify-content: space-between; min-height: 36px; }
+  .item-alert-panel .price-suggest-chip { justify-content: center; min-height: 36px; padding: 0; }
 }
 
 /* ── Narrower ───────────────────────────────────────────────────────── */

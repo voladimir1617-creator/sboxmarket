@@ -6902,7 +6902,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
         className: 'sort-select',
         value: txMonth,
         onChange: e => setTxMonth(e.target.value),
-        style: { flex: '0 1 150px', minWidth: 130, fontSize: 13 },
+        style: { flex: '0 1 135px', minWidth: 120, fontSize: 13 },
         title: 'Filter to a specific month',
         'aria-label': 'Filter transactions by month'
       },
@@ -6911,7 +6911,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
       ),
       h('input', {
         className: 'price-input',
-        style: { flex: '0 1 180px', minWidth: 140, fontSize: 13 },
+        style: { flex: '1 1 120px', minWidth: 110, maxWidth: 260, fontSize: 13 },
         placeholder: 'Search description / id',
         value: txSearch,
         onChange: e => setTxSearch(e.target.value),
@@ -7271,6 +7271,7 @@ function ProfileBuyOrdersTab() {
           h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, `No ${filter.toLowerCase()} buy orders.`))
       : h('div', { className: 'buyorder-list' },
           filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
+            h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: o.itemName || o.category || 'Item', category: o.category, imageUrl: o.itemImageUrl }, alt: '', variant: 'mini' })),
             h('div', { className: 'buyorder-main' },
               h('div', { className: 'buyorder-title' }, o.itemName || ((o.category || 'Any') + ' · ' + (o.rarity || 'any rarity'))),
               h('div', { className: 'buyorder-sub' }, 'Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity, ' · ', timeAgo(o.createdAt))
@@ -7658,7 +7659,7 @@ function ProfileAutoBidsTab() {
             : b.status === 'LOST' ? { tone: 'bad', label: 'Lost' } : { tone: '', label: 'Cancelled' };
           return h('tr', { key: b.id, className: 'db-row' },
             h('td', { className: 'db-rank' }, '#' + b.id),
-            h('td', null, h('a', {
+            h('td', { className: 'acct-item-cell' }, h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: b.itemName || 'Item', imageUrl: b.itemImageUrl }, alt: '', variant: 'mini' })), h('a', {
               // ?listing= opens the auction this bid is on, not the item's first one.
               href: '/item/' + (b.itemId || '') + (b.itemId && b.listingId ? '?listing=' + b.listingId : ''),
               onClick: e => { if (!b.itemId) e.preventDefault(); },
@@ -7784,7 +7785,8 @@ function ProfileAutoBidsTab() {
       )),
       h('tbody', null, bids.map(b => h('tr', { key: b.id, className: 'db-row' },
         h('td', { className: 'db-rank' }, '#' + b.id),
-        h('td', null, h('a', {
+        h('td', { className: 'acct-item-cell' }, h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: b.itemName || 'Item', imageUrl: b.itemImageUrl }, alt: '', variant: 'mini' })),
+          h('a', {
           // ?listing= opens the auction this bid is on, not the item's first one.
               href: '/item/' + (b.itemId || '') + (b.itemId && b.listingId ? '?listing=' + b.listingId : ''),
           onClick: e => { if (!b.itemId) e.preventDefault(); },

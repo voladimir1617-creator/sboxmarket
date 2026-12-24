@@ -57,6 +57,10 @@ class Bid {
     @Transient
     String itemName
 
+    /** Derived / transient — the item's picture for the Active Bids rows. */
+    @Transient
+    String itemImageUrl
+
     /** Derived / transient — when the underlying auction closes (epoch ms).
      *  Surfaced on the Active Bids tab so a bidder can see the countdown
      *  next to each live bid without opening every item page. Not persisted. */

@@ -275,11 +275,12 @@ function PendingTradeReminder({ me }) {
     h('span', { className: 'pending-trade-nudge-icon' }, '⇄'),
     h('div', { className: 'pending-trade-nudge-text' },
       h('strong', null, isSeller ? 'Buyer is waiting on you' : 'Confirm your trade'),
-      ' — "', t.itemName || ('Trade #' + t.id), '": ', action,
+      h('span', { className: 'pending-trade-nudge-sep' }, ' — '),
+      h('span', { className: 'pending-trade-nudge-more' }, '"', t.itemName || ('Trade #' + t.id), '": ', action,
       // Seller states end in a cancel and buyer refund after the seller
       // response window (TradeService.sellerResponseDays); only the buyer's
       // confirm step ends in an auto-release to the seller.
-      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the auto-release window.'
+      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the auto-release window.')
     ),
     h('a', {
       className: 'pending-trade-nudge-cta',
@@ -3567,7 +3568,7 @@ export function PreSigninModal({ onClose, onAccept }) {
       h('div', { className: 'presignin-inner' },
         h('div', { className: 'presignin-logo' },
           h('img', {
-            src: '/img/logo-square.png',
+            src: '/img/logo.svg',
             alt: BRAND.name,
             onError: (e) => { e.target.style.display = 'none'; }
           })
