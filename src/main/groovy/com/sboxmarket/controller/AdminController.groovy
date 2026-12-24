@@ -233,13 +233,17 @@ class AdminController {
                       imageUrl: item.imageUrl, accentColor: item.accentColor]
         if (body.containsKey('steamPrice')) {
             def raw = body.steamPrice
+            // The form always sends this field. Only a changed value is an
+            // override: storing an untouched one would stamp an old quote as
+            // current, and an untouched blank (the quote is out of date, so
+            // none was shown) would wipe it.
             if (raw == null || raw.toString().isEmpty()) {
-                item.steamPrice = null
+                if (item.steamPrice != null) item.steamPrice = null
             } else {
                 BigDecimal p = com.sboxmarket.util.MoneyParse.parse(raw, 'steamPrice', 'INVALID_PRICE')
                 if (p < BigDecimal.ZERO) throw new com.sboxmarket.exception.BadRequestException("INVALID_PRICE", "steamPrice must be ≥ 0")
                 if (p > new BigDecimal("100000")) throw new com.sboxmarket.exception.BadRequestException("PRICE_TOO_HIGH", 'steamPrice must not exceed $100,000')
-                item.steamPrice = p
+                if (item.steamPrice == null || item.steamPrice.compareTo(p) != 0) item.steamPrice = p
             }
         }
         if (body.containsKey('rarity')) {
@@ -1289,11 +1293,9 @@ class AdminController {
         }
     }
 
-    /** Force an immediate Steam Market price sync (batch 376). The
-     *  background @Scheduled sync runs every 30 min; this endpoint lets
-     *  admin kick one off on demand (e.g. after catalogue import, or
-     *  when a user reports stale prices). 200 on success with the
-     *  counts the scheduled job logs; 500 on failure. Admin-only. */
+    /** Put every listed item back at the front of the Steam price queue. The
+     *  follower keeps its normal pace (one request at a time, and none while
+     *  Steam has us rate-limited), so this never hits Steam itself. */
     @Autowired(required = false)
     com.sboxmarket.service.SteamMarketPriceService steamMarketPriceService
 
@@ -1304,18 +1306,7 @@ class AdminController {
             return ResponseEntity.status(503).body([error: 'Price sync service not available'])
         }
         try {
-            // Spawn in a non-request thread so the HTTP response returns
-            // immediately — a full sync can take ~11 minutes (80 items ×
-            // 8s throttle). The admin UI doesn't need to block on it.
-            new Thread({
-                try { steamMarketPriceService.syncPricesFromSteam() }
-                catch (Exception e) { log.error("Manual Steam price sync failed", e) }
-            } as Runnable, 'manual-price-sync').start()
-            // Audit the trigger BEFORE the worker thread (which may run
-            // for ~11 min and can't carry the request-scoped IP/UA into
-            // the audit context). Service runs un-attributed when the
-            // scheduled job fires it — at the controller we always have
-            // the acting admin.
+            steamMarketPriceService.requestRefresh()
             auditService?.log('ADMIN_SYNC_PRICES', adminUid, null, null,
                 'Manual Steam Market price sync triggered')
             ResponseEntity.ok([started: true, message: 'Price sync started in background; check logs for progress.'])

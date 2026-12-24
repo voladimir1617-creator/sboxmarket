@@ -787,7 +787,8 @@ class ListingService {
     /** Top deals — active BUY_NOW listings sorted by deepest %
      *  discount vs catalogue steamPrice. Caller gets a cap'd page. */
     List<Listing> findTopDeals(int limit) {
-        listingRepository.findTopDeals(org.springframework.data.domain.PageRequest.of(0, limit))
+        listingRepository.findTopDeals(System.currentTimeMillis() - SteamPriceRules.STALE_AFTER_MS,
+            org.springframework.data.domain.PageRequest.of(0, limit))
     }
 
     /** Platform-wide "Just sold" feed — most-recent SOLD listings across

@@ -2,7 +2,9 @@ package com.sboxmarket.model
 
 import jakarta.persistence.*
 import jakarta.validation.constraints.*
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.sboxmarket.service.SteamPriceRules
 
 @Entity
 @Table(name = "items")
@@ -58,8 +60,46 @@ class Item {
     @Column(nullable = false, precision = 19, scale = 2)
     BigDecimal lowestPrice = BigDecimal.ZERO
 
+    // ── Steam Community Market ──────────────────────────────────────
+    // Written by SteamMarketPriceService only (see SteamPriceRules for how
+    // the reference is chosen). Never a SkinBox price, never invented.
+
+    /** The Steam reference price. READ THROUGH {@link #getSteamPrice}: it is
+     *  null unless the quote is fresh, so every "% below Steam" computed from
+     *  it, here or in the browser, disappears when the quote goes out of date.
+     *  {@link #getSteamReference} gives the last known one with its age. */
     @Column(precision = 19, scale = 2)
-    BigDecimal steamPrice  // original Steam store price (for discount % display)
+    BigDecimal steamPrice
+
+    /** Cheapest ask on Steam at {@code steamUpdatedAt}. */
+    @Column(name = "steam_lowest", precision = 19, scale = 2)
+    BigDecimal steamLowest
+
+    /** Median Steam sale over the 24h before {@code steamUpdatedAt}. */
+    @Column(name = "steam_median", precision = 19, scale = 2)
+    BigDecimal steamMedian
+
+    /** Steam sales over the 24h before {@code steamUpdatedAt}. */
+    @Column(name = "steam_volume")
+    Integer steamVolume
+
+    /** When Steam gave us the figures above (epoch ms). */
+    @Column(name = "steam_updated_at")
+    Long steamUpdatedAt
+
+    /** When Steam last gave any clear answer, "not listed" included. */
+    @JsonIgnore
+    @Column(name = "steam_checked_at")
+    Long steamCheckedAt
+
+    /** PRICED, ASK_ONLY, NOT_LISTED, or null when Steam was never asked. */
+    @Column(name = "steam_status", length = 16)
+    String steamStatus
+
+    /** "Not listed" answers in a row; one alone does not wipe a price. */
+    @JsonIgnore
+    @Column(name = "steam_misses")
+    Integer steamMisses
 
     @Column(nullable = false)
     Integer trendPercent = 0  // +/- percent change 30d
@@ -69,4 +109,21 @@ class Item {
 
     @Column(name = "created_at", nullable = false)
     Long createdAt = System.currentTimeMillis()
+
+    /** The Steam reference if it is fresh enough to compare with, else null. */
+    BigDecimal getSteamPrice() { isSteamStale() ? null : this.@steamPrice }
+
+    /** A price set by hand (admin override) is current as of now. */
+    void setSteamPrice(BigDecimal value) {
+        this.@steamPrice = value
+        this.@steamUpdatedAt = value == null ? null : System.currentTimeMillis()
+        this.@steamStatus = value == null ? null : SteamPriceRules.PRICED
+    }
+
+    /** The last known Steam reference, however old; pair it with
+     *  {@code steamUpdatedAt}. Null when its age is unknown. */
+    BigDecimal getSteamReference() { this.@steamUpdatedAt == null ? null : this.@steamPrice }
+
+    /** True when there is no quote, or it is too old to compare with. */
+    boolean isSteamStale() { SteamPriceRules.isStale(this.@steamUpdatedAt, System.currentTimeMillis()) }
 }

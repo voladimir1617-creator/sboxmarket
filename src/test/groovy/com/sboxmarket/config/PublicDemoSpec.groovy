@@ -117,7 +117,7 @@ class PublicDemoSpec extends Specification {
         yml.sbox.seed.'demo-data' == '${SBOX_SEED_DEMO_DATA:true}'
         yml.stripe.'secret-key' == ''
         yml.spring.h2.console.enabled == false
-        yml.app.'steam-price-sync'.enabled == false
+        yml.app.'steam-price-sync'.enabled == '${STEAM_PRICE_SYNC_ENABLED:true}'
         yml.server.port == '${PORT:${SERVER_PORT:8082}}'
     }
 }

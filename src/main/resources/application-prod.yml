@@ -345,5 +345,8 @@ steam:
 # anyone reading the source can forge unsubscribe tokens for any user's
 # email address and silently mute their notifications.
 app:
+  # Follow live Steam prices (SteamMarketPriceService), one item at a time.
+  steam-price-sync:
+    enabled: ${STEAM_PRICE_SYNC_ENABLED:true}
   unsubscribe:
     secret: ${APP_UNSUBSCRIBE_SECRET}
