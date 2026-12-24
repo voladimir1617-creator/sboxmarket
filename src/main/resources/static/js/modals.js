@@ -14177,6 +14177,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot to send us the item, and it goes live automatically after a safety hold once we receive it.`,
           'warn'
         );
+      } else if (res?.hidden === true) {
+        toast(`${label} is ready at ${fmt(p)}, but you're in Away Mode, so buyers can't see it until you turn that off in My Stall.`, 'warn');
       } else {
         toast(
           itemName

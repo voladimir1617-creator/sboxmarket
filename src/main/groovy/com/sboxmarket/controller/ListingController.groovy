@@ -1402,6 +1402,7 @@ class ListingController {
             body.buyNowPrice, body.maxDiscount)
         ResponseEntity.ok([
             listingId:    created.id,
+            hidden:       Boolean.TRUE.equals(created.hidden),
             price:        created.price,
             status:       created.status,
             listingType:  created.listingType,

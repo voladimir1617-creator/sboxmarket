@@ -561,10 +561,10 @@ class SteamEscrowService {
             return
         }
         // Make the listing buyable: PENDING_ESCROW -> ACTIVE.
-        activateListing(e.listingId)
+        def activated = activateListing(e.listingId)
         log.info("SteamEscrow: listing ${e.listingId} item now IN_CUSTODY (held asset ${held}); listing activated")
         safeNotifySeller(e.sellerUserId, e.listingId,
-                "We've received your item — your listing is now live on the marketplace.")
+                liveMessage(activated, "We've received your item — your listing is now live on the marketplace."))
     }
 
     /**
@@ -1111,9 +1111,10 @@ class SteamEscrowService {
             log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; seller cancelled meanwhile, return sweep sends it back")
             return
         }
-        activateListing(e.listingId)
+        def activated = activateListing(e.listingId)
         log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; IN_CUSTODY (held ${held}), listing activated")
-        safeNotifySeller(e.sellerUserId, e.listingId, 'Your item is out of Steam Trade Protection, and your listing is now live.')
+        safeNotifySeller(e.sellerUserId, e.listingId, liveMessage(activated,
+                'Your item is out of Steam Trade Protection, and your listing is now live.'))
     }
 
     // -----------------------------------------------------------------------
@@ -1873,9 +1874,10 @@ class SteamEscrowService {
     }
 
     /** Flip a listing PENDING_ESCROW -> ACTIVE (now buyable). */
-    private void activateListing(Long listingId) {
+    private Listing activateListing(Long listingId) {
+        Listing l = null
         try {
-            def l = listingRepository.findById(listingId).orElse(null)
+            l = listingRepository.findById(listingId).orElse(null)
             if (l != null && l.status == STATUS_PENDING_ESCROW && sellerBanned(l.sellerUserId)) {
                 // Banned while the deposit was on its way. The ban cancels
                 // live listings, but this one was not live yet. The held skin
@@ -1883,7 +1885,7 @@ class SteamEscrowService {
                 l.status = STATUS_CANCELLED
                 listingRepository.save(l)
                 log.warn("SteamEscrow: listing ${listingId} not put on sale: seller ${l.sellerUserId} is banned")
-                return
+                return l
             }
             if (l != null && l.status == STATUS_PENDING_ESCROW) {
                 l.status = STATUS_ACTIVE
@@ -1917,6 +1919,24 @@ class SteamEscrowService {
         } catch (Exception e) {
             log.warn("SteamEscrow: could not activate listing ${listingId}: ${e.message}")
         }
+        l
+    }
+
+    /** What the seller is told when their deposit lands. The listing is not
+     *  live when away mode hid it or a ban cancelled it. */
+    private static String liveMessage(Listing l, String live) {
+        if (l?.status == STATUS_CANCELLED) {
+            return "We have your item, but your account is suspended, so it was not put on sale. Contact support about it."
+        }
+        if (l != null && Boolean.TRUE.equals(l.hidden)) {
+            return "We have your item. You're in Away Mode, so the listing stays hidden until you turn Away Mode off in My Stall."
+        }
+        live
+    }
+
+    private boolean sellerBanned(Long sellerUserId) {
+        if (sellerUserId == null) return false
+        Boolean.TRUE.equals(steamUserRepository?.findById(sellerUserId)?.orElse(null)?.banned)
     }
 
     /** Flip a held listing PENDING_ESCROW -> CANCELLED (deposit timed out).
@@ -1925,11 +1945,6 @@ class SteamEscrowService {
      *  be stomped — same status-guarded posture as holdListing/activateListing.
      *  Runs in its own implicit auto-commit tx (the sweeper is NOT
      *  @Transactional) so a failure here can't poison the per-row claim. */
-    private boolean sellerBanned(Long sellerUserId) {
-        if (sellerUserId == null) return false
-        Boolean.TRUE.equals(steamUserRepository?.findById(sellerUserId)?.orElse(null)?.banned)
-    }
-
     private void cancelHeldListing(Long listingId) {
         try {
             def l = listingRepository.findById(listingId).orElse(null)

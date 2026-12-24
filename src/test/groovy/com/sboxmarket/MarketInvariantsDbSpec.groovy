@@ -319,11 +319,15 @@ class MarketInvariantsDbSpec extends Specification {
         def l = row(seller, it, '21', status: 'PENDING_ESCROW')
 
         when:
-        org.springframework.test.util.AopTestUtils.getUltimateTargetObject(steamEscrowService).activateListing(l.id)
+        def escrow = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(steamEscrowService)
+        def activated = escrow.activateListing(l.id)
 
         then:
         fresh(l).status == 'ACTIVE'
         Boolean.TRUE.equals(fresh(l).hidden)
+
+        and: "the seller is told it is hidden, not that it is live"
+        escrow.liveMessage(activated, 'live').contains('Away Mode')
     }
 
     def "a banned seller's bot deposit never goes on sale"() {

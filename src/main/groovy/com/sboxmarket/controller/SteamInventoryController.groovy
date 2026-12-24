@@ -620,6 +620,7 @@ class SteamInventoryController {
             itemId:       item.id,
             price:        saved.price,
             status:       saved.status,
+            hidden:       Boolean.TRUE.equals(saved.hidden),
             escrowPending: (steamEscrowService?.escrowEnabled ?: false),
             // False when the bot could not send the deposit offer (e.g. the
             // skin had already left his Steam inventory), so the seller is not
