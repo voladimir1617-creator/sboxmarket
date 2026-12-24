@@ -1156,7 +1156,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
                   h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
                 ),
-                h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)' } },
+                h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--ink)' : 'var(--text-muted)' } },
                   parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
               ))
         )
@@ -1169,7 +1169,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
             h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
-              ? h('strong', { style: { color: 'var(--accent)' } }, fmtUsd(picked.lowestPrice))
+              ? h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
           !preselectedItem && h('button', {
@@ -1240,7 +1240,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             `This order could charge up to ${fmt(need)} (${fmt(max)} × ${q}), but your wallet has ${fmt(bal)}. `,
             h('a', {
               href: '/wallet',
-              style: { color: 'var(--accent)', fontWeight: 650, textDecoration: 'underline' },
+              style: { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' },
               onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
             }, `Deposit ${fmt(need - bal)} →`)
           );
@@ -1320,7 +1320,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               'Showing most recent ',
               h('strong', { style: { color: 'var(--text-primary)' } }, orders.length),
               ' of ',
-              h('strong', { style: { color: 'var(--accent)' } }, ordersTotal),
+              h('strong', { style: { color: 'var(--ink)' } }, ordersTotal),
               ' buy orders.')
           ),
           // Status filter chips — only shown when there's something
@@ -3454,7 +3454,7 @@ export function NotificationsModal({ onClose, me }) {
         ' — muted rows are hidden from this view.'),
       h('a', {
         href: paths.settings ? paths.settings() : '/settings',
-        style: { marginLeft: 'auto', color: 'var(--accent)', fontWeight: 650, textDecoration: 'none', fontSize: 13 }
+        style: { marginLeft: 'auto', color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'none', fontSize: 13 }
       }, 'Manage', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
     // Named groups: both rows start with an "All" toggle.
@@ -3864,13 +3864,13 @@ function kindIcon(kind) {
     ITEM_PURCHASED: '⇄', TRADE_VERIFIED: '✓', TRADE_OPENED: '⇄',
     TRADE_ACCEPTED: '✓', TRADE_SENT: '→', TRADE_CANCELLED: '✕',
     TRADE_DISPUTED: '⚠', TRADE_REQUESTED: '⇄',
-    TRADE_MESSAGE: '"', TRADE_SELLER_NUDGE: '!', TRADE_SLOW_SELLER: '…',
+    TRADE_MESSAGE: '✉', TRADE_SELLER_NUDGE: '!', TRADE_SLOW_SELLER: '…',
     // Auctions ◆
     AUCTION_WON: '✓', AUCTION_SOLD: '$', AUCTION_LOST: '✕',
     AUCTION_OUTBID: '↑', AUCTION_ENDING: '◐', AUCTION_CANCELLED: '✕',
     AUCTION_EXPIRED_NO_BIDS: '—',
     // Offers ⇆
-    OFFER_RECEIVED: '"', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
+    OFFER_RECEIVED: '✉', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
     // Buy orders ↗
     BUY_ORDER_FILLED: '↗', BUY_ORDER_EXPIRED: '—', LISTING_MATCH: '↗',
     // Wallet $
@@ -3884,16 +3884,16 @@ function kindIcon(kind) {
     CART_ITEM_SOLD: '$', FRAUD_SIGNAL_HIGH: '⚠',
     SELLER_FOLLOWED: '+',
     BUY_ORDER_ON_YOUR_ITEM: '↗', LISTING_UNDERCUT: '↓',
-    WELCOME: '★', ADMIN_BROADCAST: '!', ADMIN_MESSAGE: '"',
+    WELCOME: '★', ADMIN_BROADCAST: '!', ADMIN_MESSAGE: '✉',
     LOADOUT_DELETED: '✕',
     ACCOUNT_BANNED: '⚠', ACCOUNT_UNBANNED: '↩',
     STEAM_INVENTORY: '⇄',
-    SUPPORT_REPLY: '"', TICKET_AUTO_RESOLVED: '—',
+    SUPPORT_REPLY: '✉', TICKET_AUTO_RESOLVED: '—',
     LISTING_REMOVED: '⚠',
     REPORT_ACTIONED: '⚠', REPORT_REVIEWED: '◦',
     WATCHLIST_PRICE_DROP: '↓', NEW_LISTING_FROM_SELLER: '+', PRICE_DROPPED: '↓',
     // Reviews ★
-    REVIEW_RECEIVED: '★', REVIEW_REMINDER: '★', REVIEW_REPLIED: '"',
+    REVIEW_RECEIVED: '★', REVIEW_REMINDER: '★', REVIEW_REPLIED: '✉',
     REVIEW_UPDATED: '★', REVIEW_DELETED: '✕',
     // Staff
     ADMIN_GRANTED: '+', ADMIN_REVOKED: '↓',

@@ -4032,10 +4032,6 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
 // page for content creators who want to refer buyers/sellers. Pure
 // presentation — no backend until a real affiliate program launches.
 export function AffiliateModal({ onClose }) {
-  /* N3 cycle 9 — boss QA restated: chip row reads compact, promote to
-     full .stall-stat-grid pattern (icon top, bold value middle,
-     tracked-out caps label below). Same grid CSS as /stall/<n> hero,
-     just inverted vertical order so the value dominates. */
   const REQUIREMENTS = [
     { platform: 'YouTube',   icon: 'smart_display',  value: '5,000', unit: 'subscribers' },
     { platform: 'X',         icon: 'tag',            value: '5,000', unit: 'followers' },
@@ -4044,96 +4040,41 @@ export function AffiliateModal({ onClose }) {
     { platform: 'Website',   icon: 'language',       value: '5,000', unit: 'monthly users' }
   ];
   return h(InfoModal, { title: 'Affiliate Program', onClose },
-    // Flat editorial hero — mono-primary eyebrow + Fraunces display.
-    h('div', {
-      className: 'acct-note', style: { textAlign: 'center' }
-    },
-      h('div', { style: { fontSize: 13, fontWeight: 500, color: 'var(--ink-4)', marginBottom: 8 } }, BRAND.name),
-      // The InfoModal h1 is hidden on this page (design.css), so this title is the page heading.
-      h('div', { role: 'heading', 'aria-level': 1, style: { fontSize: 34, color: 'var(--ink)', fontVariationSettings: '"opsz" 144' } }, 'Affiliate Program')
-    ),
-    h('div', { style: { color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 } },
-      `The ${BRAND.name} Affiliate Program pays you a share of the platform fees from every user you refer. Earnings are credited to your ${BRAND.name} wallet and can be cashed out to Stripe like any other sale proceeds.`),
-
-    /* W1 cycle 9 — fixed 1fr 1fr on mobile pushed Requirements card off
-       the viewport (393px / 2 = 187px is too narrow once the 140px-min
-       stat-tile grid kicks in). Switch to auto-fit with a 360px floor
-       so the two cards stack on phones and sit side-by-side from
-       tablet up. */
-    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 14, marginBottom: 22 } },
-      h('div', { className: 'acct-note' },
-        // Section titles are headings under the page's h1, so the outline lists them.
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'About Us'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)' } },
-          `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
-      ),
-      h('div', { className: 'acct-note' },
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'Requirements'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 } },
-          'We require our affiliate partners to focus primarily on s&box content and meet at least one of the platform thresholds below.'),
-        /* N3 cycle 9 — stall-stat-grid promotion. Each platform is a
-           tile: Material icon centered top, bold mono value (≥5,000)
-           in the middle, tracked-out caps platform label at the
-           bottom. Reuses .stall-stat shell (auto-fill grid w/ 140px
-           min) so spacing matches /stall/<n>. */
-        // A list, so a screen reader says there are five thresholds and reads
-        // each one as an item instead of one run of text.
-        h('div', { className: 'stall-stat-grid affiliate-req-grid', role: 'list', 'aria-label': 'Platform thresholds' },
-          REQUIREMENTS.map(r => h('div', {
-            key: r.platform,
-            role: 'listitem',
-            className: 'stall-stat affiliate-req-stat',
-            style: { alignItems: 'center', textAlign: 'center', padding: '14px 12px' }
-          },
-            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 'var(--r-ctl)', background: 'var(--bg-1)', border: '1px solid var(--line)', marginBottom: 4 } },
-              h(MaterialIcon, { name: r.icon, size: 20 })
-            ),
-            h('div', {
-              className: 'stall-stat-val',
-              style: { fontSize: 16 }
-            },
-              h('span', { style: { color: 'var(--ink-3)', fontWeight: 500, fontSize: 13, marginRight: 3 } }, '≥'),
-              r.value
-            ),
-            h('div', {
-              className: 'stall-stat-label',
-              style: { marginTop: 2 }
-            }, r.platform),
-            h('div', {
-              style: { fontSize: 13, color: 'var(--ink-4)', marginTop: 2, fontWeight: 400 }
-            }, r.unit)
-          ))
+    h('div', { className: 'affiliate' },
+      h('p', { className: 'affiliate-lead' },
+        `The ${BRAND.name} Affiliate Program pays you a share of the platform fees from every user you refer. Earnings are credited to your ${BRAND.name} wallet and can be cashed out to Stripe like any other sale proceeds.`),
+      h('div', { className: 'affiliate-cols' },
+        h('section', null,
+          h('h2', { className: 'affiliate-h' }, 'Requirements'),
+          h('p', null, 'We require our affiliate partners to focus primarily on s&box content and meet at least one of the platform thresholds below.'),
+          h('div', { className: 'affiliate-reqs', role: 'list', 'aria-label': 'Platform thresholds' },
+            REQUIREMENTS.map(r => h('div', { key: r.platform, role: 'listitem', className: 'affiliate-req' },
+              h(MaterialIcon, { name: r.icon, size: 20 }),
+              h('span', null, r.platform),
+              h('span', null, h('strong', null, '≥ ', r.value), ' ', r.unit))))
+        ),
+        h('section', null,
+          h('h2', { className: 'affiliate-h' }, 'About Us'),
+          h('p', null,
+            `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`),
+          h('h2', { className: 'affiliate-h' }, 'Ready to apply?'),
+          h('p', null, 'Email us with your platform(s), audience size, and a link or two. We review every application within a week.'),
+          h('div', { className: 'affiliate-apply' },
+            h('input', {
+              type: 'text', readOnly: true, value: 'affiliate@skinbox.market',
+              'aria-label': 'Affiliate program contact email — click to select',
+              onClick: e => e.target.select()
+            }),
+            h('a', {
+              className: 'btn btn-accent',
+              href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`
+            }, 'Apply'))
         )
-      )
-    ),
-
-    h('div', {
-      className: 'acct-note', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }
-    },
-      h('div', null,
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', fontSize: 14 } }, 'Ready to apply?'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
-          "Email us with your platform(s), audience size, and a link or two. We review every application within a week.")
-      ),
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-        h('input', {
-          readOnly: true,
-          value: 'affiliate@skinbox.market',
-          className: 'price-input',
-          'aria-label': 'Affiliate program contact email — click to select',
-          style: { width: 220, fontSize: 13 },
-          onClick: e => e.target.select()
-        }),
-        h('a', {
-          className: 'btn btn-accent',
-          href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`
-        }, 'Apply')
       )
     )
   );
 }
 
-// ── FAQ / Support ───────────────────────────────────────────────
 export function FaqModal({ onClose }) {
   // Batch 805 — read `?q=` from the URL so deep-links like
   // `/faq?q=fees` open the modal with the search already applied
@@ -5466,7 +5407,7 @@ function EmailBucketMutes() {
       const idBase = 'email-mute-' + String(b).toLowerCase();
       return h('label', {
         key: b,
-        style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: off ? 'var(--down-soft)' : 'var(--bg-elevated)', cursor: busy ? 'wait' : 'pointer', fontSize: 13 },
+        className: 'email-mute', style: { cursor: busy ? 'wait' : 'pointer' },
         title: meta.hint
       },
         h('input', {
@@ -5475,7 +5416,7 @@ function EmailBucketMutes() {
           onChange: (e) => toggle(b, e),
           'aria-labelledby': idBase + '-name',
           'aria-describedby': meta.hint ? idBase + '-hint' : undefined,
-          style: { accentColor: 'var(--accent)' }
+          style: { accentColor: 'var(--ink)' }
         }),
         h('div', { style: { flex: 1, minWidth: 0 } },
           h('div', { style: { fontWeight: 650, color: off ? 'var(--text-muted)' : 'var(--text-primary)' } },
@@ -5701,7 +5642,7 @@ function FollowingListRow() {
       `Following ${rows.length}`,
       rows.length > 1 && h('button', {
         className: 'btn btn-ghost btn-sm',
-        style: { marginLeft: 8, color: anyLoud ? 'var(--text-muted)' : 'var(--accent)' },
+        style: { marginLeft: 8, color: anyLoud ? 'var(--text-muted)' : 'var(--blue-t)' },
         onClick: doToggleMuteAll,
         title: anyLoud
           ? 'Mute new-listing pings from every followed seller (follow rows stay)'
@@ -5731,13 +5672,13 @@ function FollowingListRow() {
           href: '/stall/' + r.sellerUserId,
           onClick: (e) => noteStallBack(e, 'followsBack', r.sellerUserId),
           title: who,
-          style: { color: 'var(--accent)', textDecoration: 'none', flex: 1 }
+          style: { color: 'var(--blue-t)', textDecoration: 'none', flex: 1 }
         }, who),
         // Mute toggle — 🔔 when loud, 🔕 when muted. Tooltip explains
         // that the follow stays in either state.
         h('button', {
           className: 'btn btn-ghost btn-sm',
-          style: { color: r.notificationsMuted ? 'var(--text-muted)' : 'var(--accent)' },
+          style: { color: r.notificationsMuted ? 'var(--text-muted)' : 'var(--blue-t)' },
           onClick: () => toggleMute(r.sellerUserId, !!r.notificationsMuted),
           title: r.notificationsMuted
             ? 'New-listing pings muted — click to re-enable'
@@ -6484,23 +6425,20 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         (setupMissing.some(s => s.id === 'trade' || s.id === 'verified') ? ' warn' : '')
     },
       h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, marginBottom: 6 } },
-        h('span', { 'aria-hidden': 'true' }, setupMissing.some(s => s.id === 'trade') ? '⚠' : '—'),
-        ' Account setup · ',
-        h('strong', { style: { color: 'var(--accent)' } }, `${setupDone}/4`),
+        'Account setup · ',
+        h('strong', { style: { color: 'var(--ink)' } }, `${setupDone}/4`),
         ' steps complete'),
-      h('ul', {
-        style: { margin: 0, paddingLeft: 18, color: 'var(--text-secondary)' }
-      },
+      h('ul', { className: 'profile-setup-steps' },
         setupSteps.map(s => h('li', {
-          key: s.id,
-          style: { textDecoration: s.done ? 'line-through' : 'none', color: s.done ? 'var(--text-muted)' : 'var(--text-primary)', marginBottom: 2 }
+          key: s.id, className: s.done ? 'done' : undefined
         },
           // The glyph and strike-through were the only sign of a step's state.
-          h('span', { 'aria-hidden': 'true' }, s.done ? '✓ ' : '◯ '),
+          h('span', { 'aria-hidden': 'true' }, s.done ? '✓' : ''),
           h('span', { className: 'visually-hidden' }, s.done ? 'Done: ' : 'To do: '),
           s.label))
       )
     ),
+    h('h2', { className: 'settings-section-heading' }, 'Account'),
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Display Name'),
       h('div', { className: 'profile-row-value' }, shownName(me.displayName, '—'))
@@ -6560,7 +6498,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             href: `/stall/${me.id}`,
             target: '_blank',
             rel: 'noopener noreferrer',
-            style: { fontSize: 13, color: 'var(--accent)', wordBreak: 'break-all' }
+            style: { fontSize: 13, color: 'var(--blue-t)', wordBreak: 'break-all' }
           }, `${window.location.origin}/stall/${me.id}`),
           h('button', {
             className: 'btn btn-ghost btn-sm',
@@ -6581,136 +6519,43 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         )
       )
     ),
-
-    // Sellers I follow — inline list with unfollow buttons. Only shown
-    // when the user follows at least one. Pulls from /api/follows on
-    // mount via the FollowingList helper below.
-    me?.id && h(FollowingListRow, null),
-
-    // Users I've blocked — same compact list pattern. Only shown when
-    // the user has actually blocked someone so the common case doesn't
-    // see an empty "Blocked 0" row (batch 344).
-    me?.id && h(BlockedListRow, null),
-
-    // Recent sign-ins (batch 569). Security-hygiene surface — the user
-    // can spot "wait, I didn't sign in from Argentina" and immediately
-    // reset 2FA / change password. Collapsible to keep the tab clean
-    // for the majority who never glance at it.
-    me?.id && h(SignInHistoryRow, null),
-
-    // Batch 715 — security-activity feed. Complements sign-in-history
-    // with the other sensitive events (2FA, API keys, admin actions,
-    // withdrawals, disputes). Same collapsed-by-default pattern.
-    me?.id && h(SecurityActivityRow, null),
-
-    // ── Email ────────────────────────────────────────────────────
     h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Email'),
-      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 } },
-        // Wraps like the trade URL row: a long address pushed the badge and
-        // Edit past a phone's edge, where they could not be reached.
-        !editingEmail && h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-          h('span', { className: 'mono', style: { wordBreak: 'break-all' } }, profile?.user?.email || (profile === undefined ? '…' : '(not set)')),
-          hasEmail && h('span', {
-            style: { fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: emailVerified ? 'var(--green-dim)' : 'var(--warn-soft)', color: emailVerified ? 'var(--green)' : 'var(--warn)' }
-          }, emailVerified ? 'Verified' : 'Unverified'),
-          h('button', {
-            className: 'btn btn-ghost btn-sm',
-            ref: emailEditRef,
-            // A verify-code error is about the box this editor replaces; drop it.
-            onClick: () => { setEditingEmail(true); setEmailDraft(profile?.user?.email || ''); setEmailResult(r => (r && r.err ? null : r)); },
-            'aria-label': 'Edit email address'
-          }, 'Edit')
-        ),
-        // Escape from Save or ✕ closes the editor too; the box handles its own.
-        editingEmail && h('div', { style: { display: 'flex', gap: 6, width: '100%' },
-          onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!emailBusyRef.current) closeEmailEditor(); } } },
-          h('input', {
-            className: 'price-input', style: { flex: 1 },
-            type: 'email', placeholder: 'you@example.com',
-            // Batch 771 — standard autofill hints so browsers +
-            // password managers can surface the user's email address.
-            autoComplete: 'email',
-            autoCapitalize: 'off',
-            spellCheck: false,
-            'aria-label': 'Email address',
-            id: 'profile-email-input',
-            'aria-invalid': emailResult?.err ? 'true' : undefined,
-            'aria-describedby': emailResult?.err ? 'profile-email-error' : undefined,
-            // The server rejects addresses over 254 characters (EMAIL_TOO_LONG).
-            maxLength: 254,
-            autoFocus: true,
-            // The error was about the address before this edit.
-            value: emailDraft, onChange: e => { setEmailDraft(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
-            onKeyDown: e => {
-              if (e.key === 'Enter') { e.preventDefault(); saveEmail(); }
-              // A save in flight keeps the box: closing it lost the draft the error is about.
-              else if (e.key === 'Escape') { e.preventDefault(); if (!emailBusyRef.current) closeEmailEditor(); }
-            }
-          }),
-          h('button', { className: 'buy-btn', onClick: saveEmail }, 'Save'),
-          h('button', { className: 'btn btn-ghost btn-sm', onClick: () => { if (!emailBusyRef.current) closeEmailEditor(); }, 'aria-label': 'Cancel email edit' }, '✕')
-        ),
-        // Mail was sent (no token comes back when real mail is on): say so,
-        // otherwise Save and Resend look like they did nothing.
-        // role=status: Save closes the editor, so this line is the only word it worked.
-        // A resend mints a new code and the earlier email's stops working: say so.
-        emailResult?.ok && !emailResult.token && !emailResult.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } },
-          emailResult.resent
-            ? `New verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Use the link or code in it: the ones in earlier emails no longer work.`
-            : `Verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Check your inbox.`),
-        // The email tells the user to paste its code here, so the box shows
-        // whenever the address is unverified, not only in dev mode.
-        (emailResult?.token || (hasEmail && !emailVerified && !editingEmail)) && h('div', { className: 'acct-note', style: { width: '100%' } },
-          emailResult?.token && h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6 } },
-            'Dev mode: use this token to verify the email.'),
-          emailResult?.token && h('div', { className: 'mono', style: { fontSize: 13, color: 'var(--accent)', marginBottom: 6 } }, emailResult.token),
-          h('div', { style: { display: 'flex', gap: 6 } },
-            h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Paste token', 'aria-label': 'Email verification code',
-              // Tied to the error below, like the other boxes on this tab.
-              id: 'profile-email-code-input',
-              // A Resend failure (the 60s cooldown) is not about the code: the box stays unmarked.
-              'aria-invalid': emailResult?.err && !editingEmail && !emailResult.resend ? 'true' : undefined,
-              'aria-describedby': emailResult?.err && !editingEmail && !emailResult.resend ? 'profile-email-error' : undefined,
-              // The code is lower-case hex and checked exactly: no phone auto-capital or autocorrect.
-              autoComplete: 'one-time-code', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false,
-              // Same for the code: the error was about the one before this edit.
-              value: emailToken, onChange: e => { setEmailToken(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
-              onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); confirmEmail(); } } }),
-            h('button', { className: 'buy-btn', onClick: () => confirmEmail() }, 'Verify')
-          )
-        ),
-        emailResult?.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } }, 'Email verified'),
-        emailResult?.err && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-email-error' }, emailResult.err),
-        // Resend verification link — only meaningful when email is set but
-        // not yet verified. Regenerates the token and re-delivers via
-        // EmailService (or logs it in dev mode).
-        hasEmail && !emailVerified && !editingEmail && h('button', {
-          className: 'btn btn-ghost btn-sm',
-          style: { marginTop: 6 },
-          onClick: async () => {
-            // Double-click latch: each resend mints a new code, so a second
-            // click sent a second email and killed the first one's code.
-            if (resendBusyRef.current) return;
-            resendBusyRef.current = true;
-            try {
-              const res = await resendEmailVerification();
-              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error, resend: true }); return; }
-              // Verified meanwhile (the link opened in another tab): nothing was
-              // sent, so say it is verified and re-read the row, not "email sent".
-              if (res && res.verified === true) {
-                setEmailResult({ ok: true, verified: true });
-                verifyFocusRef.current = true;
-                try { refreshProfile && await refreshProfile(); } catch (_) { /* verified either way */ }
-                try { onMeChanged && onMeChanged(); } catch (_) { /* same */ }
-                return;
-              }
-              setEmailResult({ ok: true, resent: true, token: res && res.token, sentTo: res && res.email });
-            } finally { resendBusyRef.current = false; }
-          }
-        }, '↻ Resend verification email')
+      h('div', { className: 'profile-row-label' }, 'Account Created'),
+      h('div', { className: 'profile-row-value' },
+        profile?.user?.createdAt ? new Date(profile.user.createdAt).toLocaleDateString() : '—',
+        profile?.user?.createdAt && (() => {
+          const ageMs = Date.now() - profile.user.createdAt;
+          const days = Math.floor(ageMs / 86400_000);
+          let label;
+          if (days < 1)         label = 'today';
+          else if (days < 30)   label = `${days} day${days === 1 ? '' : 's'}`;
+          else if (days < 365)  label = `${Math.floor(days / 30)} month${Math.floor(days / 30) === 1 ? '' : 's'}`;
+          else                  label = `${Math.floor(days / 365)} year${Math.floor(days / 365) === 1 ? '' : 's'}`;
+          return h('span', {
+            style: { marginLeft: 8, fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: days >= 90 ? 'var(--up-soft)' : 'var(--bg-2)', color: days >= 90 ? 'var(--up)' : 'var(--blue-t)' },
+            title: days >= 90 ? 'Established account — 3+ months old' : 'Newer account'
+          }, days >= 90 ? '✓ ' + label : label);
+        })()
       )
     ),
+
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Steam Inventory Size'),
+      // Null until the first Steam sync: a new seller with skins read "0 items"
+      // next to "Never" and took his inventory for empty or private.
+      h('div', { className: 'profile-row-value mono' }, profile?.user?.steamInventorySize == null ? '—'
+        : profile.user.steamInventorySize + (profile.user.steamInventorySize === 1 ? ' item' : ' items'))
+    ),
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Last Steam Sync'),
+      h('div', { className: 'profile-row-value' },
+        // "Never" while /profile/me loads read as a fact about the account.
+        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
+        h('button', { className: 'btn btn-ghost btn-sm', style: { marginLeft: 12 }, 'aria-disabled': syncing || undefined, onClick: onSync },
+          syncing ? 'Syncing…' : 'Sync Now')
+      )
+    ),
+    h('h2', { className: 'settings-section-heading' }, 'Trading and privacy'),
 
     // ── Steam trade URL ──────────────────────────────────────────
     h('div', { className: 'profile-row' },
@@ -6723,7 +6568,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 href: profile.user.tradeUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { fontSize: 13, color: 'var(--accent)', wordBreak: 'break-all' }
+                style: { fontSize: 13, color: 'var(--blue-t)', wordBreak: 'break-all' }
               }, profile.user.tradeUrl)
             : h('span', { className: 'mono', style: { color: 'var(--text-muted)' } }, profile === undefined ? '…' : '(not set)'),
           h('button', {
@@ -6789,11 +6634,143 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           h('a', {
             href: 'https://steamcommunity.com/my/tradeoffers/privacy',
             target: '_blank', rel: 'noopener noreferrer',
-            style: { color: 'var(--accent)' }
+            style: { color: 'var(--blue-t)' }
           }, 'Steam → Trade offers → Who can send me offers'),
           '.'
         ),
         tradeUrlErr && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-trade-url-error' }, tradeUrlErr)
+      )
+    ),
+
+    // Anonymous shop — seller setting. Public listing surfaces show the
+    // seller's listings under "Anonymous seller" with no avatar or stall
+    // link; trades and staff views keep the real name.
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Anonymous shop'),
+      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
+        h(AnonymousShopToggle, { initial: profile?.user?.anonymousShop === true, onSaved: refreshProfile, describedBy: 'profile-anon-shop-hint' }),
+        h('div', { id: 'profile-anon-shop-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
+          'Your listings show as “Anonymous seller” on the market and item pages, with no avatar or stall link, and your stall stops listing them. Buyers you trade with, and SkinBox staff, still see your name on the trade.')
+      )
+    ),
+
+    // Sellers I follow — inline list with unfollow buttons. Only shown
+    // when the user follows at least one. Pulls from /api/follows on
+    // mount via the FollowingList helper below.
+    me?.id && h(FollowingListRow, null),
+
+    // Users I've blocked — same compact list pattern. Only shown when
+    // the user has actually blocked someone so the common case doesn't
+    // see an empty "Blocked 0" row (batch 344).
+    me?.id && h(BlockedListRow, null),
+    h('h2', { className: 'settings-section-heading' }, 'Security'),
+
+    // ── Email ────────────────────────────────────────────────────
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Email'),
+      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 } },
+        // Wraps like the trade URL row: a long address pushed the badge and
+        // Edit past a phone's edge, where they could not be reached.
+        !editingEmail && h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+          h('span', { className: 'mono', style: { wordBreak: 'break-all' } }, profile?.user?.email || (profile === undefined ? '…' : '(not set)')),
+          hasEmail && h('span', {
+            style: { fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: emailVerified ? 'var(--green-dim)' : 'var(--warn-soft)', color: emailVerified ? 'var(--green)' : 'var(--warn)' }
+          }, emailVerified ? 'Verified' : 'Unverified'),
+          h('button', {
+            className: 'btn btn-ghost btn-sm',
+            ref: emailEditRef,
+            // A verify-code error is about the box this editor replaces; drop it.
+            onClick: () => { setEditingEmail(true); setEmailDraft(profile?.user?.email || ''); setEmailResult(r => (r && r.err ? null : r)); },
+            'aria-label': 'Edit email address'
+          }, 'Edit')
+        ),
+        // Escape from Save or ✕ closes the editor too; the box handles its own.
+        editingEmail && h('div', { style: { display: 'flex', gap: 6, width: '100%' },
+          onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!emailBusyRef.current) closeEmailEditor(); } } },
+          h('input', {
+            className: 'price-input', style: { flex: 1 },
+            type: 'email', placeholder: 'you@example.com',
+            // Batch 771 — standard autofill hints so browsers +
+            // password managers can surface the user's email address.
+            autoComplete: 'email',
+            autoCapitalize: 'off',
+            spellCheck: false,
+            'aria-label': 'Email address',
+            id: 'profile-email-input',
+            'aria-invalid': emailResult?.err ? 'true' : undefined,
+            'aria-describedby': emailResult?.err ? 'profile-email-error' : undefined,
+            // The server rejects addresses over 254 characters (EMAIL_TOO_LONG).
+            maxLength: 254,
+            autoFocus: true,
+            // The error was about the address before this edit.
+            value: emailDraft, onChange: e => { setEmailDraft(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
+            onKeyDown: e => {
+              if (e.key === 'Enter') { e.preventDefault(); saveEmail(); }
+              // A save in flight keeps the box: closing it lost the draft the error is about.
+              else if (e.key === 'Escape') { e.preventDefault(); if (!emailBusyRef.current) closeEmailEditor(); }
+            }
+          }),
+          h('button', { className: 'buy-btn', onClick: saveEmail }, 'Save'),
+          h('button', { className: 'btn btn-ghost btn-sm', onClick: () => { if (!emailBusyRef.current) closeEmailEditor(); }, 'aria-label': 'Cancel email edit' }, '✕')
+        ),
+        // Mail was sent (no token comes back when real mail is on): say so,
+        // otherwise Save and Resend look like they did nothing.
+        // role=status: Save closes the editor, so this line is the only word it worked.
+        // A resend mints a new code and the earlier email's stops working: say so.
+        emailResult?.ok && !emailResult.token && !emailResult.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } },
+          emailResult.resent
+            ? `New verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Use the link or code in it: the ones in earlier emails no longer work.`
+            : `Verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Check your inbox.`),
+        // The email tells the user to paste its code here, so the box shows
+        // whenever the address is unverified, not only in dev mode.
+        (emailResult?.token || (hasEmail && !emailVerified && !editingEmail)) && h('div', { className: 'acct-note', style: { width: '100%' } },
+          emailResult?.token && h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6 } },
+            'Dev mode: use this token to verify the email.'),
+          emailResult?.token && h('div', { className: 'mono', style: { fontSize: 13, color: 'var(--ink)', marginBottom: 6 } }, emailResult.token),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Paste token', 'aria-label': 'Email verification code',
+              // Tied to the error below, like the other boxes on this tab.
+              id: 'profile-email-code-input',
+              // A Resend failure (the 60s cooldown) is not about the code: the box stays unmarked.
+              'aria-invalid': emailResult?.err && !editingEmail && !emailResult.resend ? 'true' : undefined,
+              'aria-describedby': emailResult?.err && !editingEmail && !emailResult.resend ? 'profile-email-error' : undefined,
+              // The code is lower-case hex and checked exactly: no phone auto-capital or autocorrect.
+              autoComplete: 'one-time-code', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false,
+              // Same for the code: the error was about the one before this edit.
+              value: emailToken, onChange: e => { setEmailToken(e.target.value); setEmailResult(r => (r && r.err ? null : r)); },
+              onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); confirmEmail(); } } }),
+            h('button', { className: 'buy-btn', onClick: () => confirmEmail() }, 'Verify')
+          )
+        ),
+        emailResult?.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } }, 'Email verified'),
+        emailResult?.err && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-email-error' }, emailResult.err),
+        // Resend verification link — only meaningful when email is set but
+        // not yet verified. Regenerates the token and re-delivers via
+        // EmailService (or logs it in dev mode).
+        hasEmail && !emailVerified && !editingEmail && h('button', {
+          className: 'btn btn-ghost btn-sm',
+          style: { marginTop: 6 },
+          onClick: async () => {
+            // Double-click latch: each resend mints a new code, so a second
+            // click sent a second email and killed the first one's code.
+            if (resendBusyRef.current) return;
+            resendBusyRef.current = true;
+            try {
+              const res = await resendEmailVerification();
+              if (res && (res.error || res.code)) { setEmailResult({ err: res.message || res.error, resend: true }); return; }
+              // Verified meanwhile (the link opened in another tab): nothing was
+              // sent, so say it is verified and re-read the row, not "email sent".
+              if (res && res.verified === true) {
+                setEmailResult({ ok: true, verified: true });
+                verifyFocusRef.current = true;
+                try { refreshProfile && await refreshProfile(); } catch (_) { /* verified either way */ }
+                try { onMeChanged && onMeChanged(); } catch (_) { /* same */ }
+                return;
+              }
+              setEmailResult({ ok: true, resent: true, token: res && res.token, sentTo: res && res.email });
+            } finally { resendBusyRef.current = false; }
+          }
+        }, '↻ Resend verification email')
       )
     ),
 
@@ -7004,7 +6981,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
             h('div', null,
               h('div', { style: { fontSize: 12, fontWeight: 650, color: 'var(--text-muted)' } }, 'Secret key'),
-              h('div', { className: 'mono', style: { fontSize: 14, color: 'var(--accent)', wordBreak: 'break-all', userSelect: 'all' } }, twofaSecret)
+              h('div', { className: 'mono', style: { fontSize: 14, color: 'var(--ink)', wordBreak: 'break-all', userSelect: 'all' } }, twofaSecret)
             ),
             h('a', {
               href: twofaUrl,
@@ -7062,136 +7039,16 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       )
     ),
 
-    // "Log out on every device" — single POST bumps the user's session_epoch
-    // on the server; every other live session 401s on its next request via
-    // SessionEpochFilter. Current session is invalidated inline, so the UI
-    // falls back to anon after the button is clicked.
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Active Sessions'),
-      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
-        h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
-          'Sign out of every browser and device where you are currently logged in.'),
-        h('button', {
-          className: 'btn btn-danger btn-sm',
-          onClick: async () => {
-            if (!window.confirm('Sign out of every device? You will have to sign in again via Steam.')) return;
-            try {
-              const res = await fetch('/api/auth/steam/logout-all', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'X-CSRF-Token': (document.cookie.match(/sbox_csrf=([^;]+)/) || [])[1] || '' }
-              });
-              // A 401 means this session had already ended, so nothing was
-              // revoked: other devices may still be signed in.
-              if (res.status === 401) {
-                toast('Your session here already ended. Sign in again, then sign out everywhere.', 'err');
-              } else if (res.ok || res.status === 204) {
-                toast('Signed out everywhere — redirecting…', 'ok');
-                setTimeout(() => { window.location.href = '/'; }, 600);
-              } else {
-                toast('Could not sign out of all devices. Try again.', 'err');
-              }
-            } catch (_) {
-              toast('Network error signing out of all devices.', 'err');
-            }
-          }
-        }, 'Sign out of every device')
-      )
-    ),
+    // Recent sign-ins (batch 569). Security-hygiene surface — the user
+    // can spot "wait, I didn't sign in from Argentina" and immediately
+    // reset 2FA / change password. Collapsible to keep the tab clean
+    // for the majority who never glance at it.
+    me?.id && h(SignInHistoryRow, null),
 
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Steam Inventory Size'),
-      // Null until the first Steam sync: a new seller with skins read "0 items"
-      // next to "Never" and took his inventory for empty or private.
-      h('div', { className: 'profile-row-value mono' }, profile?.user?.steamInventorySize == null ? '—'
-        : profile.user.steamInventorySize + (profile.user.steamInventorySize === 1 ? ' item' : ' items'))
-    ),
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Last Steam Sync'),
-      h('div', { className: 'profile-row-value' },
-        // "Never" while /profile/me loads read as a fact about the account.
-        profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
-        h('button', { className: 'btn btn-ghost btn-sm', style: { marginLeft: 12 }, 'aria-disabled': syncing || undefined, onClick: onSync },
-          syncing ? 'Syncing…' : 'Sync Now')
-      )
-    ),
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Account Created'),
-      h('div', { className: 'profile-row-value' },
-        profile?.user?.createdAt ? new Date(profile.user.createdAt).toLocaleDateString() : '—',
-        profile?.user?.createdAt && (() => {
-          const ageMs = Date.now() - profile.user.createdAt;
-          const days = Math.floor(ageMs / 86400_000);
-          let label;
-          if (days < 1)         label = 'today';
-          else if (days < 30)   label = `${days} day${days === 1 ? '' : 's'}`;
-          else if (days < 365)  label = `${Math.floor(days / 30)} month${Math.floor(days / 30) === 1 ? '' : 's'}`;
-          else                  label = `${Math.floor(days / 365)} year${Math.floor(days / 365) === 1 ? '' : 's'}`;
-          return h('span', {
-            style: { marginLeft: 8, fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: days >= 90 ? 'var(--up-soft)' : 'var(--bg-2)', color: days >= 90 ? 'var(--up)' : 'var(--blue-t)' },
-            title: days >= 90 ? 'Established account — 3+ months old' : 'Newer account'
-          }, days >= 90 ? '✓ ' + label : label);
-        })()
-      )
-    ),
-
-    // GDPR / right-to-copy: download a JSON blob of everything we
-    // store about the user. Wallet, transactions, listings, trades,
-    // offers, buy orders, auto-bids, reviews given, notifications.
-    // Excludes secrets (totpSecret, emailVerificationToken) — those
-    // are @JsonIgnore'd server-side.
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Download data'),
-      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
-        h('a', {
-          className: 'btn btn-ghost btn-sm',
-          href: '/api/profile/export',
-          title: 'Download every piece of your data we store as a JSON file'
-        }, h('span', { 'aria-hidden': 'true' }, '⇣ '), 'Export my data (JSON)'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
-          'Includes wallet, transactions, listings, trades, offers, buy orders, auto-bids, reviews, notifications. No secrets.')
-      )
-    ),
-
-    // Email-notification preference — toggle non-essential emails
-    // (auction outbid, auction won, price drops). Verification +
-    // account-state emails still send. Starts with the value from the
-    // loaded profile; click optimistically and commits via PUT. The
-    // per-bucket mutes underneath let a user keep trade emails but
-    // silence watchlist alerts (etc) — layered on top of the global
-    // toggle, only consulted when emails are globally ON. The gate
-    // uses the live `emailsOn` mirror so flipping the master toggle
-    // shows/hides the bucket panel immediately, instead of waiting for
-    // a profile refetch (which only fires on re-sync from Steam).
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Email notifications'),
-      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'stretch', gap: 10 } },
-        h(EmailPrefToggle, {
-          initial: profile?.user?.emailNotificationsEnabled !== false,
-          onChange: (v) => { setEmailsOn(!!v); if (onEmailPref) onEmailPref(!!v); },
-          // The switch's name is only "Email notifications"; tie the line
-          // that says what it never turns off.
-          describedBy: 'profile-email-pref-hint'
-        }),
-        h('div', { id: 'profile-email-pref-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
-          'Security + account-state emails (verification, withdrawal, ban) always send regardless of the settings below.'),
-        // Only render the granular mutes when the global switch is ON —
-        // the buckets are meaningless when *every* email is suppressed.
-        emailsOn && h(EmailBucketMutes, null)
-      )
-    ),
-
-    // Anonymous shop — seller setting. Public listing surfaces show the
-    // seller's listings under "Anonymous seller" with no avatar or stall
-    // link; trades and staff views keep the real name.
-    h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Anonymous shop'),
-      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
-        h(AnonymousShopToggle, { initial: profile?.user?.anonymousShop === true, onSaved: refreshProfile, describedBy: 'profile-anon-shop-hint' }),
-        h('div', { id: 'profile-anon-shop-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
-          'Your listings show as “Anonymous seller” on the market and item pages, with no avatar or stall link, and your stall stops listing them. Buyers you trade with, and SkinBox staff, still see your name on the trade.')
-      )
-    ),
+    // Batch 715 — security-activity feed. Complements sign-in-history
+    // with the other sensitive events (2FA, API keys, admin actions,
+    // withdrawals, disputes). Same collapsed-by-default pattern.
+    me?.id && h(SecurityActivityRow, null),
 
     // Sign out everywhere (batch 697) — security recovery action. Our
     // security-alert emails point users here as the first response to
@@ -7230,6 +7087,54 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         }, 'Sign out everywhere'),
         h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           'Use this if you got a sign-in alert or API-key alert you didn\'t recognise.')
+      )
+    ),
+    h('h2', { className: 'settings-section-heading' }, 'Email notifications'),
+
+    // Email-notification preference — toggle non-essential emails
+    // (auction outbid, auction won, price drops). Verification +
+    // account-state emails still send. Starts with the value from the
+    // loaded profile; click optimistically and commits via PUT. The
+    // per-bucket mutes underneath let a user keep trade emails but
+    // silence watchlist alerts (etc) — layered on top of the global
+    // toggle, only consulted when emails are globally ON. The gate
+    // uses the live `emailsOn` mirror so flipping the master toggle
+    // shows/hides the bucket panel immediately, instead of waiting for
+    // a profile refetch (which only fires on re-sync from Steam).
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Email notifications'),
+      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'stretch', gap: 10 } },
+        h(EmailPrefToggle, {
+          initial: profile?.user?.emailNotificationsEnabled !== false,
+          onChange: (v) => { setEmailsOn(!!v); if (onEmailPref) onEmailPref(!!v); },
+          // The switch's name is only "Email notifications"; tie the line
+          // that says what it never turns off.
+          describedBy: 'profile-email-pref-hint'
+        }),
+        h('div', { id: 'profile-email-pref-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
+          'Security + account-state emails (verification, withdrawal, ban) always send regardless of the settings below.'),
+        // Only render the granular mutes when the global switch is ON —
+        // the buckets are meaningless when *every* email is suppressed.
+        emailsOn && h(EmailBucketMutes, null)
+      )
+    ),
+    h('h2', { className: 'settings-section-heading' }, 'Your data'),
+
+    // GDPR / right-to-copy: download a JSON blob of everything we
+    // store about the user. Wallet, transactions, listings, trades,
+    // offers, buy orders, auto-bids, reviews given, notifications.
+    // Excludes secrets (totpSecret, emailVerificationToken) — those
+    // are @JsonIgnore'd server-side.
+    h('div', { className: 'profile-row' },
+      h('div', { className: 'profile-row-label' }, 'Download data'),
+      h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
+        h('a', {
+          className: 'btn btn-ghost btn-sm',
+          href: '/api/profile/export',
+          title: 'Download every piece of your data we store as a JSON file'
+        }, h('span', { 'aria-hidden': 'true' }, '⇣ '), 'Export my data (JSON)'),
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
+          'Includes wallet, transactions, listings, trades, offers, buy orders, auto-bids, reviews, notifications. No secrets.')
       )
     ),
 
@@ -7670,7 +7575,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
       h('tbody', null,
         visibleTx.map(tx => h('tr', { key: tx.id, className: 'db-row' },
           h('td', { className: 'db-rank' }, '#' + tx.id),
-          h('td', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-secondary)' } }, tx.type),
+          h('td', { className: 'acct-caps' }, tx.type),
           h('td', { style: { fontSize: 13, color: 'var(--text-muted)', width: '100%' } }, tx.description || customerFacingRef(tx.stripeReference)),
           (() => {
             // Signed + coloured amount so a credit and a debit of the
@@ -7683,7 +7588,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
               style: privacy ? null : { color: inbound ? 'var(--green)' : 'var(--text-secondary)' }
             }, privacy ? '$•••••' : ((inbound ? '+' : '−') + fmt(tx.amount)));
           })(),
-          h('td', { className: 'right', style: { fontSize: 12, fontWeight: 650 } }, tx.status)
+          h('td', { className: 'right acct-caps' }, tx.status)
         ))
       )
     )
@@ -7911,7 +7816,7 @@ function ProfileBuyOrdersTab() {
         style: { color: 'var(--text-muted)' },
         title: `Sum of max price × remaining quantity across ${counts.ACTIVE} active order${counts.ACTIVE === 1 ? '' : 's'}. This is the potential outlay if every active order fills at its ceiling — buy orders don't pre-lock funds.`
       },
-        h('strong', { style: { color: 'var(--accent)' } }, fmt(activeExposure)),
+        h('strong', { style: { color: 'var(--ink)' } }, fmt(activeExposure)),
         ' potential outlay across ', counts.ACTIVE, ' active order', counts.ACTIVE === 1 ? '' : 's'
       ),
       counts.FILLED > 0 && h('span', {
@@ -8029,7 +7934,6 @@ function ProfileBuyOrdersTab() {
                 let prefix = '';
                 if (days <= 2) { color = 'var(--red)';  prefix = '⚠ '; }
                 else if (days <= 7) { color = 'var(--warn)'; prefix = '⏳ '; }
-                else                { prefix = '—'; }
                 return h('div', {
                   style: { fontSize: 12, color: color, marginTop: 2, fontWeight: days <= 7 ? 650 : 400 },
                   title: `Auto-expires at ${new Date(o.updatedAt + 30 * 24 * 3600 * 1000).toLocaleString()}. Edit the order to reset the 30-day clock.`
@@ -9373,9 +9277,9 @@ function ProfileTradesTab({ me, privacy }) {
         h('span', { className: 'trade-summary-label' }, 'earned')
       )
     ),
-    h('div', { className: 'trade-filter-bar', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 } },
+    h('div', { className: 'trade-filter-bar' },
       // Named groups (laid out as part of the bar): both rows start with "All".
-      h('div', { role: 'group', 'aria-label': 'Trade state', style: { display: 'contents' } },
+      h('div', { role: 'group', 'aria-label': 'Trade state', className: 'acct-tabset' },
       ['ALL','OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].map(f =>
         h('button', {
           key: f,
@@ -9385,11 +9289,9 @@ function ProfileTradesTab({ me, privacy }) {
         // The rows' own state names, so a chip and the rows it shows agree.
         }, ({ ALL: 'All', OPEN: 'Open', VERIFIED: 'Verified' })[f] || STATE_LABEL[f]?.label || f)
       )),
-      h('div', { style: { flex: 1 } }),
       // Role toggle — muted divider then three pill buttons. Persisted
       // so a heavy seller doesn't have to flip "Selling" every visit.
-      h('div', { role: 'group', 'aria-label': 'Role', style: { display: 'contents' } },
-      h('span', { style: { fontSize: 13, color: 'var(--text-muted)', marginRight: 6 } }, 'Role:'),
+      h('div', { role: 'group', 'aria-label': 'Role', className: 'wallet-tx-filter-row' },
       ['all','buying','selling'].map(r => h('button', {
         key: r,
         className: `wallet-tx-filter-chip ${roleFilter === r ? 'active' : ''}`,
@@ -9405,18 +9307,16 @@ function ProfileTradesTab({ me, privacy }) {
       h('button', {
         className: `wallet-tx-filter-chip ${collapseActive ? 'active' : ''}`,
         'aria-pressed': collapseActive,
-        style: { marginLeft: 6 },
         onClick: () => setCollapseActive(v => !v),
         title: collapseActive
           ? 'Active escrow rows are hidden — click to show them again'
           : 'Hide in-flight escrow rows (PENDING_*) and show only settled trades'
-      }, collapseActive ? '⊟ Active hidden' : '⊟ Collapse active'),
+      }, collapseActive ? 'Active hidden' : 'Collapse active'),
       // Search box (batch 374) — item name + counterparty + trade id.
       // Only rendered when the user has enough trades to make searching
       // worthwhile — single-row histories don't need a text filter.
       trades.length > 3 && h('input', {
         className: 'price-input',
-        style: { marginLeft: 8, minWidth: 140, maxWidth: 220, fontSize: 13, padding: '4px 8px' },
         placeholder: 'Search trades…',
         'aria-label': 'Search trades',
         value: tradeSearch,
@@ -9474,7 +9374,7 @@ function ProfileTradesTab({ me, privacy }) {
         'Showing most recent ',
         h('strong', { style: { color: 'var(--text-primary)' } }, trades.length),
         ' of ',
-        h('strong', { style: { color: 'var(--accent)' } }, tradesTotal),
+        h('strong', { style: { color: 'var(--ink)' } }, tradesTotal),
         ' trades. Use ⇣ CSV for the full history.')
     ),
     filtered.length === 0
@@ -9647,7 +9547,7 @@ function ProfileTradesTab({ me, privacy }) {
                   // which rendered "sentJust now".
                   t.state === 'PENDING_BUYER_CONFIRM' && t.sentAt && h('span', {
                     className: 'trade-sent-ago',
-                    style: { marginLeft: 10, fontSize: 13, color: 'var(--accent)', fontWeight: 650 },
+                    style: { marginLeft: 10, fontSize: 13, color: 'var(--ink)', fontWeight: 650 },
                     title: `Seller marked sent at ${new Date(t.sentAt).toLocaleString()}`
                   }, ' · sent ' + timeAgo(t.sentAt).replace(/^Just now$/, 'just now')),
                   // Countdown chip — server computes an absolute epoch-ms
@@ -9870,7 +9770,7 @@ function ProfileTradesTab({ me, privacy }) {
                     href: 'https://steamcommunity.com/my/inventory/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: { color: 'var(--accent)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
+                    style: { color: 'var(--blue-t)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
                     title: "Open your Steam inventory in a new tab — pick the item, then send a trade offer to the buyer's Steam URL above."
                   }, 'Open my Steam inventory')
                 ),
@@ -9897,7 +9797,7 @@ function ProfileTradesTab({ me, privacy }) {
                     href: 'https://steamcommunity.com/my/tradeoffers/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: { color: 'var(--accent)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
+                    style: { color: 'var(--blue-t)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
                     title: "Open your Steam offers inbox in a new tab — verify the incoming offer is from the right Steam account, accept it, then click Confirm Receipt below."
                   }, t.tradeOfferUrl ? 'Inbox' : 'Check my Steam offers')
                 )
@@ -10014,7 +9914,7 @@ function ProfileTradesTab({ me, privacy }) {
                 !['CANCELLED'].includes(t.state) &&
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    style: { color: t.unreadCount > 0 ? 'var(--accent)' : null },
+                    style: { color: t.unreadCount > 0 ? 'var(--blue-t)' : null },
                     onClick: () => toggleChat(t.id),
                     'aria-label': (openChat === t.id ? 'Hide chat for ' : 'Chat about ') + rowName
                       + (t.unreadCount > 0 && openChat !== t.id ? ` (${t.unreadCount} unread)` : ''),
@@ -10025,7 +9925,7 @@ function ProfileTradesTab({ me, privacy }) {
                     // Speech-bubble glyph (✕ when open) — matches the staff
                     // trade-chat button. Previously a bare em-dash '—' that
                     // rendered as a stray dash glued to the label ("—Chat").
-                    openChat === t.id ? '✕ ' : '💬 ',
+                    openChat === t.id ? '✕ ' : '',
                     openChat === t.id ? 'Hide chat' : 'Chat',
                     // Unread badge — accent-coloured pill with the
                     // server-side count. Only shown when > 0 AND chat
@@ -10111,7 +10011,7 @@ function ProfileTradesTab({ me, privacy }) {
                             // and the meaning was only in a hover tooltip.
                             mine && (m.readAt
                               ? h('span', {
-                                  style: { color: 'var(--accent)', fontWeight: 650 },
+                                  style: { color: 'var(--ink)', fontWeight: 650 },
                                   role: 'img',
                                   'aria-label': 'Read ' + new Date(m.readAt).toLocaleString(),
                                   title: 'Read ' + new Date(m.readAt).toLocaleString()
@@ -10349,7 +10249,7 @@ function ProfileTradesTab({ me, privacy }) {
                 href: confirmTrade.counterpartySteamProfileUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { fontSize: 12, color: 'var(--accent)', textDecoration: 'none', marginLeft: 4 },
+                style: { fontSize: 12, color: 'var(--blue-t)', textDecoration: 'none', marginLeft: 4 },
                 title: 'Open seller Steam profile to verify the incoming offer came from this account'
               }, 'verify ↗')
             )
@@ -10366,7 +10266,7 @@ function ProfileTradesTab({ me, privacy }) {
                 href: confirmTrade.tradeOfferUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { color: 'var(--accent)', textDecoration: 'underline', fontSize: 13 },
+                style: { color: 'var(--blue-t)', textDecoration: 'underline', fontSize: 13 },
                 title: 'Re-check the Steam offer in a new tab before releasing funds'
               }, 'Open offer ↗')
             )
@@ -10864,7 +10764,7 @@ function ProfileOffersTab() {
             disabled: busy, onClick: () => doReject(o.id), title: 'Withdraw your counter'
           }, 'Withdraw')),
         isPending && isIncoming && o.author !== 'SELLER' && !isCountering && h('div', { style: { display: 'flex', gap: 4, marginTop: 6 } },
-          h('button', { className: 'buy-btn', disabled: busy, onClick: () => doAccept(o.id), 'aria-label': 'Accept offer', title: 'Accept' }, '✓'),
+          h('button', { className: 'buy-btn', disabled: busy, onClick: () => doAccept(o.id), 'aria-label': 'Accept offer', title: 'Accept' }, 'Accept'),
           h('button', {
             className: 'btn btn-ghost btn-sm',
             // Start the counter halfway between offer and ask. It used to
@@ -10878,12 +10778,12 @@ function ProfileOffersTab() {
               setCounterAmt(ask > offer ? ((offer + ask) / 2).toFixed(2) : (offer + 1).toFixed(2));
             },
             'aria-label': 'Counter offer', title: 'Counter'
-          }, '⇄'),
+          }, 'Counter'),
           h('button', {
             className: 'btn btn-danger btn-sm',
             disabled: busy, onClick: () => doReject(o.id),
             'aria-label': 'Reject offer', title: 'Reject'
-          }, '✕')
+          }, 'Reject')
         ),
         // Outgoing pending offers — author is the buyer (USER) or the
         // seller's counter waiting on the buyer (SELLER). USER rows get
@@ -10906,7 +10806,7 @@ function ProfileOffersTab() {
             : h('div', { style: { display: 'flex', gap: 4, marginTop: 6 } },
                 h('button', {
                   className: 'btn btn-ghost btn-sm',
-                  style: { color: 'var(--accent)' },
+                  style: { color: 'var(--blue-t)' },
                   disabled: busy,
                   onClick: () => {
                     // A raise must stay under the ask; +$1 often isn't.
@@ -11214,14 +11114,14 @@ function ProfileOffersTab() {
           ? h('span', {
               title: 'The best pending offer on each of your listings, added up. Accepting one offer cancels the others on that listing, so this is the most you could collect (before 2% platform fee) right now.'
             },
-              h('strong', { style: { color: 'var(--accent)' } }, fmt(sum)),
+              h('strong', { style: { color: 'var(--ink)' } }, fmt(sum)),
               ' in pending offers across ', counted.length, ' listing',
               counted.length === 1 ? '' : 's'
             )
           : h('span', {
               title: 'Sum of your pending outgoing offers. Offers don\'t pre-lock wallet funds — the balance is debited only on seller accept, so this is the potential outlay if every seller accepts.'
             },
-              h('strong', { style: { color: 'var(--accent)' } }, fmt(sum)),
+              h('strong', { style: { color: 'var(--ink)' } }, fmt(sum)),
               ' potential outlay across ', pending.length, ' pending offer',
               pending.length === 1 ? '' : 's'
             )
@@ -11546,7 +11446,7 @@ function ProfileReviewsTab({ me }) {
         style: { position: 'relative' }
       }, sharedProps('pending')), 'Pending ', h('span', {
         className: 'filter-count',
-        style: { marginLeft: 6, background: 'var(--bg-2)', color: 'var(--accent)', fontWeight: 650 }
+        style: { marginLeft: 6, background: 'var(--bg-2)', color: 'var(--ink)', fontWeight: 650 }
       }, pending.length))
     ),
     pending === false && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 14 } },
@@ -11722,7 +11622,7 @@ function ProfileReviewsTab({ me }) {
              reviews-themed star-in-quote SVG. Cycle 11 prompt: every empty-
              state should feel custom-illustrated, not just a stock icon. */
           h('div', { className: 'empty-icon empty-icon-lg', 'aria-hidden': true,
-            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 auto 12px', background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))', color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
+            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 auto 12px', background: 'color-mix(in oklab, var(--ink) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--ink) 18%, var(--line))', color: 'color-mix(in oklab, var(--ink) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
             h('svg', { width: 32, height: 32, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
               h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
               h('path', { d: 'M12 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9L12 14l-2.6 1.4.5-2.9-2.1-2 2.9-.4z', fill: 'currentColor', stroke: 'none' })
@@ -12466,7 +12366,7 @@ function ProfileSupportTab({ me }) {
           className: 'btn btn-ghost',
           onClick: reopen,
           'aria-disabled': busy || undefined,
-          style: { color: 'var(--accent)' },
+          style: { color: 'var(--blue-t)' },
           title: 'Reopen this ticket so staff can pick it back up in the same thread instead of a new one.'
         }, busy ? 'Reopening…' : '↻ Reopen')
       ),
@@ -12524,7 +12424,7 @@ function ProfileSupportTab({ me }) {
       h('div', {
         className: 'acct-note'
       },
-        h('div', { style: { color: 'var(--accent)', fontWeight: 650, marginBottom: 4 } },
+        h('div', { style: { color: 'var(--ink)', fontWeight: 650, marginBottom: 4 } },
           '⏱ Response times'),
         h('div', null,
           ['TRADE','PAYMENT','REFUND'].includes(form.category)
@@ -12725,12 +12625,12 @@ function ProfileDevelopersTab() {
       // While a new key's one-time token is on screen they open in a new tab:
       // leaving this page threw the token away before it was copied.
       h('a', {
-        href: '/help?q=API', style: { color: 'var(--accent)', marginLeft: 6 },
+        href: '/help?q=API', style: { color: 'var(--blue-t)', marginLeft: 6 },
         ...(newKey ? { target: '_blank', rel: 'noopener' } : null)
       }, 'How to use the API', h('span', { 'aria-hidden': 'true' }, ' →')),
       // The route-by-route reference: scopes, routes a key can use, errors.
       h('a', {
-        href: '/api-reference.html', style: { color: 'var(--accent)', marginLeft: 10 },
+        href: '/api-reference.html', style: { color: 'var(--blue-t)', marginLeft: 10 },
         'data-testid': 'api-reference-link',
         ...(newKey ? { target: '_blank', rel: 'noopener' } : null)
       }, 'API reference', h('span', { 'aria-hidden': 'true' }, ' →'))),
@@ -17505,7 +17405,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         })()
       ),
       h('div', { style: { textAlign: 'right', marginRight: 14 } },
-        h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--accent)' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
+        h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--ink)' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
         // While the USD counter box is open, both figures are in dollars too.
         h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textDecoration: 'line-through' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
         h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : '')
@@ -17608,7 +17508,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   h('button', { className: 'buy-btn', onClick: () => handleAccept(offer.id), disabled: busy }, 'Accept'),
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    style: { color: 'var(--accent)' },
+                    style: { color: 'var(--blue-t)' },
                     onClick: () => {
                       setCounterFor(offer.id);
                       setCounterAmt(((parseFloat(offer.amount) + parseFloat(offer.askingPrice)) / 2).toFixed(2));
@@ -17639,7 +17539,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   : h('div', { style: { display: 'flex', gap: 6 } },
                       h('button', {
                         className: 'btn btn-ghost btn-sm',
-                        style: { color: 'var(--accent)' },
+                        style: { color: 'var(--blue-t)' },
                         onClick: () => {
                           setCounterFor(offer.id);
                           // A raise must stay under the ask; +$1 often isn't.
@@ -17701,7 +17601,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         });
   return h(AccountPage, { title: tab === 'outgoing' ? 'Outgoing · Offers' : 'Incoming · Offers', onClose, active: 'offers' },
     // Batch 937 — tablist semantics on the full Offers modal too.
-    h('div', { className: 'offer-tabs', role: 'tablist', 'aria-label': 'Offer direction', style: { display: 'flex', alignItems: 'center', gap: 4 } },
+    h('div', { className: 'offer-tabs', role: 'tablist', 'aria-label': 'Offer direction' },
       (() => {
         const MODAL_OFFER_TABS = ['incoming', 'outgoing'];
         const onKey = (e) => {
@@ -19972,7 +19872,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                       ),
                       h('div', { className: 'wallet-fee-row total' },
                         h('span', null, tab === 'deposit' ? 'Wallet credit' : 'You receive'),
-                        h('strong', { style: { color: 'var(--accent)' } }, '$' + previewNet.toFixed(2))
+                        h('strong', { style: { color: 'var(--ink)' } }, '$' + previewNet.toFixed(2))
                       ),
                       // Cash-out setup (Stripe Connect) — withdraw tab only.
                       // Show a "Set up cash-out" card until payouts are
@@ -20028,7 +19928,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // falsely claimed only item-sale proceeds could be
                         // withdrawn, which the server never enforced.
                         'You have ',
-                        h('strong', { style: { color: 'var(--accent)' } }, fmt(wallet.balance)),
+                        h('strong', { style: { color: 'var(--ink)' } }, fmt(wallet.balance)),
                         ' available to withdraw.'
                       )
                     )

@@ -43,6 +43,7 @@ export function AccountNav({ active, children }) {
     children,
     h('nav', { className: 'acct-links', 'aria-label': 'Account' },
       !children && PROFILE_SECTIONS.map(s => link(s.id, s.label, '/profile/' + s.id)),
+      !children && h('hr', { key: 'hr' }),
       PAGES.map(p => link(p.id, p.label, p.href))));
 }
 
