@@ -86,9 +86,17 @@ class DesignTokenContractSpec extends Specification {
         css.replaceAll(/(?s)\/\*.*?\*\//, '')
     }
 
-    /** design.css + fonts.css + the inline critical block in index.html. */
+    /** The base sheet and the page sheets that sit beside it; index.html links all of them. */
+    private static final List<String> SHEETS =
+            ['design', 'item', 'account', 'sell', 'info', 'staff'].collect { "/static/css/${it}.css".toString() }.asImmutable()
+
+    private static String allSheets() {
+        SHEETS.collect { stripComments(read(it)) }.join('\n')
+    }
+
+    /** Every stylesheet + fonts.css + the inline critical block in index.html. */
     private static String allDeclarationSources() {
-        stripComments(read('/static/css/design.css')) +
+        allSheets() +
                 '\n' + stripComments(read('/static/css/fonts.css')) +
                 '\n' + stripComments(read('/static/index.html'))
     }
@@ -101,8 +109,8 @@ class DesignTokenContractSpec extends Specification {
     }
 
     def "every var() without a fallback names a property that is actually declared"() {
-        given: "the shipped stylesheet, comments removed"
-        def css = stripComments(read('/static/css/design.css'))
+        given: "the shipped stylesheets, comments removed"
+        def css = allSheets()
         def declared = declarationCounts().keySet()
 
         when: "every fallback-less reference is collected"
@@ -415,7 +423,10 @@ class DesignTokenContractSpec extends Specification {
 
     def "the colour scheme is stated unconditionally, not only when the OS already agrees"() {
         given:
-        def css = stripComments(read('/static/css/design.css'))
+        // The conditional form the classifier must reject, as a fixture: the
+        // stylesheet itself no longer carries one.
+        def css = stripComments(read('/static/css/design.css')) +
+                '\n@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n'
         def conditionals = conditionalRanges(css)
 
         when: "every `color-scheme: dark` is located and classified"
@@ -436,7 +447,7 @@ class DesignTokenContractSpec extends Specification {
         // theme's background. The app is single-scheme dark by decision, so it
         // has to say so unconditionally.
         conditionals.size() > 10                 // positive control: the scanner found at-rules
-        !onlyConditional.isEmpty()               // positive control: the classifier found the L5992 case
+        !onlyConditional.isEmpty()               // positive control: the classifier found the fixture
         !unconditionalOnRoot.isEmpty() ||
                 { throw new AssertionError(
                         "no unconditional `color-scheme: dark` on :root. " +

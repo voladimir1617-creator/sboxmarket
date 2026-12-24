@@ -3,37 +3,48 @@ package com.sboxmarket
 import spock.lang.Specification
 
 /**
- * design.css is render-blocking: every page waits for all of it before the
- * first paint, so on a phone its weight IS the blank-screen time.
+ * The stylesheets are render-blocking: every page waits for all of them before
+ * the first paint, so on a phone their weight IS the blank-screen time.
  *
- * Most of it was rules for class names no served page ever emits (the
- * csfloat-* utility sets, retired layouts). Those rules are being removed in
- * slices, each one checked to change zero pixels at 1440 and 390 wide. This
- * ceiling keeps the bytes that were cut from quietly coming back.
+ * design.css once reached 4.8 MB, most of it rules fighting other rules. It was
+ * rewritten from nothing in December 2026 at about 75 KB, with one small sheet
+ * per group of pages beside it. These ceilings keep it that way.
  *
  * IF THIS FAILS because you added real styles: first look for rules your change
- * made dead and delete them; if the new size is genuine, raise CEILING_BYTES to
+ * made dead and delete them; if the new size is genuine, raise the ceiling to
  * the new size plus a little headroom, in the same commit.
  *
  * Read from the CLASSPATH, like DesignTokenContractSpec, so it measures the
- * file the server actually ships.
+ * files the server actually ships.
  */
 class DesignCssWeightSpec extends Specification {
 
-    /** main was 4,824,822 bytes before the first slice, 4,372,884 before the second, 3,872,385 before the third, 3,369,033 before the fourth, 2,865,407 before the fifth; raised by 1,000 on 2026-11-08 for walk 9's focus rings, phone bell and stall fixes; by 1,000 on 2026-11-09 for walk 10's high-contrast, print, RTL and phone trade-row fixes; by 1,000 on 2026-11-12 for the defect pass's error-panel and Recently viewed rail fixes. */
-    static final long CEILING_BYTES = 2_343_000L
+    static final long BASE_CEILING_BYTES = 85_000L
+    static final long TOTAL_CEILING_BYTES = 235_000L
 
-    def "design.css stays under its byte ceiling"() {
+    private static long bytesOf(String sheet) {
+        def url = DesignCssWeightSpec.getResource("/static/css/${sheet}.css")
+        assert url != null: "${sheet}.css is not shipped"
+        url.bytes.length
+    }
+
+    def "the stylesheets stay under their byte ceilings"() {
         given:
-        def url = DesignCssWeightSpec.getResource('/static/css/design.css')
-        long bytes = url == null ? -1L : url.bytes.length
+        long base = bytesOf('design')
+        long total = base + ['item', 'account', 'sell', 'info', 'staff'].sum { bytesOf(it as String) }
 
         expect:
-        url != null
-        bytes > 1_000_000L      // positive control: this is the real stylesheet, not a stub
-        bytes <= CEILING_BYTES ||
-                { throw new AssertionError(
-                        "design.css is ${bytes} bytes, over its ${CEILING_BYTES}-byte ceiling. " +
-                        "It blocks first paint on every page; see the note at the top of this spec.") }()
+        base > 30_000L      // positive control: this is the real stylesheet, not a stub
+        base <= BASE_CEILING_BYTES ||
+                { throw new AssertionError("design.css is ${base} bytes, over its ${BASE_CEILING_BYTES}-byte ceiling; see the note at the top of this spec.") }()
+        total <= TOTAL_CEILING_BYTES ||
+                { throw new AssertionError("the stylesheets are ${total} bytes together, over ${TOTAL_CEILING_BYTES}; see the note at the top of this spec.") }()
+    }
+
+    def "the old habit of forcing styles does not come back"() {
+        expect: "a handful of !important at most, for reduced motion and print"
+        ['design', 'item', 'account', 'sell', 'info', 'staff'].sum { String s ->
+            DesignCssWeightSpec.getResource("/static/css/${s}.css").text.replaceAll(/(?s)\/\*.*?\*\//, '').count('!important')
+        } <= 6
     }
 }
