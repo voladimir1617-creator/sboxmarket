@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=31';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=32';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink } from './router.js';
@@ -2728,7 +2728,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             h('div', { className: 'cart-confirm-total-amt' }, fmt(price))
           ),
           approxNote(price) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-approx' }, approxNote(price)),
-          !buyConfirmIsHouse && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
+          // A $0.25 add-on on a $0.15 item costs more than it could ever refund.
+          !buyConfirmIsHouse && tradeProtection < parseFloat(price) && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
             'Optional, after purchase and until the item is sent: Trade Protection (',
             tpFloored ? fmt(tradeProtection) + ' minimum' : '2%',
             '). If you then open a dispute, you\u2019re refunded at once instead of waiting for staff review, unless Steam shows the trade offer was accepted or our bot\u2019s offer is still open. Cancelled and timed-out trades are refunded either way.'
@@ -3361,17 +3362,12 @@ export function AffiliateModal({ onClose }) {
         h('p', { className: 'info-text' },
           "Email us with your platform(s), audience size, and a link or two. We review every application within a week."),
         h('div', { className: 'info-actions' },
-          h('input', {
-            readOnly: true,
-            value: 'affiliate@skinbox.market',
-            className: 'price-input info-email',
-            'aria-label': 'Affiliate program contact email — click to select',
-            onClick: e => e.target.select()
-          }),
+          // Not a read-only text box beside "Apply": that read as a form
+          // already filled in with somebody else's address.
           h('a', {
             className: 'btn btn-accent',
             href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`
-          }, 'Apply')
+          }, 'Email affiliate@skinbox.market')
         )
       )
     )
@@ -6520,7 +6516,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 title: 'GDPR / data subject deletion request'
               }, 'Delete account'),
               h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
-                'Soft request. Nothing is deleted until staff reviews and finalises.')
+                'This sends a request. Nothing is deleted until our staff has reviewed it.')
             )
       )
     ),
@@ -6816,19 +6812,19 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
       style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 16 }
     },
       h('div', { className: 'admin-stat' },
-        h('div', { className: 'admin-stat-label' }, '30d credits'),
+        h('div', { className: 'admin-stat-label' }, 'Money in, 30 days'),
         h('div', { className: 'admin-stat-val green' }, privacy ? '$•••••' : fmt(credits))
       ),
       h('div', { className: 'admin-stat' },
-        h('div', { className: 'admin-stat-label' }, '30d debits'),
+        h('div', { className: 'admin-stat-label' }, 'Money out, 30 days'),
         h('div', { className: 'admin-stat-val red' }, privacy ? '$•••••' : fmt(debits))
       ),
       h('div', { className: 'admin-stat' },
-        h('div', { className: 'admin-stat-label' }, '30d net'),
+        h('div', { className: 'admin-stat-label' }, 'Net, 30 days'),
         h('div', { className: `admin-stat-val ${net >= 0 ? 'green' : 'red'}` }, privacy ? '$•••••' : (net >= 0 ? '+' : '') + fmt(net))
       ),
       h('div', { className: 'admin-stat' },
-        h('div', { className: 'admin-stat-label' }, '30d tx'),
+        h('div', { className: 'admin-stat-label' }, 'Transactions, 30 days'),
         h('div', { className: 'admin-stat-val' }, recent.length)
       )
     ),
@@ -8746,11 +8742,11 @@ function ProfileTradesTab({ me, privacy }) {
           // clear the filter instead.
           trades.length === 0
             ? h('div', null,
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No trades yet'),
                 h('div', { className: 'empty-state-sub' },
                   "Every Buy Now purchase and every auction you win lands here. Browse the marketplace to get started."),
-                h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
+                h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
                   h('a', { className: 'btn btn-accent btn-sm', href: '/market' }, 'Browse marketplace'),
                   h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' }, 'Sell an item')
                 ))
@@ -10991,7 +10987,7 @@ function ProfileReviewsTab({ me }) {
              reviews-themed star-in-quote SVG. Cycle 11 prompt: every empty-
              state should feel custom-illustrated, not just a stock icon. */
           h('div', { className: 'empty-icon empty-icon-lg', 'aria-hidden': true,
-            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 auto 12px', background: 'color-mix(in oklab, var(--ink) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--ink) 18%, var(--line))', color: 'color-mix(in oklab, var(--ink) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
+            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 0 12px', background: 'color-mix(in oklab, var(--ink) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--ink) 18%, var(--line))', color: 'color-mix(in oklab, var(--ink) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
             h('svg', { width: 32, height: 32, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
               h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
               h('path', { d: 'M12 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9L12 14l-2.6 1.4.5-2.9-2.1-2 2.9-.4z', fill: 'currentColor', stroke: 'none' })
@@ -11000,8 +10996,8 @@ function ProfileReviewsTab({ me }) {
           rows.length === 0 && mode === 'received' && h('div', null,
             h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               'No reviews yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 4px' } },
-              'Every VERIFIED trade lets the buyer rate you 1–5 stars. Settle a few trades and the rating starts building here.')
+            h('div', { className: 'empty-state-sub' },
+              'After a finished trade, the buyer can rate you from 1 to 5 stars. Your ratings show up here.')
           ),
           rows.length === 0 && mode === 'given' && h('div', null,
             h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
@@ -12465,7 +12461,16 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       (internal || []).map(l => l?.item?.id).filter(Boolean).join(',')]);
 
   if (!me) return h(InfoModal, { title: 'Sell Items', onClose },
-    h(SignInNeededEmptyState, { what: 'your Steam inventory and platform inventory' }));
+    h(SignInNeededEmptyState, { what: 'the skins you can sell' }),
+    // What selling here takes, before asking anyone to sign in for it.
+    custody.known && h('div', { className: 'sell-obligations', 'data-testid': 'sell-signed-out-steps' },
+      h('div', { className: 'sell-obligations-title', role: 'heading', 'aria-level': 2 }, 'How selling works'),
+      h('ol', { className: 'sell-obligations-list is-steps' },
+        h('li', null, 'Pick a skin from your Steam inventory and set your price. Listing is free.'),
+        h('li', null, custody.shortLabel === 'escrow-protected'
+          ? `Accept the Steam trade offer from the ${BRAND.name} bot. It holds the skin while it is for sale.`
+          : 'When someone buys it, their payment is held and you send the skin by Steam trade offer.'),
+        h('li', null, 'You are paid the price minus the 2% fee after the buyer has the skin.'))));
 
   const resync = async () => {
     if (resyncBusyRef.current) return;
@@ -15529,7 +15534,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               h('div', { className: 'mystall-sold-summary' },
                 h('span', { className: 'mystall-sold-label' }, 'Per-listing analytics · ' + analytics.length + ' active'),
                 h('span', { className: 'mystall-sold-hint' },
-                  '· View counts + 30-day demand + price-vs-floor delta'),
+                  '· Views, sales in the last 30 days, and your price against the lowest one'),
                 h('a', {
                   className: 'btn btn-ghost btn-sm',
                   href: '/api/listings/my-stall/analytics.csv',
