@@ -137,7 +137,7 @@ class WalletControllerSpec extends Specification {
         def e = thrown(BadRequestException)
         e.code == 'WITHDRAW_DAILY_CAP'
         // Error message surfaces the numbers so the user knows why.
-        e.message.contains('5000')
+        e.message.contains('$5,000')
         0 * stripeService.requestWithdrawal(*_)
     }
 

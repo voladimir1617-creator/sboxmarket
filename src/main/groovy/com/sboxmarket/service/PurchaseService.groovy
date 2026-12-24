@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.InsufficientBalanceException
 import com.sboxmarket.exception.ListingNotAvailableException
@@ -394,7 +395,7 @@ class PurchaseService {
                 def bell = NotificationService.claimActionBell(buyerUserId)
                 notificationService.safePush(buyerUserId, 'ITEM_PURCHASED',
                     (bell?.title ?: "Purchased ${listing.item.name}") as String,
-                    (bell?.lead ?: "Paid \$${listing.price.toPlainString()} from balance") as String,
+                    (bell?.lead ?: "Paid ${MoneyText.usd(listing.price)} from balance") as String,
                     listing.id,
                     listing.sellerUserId != null ? '/profile?tab=trades' : '/sell')
             }

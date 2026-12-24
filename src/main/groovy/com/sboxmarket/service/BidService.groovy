@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.event.AuctionBidPlacedEvent
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
@@ -330,14 +331,14 @@ class BidService {
                         && bidderWallet.balance >= requiredBalance
                         && bidderWallet.balance - committed < requiredBalance) {
                     throw new BadRequestException("INSUFFICIENT_BALANCE",
-                        "You need \$${requiredBalance.toPlainString()} for this bid, but \$${committed.min(bidderWallet.balance).toPlainString()} " +
-                        "of your \$${bidderWallet.balance.toPlainString()} is backing auctions you're winning. " +
+                        "You need ${MoneyText.usd(requiredBalance)} for this bid, but ${MoneyText.usd(committed.min(bidderWallet.balance))} " +
+                        "of your ${MoneyText.usd(bidderWallet.balance)} is backing auctions you're winning. " +
                         "Deposit more or bid lower.")
                 }
                 if (bidderWallet.balance == null || bidderWallet.balance < requiredBalance) {
                     throw new BadRequestException("INSUFFICIENT_BALANCE",
-                        "You need at least \$${requiredBalance.toPlainString()} in your wallet to place this bid — " +
-                        "deposit first. Your current balance: \$${(bidderWallet.balance ?: BigDecimal.ZERO).toPlainString()}")
+                        "You need at least ${MoneyText.usd(requiredBalance)} in your wallet to place this bid — " +
+                        "deposit first. Your current balance: ${MoneyText.usd(bidderWallet.balance ?: BigDecimal.ZERO)}")
                 }
                 auctionFundsService?.claimForBid(bidderWallet)
             }
@@ -352,15 +353,22 @@ class BidService {
             minRequired = listing.price
             if (amount < minRequired) {
                 throw new BadRequestException("BID_TOO_LOW",
-                    "Bid must be at least \$${minRequired.toPlainString()}")
+                    "Bid must be at least ${MoneyText.usd(minRequired)}")
             }
         } else {
             BigDecimal inc = incrementFor(listing.currentBid)
             minRequired = listing.currentBid + inc
+            // Auto-bids stop a cent under an open Buy Now price, so the next
+            // step can land on it: no bid is left to make, only Buy Now.
+            if (listing.buyNowPrice != null && listing.currentBid < listing.buyNowPrice &&
+                    minRequired >= listing.buyNowPrice) {
+                throw new BadRequestException("BID_ABOVE_BUY_NOW",
+                    "The next bid would reach the Buy Now price. Use Buy Now for ${MoneyText.usd(listing.buyNowPrice)} instead.")
+            }
             if (amount < minRequired) {
                 throw new BadRequestException("BID_TOO_LOW",
-                    "Bid must be at least \$${minRequired.toPlainString()} " +
-                    "(current bid + \$${inc.toPlainString()} increment)")
+                    "Bid must be at least ${MoneyText.usd(minRequired)} " +
+                    "(current bid + ${MoneyText.usd(inc)} increment)")
             }
         }
         // Buy Now is still on offer, so a bid at or above it can only cost
@@ -370,7 +378,7 @@ class BidService {
                 (listing.currentBid == null || listing.currentBid < listing.buyNowPrice) &&
                 amount >= listing.buyNowPrice) {
             throw new BadRequestException("BID_ABOVE_BUY_NOW",
-                "You can Buy Now for \$${listing.buyNowPrice.toPlainString()}. Bid less than that, or use Buy Now.")
+                "You can Buy Now for ${MoneyText.usd(listing.buyNowPrice)}. Bid less than that, or use Buy Now.")
         }
 
         // A leader raising their own bid keeps the auto-bid cap they
@@ -491,6 +499,16 @@ class BidService {
                 ? previousTopBid.maxAmount
                 : (previousAmount ?: BigDecimal.ZERO)
             def bMax = (maxAmount != null && maxAmount > amount) ? maxAmount : amount
+            // While Buy Now is open nobody has to pay it by bidding, so a cap
+            // at or above it counts as one cent under it. Two such caps tie
+            // there and the earlier bidder leads. placeBid already refused an
+            // `amount` that reaches an open Buy Now price.
+            boolean buyNowOpen = listing.buyNowPrice != null && listing.buyNowPrice > amount
+            if (buyNowOpen) {
+                BigDecimal ceiling = listing.buyNowPrice - new BigDecimal("0.01")
+                aMax = aMax.min(ceiling)
+                bMax = bMax.min(ceiling)
+            }
 
             // `>=` not `>`: on an exact max-cap tie the EARLIER bidder (A,
             // the standing top bid) keeps the lead. eBay / CSFloat
@@ -552,7 +570,7 @@ class BidService {
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
                                 "Auto-bid skipped — balance too low",
-                                "You were outbid on ${listing.item?.name ?: 'an auction'} and your auto-bid cap (\$${(previousTopBid?.maxAmount ?: BigDecimal.ZERO).toPlainString()}) couldn't fire because your wallet balance dropped below the next required bid (\$${raised.toPlainString()}). Top up to keep bidding.",
+                                "You were outbid on ${listing.item?.name ?: 'an auction'} and your auto-bid cap (${MoneyText.usd(previousTopBid?.maxAmount ?: BigDecimal.ZERO)}) couldn't fire because your wallet balance dropped below the next required bid (${MoneyText.usd(raised)}). Top up to keep bidding.",
                                 listingId,
                                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null)
                         } catch (Exception e) {
@@ -587,7 +605,9 @@ class BidService {
                         bidderUserId,
                         'AUCTION_OUTBID',
                         "Outbid on ${listing.item?.name} by auto-bid",
-                        "The previous top bidder's auto-cap out-raised you to \$${raised.toPlainString()}.",
+                        bMax >= raised
+                            ? "Another bidder's auto-bid goes just as high as yours and was there first, so it leads at ${MoneyText.usd(raised)}.".toString()
+                            : "The previous top bidder's auto-cap out-raised you to ${MoneyText.usd(raised)}.".toString(),
                         listingId,
                         listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null
                     )
@@ -605,6 +625,7 @@ class BidService {
                 // re-raise row told the bidder they were WINNING (and showed
                 // them the other bidder's amount) while they had just lost.
                 bid.status = 'OUTBID'
+                bid.tied = bMax >= raised
                 return bid
             } else if (bMax > aMax && bMax > amount) {
                 // New bidder's auto-cap beats the previous top's max. Bot
@@ -643,7 +664,7 @@ class BidService {
                 previousTopId,
                 'AUCTION_OUTBID',
                 "You were outbid on ${listing.item?.name}",
-                "New top bid: \$${listing.currentBid.toPlainString()}",
+                "New top bid: ${MoneyText.usd(listing.currentBid)}",
                 listingId,
                 // ?listing= picks this auction when the item has several.
                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null
@@ -772,7 +793,7 @@ class BidService {
             if (top != null) {
                 notificationService.push(top.bidderUserId, 'AUCTION_LEADING',
                     "You're the top bidder again · ${listing.item?.name ?: 'an auction'}",
-                    "A higher bid was withdrawn. Your \$${top.amount.toPlainString()} bid now leads.",
+                    "A higher bid was withdrawn. Your ${MoneyText.usd(top.amount)} bid now leads.",
                     lid, listing.item?.id != null ? "/item/${listing.item.id}?listing=${lid}" : null)
             }
         }
@@ -966,15 +987,15 @@ class BidService {
             if (buyerWallet == null || buyerWallet.balance == null ||
                     buyerWallet.balance < listing.buyNowPrice) {
                 throw new BadRequestException("INSUFFICIENT_BALANCE",
-                    "You need \$${listing.buyNowPrice.toPlainString()} in your wallet for Buy Now. " +
-                    "Current balance: \$${(buyerWallet?.balance ?: BigDecimal.ZERO).toPlainString()}")
+                    "You need ${MoneyText.usd(listing.buyNowPrice)} in your wallet for Buy Now. " +
+                    "Current balance: ${MoneyText.usd(buyerWallet?.balance ?: BigDecimal.ZERO)}")
             }
             // The bid they may already lead here with is replaced, not added.
             BigDecimal onBids = auctionFundsService?.committed(buyerUserId, listingId) ?: BigDecimal.ZERO
             if (onBids > BigDecimal.ZERO && buyerWallet.balance - onBids < listing.buyNowPrice) {
                 throw new BadRequestException("INSUFFICIENT_BALANCE",
-                    "You need \$${listing.buyNowPrice.toPlainString()} for Buy Now, but \$${onBids.min(buyerWallet.balance).toPlainString()} of your " +
-                    "\$${buyerWallet.balance.toPlainString()} is backing other auctions you're winning.")
+                    "You need ${MoneyText.usd(listing.buyNowPrice)} for Buy Now, but ${MoneyText.usd(onBids.min(buyerWallet.balance))} of your " +
+                    "${MoneyText.usd(buyerWallet.balance)} is backing other auctions you're winning.")
             }
         }
 
@@ -1049,7 +1070,7 @@ class BidService {
             try {
                 notificationService?.push(uid, 'AUCTION_LOST',
                     "Auction ended · ${listing.item?.name ?: 'item'}",
-                    "Another buyer used Buy Now at \$${listing.buyNowPrice.toPlainString()}.",
+                    "Another buyer used Buy Now at ${MoneyText.usd(listing.buyNowPrice)}.",
                     listingId,
                     listing.item?.id != null ? "/item/${listing.item.id}" : null)
             } catch (Exception e) {
@@ -1284,7 +1305,7 @@ class BidService {
         if (!recipients.isEmpty()) {
             def itemName = listing.item?.name ?: 'an auction'
             def priceStr = listing.currentBid != null
-                ? "Current bid \$${listing.currentBid.toPlainString()}"
+                ? "Current bid ${MoneyText.usd(listing.currentBid)}"
                 : "Starting at \$${listing.price?.toPlainString() ?: '0'}"
             def mins = Math.max(1L, (long) Math.round(
                 (listing.expiresAt - System.currentTimeMillis()) / 60000.0d))
@@ -1666,7 +1687,7 @@ class BidService {
 
         if (!winnerBell?.used) notificationService.push(winnerId, 'AUCTION_WON',
             "You won · ${listing.item?.name}",
-            "Final bid \$${listing.currentBid.toPlainString()}", listing.id,
+            "Final bid ${MoneyText.usd(listing.currentBid)}", listing.id,
             // A house auction (no seller) opens no trade: the item lands in
             // the winner's Platform Inventory, same as PurchaseService's
             // ITEM_PURCHASED for a house listing. The Trades tab was empty.
@@ -1681,7 +1702,7 @@ class BidService {
             try {
                 notificationService.push(listing.sellerUserId, 'AUCTION_SOLD',
                     "Auction sold · ${listing.item?.name ?: 'your auction'}",
-                    "Won for \$${listing.currentBid.toPlainString()} — send the Steam trade offer to the winner.",
+                    "Won for ${MoneyText.usd(listing.currentBid)} — send the Steam trade offer to the winner.",
                     listing.id,
                     '/profile?tab=trades')
             } catch (Exception e) {
@@ -1762,7 +1783,7 @@ class BidService {
         losers*.bidderUserId.unique().each { uid ->
             notificationService.push(uid, 'AUCTION_LOST',
                 "Auction lost · ${listing.item?.name}",
-                "Winning bid \$${listing.currentBid.toPlainString()}", listing.id,
+                "Winning bid ${MoneyText.usd(listing.currentBid)}", listing.id,
                 listing.item?.id != null ? "/item/${listing.item.id}" : null)
         }
 

@@ -233,6 +233,8 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 /* ── Auction panel ──────────────────────────────────────────────────── */
 .auction-panel { display: grid; gap: 14px; }
 .modal-body .auction-panel { margin-top: 32px; padding: 24px; border-radius: var(--r-xl); background: var(--bg-1); }
+.auction-copy-head { margin-top: 32px; }
+.auction-copy-head + .auction-panel { margin-top: 14px; }
 .auction-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .auction-label { color: var(--ink-3); font-size: 13px; }
 .auction-bid { font-size: 48px; font-weight: 700; font-stretch: 108%; letter-spacing: -.03em; line-height: 1.08; }

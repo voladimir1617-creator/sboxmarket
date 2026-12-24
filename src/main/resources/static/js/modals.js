@@ -7,7 +7,7 @@ import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineI
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=33';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
-import { navigate, followInternalLink } from './router.js';
+import { navigate, followInternalLink, pushPageStep } from './router.js';
 import { AuctionBidPanel } from './csfloat-modals.js';
 import { TradeProtectionPanel } from './trade-protection.js';
 import { SellerPayoutsCard } from './seller-payouts.js';
@@ -28,7 +28,7 @@ import {
   fetchListings, fetchItem, fetchItemsByIds, leaveReview, fetchReviewSummary, fetchRecentSales,
   fetchReviewsForUser, fetchMyAuthoredReviews, fetchPendingReviews, deleteReview, replyToReview, fetchBuyOrderCountForItem,
   fetchBuyOrderBook,
-  fetchWalletActivity, fetchDeliveryPolicy, fetchSellerTrust
+  fetchWalletActivity, fetchDeliveryPolicy, fetchSellerTrust, fetchWallet
 } from './api.js';
 
 export { InfoModal };
@@ -37,6 +37,25 @@ export { InfoModal };
 // stall price edit) stay in dollars: fmt() converts to the display
 // currency, so a "Floor €9.20" chip used to fill 10.00 into a USD field.
 // Negative values keep the sign outside the symbol, like fmt().
+// Taking a seller's counter buys the item, so it asks first like Buy now.
+// The balance is read fresh: these lists stay open while other money moves.
+const askAcceptCounter = async (offer) => {
+  const pay = parseFloat(offer.amount) || 0;
+  const w = await fetchWallet();
+  const bal = w ? parseFloat(w.balance) : NaN;
+  const priv = localStorage.getItem('sb_privacy') === '1';
+  const label = offer.itemName ? `"${offer.itemName}"` : `offer #${offer.id}`;
+  const balanceLine = priv || !Number.isFinite(bal) ? ''
+    : bal < pay ? `Your balance is ${fmt(bal)}, ${fmt(pay - bal)} short. Add money first, then accept.`
+    : `Balance after: ${fmt(bal - pay)}.`;
+  return askConfirm({
+    title: `Buy ${label} for ${fmt(pay)}?`,
+    body: ["This accepts the seller's counter-offer. Your wallet is charged now and a trade opens.", balanceLine]
+      .filter(Boolean).join('\n\n'),
+    amount: { label: 'Charged to your wallet', value: fmt(pay) },
+    confirmLabel: `Buy for ${fmt(pay)}`, cancelLabel: 'Not now'
+  });
+};
 const fmtUsd = (v) => {
   const n = Math.round((Number(v) || 0) * 100) / 100;
   return (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1190,7 +1209,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         : myAlert
           ? (isRestock
               ? 'Restock-style alert active — fires on any future listing regardless of price. Click to switch to a price target.'
-              : `Active alert · fires when any listing drops to ${fmt(myAlert.targetPrice)}. Click to edit.`)
+              : `Active alert · fires when any listing is at ${fmt(myAlert.targetPrice)} or lower. Click to edit.`)
           : 'Get notified when the floor price drops to your target',
       onClick: async () => {
         if (restockMode) {
@@ -1317,7 +1336,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 setAlertErr(res.message || res.error || 'Could not save alert');
                 return;
               }
-              toast(`Price alert set — you'll be notified when ${item.name} drops to ${fmtUsd(typed)}.`, 'ok');
+              toast(aboveFloor
+                ? `Price alert set. ${item.name} is already at ${fmtUsd(floor)}, within your ${fmtUsd(typed)} target, so the alert will come within a few minutes.`
+                : `Price alert set — you'll be notified when ${item.name} drops to ${fmtUsd(typed)}.`, 'ok');
               // Sync the "Alert at $X" chip immediately — refetch would
               // also work but we already know the target we just saved.
               setMyAlert({ itemId: item.id, targetPrice: typed, status: 'ACTIVE' });
@@ -1344,7 +1365,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   };
   const auctions = listings.filter(l => l && l.listingType === 'AUCTION');
   const auctionListing = auctions.find(l => l.id === selectedAuctionId) || auctions[0];
+  // With a Buy Now copy in the side panel too, the two panels quote prices of
+  // two different copies. Each one says so and names the other.
+  const twoCopies = !!(auctionListing && cheapestBuyNow);
+  const auctionBid = auctionListing && (auctionListing.currentBid || auctionListing.price);
   const bidPanel = auctionListing && h('div', { 'data-auction-panel': 'true' },
+    twoCopies && h('div', { className: 'auction-copy-head' },
+      h('h2', { className: 'modal-section-title' }, 'Another copy, up for auction'),
+      h('p', { className: 'item-sub' },
+        `Sold by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
     h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh }));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
@@ -1521,6 +1550,17 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   me ? (offerOpen ? 'Close' : 'Bargain') : 'Sign in to bargain'
                 )
               ),
+              twoCopies && h('div', { className: 'item-note', 'data-testid': 'other-copy-note' },
+                h('span', null, `Another copy is up for auction, ${auctionListing.currentBid ? 'bid at' : 'starting at'} `, h('strong', null, fmt(auctionBid)), '.'),
+                h('button', {
+                  type: 'button', className: 'btn btn-sm',
+                  onClick: () => {
+                    const el = document.querySelector('[data-auction-panel]');
+                    if (!el) return;
+                    el.scrollIntoView({ block: 'start' });
+                    el.querySelector('input')?.focus({ preventScroll: true });
+                  }
+                }, 'See auction')),
               gap > 0 && h('div', { className: 'item-note is-bad' },
                 h('span', null, 'Balance ', h('strong', null, fmt(wallet.balance)), ', ',
                   h('strong', null, fmt(gap)), ' short of this price.'),
@@ -9932,8 +9972,10 @@ function ProfileOffersTab() {
     || (data?.outgoing || []).find(o => o.id === id) || null;
   const doAccept = async (id) => {
     if (busyRef.current) return;
-    busyRef.current = true;
     const o = findOffer(id);
+    if (o?.author === 'SELLER' && !await askAcceptCounter(o)) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await acceptOffer(id);
@@ -10225,7 +10267,7 @@ function ProfileOffersTab() {
         // the "meet me slightly above" nudge; asking is the "decline
         // politely" signal.
         isIncoming && (() => {
-          const usd = (v => '$' + (Number(v) || 0).toFixed(2));
+          const usd = fmtUsd;
           const offer = parseFloat(o.amount) || 0;
           const ask = parseFloat(o.askingPrice) || 0;
           if (offer <= 0 || ask <= 0 || ask <= offer) return null;
@@ -10256,7 +10298,7 @@ function ProfileOffersTab() {
         // the buyer's offer and the seller's ask. Disabling here saves
         // a server round-trip + toast on the obvious "≥ ask" mistake.
         (() => {
-          const usd = (v => '$' + (Number(v) || 0).toFixed(2));
+          const usd = fmtUsd;
           const amt = parseMoneyInput(counterAmt);
           const offer = parseFloat(o.amount) || 0;
           const ask = parseFloat(o.askingPrice) || 0;
@@ -12172,7 +12214,7 @@ export function SellerObligations({ policy, custody, isAuction, net }) {
   // breakdown above), not fmt()'s display currency.
   const pay = isAuction
     ? 'the winning bid minus the 2% fee'
-    : (net > 0 ? '$' + Number(net).toFixed(2) : 'the price minus the 2% fee');
+    : (net > 0 ? fmtUsd(net) : 'the price minus the 2% fee');
   const days = (n) => n + ' day' + (n === 1 ? '' : 's');
   return h('div', { className: 'sell-obligations', 'data-testid': 'sell-obligations' },
     h('div', { className: 'sell-obligations-title' }, 'After it sells'),
@@ -12221,6 +12263,36 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // claiming "Platform inventory empty". (fetch-swallow bug class)
   const [internalErr, setInternalErr] = useState(false);
   const [picking, setPicking]     = useState(null);    // { kind: 'steam'|'internal', item: {...} }
+  // The form is a step in the browser's history: Back returns to the item
+  // list with the page still open, Forward reopens the form as it was left
+  // (its fields are only reset by the next pick).
+  const pickedStepRef = useRef(null);
+  const openForm = (pick) => {
+    pickedStepRef.current = pick;
+    setPicking(pick);
+    pushPageStep('sellForm');
+  };
+  const closeForm = () => {
+    if (window.history.state?.sellForm) window.history.back();
+    else setPicking(null);
+  };
+  useEffect(() => {
+    // Arrived on a form step whose form is gone (a reload, or Back from
+    // another page): step over it, or the first Back would do nothing.
+    if (window.history.state?.sellForm) window.history.back();
+    const onPop = () => {
+      const pick = window.history.state?.sellForm ? pickedStepRef.current : null;
+      setPicking(pick);
+      // After the router's own same-URL scroll restore, which knows nothing
+      // of the two steps.
+      requestAnimationFrame(() => {
+        if (gridScrollRef.current == null || !document.querySelector('.site-root.full-page-mode')) return;
+        window.scrollTo({ top: pick ? 0 : gridScrollRef.current, behavior: 'instant' });
+      });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   // Opening the listing form unmounts the "List X for sale" button that had
   // keyboard focus, and Back unmounts the form, so focus fell to <body>
   // both ways. Move it to the price field, and back to the same row's
@@ -12680,7 +12752,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     resetSellFormFields();
     gridScrollRef.current = window.scrollY;
     pickReturnRef.current = document.activeElement?.getAttribute?.('aria-label') || null;
-    setPicking({ kind: 'steam', item: si });
+    openForm({ kind: 'steam', item: si });
     // Seed the field from a price we actually HAVE. The old line was
     // `setPrice(parseFloat(si.suggestedPrice || 0).toFixed(2))`, which
     // typed "0.00" into the asking-price box for every item with no live
@@ -12708,7 +12780,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // Held by SkinBox itself: bought from its own stock, or this seller's own
     // listing handed back. Same rule as SellService.isPlatformHeld.
     const platformHeld = !l.assetId && (l.sellerUserId == null || (me && l.sellerUserId === me.id));
-    setPicking({ kind: 'internal', item: l.item, listingId: l.id, platformHeld });
+    openForm({ kind: 'internal', item: l.item, listingId: l.id, platformHeld });
     // Floor may be null for an item with no other live listings (first
     // seller back on a freshly-spawned skin). parseFloat(null) is NaN
     // and `.toFixed(2)` then yields the literal string "NaN" — which
@@ -12892,6 +12964,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       // anything happened was the stall refresh behind the modal. Now
       // they see an explicit confirmation with item name, price, and
       // listing type so they can confirm they picked the right options.
+      pickedStepRef.current = null;   // listed: Forward must not reopen its form
       const itemName = picking.item?.name;
       const typeLabel = sellType === 'AUCTION'
         ? `auction (${sellDurationHours}h)`
@@ -13208,12 +13281,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // USD — render them with a fixed '$', NOT fmt() (which multiplies by
           // the selected-currency FX rate and would show e.g. "€90.16" under a
           // USD field, misleading a EUR seller about what they net). (wave-146)
-          h('div', { className: 'sell-fee-num' }, '$' + p.toFixed(2)),
+          h('div', { className: 'sell-fee-num' }, fmtUsd(p)),
           h('div', null, 'Platform fee (2%)'),
-          h('div', { className: 'sell-fee-num' }, '−$' + fee.toFixed(2)),
+          h('div', { className: 'sell-fee-num' }, '−' + fmtUsd(fee)),
           h('div', { className: 'sell-fee-netlabel' },
             isAuction ? 'Minimum you\'ll receive' : "You'll receive"),
-          h('div', { className: 'sell-fee-net' }, '$' + net.toFixed(2)),
+          h('div', { className: 'sell-fee-net' }, fmtUsd(net)),
           isAuction && h('div', {
             className: 'sell-fee-note' },
             'Final payout scales with the winning bid — bidders push the price up until the auction ends. 2% platform fee applies to the final sale, not the starting bid.'
@@ -13319,7 +13392,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       }),
       (error || relistBlocked) && h('div', { className: 'wallet-error', id: 'sell-error-msg', role: 'alert' }, error || relistMsg),
       h('div', { className: 'sell-form-actions' },
-        h('button', { className: 'btn btn-ghost btn-lg', onClick: () => setPicking(null) }, 'Back'),
+        h('button', { className: 'btn btn-ghost btn-lg', onClick: closeForm }, 'Back'),
         h('button', {
           className: 'btn btn-accent btn-lg',
           // Blocked for either reason, not just the tradable one. While it
@@ -16292,8 +16365,10 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
 
   const handleAccept = async (id) => {
     if (busyRef.current) return;
-    busyRef.current = true;
     const o = findOffer(id);
+    if (o?.author === 'SELLER' && !await askAcceptCounter(o)) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await acceptOffer(id);
@@ -17079,13 +17154,18 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
     // State stays in-memory; user just loses cross-reload persistence.
     try { localStorage.setItem('sb_watchlist_alerts', JSON.stringify(next)); } catch (_) {}
     setEditingAlert(null);
+    // A target the item already meets does not wait for a drop.
+    const now = Math.min(...(pool || [])
+      .filter(l => l?.item?.id === itemId && l.listingType === 'BUY_NOW')
+      .map(l => parseFloat(l.price)).filter(p => p > 0));
+    const met = Number.isFinite(now) && now <= n;
     // Signed out, the alert lives in this browser only, so say so instead
     // of promising a notification nobody would send.
     if (!me?.id) {
       try {
         toast(cleared
           ? 'Price alert cleared.'
-          : `Price alert saved in this browser — sign in to get notified when this drops to ${fmt(n)}.`, 'ok');
+          : `Price alert saved in this browser — sign in to get notified ${met ? `(it is already at ${fmt(now)}, within your ${fmt(n)} target)` : `when this drops to ${fmt(n)}`}.`, 'ok');
       } catch (_) { /* toast helper missing — non-fatal */ }
       return;
     }
@@ -17116,7 +17196,9 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
           return;
         }
         loadServerAlerts();
-        toast(`Price alert set — we'll notify you when this drops to ${fmt(n)}.`, 'ok');
+        toast(met
+          ? `Price alert set. This is already at ${fmt(now)}, within your ${fmt(n)} target, so the alert will come within a few minutes.`
+          : `Price alert set — we'll notify you when this drops to ${fmt(n)}.`, 'ok');
       } catch (_) {
         toast('Could not set the alert — network error. Please try again.', 'err');
       }
@@ -18148,8 +18230,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
     const minAmt = Math.max(tab === 'withdraw' ? 0.01 : 1, serverMin || 0);
     if (num < minAmt && !isSweep) {
       setError(tab === 'withdraw'
-        ? 'Minimum withdrawal is $' + minAmt.toFixed(2) + ' — or withdraw your full balance in one go.'
-        : 'Minimum deposit is $' + minAmt.toFixed(2) + '.');
+        ? 'Minimum withdrawal is ' + fmtUsd(minAmt) + ' — or withdraw your full balance in one go.'
+        : 'Minimum deposit is ' + fmtUsd(minAmt) + '.');
       return;
     }
     if (num > 10000) { setError('Maximum per transaction is $10,000'); return; }
@@ -18159,6 +18241,21 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
     // and the simulated path writes its own dev_payout_ reference. The field
     // only made sellers type a meaningless string -- or their bank details --
     // into a box whose value was discarded.
+    if (tab === 'withdraw') {
+      const fees = [
+        previewRateFee > 0 && `Payout fee: ${fmtUsd(previewRateFee)}.`,
+        previewAccountFee > 0 && `Monthly payout account fee: ${fmtUsd(previewAccountFee)}.`
+      ].filter(Boolean).join(' ') || 'No fee.';
+      if (!await askConfirm({
+        title: `Withdraw ${fmtUsd(num)}?`,
+        body: fees + '\n\n' + (connect && connect.simulated
+          ? 'Test mode: your balance goes down and no real money is sent.'
+          : 'It goes to your Stripe cash-out account straight away and cannot be called back.'),
+        amount: { label: 'You receive', value: fmtUsd(previewNet) },
+        confirmLabel: `Withdraw ${fmtUsd(num)}`, cancelLabel: 'Not now'
+      })) return;
+      if (submittingRef.current) return;
+    }
     submittingRef.current = true;
     setBusy(true);
     try {
@@ -18914,7 +19011,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                       h('div', { className: 'wallet-fee-row' },
                         h('span', null, tab === 'deposit' ? 'Card charged' : 'Wallet debited'),
                         // amt is the $-prefixed USD wallet input — literal USD, not fmtUsd() (FX-converted). (wave-146)
-                        h('strong', null, '$' + amt.toFixed(2))
+                        h('strong', null, fmtUsd(amt))
                       ),
                       // The deduction line. Rendered ONLY when a fee is
                       // actually applied, so the dev-mode/absorbed case
@@ -18925,7 +19022,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         h('span', null, tab === 'deposit'
                           ? 'Payment processing fee'
                           : 'Payout fee'),
-                        h('strong', null, '− $' + previewRateFee.toFixed(2))
+                        h('strong', null, '− ' + fmtUsd(previewRateFee))
                       ),
                       // Its OWN line, not folded into the payout fee. It is
                       // a once-a-month charge with a waiver, so a seller who
@@ -18935,16 +19032,16 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                       // only actionable if the charge is named.
                       previewAccountFee > 0 && h('div', { className: 'wallet-fee-row' },
                         h('span', null, 'Monthly payout account fee'),
-                        h('strong', null, '− $' + previewAccountFee.toFixed(2))
+                        h('strong', null, '− ' + fmtUsd(previewAccountFee))
                       ),
                       previewAccountFee > 0 && h('div', { className: 'wallet-fee-note' },
                         'Your payment provider charges this once a calendar month, on your first '
-                        + 'payout. It is waived on a withdrawal of $' + perAccountWaive.toFixed(2)
+                        + 'payout. It is waived on a withdrawal of ' + fmtUsd(perAccountWaive)
                         + ' or more.'
                       ),
                       h('div', { className: 'wallet-fee-row total' },
                         h('span', null, tab === 'deposit' ? 'Wallet credit' : 'You receive'),
-                        h('strong', { style: { color: 'var(--ink)' } }, '$' + previewNet.toFixed(2))
+                        h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(previewNet))
                       ),
                       // Cash-out setup (Stripe Connect) — withdraw tab only.
                       // Show a "Set up cash-out" card until payouts are

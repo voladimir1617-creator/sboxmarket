@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.InsufficientBalanceException
@@ -342,8 +343,8 @@ class OfferService {
         // notify. Best-effort: any failure here is logged and does not
         // roll back the offer save.
         if (listing.sellerUserId != null) {
-            def preview = amount != null ? "\$${amount.toPlainString()}" : ''
-            def askPart = listing.price != null ? " (asking \$${listing.price.toPlainString()})" : ''
+            def preview = amount != null ? "${MoneyText.usd(amount)}" : ''
+            def askPart = listing.price != null ? " (asking ${MoneyText.usd(listing.price)})" : ''
             notificationService?.safePush(
                 listing.sellerUserId,
                 'OFFER_RECEIVED',
@@ -639,7 +640,7 @@ class OfferService {
                     original.sellerUserId,
                     'OFFER_RECEIVED',
                     "Buyer raised their offer on ${original.itemName}",
-                    "New offer: \$${amount.toPlainString()} (was \$${original.amount.toPlainString()})",
+                    "New offer: ${MoneyText.usd(amount)} (was ${MoneyText.usd(original.amount)})",
                     saved.id,
                     '/offers'
                 )
@@ -772,7 +773,7 @@ class OfferService {
             try {
                 notificationService.push(original.buyerUserId, 'OFFER_COUNTERED',
                     "Seller countered your offer · ${listing.item?.name ?: 'listing'}",
-                    "They're asking \$${amount.toPlainString()} (you offered \$${original.amount.toPlainString()}).",
+                    "They're asking ${MoneyText.usd(amount)} (you offered ${MoneyText.usd(original.amount)}).",
                     saved.id,
                     '/offers/outgoing')
             } catch (Exception e) {
@@ -986,7 +987,7 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Offer couldn't close · ${offer.itemName ?: 'listing'}",
-                        "Your \$${offer.amount.toPlainString()} offer was accepted but your free wallet balance was below that amount. Top up and make a new offer.",
+                        "Your ${MoneyText.usd(offer.amount)} offer was accepted but your free wallet balance was below that amount. Top up and make a new offer.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
@@ -1016,7 +1017,7 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Offer couldn't close · ${offer.itemName ?: 'listing'}",
-                        "Your \$${offer.amount.toPlainString()} offer was accepted but couldn't process because your account is currently restricted. Contact support if you believe this is in error.",
+                        "Your ${MoneyText.usd(offer.amount)} offer was accepted but couldn't process because your account is currently restricted. Contact support if you believe this is in error.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
@@ -1054,7 +1055,7 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Counter couldn't close · ${offer.itemName ?: 'listing'}",
-                        "You accepted the seller's \$${offer.amount.toPlainString()} counter, but the seller's account is currently restricted. The offer was closed — no funds were moved.",
+                        "You accepted the seller's ${MoneyText.usd(offer.amount)} counter, but the seller's account is currently restricted. The offer was closed — no funds were moved.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
@@ -1090,7 +1091,7 @@ class OfferService {
         // Skipped when the buyer accepted the seller's counter: see below.
         Map buyerBell = (!buyerAcceptingCounter && offer.buyerUserId != null) ? [
             title: "Offer accepted · ${offer.itemName ?: 'listing'}".toString(),
-            lead : "Your \$${offer.amount.toPlainString()} offer was accepted — a trade has been opened.".toString()
+            lead : "Your ${MoneyText.usd(offer.amount)} offer was accepted — a trade has been opened.".toString()
         ] : null
         try {
             NotificationService.withActionBells(buyerBell ? [(offer.buyerUserId): buyerBell] : [:]) {
@@ -1148,7 +1149,7 @@ class OfferService {
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_ACCEPTED',
                     "Offer accepted · ${offer.itemName ?: 'listing'}",
-                    "Your \$${offer.amount.toPlainString()} offer was accepted — a trade has been opened. Head to Trades to watch for the Steam offer.",
+                    "Your ${MoneyText.usd(offer.amount)} offer was accepted — a trade has been opened. Head to Trades to watch for the Steam offer.",
                     offer.id,
                     '/profile?tab=trades')
             } catch (Exception e) {
@@ -1277,7 +1278,7 @@ class OfferService {
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                     "Counter withdrawn · ${offer.itemName ?: 'listing'}",
-                    "The seller withdrew their \$${offer.amount.toPlainString()} counter. You can make a new offer.",
+                    "The seller withdrew their ${MoneyText.usd(offer.amount)} counter. You can make a new offer.",
                     offer.id, '/offers/outgoing')
             } catch (Exception e) {
                 log.warn("Counter-withdrawn push failed for buyer ${offer.buyerUserId}: ${e.message}")
@@ -1285,8 +1286,8 @@ class OfferService {
         }
         if (!withdrewCounter && offer.buyerUserId != null && notificationService != null) {
             def body = cleanReply
-                ? "The seller declined your \$${offer.amount.toPlainString()} offer — \"${TextSanitizer.cap(cleanReply, 120)}${cleanReply.length() > 120 ? '…' : ''}\""
-                : "The seller declined your \$${offer.amount.toPlainString()} offer."
+                ? "The seller declined your ${MoneyText.usd(offer.amount)} offer — \"${TextSanitizer.cap(cleanReply, 120)}${cleanReply.length() > 120 ? '…' : ''}\""
+                : "The seller declined your ${MoneyText.usd(offer.amount)} offer."
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                     "Offer declined · ${offer.itemName ?: 'listing'}",
@@ -1372,10 +1373,10 @@ class OfferService {
                     ? "Buyer declined your counter · ${offer.itemName ?: 'listing'}"
                     : "Buyer withdrew their offer · ${offer.itemName ?: 'listing'}"
                 String body = wasCounter
-                    ? "They declined your \$${offer.amount.toPlainString()} counter."
+                    ? "They declined your ${MoneyText.usd(offer.amount)} counter."
                     : wasCountered
-                        ? "They withdrew their \$${offer.amount.toPlainString()} offer after your counter."
-                        : "They cancelled their \$${offer.amount.toPlainString()} offer before you responded."
+                        ? "They withdrew their ${MoneyText.usd(offer.amount)} offer after your counter."
+                        : "They cancelled their ${MoneyText.usd(offer.amount)} offer before you responded."
                 notificationService.push(offer.sellerUserId, 'OFFER_REJECTED', title, body,
                     offer.id, '/offers')
             } catch (Exception e) {
@@ -1449,8 +1450,8 @@ class OfferService {
                         notificationService.push(o.sellerUserId, 'OFFER_REJECTED',
                             wasCounter ? "Buyer declined your counter · ${o.itemName ?: 'listing'}"
                                        : "Buyer withdrew their offer · ${o.itemName ?: 'listing'}",
-                            wasCounter ? "They declined your \$${o.amount.toPlainString()} counter."
-                                       : "They cancelled their \$${o.amount.toPlainString()} offer.",
+                            wasCounter ? "They declined your ${MoneyText.usd(o.amount)} counter."
+                                       : "They cancelled their ${MoneyText.usd(o.amount)} offer.",
                             o.id, '/offers')
                     } catch (Exception e) {
                         log.warn("Bulk-cancel seller push failed for offer ${o.id}: ${e.message}")
@@ -1632,7 +1633,7 @@ class OfferService {
                 try {
                     notificationService.push(o.buyerUserId as Long, 'PRICE_DROPPED',
                         "Your offer is now at or above the ask · ${name}",
-                        "The seller dropped the ask from \$${oldPrice.toPlainString()} to \$${newPrice.toPlainString()} — your \$${o.amount.toPlainString()} offer could buy outright now.",
+                        "The seller dropped the ask from ${MoneyText.usd(oldPrice)} to ${MoneyText.usd(newPrice)} — your ${MoneyText.usd(o.amount)} offer could buy outright now.",
                         listingId,
                         itemId != null ? "/item/${itemId}" : null)
                 } catch (Exception e) {

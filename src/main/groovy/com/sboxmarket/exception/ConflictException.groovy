@@ -1,5 +1,6 @@
 package com.sboxmarket.exception
 
+import com.sboxmarket.util.MoneyText
 import org.springframework.http.HttpStatus
 
 /** Resource state prevents the requested action (e.g. listing already sold). */
@@ -18,8 +19,8 @@ class InsufficientBalanceException extends ApiException {
     InsufficientBalanceException(BigDecimal required, BigDecimal available, BigDecimal onBids = null) {
         super(HttpStatus.PAYMENT_REQUIRED, "INSUFFICIENT_BALANCE",
               onBids != null
-                  ? "Insufficient balance: need \$${required}, have \$${available} free. \$${onBids} is backing auctions you're winning."
-                  : "Insufficient balance: need \$${required}, have \$${available}")
+                  ? "Insufficient balance: need ${MoneyText.usd(required)}, have ${MoneyText.usd(available)} free. ${MoneyText.usd(onBids)} is backing auctions you're winning."
+                  : "Insufficient balance: need ${MoneyText.usd(required)}, have ${MoneyText.usd(available)}")
         this.required = required
         this.available = available
         this.onBids = onBids

@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -711,7 +712,7 @@ class TradeService {
         def seller = (sellerOpt != null) ? sellerOpt.orElse(null) : null
         def buyerName  = buyer?.displayName  ?: 'a buyer'
         def sellerName = seller?.displayName ?: 'the seller'
-        def priceStr   = "\$${price.toPlainString()}"
+        def priceStr   = "${MoneyText.usd(price)}"
         // Batch 631: safePush — a bell failure must not roll back the
         // escrow + money-held step. Both sides get the bell via safePush.
         // A caller (offer accept, buy-order fill, auction close) may hand in
@@ -2020,7 +2021,7 @@ class TradeService {
             if ((notificationRepository?.countRecentByKindAndRef(admin.id, 'TRADE_DISPUTED', oldest.id, now - 20L * 60L * 60L * 1000L) ?: 0L) > 0L) return
             notificationService?.safePush(admin.id, 'TRADE_DISPUTED',
                 (waiting.size() == 1 ? '1 dispute is waiting for you' : "${waiting.size()} disputes are waiting for you").toString(),
-                "\$${frozen.toPlainString()} is frozen until they are settled. The oldest, trade #${oldest.id}, has waited ${days} days.".toString(),
+                "${MoneyText.usd(frozen)} is frozen until they are settled. The oldest, trade #${oldest.id}, has waited ${days} days.".toString(),
                 oldest.id, '/admin?tab=trades&filter=DISPUTED')
         }
     }

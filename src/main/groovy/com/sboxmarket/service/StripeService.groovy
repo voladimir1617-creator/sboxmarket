@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.config.MoneyMode
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -66,6 +67,17 @@ class StripeService {
      *  rest of the money model (USD-only) is configured today. */
     @Value('${stripe.connect.country:US}')
     String connectCountry
+
+    /** "Reached" only when nothing is left; otherwise name what still fits. */
+    private String depositCapMessage(BigDecimal used24h, BigDecimal remaining) {
+        String cap = MoneyText.usd(dailyDepositCap ?: BigDecimal.ZERO)
+        if (remaining > BigDecimal.ZERO) {
+            return "That is over your daily deposit limit. You can still deposit up to ${MoneyText.usd(remaining.setScale(2, java.math.RoundingMode.DOWN))} now " +
+                "(limit ${cap} in any 24 hours). For more, open a support ticket."
+        }
+        "Daily deposit cap reached — ${MoneyText.usd(used24h)} of ${cap} used in the last 24h. " +
+            "Try again in 24 hours or open a support ticket for a temporary limit raise."
+    }
 
     /** Rolling 24-hour deposit cap per wallet (batch 497). Defense against
      *  card-testing + stolen-card drain: even if an attacker obtains a
@@ -837,7 +849,7 @@ class StripeService {
         if (platformLedgerService != null && platformLedgerService.feeExceedsAmount(amount, processingFee)) {
             log.warn("DEPOSIT_BELOW_FEE for wallet ${walletId}: \$${amount} deposit vs \$${processingFee} processing fee")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_BELOW_FEE",
-                "A \$${amount.toPlainString()} deposit does not cover the \$${processingFee.toPlainString()} payment-processing fee. " +
+                "A ${MoneyText.usd(amount)} deposit does not cover the ${MoneyText.usd(processingFee)} payment-processing fee. " +
                 "Deposit a larger amount.")
         }
         // Derived minimum deposit. The fee-swallow refusal above stops the
@@ -856,7 +868,7 @@ class StripeService {
             // the money path. The sentence loses a clause; the refusal holds.
             def sharePct = platformLedgerService?.maxFeeShare
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_BELOW_MINIMUM",
-                "The minimum deposit is \$${minDepositAmt.toPlainString()}." +
+                "The minimum deposit is ${MoneyText.usd(minDepositAmt)}." +
                 (sharePct != null
                     ? " Below that, more than " +
                       "${sharePct.multiply(new BigDecimal('100')).stripTrailingZeros().toPlainString()}% " +
@@ -899,8 +911,7 @@ class StripeService {
             // and support (legitimate high-volume user asking for a raise).
             log.warn("DEPOSIT_DAILY_CAP hit for wallet ${walletId}: attempted \$${amount}, used \$${used24h}/\$${dailyDepositCap ?: 0} in 24h (remaining \$${remaining})")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_DAILY_CAP",
-                "Daily deposit cap reached — \$${used24h.toPlainString()} of \$${(dailyDepositCap ?: BigDecimal.ZERO).toPlainString()} used in the last 24h. " +
-                "\$${remaining.toPlainString()} remaining. Try again in 24 hours or open a support ticket for a temporary limit raise.")
+                depositCapMessage(used24h, remaining))
         }
 
         long amountCents = (amount * 100).longValue()
@@ -1248,8 +1259,8 @@ class StripeService {
                         // Batch 632: safePush so a bell failure can't roll
                         // back the admin-initiated refund + wallet credit.
                         notificationService.safePush(user.id, 'REFUND_ISSUED',
-                            "Deposit refunded · \$${amount.toPlainString()}",
-                            "A deposit on your wallet was refunded. New balance: \$${wallet.balance.toPlainString()}.",
+                            "Deposit refunded · ${MoneyText.usd(amount)}",
+                            "A deposit on your wallet was refunded. New balance: ${MoneyText.usd(wallet.balance)}.",
                             refundTx.id, '/wallet')
                         if (emailService != null && emailService.canSendSecurityTo(user)) {
                             try {
@@ -1902,7 +1913,7 @@ class StripeService {
                 && platformLedgerService.feeExceedsAmount(amount, payoutFeeCharged)) {
             log.warn("WITHDRAWAL_BELOW_FEE for wallet ${walletId}: \$${amount} withdrawal vs \$${payoutFeeCharged} payout fee")
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAWAL_BELOW_FEE",
-                "A \$${amount.toPlainString()} withdrawal does not cover the \$${payoutFeeCharged.toPlainString()} payout fee. " +
+                "A ${MoneyText.usd(amount)} withdrawal does not cover the ${MoneyText.usd(payoutFeeCharged)} payout fee. " +
                 "Withdraw a larger amount.")
         }
         // ORDER: this runs AFTER the fee-swallow refusal above, deliberately.
@@ -1939,8 +1950,8 @@ class StripeService {
             log.warn("WITHDRAW_BELOW_MINIMUM for wallet ${walletId}: \$${amount} vs \$${minWithdrawAmt} minimum " +
                      "(balance \$${balanceNow})")
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BELOW_MINIMUM",
-                "The minimum withdrawal is \$${minWithdrawAmt.toPlainString()} right now. " +
-                "You can also take your whole \$${balanceNow.toPlainString()} balance out in one go at any " +
+                "The minimum withdrawal is ${MoneyText.usd(minWithdrawAmt)} right now. " +
+                "You can also take your whole ${MoneyText.usd(balanceNow)} balance out in one go at any " +
                 "amount the fees still leave something of - a full-balance withdrawal is never blocked by " +
                 "this minimum.")
         }
@@ -2191,13 +2202,13 @@ class StripeService {
                             + perAccountCost) as BigDecimal
                 platformLedgerService.postPassThroughProcessing(
                     cost, payoutFeeCharged, stripeRef,
-                    ("Estimated payout cost on \$${amount.toPlainString()} withdrawal" +
+                    ("Estimated payout cost on ${MoneyText.usd(amount)} withdrawal" +
                         (perAccountCost > BigDecimal.ZERO
-                            ? " (incl. \$${perAccountCost.toPlainString()} monthly per-account charge" +
+                            ? " (incl. ${MoneyText.usd(perAccountCost)} monthly per-account charge" +
                               (perAccountCharge > BigDecimal.ZERO ? ', passed through)' : ', absorbed)')
                             : '')).toString(),
-                    ("Payout fee recovered from user on \$${amount.toPlainString()} withdrawal " +
-                        "(paid out \$${netPayout.toPlainString()})").toString())
+                    ("Payout fee recovered from user on ${MoneyText.usd(amount)} withdrawal " +
+                        "(paid out ${MoneyText.usd(netPayout)})").toString())
             } catch (Exception e) {
                 log.error("Payout-cost estimate failed for withdrawal tx ${tx.id} " +
                           "(payout unaffected; platform margin misstated by this row): ${e.message}", e)
@@ -2661,7 +2672,7 @@ class StripeService {
         log.info("${code} wallet=${walletId}: asked \$${amount}, withdrawable \$${withdrawable} " +
                  "(\$${held} under hold), free at ${on}")
         throw new com.sboxmarket.exception.BadRequestException(code,
-            why + "You can withdraw up to \$${withdrawable.setScale(2, java.math.RoundingMode.DOWN).toPlainString()} now; " +
+            why + "You can withdraw up to ${MoneyText.usd(withdrawable.setScale(2, java.math.RoundingMode.DOWN))} now; " +
             "this amount becomes withdrawable on ${on}.")
     }
 
@@ -2670,7 +2681,7 @@ class StripeService {
         BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
         if (onBids > BigDecimal.ZERO && wallet.balance - onBids < amount) {
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BID_HOLD",
-                "\$${onBids.min(wallet.balance).toPlainString()} of your \$${wallet.balance.toPlainString()} is backing auctions you're winning. " +
+                "${MoneyText.usd(onBids.min(wallet.balance))} of your ${MoneyText.usd(wallet.balance)} is backing auctions you're winning. " +
                 "It frees up if you're outbid.")
         }
     }
@@ -2846,8 +2857,8 @@ class StripeService {
                         // Batch 632: safePush so a bell failure can't roll back
                         // the webhook-driven refund + wallet debit.
                         notificationService.safePush(user.id, 'REFUND_ISSUED',
-                            "Deposit refunded · \$${amount.toPlainString()}",
-                            "A deposit on your wallet was refunded. New balance: \$${wallet.balance.toPlainString()}.",
+                            "Deposit refunded · ${MoneyText.usd(amount)}",
+                            "A deposit on your wallet was refunded. New balance: ${MoneyText.usd(wallet.balance)}.",
                             refundTx.id, '/wallet')
                         // Email (batch 522) — refund is a money-out
                         // event on the same tier as withdrawal approval,
@@ -3790,9 +3801,9 @@ class StripeService {
                 def cost = platformLedgerService.estimateProcessingCost(tx.amount)
                 platformLedgerService.postPassThroughProcessing(
                     cost, depositFeeCharged, sessionId,
-                    "Estimated processing cost on \$${tx.amount?.toPlainString()} deposit".toString(),
-                    "Processing fee recovered from user on \$${tx.amount?.toPlainString()} deposit " +
-                        "(credited \$${credited.toPlainString()})".toString())
+                    "Estimated processing cost on ${MoneyText.usd(tx.amount)} deposit".toString(),
+                    "Processing fee recovered from user on ${MoneyText.usd(tx.amount)} deposit " +
+                        "(credited ${MoneyText.usd(credited)})".toString())
             } catch (Exception e) {
                 log.error("Processing-cost estimate failed for deposit tx ${tx.id} " +
                           "(wallet credit unaffected; platform margin understated by this row): ${e.message}", e)
@@ -3949,8 +3960,7 @@ class StripeService {
         if (amount > remaining) {
             log.warn("DEPOSIT_DAILY_CAP hit (dev-mode) for wallet ${walletId}: attempted \$${amount}, used \$${used24h}/\$${dailyDepositCap ?: 0} in 24h (remaining \$${remaining})")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_DAILY_CAP",
-                "Daily deposit cap reached — \$${used24h.toPlainString()} of \$${(dailyDepositCap ?: BigDecimal.ZERO).toPlainString()} used in the last 24h. " +
-                "\$${remaining.toPlainString()} remaining. Try again in 24 hours or open a support ticket for a temporary limit raise.")
+                depositCapMessage(used24h, remaining))
         }
         wallet.balance = wallet.balance + amount
         walletRepository.save(wallet)

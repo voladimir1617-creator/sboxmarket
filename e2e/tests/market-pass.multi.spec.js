@@ -269,6 +269,9 @@ test('bargaining: Ghost offers, Atlas counters, Ghost takes the counter and pays
   await gp.goto('/profile?tab=offers');
   await gp.getByText(/^Outgoing/).first().click();
   await gp.getByRole('button', { name: 'Accept seller counter' }).first().click();
+  const price = `$${(counter / 100).toFixed(2)}`;
+  expect(await H.balanceCents(ghost), 'nothing is charged before the answer').toBe(g0);
+  expect(await answer(gp, `Buy for ${price}`)).toContain(`Charged to your wallet ${price}`);
   await expect.poll(() => H.balanceCents(ghost)).toBe(g0 - counter);
   const t = await H.tradeForListing(ghost, target.id);
   expect(t, 'accepting the counter opened the escrow trade').toBeTruthy();
@@ -420,6 +423,7 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await ap.getByRole('textbox', { name: 'Withdrawal amount' }).fill((amount / 100).toFixed(2));
   const sent = ap.waitForResponse((r) => r.url().endsWith('/api/wallet/withdraw') && r.request().method() === 'POST');
   await ap.getByRole('button', { name: `Withdraw $${(amount / 100).toFixed(2)}` }).click();
+  await answer(ap, `Withdraw $${(amount / 100).toFixed(2)}`);
   const res = await sent;
   const body = await res.json();
   expect(res.ok(), JSON.stringify(body)).toBeTruthy();

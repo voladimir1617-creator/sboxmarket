@@ -163,6 +163,14 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/** A step inside one page (picking an item on /sell): Back undoes the step
+ *  instead of leaving. Same URL, so no route change and no popstate here;
+ *  the page listens for popstate and reads `key` off history.state. */
+export function pushPageStep(key) {
+  history.pushState({ [key]: true }, '', window.location.href);
+  internalPushes++;
+}
+
 /** Imperative navigate — pushes a new entry into history and fires popstate. */
 export function navigate(path, replace = false) {
   if (!path) return;

@@ -69,4 +69,9 @@ class Bid {
      *  Not persisted. */
     @Transient
     BigDecimal listingCurrentBid
+
+    /** Set only on placeBid's answer: an earlier auto-bid reaches exactly as
+     *  high as this one and keeps the lead. Not persisted. */
+    @Transient
+    boolean tied = false
 }

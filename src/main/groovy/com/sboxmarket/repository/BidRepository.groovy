@@ -9,13 +9,17 @@ import org.springframework.stereotype.Repository
 @Repository
 interface BidRepository extends JpaRepository<Bid, Long> {
 
-    @Query("SELECT b FROM Bid b WHERE b.listingId = :id ORDER BY b.amount DESC, b.createdAt ASC")
+    /** Highest first. On a tie the leading bid comes first: its row can be
+     *  newer than the bid it beat, because the auto-raise answered that bid. */
+    @Query("SELECT b FROM Bid b WHERE b.listingId = :id " +
+           "ORDER BY b.amount DESC, CASE WHEN b.status IN ('WINNING', 'WON') THEN 0 ELSE 1 END, b.createdAt ASC, b.id ASC")
     List<Bid> findByListing(@Param("id") Long listingId)
 
     /** Paged companion — a hot auction can attract hundreds of bid rows
      *  (snipe-bot territory); the bid-history UI only needs the top N.
      *  Sort order matches the unbounded variant. */
-    @Query("SELECT b FROM Bid b WHERE b.listingId = :id ORDER BY b.amount DESC, b.createdAt ASC")
+    @Query("SELECT b FROM Bid b WHERE b.listingId = :id " +
+           "ORDER BY b.amount DESC, CASE WHEN b.status IN ('WINNING', 'WON') THEN 0 ELSE 1 END, b.createdAt ASC, b.id ASC")
     List<Bid> findByListing(@Param("id") Long listingId,
                             org.springframework.data.domain.Pageable pageable)
 

@@ -4032,6 +4032,11 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   };
   const minNext = (hasBid ? (floor + bidIncrementFor(floor)) : floor).toFixed(2);
 
+  // Auto-bids stop a cent under an open Buy Now price. When the next bid
+  // would reach it the server takes no more bids, only Buy Now.
+  const buyNowAt = parseFloat(view.buyNowPrice) || 0;
+  const onlyBuyNow = buyNowAt > 0 && hasBid && floor < buyNowAt && parseFloat(minNext) >= buyNowAt;
+
   const submit = async () => {
     setErr('');
     if (!me) { setErr('Sign in to bid'); return; }
@@ -4040,7 +4045,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // Bids are typed and sent in USD (the inputs say so); the converted
     // figure is shown alongside for a viewer browsing in another currency.
     if (!a || a < parseFloat(minNext)) {
-      setErr(`Minimum bid is $${minNext} USD` + (currencySymbol() !== '$' ? ` (≈ ${fmt(minNext)})` : ''));
+      setErr(`Minimum bid is ${fmtUsd(minNext)} USD` + (currencySymbol() !== '$' ? ` (≈ ${fmt(minNext)})` : ''));
       return;
     }
     // Auto-bid cap guard. The server only treats maxAmount as an AUTO cap
@@ -4069,7 +4074,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       setAmount(''); setMax('');
       // Another bidder's auto-bid cap out-raised this bid on the spot.
       if (res.status === 'OUTBID') {
-        toast(`Bid ${fmt(a)} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
+        toast(res.tied
+          ? `Bid ${fmt(a)} placed, but another bidder's auto-bid goes just as high and was there first, so it stays in front. You're outbid.`
+          : `Bid ${fmt(a)} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
         load();
         onPlaced && onPlaced();
         return;
@@ -4444,13 +4451,16 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       }, 'Open Profile')
     ),
     // No bid form on your own auction — the server refuses seller bids.
-    !ended && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
+    !ended && onlyBuyNow && h('div', { className: 'item-note', 'data-testid': 'only-buy-now' },
+      h('span', null, 'The next bid would reach the Buy Now price, so bidding stops here. Use Buy Now for ',
+        h('strong', null, fmt(buyNowAt)), ', or wait for the auction to end.')),
+    !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05', min: minNext,
         inputMode: 'decimal', enterKeyHint: 'send',
         'aria-label': 'Bid amount in US dollars',
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
-        placeholder: `Min $${minNext} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
+        placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars',
@@ -4482,10 +4492,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             type: 'button',
             className: 'price-suggest-chip',
             onClick: () => { setAmount(c.v.toFixed(2)); setErr(''); },
-            title: `Set bid to $${c.v.toFixed(2)} USD`
+            title: `Set bid to ${fmtUsd(c.v)} USD`
           },
             h('span', { className: 'price-suggest-chip-label' }, c.label),
-            h('span', { className: 'price-suggest-chip-amt' }, '$' + c.v.toFixed(2))
+            h('span', { className: 'price-suggest-chip-amt' }, fmtUsd(c.v))
           ));
         })()
       ),

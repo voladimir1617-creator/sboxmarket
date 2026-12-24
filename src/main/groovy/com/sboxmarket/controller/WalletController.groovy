@@ -1,5 +1,6 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.dto.request.DepositRequest
 import com.sboxmarket.dto.request.WithdrawRequest
 import com.sboxmarket.exception.InsufficientBalanceException
@@ -651,8 +652,8 @@ class WalletController {
                 def remaining = dailyWithdrawalCap - sum
                 if (remaining < BigDecimal.ZERO) remaining = BigDecimal.ZERO
                 throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_DAILY_CAP",
-                    "Daily withdrawal cap of \$${dailyWithdrawalCap.toPlainString()} would be exceeded. " +
-                    "\$${sum.toPlainString()} already requested in the last 24h · \$${remaining.toPlainString()} available. " +
+                    "Daily withdrawal cap of ${MoneyText.usd(dailyWithdrawalCap)} would be exceeded. " +
+                    "${MoneyText.usd(sum)} already requested in the last 24h · ${MoneyText.usd(remaining)} available. " +
                     "Try again in 24h or contact support for a manual payout.")
             }
         }

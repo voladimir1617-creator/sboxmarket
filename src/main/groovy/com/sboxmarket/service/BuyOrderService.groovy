@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -1057,7 +1058,7 @@ class BuyOrderService {
     private static Map fillBellFor(com.sboxmarket.model.Listing listing, BigDecimal cap) {
         [
             title: "Buy order auto-filled · ${listing.item?.name}".toString(),
-            lead : "Paid \$${listing.price.toPlainString()} (cap \$${cap.toPlainString()})".toString()
+            lead : "Paid ${MoneyText.usd(listing.price)} (cap ${MoneyText.usd(cap)})".toString()
         ]
     }
 
