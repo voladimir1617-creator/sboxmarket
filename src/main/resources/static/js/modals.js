@@ -17277,7 +17277,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             title: 'Open ' + (offer.itemName || 'item')
           }, thumbInner)
         : h('div', { className: 'item-thumb', style: { width: 56, height: 56 } }, thumbInner),
-      h('div', { style: { flex: 1, minWidth: 0 } },
+      h('div', { className: 'offer-body' },
         itemHref
           ? h('a', {
               href: itemHref,
@@ -17373,8 +17373,8 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
           );
         })()
       ),
-      h('div', { style: { textAlign: 'right', marginRight: 14 } },
-        h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--ink)' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
+      h('div', { className: 'offer-prices' },
+        h('div', { className: 'offer-amt' }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
         // While the USD counter box is open, both figures are in dollars too.
         h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textDecoration: 'line-through' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
         h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : '')
@@ -17477,8 +17477,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   h('button', { className: 'buy-btn', onClick: () => handleAccept(offer.id), disabled: busy }, 'Accept'),
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    style: { color: 'var(--blue-t)' },
-                    onClick: () => {
+                                        onClick: () => {
                       setCounterFor(offer.id);
                       setCounterAmt(((parseFloat(offer.amount) + parseFloat(offer.askingPrice)) / 2).toFixed(2));
                     }, disabled: busy,
