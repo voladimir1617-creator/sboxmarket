@@ -465,8 +465,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        page now goes straight from header into the search controls. */
     h('div', { className: 'db-controls' },
       h('input', {
-        className: 'price-input', style: { flex: 1, minWidth: 180 },
-        placeholder: 'Search items…', value: searchInput,
+        className: 'price-input', placeholder: 'Search items…', value: searchInput,
         ref: searchRef,
         onChange: e => setSearchInput(e.target.value),
         type: 'search', enterKeyHint: 'search',
@@ -479,30 +478,20 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       h('select', { className: 'sort-select', value: sort, onChange: e => setSort(e.target.value), 'aria-label': 'Sort catalogue by' },
         SORTS.map(s => h('option', { key: s.v, value: s.v }, s.l))),
       h('label', {
-        style: {
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '6px 12px', borderRadius: 8,
-          border: '1px solid var(--border)',
-          background: listedOnly ? 'var(--accent-dim)' : 'transparent',
-          color: listedOnly ? 'var(--accent)' : 'var(--text-secondary)',
-          fontSize: 12, fontWeight: 600, cursor: 'pointer', userSelect: 'none'
-        },
+        className: 'db-listed',
         title: 'Only show items that have at least one active listing right now'
       },
         h('input', {
           type: 'checkbox',
           checked: listedOnly,
-          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
-          style: { margin: 0 }
-        }),
+          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); } }),
         'Listed only'
       ),
       // Batch 558 — price range inputs. Backed by the new
       // minPrice/maxPrice query params. Sized narrow so they sit
       // alongside the other filters without stealing row width.
       h('input', {
-        className: 'price-input', style: { width: 90 },
-        type: 'text', min: '0', max: '100000', step: '0.01',
+        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
         inputMode: 'decimal',
         // Currency-aware placeholder so a CAD/EUR/etc. user sees
         // "CA$ Min" / "€ Min" — matches the marketplace price-range
@@ -513,8 +502,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         title: 'Minimum floor price (blank = no lower bound)'
       }),
       h('input', {
-        className: 'price-input', style: { width: 90 },
-        type: 'text', min: '0', max: '100000', step: '0.01',
+        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
         inputMode: 'decimal',
         placeholder: `${currencySymbol()} Max`, value: maxPrice,
         onChange: e => setMaxPrice(e.target.value),
@@ -544,23 +532,23 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           h('table', { className: 'db-table' },
             h('tbody', null,
               Array.from({ length: 10 }).map((_, i) => h('tr', { key: 'skl-' + i, className: 'db-row' },
-                h('td', { className: 'db-rank' }, h('div', { className: 'skeleton-line', style: { width: 28, height: 12 } })),
+                h('td', { className: 'db-rank' }, h('div', { className: 'skeleton-line is-s' })),
                 h('td', null,
                   h('div', { className: 'db-item-cell' },
-                    h('div', { className: 'db-thumb skeleton-thumb', style: { width: 48, height: 48 } }),
-                    h('div', { style: { flex: 1 } },
-                      h('div', { className: 'skeleton-line', style: { width: '60%', height: 14, marginBottom: 6 } }),
-                      h('div', { className: 'skeleton-line', style: { width: '30%', height: 10 } })
+                    h('div', { className: 'db-thumb skeleton-thumb plate' }),
+                    h('div', { className: 'dk-grow' },
+                      h('div', { className: 'skeleton-line is-l' }),
+                      h('div', { className: 'skeleton-line is-s' })
                     )
                   )
                 ),
-                h('td', null, h('div', { className: 'skeleton-line', style: { width: 60, height: 12 } })),
-                h('td', null, h('div', { className: 'skeleton-line', style: { width: 70, height: 18, borderRadius: 8 } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 40, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 36, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 36, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 60, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'center' }, h('div', { className: 'skeleton-line', style: { width: 24, height: 24, borderRadius: 8, margin: '0 auto' } }))
+                h('td', null, h('div', { className: 'skeleton-line' })),
+                h('td', null, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'center' }, h('div', { className: 'skeleton-line' }))
               ))
             )
           )
@@ -568,7 +556,6 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       : loadErr
       ? h('div', {
           className: 'empty-state',
-          style: { padding: '32px 16px', textAlign: 'center' },
           role: 'alert'
         },
           h('div', { className: 'empty-state-icon', 'aria-hidden': 'true' },
@@ -594,9 +581,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           const hasFilters = !!dbQ || category !== 'All' || rarity !== 'All' ||
                              listedOnly || minPrice || maxPrice;
           return h('div', {
-            className: 'empty-state',
-            style: { padding: '32px 16px', textAlign: 'center' }
-          },
+            className: 'empty-state' },
             /* Boss QA cycle 11 micro-polish — replaced bare "—" glyph with
                a branded line-art illustration of a magnifying glass over
                three database rows. Tied to the database topic (rows + a
@@ -627,8 +612,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                 : 'The item catalogue is still syncing. Check back in a minute.'),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 onClick: () => {
                   // Batch 972 — clear both input (visible) + debounced
                   // value so the text field also empties instantly.
@@ -689,7 +673,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               h('td', null,
                 h('div', { className: 'db-item-cell' },
                   // alt '': the link beside it names the item; the row read the name twice.
-                  h('div', { className: 'db-thumb' }, h(ItemImage, { item, alt: '', variant: 'mini' })),
+                  h('div', { className: 'db-thumb plate' }, h(ItemImage, { item, alt: '', variant: 'mini' })),
                   h('div', null,
                     h('a', {
                       className: 'db-name',
@@ -705,6 +689,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         pickItem(item);
                       }
                     }, highlightMatch(item.name || '', dbQ)),
+                    // A phone hides the category and rarity columns.
+                    h('div', { className: 'db-phone-sub', 'aria-hidden': 'true' }, `${item.category} · ${item.rarity === 'Off-Market' ? 'Scarce' : item.rarity}`)
                   )
                 )
               ),
@@ -719,7 +705,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               h('td', { className: 'right db-mono accent' },
                 (parseFloat(item.lowestPrice) || 0) > 0
                   ? fmt(item.lowestPrice)
-                  : h('span', { style: { color: 'var(--ink-4)' }, title: 'No listings right now' },
+                  : h('span', { className: 'dk-sub', title: 'No listings right now' },
                       h('span', { 'aria-hidden': true }, '—'),
                       h('span', { className: 'visually-hidden' }, 'No listings right now'))),
               (() => {
@@ -735,14 +721,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                    density doesn't change. */
                 return h('td', { className: 'center db-row-star-cell', onClick: (e) => e.stopPropagation() },
                   h('button', {
-                    className: 'btn btn-ghost db-row-star',
-                    style: {
-                      padding: 0, fontSize: 15, lineHeight: 1, borderRadius: 8,
-                      color: isStarred ? '#fbbf24' : 'var(--text-muted)',
-                      background: 'transparent',
-                      border: '1px solid var(--border)',
-                      transition: 'transform 100ms ease, color 140ms ease, border-color 140ms ease'
-                    },
+                    className: 'btn btn-ghost db-row-star' + (isStarred ? ' on' : ''),
                     title: label,
                     'aria-label': label,
                     onClick: (e) => toggleStar(item, e)
@@ -764,7 +743,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       role: 'group',
       'aria-label': 'Rarity tier legend'
     },
-      h('span', { className: 'cf-rarity-legend-label' }, 'Rarity:'),
+      h('span', { className: 'cf-rarity-legend-label' }, 'Rarity'),
       [
         // `v` is the data value used for filtering; `label` is the display
         // name. 'Off-Market' shows as "Scarce" so the legend matches the
@@ -801,7 +780,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        every Next/Prev click (totalPages stays stable across the fetch). */
     !loadErr && totalPages > 1 && h('div', { className: 'db-pager', ref: pagerRef },
       h('button', { className: 'btn btn-ghost', disabled: page === 0, onClick: () => { if (page <= 1) pagerEdgeRef.current = 'next'; pagerScrollRef.current = true; setPage(p => Math.max(0, p - 1)); } }, '← Prev'),
-      h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, `${page + 1} of ${totalPages}`),
+      h('span', { className: 'dk-sub' }, `${page + 1} of ${totalPages}`),
       h('button', { className: 'btn btn-ghost', disabled: page + 1 >= totalPages, onClick: () => { if (page + 2 >= totalPages) pagerEdgeRef.current = 'prev'; pagerScrollRef.current = true; setPage(p => p + 1); } }, 'Next →')
     )
   );
@@ -2150,9 +2129,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   }
   if (tab === 'view' && viewing && viewing.__error) {
     return h(InfoModal, { title: 'Loadout', onClose },
-      h('div', { className: 'empty-inline', role: 'alert', style: { padding: '32px 16px' } },
-        h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, "Couldn't load this loadout"),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+      h('div', { className: 'empty-inline empty-state', role: 'alert'},
+        h('h2', { className: 'empty-state-title' }, "Couldn't load this loadout"),
+        h('div', { className: 'empty-state-sub' },
           'Check your connection and try again.'),
         h('button', { className: 'btn btn-accent', 'data-loadout-retry': '', onClick: () => { deepRetryFocusRef.current = true; setViewing(null); setDeepRetry(n => n + 1); } }, 'Retry')
       )
@@ -2166,10 +2145,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       document.title = currentPrefix + `Loadout not found · ${BRAND.name}`;
     } catch (_) {}
     return h(InfoModal, { title: 'Loadout', onClose },
-      h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
-        h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
-        h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Loadout not found'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+      h('div', { className: 'empty-inline empty-state' },
+        h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'search_off', size: 38 })),
+        h('h2', { className: 'empty-state-title' }, 'Loadout not found'),
+        h('div', { className: 'empty-state-sub' },
           "This loadout doesn't exist, was deleted, or is private. Try Discover to browse public sets."),
         h('button', { className: 'btn btn-accent', onClick: () => {
           // Discover with its tab focused; opened at /loadout/:id, leave that
@@ -2198,27 +2177,18 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       // doesn't lie about what's on screen.
       // != null: /loadout/0 redirects too; `0 && …` rendered a bare "0" and no notice.
       redirectedFrom != null && h('div', {
-        style: {
-          padding: '10px 14px', marginBottom: 14, borderRadius: 8,
-          background: 'rgba(30,165,255,0.08)',
-          border: '1px solid rgba(30,165,255,0.30)',
-          color: 'var(--text-secondary)',
-          fontSize: 12, lineHeight: 1.5
-        }
-      },
+        className: 'dk-note' },
         // The server answers a private id the same way as a missing one, so
         // say both: an owner who signed out was told their loadout was gone.
-        h('strong', { style: { color: 'var(--text-primary)' } },
+        h('strong', null,
           `Loadout #${redirectedFrom} doesn't exist or is private`),
         ' — showing the lowest-id public loadout instead. ',
         h('a', {
           href: '/loadout',
           // Lands on Discover with its tab focused, as "Browse public loadouts" does, not <body>.
-          onClick: (e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) loadoutReturn = { tab: 'discover', id: null }; },
-          style: { color: 'var(--accent)', textDecoration: 'none', fontWeight: 700 }
-        }, 'Browse all public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
+          onClick: (e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) loadoutReturn = { tab: 'discover', id: null }; } }, 'Browse all public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
       ),
-      h('div', { className: 'loadout-action-row', style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' } },
+      h('div', { className: 'loadout-action-row' },
         h('button', { className: 'btn btn-ghost', onClick: () => {
           // Back to the tab the loadout was opened from, focused on its card.
           const backTab = (me && loadoutListTab) || (isOwner ? 'mine' : 'discover');
@@ -2227,10 +2197,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           // A loadout opened at /loadout/:id: leave its URL too, or a reload reopens it.
           if (loadoutId) navigate(backTab === 'discover' ? loadoutsDiscoverPath() : paths.loadouts());
         } }, '← Back'),
-        h('div', { className: 'loadout-action-spacer', style: { flex: 1, minWidth: 0 } }),
-        h('div', { style: { color: 'var(--text-muted)', fontSize: 12, alignSelf: 'center', whiteSpace: 'nowrap', minWidth: 0 } },
+        h('div', { className: 'loadout-action-spacer' }),
+        h('div', { className: 'loadout-by' },
           // A blank (U+3164-only) Steam name read "By ㅤ"; name no one then.
-          'By ', h('strong', { style: { color: 'var(--text-secondary)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
+          'By ', h('strong', null, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
           // "6 favorites", not "red heart 6".
           ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
@@ -2257,13 +2227,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           }
         }, '⎘ Clone'),
         !isOwner && !me && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           // Boss QA cycle 3 C3-6 — shorter label so the loadout-header
           // button row doesn't word-wrap to two lines on a 390px viewport.
           title: 'Sign in with Steam to clone this loadout',
-          onClick: () => signInWithSteam(),
-          style: { whiteSpace: 'nowrap' }
-        }, 'Sign in to clone'),
+          onClick: () => signInWithSteam()}, 'Sign in to clone'),
         !isOwner && me && h('button', {
           className: `btn ${viewing.favorited ? 'btn-accent' : 'btn-ghost'}`,
           'aria-pressed': !!viewing.favorited,
@@ -2302,11 +2270,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         }, viewing.favorited ? '♥ Favorited' : '♡ Favorite'),
         // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           title: 'Sign in with Steam to favorite this loadout',
-          onClick: () => signInWithSteam(),
-          style: { whiteSpace: 'nowrap' }
-        }, 'Sign in to favorite'),
+          onClick: () => signInWithSteam()}, 'Sign in to favorite'),
         isOwner && h('button', {
           className: 'btn btn-ghost',
           ref: renameBtnRef,
@@ -2355,22 +2321,21 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             } finally { dropBusy('vis:' + id); }
           }
         }, viewing.loadout.visibility === 'PUBLIC' ? 'Public' : 'Private'),
-        isOwner && h('button', { className: 'btn btn-ghost', style: { color: 'var(--red)', border: '1px solid rgba(248,113,113,0.3)' }, onClick: handleDelete }, 'Delete'),
+        isOwner && h('button', { className: 'btn btn-ghost btn-danger', onClick: handleDelete }, 'Delete'),
         // Admin takedown — wires /api/admin/loadouts/{id} DELETE for TOS
         // violations (PII in descriptions, harassment in names, etc). The
         // owner is notified + the action is audited server-side. Hidden
         // from the owner themselves (they already have a Delete button)
         // and from non-staff viewers.
         !isOwner && me && me.role === 'ADMIN' && h('button', {
-          className: 'btn btn-ghost',
-          style: { color: 'var(--red)', border: '1px solid rgba(248,113,113,0.4)' },
+          className: 'btn btn-ghost btn-danger',
           'aria-haspopup': 'dialog',
           'aria-expanded': adminRemoveDraft !== null,
           title: 'Admin override — remove this loadout for TOS violation. Owner is notified.',
           onClick: () => setAdminRemoveDraft(adminRemoveDraft === null ? 'Violates the community guidelines' : null)
         }, 'Admin remove')
       ),
-      adminRemoveDraft !== null && h('div', { style: { marginTop: 10 } },
+      adminRemoveDraft !== null && h('div', null,
         h(ReasonDrawer, {
           title: 'Remove this loadout',
           hint: 'Reason is sent to the owner and logged in the audit trail.',
@@ -2407,11 +2372,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
-          className: 'price-input',
+          className: 'price-input is-budget',
           placeholder: `Max budget · ${fmt(10000)}`,
           value: budget,
           onChange: e => setBudget(e.target.value),
-          style: { width: 170 },
           // inputMode/title clarifies the currency — a typed `$` is stripped
           // before parse so the user can paste a price chip from /wallet.
           inputMode: 'decimal',
@@ -2427,26 +2391,20 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           'aria-disabled': generatingLoadout ? 'true' : undefined,
           title: 'Auto-fill unlocked slots with the cheapest active listing per category, capped at the budget. Locked slots are preserved.'
         }, generatingLoadout ? 'Generating…' : 'Generate'),
-        h('div', { style: { color: 'var(--text-muted)', fontSize: 12, marginLeft: 'auto' } },
-          'Total Value · ',
-          h('strong', { style: { color: 'var(--accent)' } }, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+        h('div', { className: 'loadout-total' },
+          'Total value ',
+          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
         )
       ),
       // Batch 833 — inline rename panel. Replaces window.prompt.
       isOwner && renaming && h('div', {
         // Escape backs out from Save and Cancel as it does from the box.
         onKeyDown: e => { if (e.key === 'Escape' && !renameBusyRef.current) setRenaming(false); },
-        style: {
-          display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
-          padding: '10px 14px', marginBottom: 10, borderRadius: 8,
-          background: 'rgba(30,165,255,0.06)',
-          border: '1px solid var(--accent-border)'
-        }
-      },
-        h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Rename:'),
+        className: 'dk-note' },
+        h('span', { className: 'dk-label' }, 'Rename:'),
         h('input', {
           ref: renameInputRef,
-          className: 'price-input',
+          className: 'price-input dk-grow',
           'aria-label': 'New loadout name',
           value: renameDraft,
           // The server keeps 80 characters (TextSanitizer.LIMIT_SHORT).
@@ -2491,13 +2449,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               if (!renameBusyRef.current) setRenaming(false);
             }
           },
-          style: { flex: 1, minWidth: 200 },
           autoFocus: true,
           placeholder: 'Loadout name…'
         }),
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '4px 12px', fontSize: 11 },
+          className: 'btn btn-accent btn-sm',
           // aria-disabled while saving keeps focus here on a refusal; the latch ignores clicks.
           // An invisible-only change saves the same name: nothing to save.
           disabled: looksBlank(renameDraft) || savedLoadoutName(renameDraft) === viewing.loadout.name,
@@ -2530,8 +2486,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           }
         }, renameBusy ? 'Saving…' : 'Save'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           disabled: renameBusy,
           onClick: () => setRenaming(false)
         }, 'Cancel')
@@ -2544,49 +2499,29 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           return h('div', { key: slotName, className: 'loadout-slot', role: 'group', 'aria-labelledby': 'loadout-slot-' + slotName },
             h('div', { className: 'loadout-slot-label', id: 'loadout-slot-' + slotName }, slotName),
             s && s.itemId
-              ? h('div', {
-                  className: 'loadout-slot-filled',
-                  // position: relative anchors the slot's absolute lock button
-                  // here; without it every slot's lock stacked in one spot at
-                  // the top of the page.
-                  style: s.locked ? {
-                    position: 'relative',
-                    borderColor: 'var(--accent)',
-                    boxShadow: 'inset 0 0 0 1px rgba(30,165,255,0.35)'
-                  } : { position: 'relative' }
-                },
+              ? h('div', { className: 'loadout-slot-filled' + (s.locked ? ' is-locked' : '') },
                   // Real product thumbnail when the backend has one,
                   // emoji glyph as fallback. Backend now decorates each
                   // slot with itemImageUrl + itemAccentColor by joining
                   // through to the Item table at read time.
-                  s.itemImageUrl && !brokenImgs.has(s.itemImageUrl)
+                  h('div', { className: 'loadout-slot-plate plate' }, s.itemImageUrl && !brokenImgs.has(s.itemImageUrl)
                     ? h('img', {
                         src: s.itemImageUrl,
                         // The item's name link sits right under it.
                         alt: '',
-                        className: 'loadout-slot-img',
+                        className: 'loadout-slot-img item-img',
                         loading: 'lazy',
                         // Steam CDN 403s hotlinked (cross-origin Referer) requests —
                         // strip the referrer so the thumbnail loads; hide a genuinely
                         // broken img rather than show the broken-image glyph.
                         referrerPolicy: 'no-referrer',
-                        onError: () => markBrokenImg(s.itemImageUrl),
-                        style: {
-                          width: 96, height: 96, objectFit: 'contain',
-                          background: s.itemAccentColor ? `${s.itemAccentColor}33` : 'rgba(255,255,255,0.04)',
-                          borderRadius: 8,
-                          padding: 6,
-                          margin: '0 auto 6px',
-                          display: 'block'
-                        }
-                      })
-                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, s.itemEmoji || '—'),
+                        onError: () => markBrokenImg(s.itemImageUrl)})
+                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, s.itemEmoji || '—')),
                   // The name opens the item, so a visitor can go and buy
                   // what the loadout wears (the share card promises it).
-                  h('div', { className: 'loadout-slot-name', style: { overflowWrap: 'anywhere' } },
+                  h('div', { className: 'loadout-slot-name' },
                     h('a', {
                       href: paths.item(s.itemId),
-                      style: { color: 'inherit', textDecoration: 'none' },
                       onClick: (e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
                         e.preventDefault();
@@ -2619,22 +2554,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     title: s.locked
                       ? 'Locked — Generate will skip this slot. Click to unlock.'
                       : 'Lock this slot so Generate keeps it.',
-                    'aria-label': s.locked ? `Unlock ${slotName} slot` : `Lock ${slotName} slot`,
-                    style: {
-                      position: 'absolute', top: 4, right: 26,
-                      width: 18, height: 18, padding: 0,
-                      border: 'none', background: 'transparent',
-                      cursor: 'pointer', fontSize: 11, lineHeight: 1,
-                      color: s.locked ? 'var(--accent)' : 'var(--text-muted)',
-                      opacity: s.locked ? 1 : 0.55
-                    }
-                  }, h(MaterialIcon, { name: s.locked ? 'lock' : 'lock_open', size: 14 })),
+                    'aria-label': s.locked ? `Unlock ${slotName} slot` : `Lock ${slotName} slot`}, h(MaterialIcon, { name: s.locked ? 'lock' : 'lock_open', size: 14 })),
                   isOwner && h('button', { className: 'loadout-slot-clear', onClick: () => handleSlot(slotName, null), title: 'Clear', 'aria-label': `Clear ${slotName} slot` }, '✕')
                 )
               : h('div', { className: 'loadout-slot-empty' },
                   isOwner
                     ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, allItems, poolErr, poolLoaded, onPick: (id) => handleSlot(slotName, id) })
-                    : h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'empty')
+                    : h('span', { className: 'dk-sub' }, 'empty')
                 )
           );
         })
@@ -2670,7 +2596,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       };
       // Only the tabs sit in the tablist; + Create is a plain button beside them.
       return h('div', { className: 'loadout-tabs' },
-        h('div', { role: 'tablist', 'aria-label': 'Loadout sections', style: { display: 'contents' } },
+        h('div', { role: 'tablist', 'aria-label': 'Loadout sections', className: 'loadout-tabset' },
         TABS.map(id => h('button', {
           key: id,
           id: 'loadout-tab-' + id,
@@ -2686,7 +2612,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           onClick: () => setTab(id),
           onKeyDown: onKey
         }, labels[id]))),
-        h('div', { style: { flex: 1 } }),
+        h('div', { className: 'dk-grow' }),
         // Cancel drops the typed name, as Escape does; + Create reopened it still filled in.
         me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { createOpenerRef.current = null; if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
@@ -2694,28 +2620,26 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Signed out (in another tab too): + Create is gone, so is its box.
     // Wraps like the rename box: on a phone the full-width Create button
     // squeezed the name box to a sliver.
-    me && creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10, flexWrap: 'wrap' },
+    me && creating && h('div', { className: 'loadout-create',
       // Escape from the Create button backs out as it does from the box.
       onKeyDown: e => { if (e.key === 'Escape') { setCreating(false); setNewName(''); } } },
       // Same 80-character cap as rename (the server cuts longer names), and
       // Enter creates like it renames.
-      h('input', { ref: newNameRef, className: 'price-input', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
+      h('input', { ref: newNameRef, className: 'price-input dk-grow', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
         onChange: e => setNewName(e.target.value),
         // Escape backs out like the rename box does; stopPropagation keeps the
         // page-level Escape from closing the whole loadout view.
         onKeyDown: e => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleCreate(); }
           else if (e.key === 'Escape') { e.stopPropagation(); setCreating(false); setNewName(''); }
-        },
-        style: { flex: 1, minWidth: 200 } }),
+        }}),
       h('button', { className: 'btn btn-accent', onClick: handleCreate, disabled: looksBlank(newName) }, 'Create')
     ),
     tab === 'discover' && h('input', {
       ref: discoverSearchRef,
-      className: 'price-input',
+      className: 'price-input loadout-search',
       placeholder: 'Search loadouts…',
       'aria-label': 'Search public loadouts',
-      style: { width: '100%', marginBottom: 14 },
       value: searchInput,
       onChange: e => setSearchInput(e.target.value),
       // Escape clears the search, as it does in the Database, Help and FAQ boxes.
@@ -2730,11 +2654,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       /* Audit fix — fetchPublicLoadouts/fetchMyLoadouts rejected. Without
          this branch `list` stayed null and the spinner below spun
          forever. Surface an error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', role: 'alert' },
-          h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      ? h('div', { className: 'empty-inline empty-state', role: 'alert' },
+          h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'error_outline', size: 38 })),
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load loadouts"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
+          h('div', { className: 'empty-state-sub' },
             'This list failed to load. Check your connection and try again.'),
           h('button', { ref: listRetryRef, className: 'btn btn-accent', onClick: (e) => {
             listRetryReqRef.current = e.currentTarget.contains(document.activeElement) ? listReqId.current + 1 : 0;
@@ -2751,13 +2675,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // The search box and its filter belong to Discover only.
             const searching = tab === 'discover' && loadoutQuery(search).length > 0;
             if (searching) {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'search_off', size: 38 })),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No loadouts match "', h('strong', null, loadoutQuery(search)), '".'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   // The button goes away with the no-match state; keep focus in the search box.
                   onClick: () => { setSearchInput(''); setSearch(''); discoverSearchRef.current?.focus(); }
                 }, 'Clear search'));
@@ -2768,22 +2691,20 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // up to the toolbar. Matches the empty-state pattern from
             // batches 900-902 / 914 across the app.
             if (tab === 'mine') {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'checkroom', size: 26 })),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'checkroom', size: 38 })),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No loadouts yet'),
-                h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+                h('div', { className: 'empty-state-sub' },
                   "Build a named head-to-toe set from the catalogue — try mixing a hat + shirt + shoes — and publish it so other s&box players can copy-buy."),
-                h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+                h('div', { className: 'empty-state-actions' },
                   h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     // Already open: go to the name box instead of doing nothing.
                     onClick: (e) => { createOpenerRef.current = e.currentTarget; if (creating) newNameRef.current?.focus(); else setCreating(true); }
                   }, '＋ Create my first loadout'),
                   h('button', {
                     className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '10px 18px' },
                     onClick: focusDiscoverTab,
                     title: 'See what other builders have shared — good inspiration for your first loadout.'
                   }, 'Browse Discover')
@@ -2791,15 +2712,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               );
             }
             if (tab === 'favorites') {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon', 'aria-hidden': 'true' }, '❤'),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon', 'aria-hidden': 'true' }, '❤'),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No favorites yet'),
-                h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+                h('div', { className: 'empty-state-sub' },
                   "Hit the ❤ on any public loadout and it shows up here. Great for bookmarking sets you want to copy-buy later."),
                 h('button', {
                   className: 'btn btn-accent',
-                  style: { padding: '10px 18px', fontWeight: 700 },
                   onClick: focusDiscoverTab
                 }, 'Browse public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
               );
@@ -2807,16 +2727,15 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // Default: Discover tab with zero public loadouts — rare path
             // (only fires on an empty platform) but worth an explicit CTA
             // for signed-in users so the first mover has a clear jump-in.
-            return h('div', { className: 'empty-inline' },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'public', size: 26 })),
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            return h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'public', size: 38 })),
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                 'No public loadouts yet'),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+              h('div', { className: 'empty-state-sub' },
                 "Be the first to share. Build a set, flip it public, and it'll land here for every visitor to browse."),
               me
                 ? h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     // + Create's box already open: go to its name box, as
                     // "Create my first loadout" does, not drop focus to <body>.
                     onClick: () => { setTab('mine'); if (creating) newNameRef.current?.focus(); else setCreating(true); }
@@ -2826,7 +2745,6 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                    mover instead of bouncing. */
                 : h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     onClick: () => signInWithSteam()
                   }, 'Sign in to create a loadout')
             );
@@ -2848,7 +2766,6 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               h('div', { className: 'loadout-card-name', title: l.name || undefined },
                 h('a', {
                   href: '/loadout/' + l.id,
-                  style: { color: 'inherit', textDecoration: 'none' },
                   'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + l.ownerName : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
                   onClick: (e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) { e.stopPropagation(); return; }
@@ -2874,9 +2791,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   className: 'loadout-card-preview-tile',
                   title: (pi.itemName || pi.slot || '') + (pi.currentPrice != null
                     ? ' · ' + (parseFloat(pi.currentPrice) > 0 ? fmt(pi.currentPrice) : 'Not listed')
-                    : (pi.snapshotPrice != null ? ' · ' + fmt(pi.snapshotPrice) : '')),
-                  style: pi.accentColor ? { borderColor: pi.accentColor } : null
-                },
+                    : (pi.snapshotPrice != null ? ' · ' + fmt(pi.snapshotPrice) : ''))},
                   pi.imageUrl && !brokenImgs.has(pi.imageUrl)
                     ? h('img', { className: 'loadout-card-preview-img', src: pi.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => markBrokenImg(pi.imageUrl) })
                     : h('span', { className: 'loadout-card-preview-emoji', 'aria-hidden': 'true' }, pi.itemEmoji || '◆')
@@ -3020,8 +2935,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
       // Escape closes JUST the picker (matches the rename drawer). stopPropagation
       // keeps the InfoModal's document-level Escape from closing the whole
       // /loadout page when the user only meant to back out of item-pick.
-      onKeyDown: e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } },
-      style: { width: '100%', marginBottom: 6 } }),
+      onKeyDown: e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}),
     h('div', { className: 'loadout-picker-list' },
       // Audit fix — when the catalogue pool fetch failed, `allItems` is
       // empty for every slot. Without a hint the list rendered blank and
@@ -3030,8 +2944,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
       // when the filter empties the list; it holds nothing (and takes no
       // space) while items show.
       h('div', { role: 'status' }, filtered.length === 0 && h('div', {
-        style: { padding: 10, fontSize: 11, color: poolErr ? 'var(--red)' : 'var(--text-muted)' }
-      },
+        className: 'loadout-picker-note' + (poolErr ? ' dk-bad' : '') },
         poolErr
           ? "Couldn't load items — check your connection and reopen the loadout."
           : poolLoaded ? 'No items match.' : 'Loading items…')),
@@ -3050,14 +2963,14 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
           }
         }
       },
-        h('span', { style: { fontSize: 16 } }, ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—'),
-        h('span', { style: { fontSize: 12, flex: 1, minWidth: 0 } }, it.name),
-        h('span', { style: { fontSize: 11, color: (parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)'), fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+        h('span', { className: 'loadout-picker-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: it, alt: '', variant: 'mini' })),
+        h('span', { className: 'loadout-picker-name' }, it.name),
+        h('span', null,
           parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
       ))
     ),
     // Every open picker has one; name the slot so they don't all read "Cancel".
-    h('button', { className: 'loadout-add-btn', style: { marginTop: 6 }, 'aria-label': `Cancel adding to the ${slot} slot`, onClick: () => setOpen(false) }, 'Cancel')
+    h('button', { className: 'loadout-add-btn', 'aria-label': `Cancel adding to the ${slot} slot`, onClick: () => setOpen(false) }, 'Cancel')
   );
 }
 

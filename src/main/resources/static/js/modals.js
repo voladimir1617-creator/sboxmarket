@@ -13472,10 +13472,6 @@ function localYmd(d) {
 
 // The item name doubles as the sell card's keyboard button; these undo the
 // browser's button chrome so it looks like the name it replaced.
-const INVENTORY_NAME_BUTTON_STYLE = {
-  width: '100%', margin: 0, background: 'none', border: 0,
-  textAlign: 'inherit', cursor: 'pointer'
-};
 
 export function SellItemsModal({ onClose, me, onRefresh }) {
   // What the seller commits to once it sells, quoted from the server's own
@@ -14216,9 +14212,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                       : anchor.basis === 'median' ? `median of the last ${pickedRecentCount} sale${pickedRecentCount === 1 ? '' : 's'} here`
                       : anchor.basis === 'steam'  ? 'Steam Community Market reference'
                       : null;
-    return h(InfoModal, { title: 'List Item for Sale', onClose },
-      h('div', { style: { display: 'flex', gap: 18, marginBottom: 20 } },
-        h('div', { style: { width: 120, aspectRatio: '1', borderRadius: 10, background: 'radial-gradient(ellipse at 50% 35%, rgba(30,165,255,0.14) 0%, transparent 65%), linear-gradient(180deg, #1a2236 0%, #0d1320 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 8 } },
+    return h(InfoModal, { title: 'List item for sale', onClose },
+      h('div', { className: 'sell-form' },
+      h('div', { className: 'sell-pick' },
+        h('div', { className: 'sell-pick-plate plate' },
           h(ItemImage, {
             item: isSteam
               ? { imageUrl: item.imageUrl || item.iconUrl, name: item.name, category: item.category, iconEmoji: '—' }
@@ -14227,39 +14224,38 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           })
         ),
         h('div', null,
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, marginBottom: 4 } }, item.category || 'Steam item'),
-          h('div', { style: { fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 10 } }, item.name),
+          h('div', { className: 'sell-pick-cat' }, item.category || 'Steam item'),
+          h('div', { className: 'sell-pick-name' }, item.name),
           // Say which of the two blocks applies, and what to do about it.
           // 'Not tradable on Steam right now' was the only sentence here, so
           // the OTHER reason a list attempt gets refused — every copy of
           // this stack is already on sale — arrived as a server error after
           // the seller had priced it.
-          isSteam && pickBlock === 'NOT_TRADABLE' && h('div', { style: { fontSize: 11, color: 'var(--red)', marginBottom: 8, fontWeight: 700 } },
+          isSteam && pickBlock === 'NOT_TRADABLE' && h('div', { className: 'sell-pick-block' },
             steamTradeLock(item)
               ? `Trade-locked on Steam until ${steamTradeLock(item).on}`
               : 'Not tradable on Steam right now',
-            h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
+            h('span', { className: 'sell-pick-why' },
               'Steam holds new or recently-traded items for up to 7 days. It becomes listable here the moment Steam releases it — nothing to do on our side.')),
-          isSteam && pickBlock === 'ALREADY_SOLD' && h('div', { style: { fontSize: 11, color: 'var(--red)', marginBottom: 8, fontWeight: 700 } },
+          isSteam && pickBlock === 'ALREADY_SOLD' && h('div', { className: 'sell-pick-block' },
             'You already sold this item',
-            h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
+            h('span', { className: 'sell-pick-why' },
               'It still has to be sent to its buyer. See ',
-              h('a', { href: '/profile/trades', style: { color: 'var(--accent)', fontWeight: 700 } }, 'your trades'),
+              h('a', { href: '/profile/trades', className: 'dk-link' }, 'your trades'),
               '.')),
-          isSteam && pickBlock === 'ALREADY_LISTED' && h('div', { style: { fontSize: 11, color: 'var(--red)', marginBottom: 8, fontWeight: 700 } },
+          isSteam && pickBlock === 'ALREADY_LISTED' && h('div', { className: 'sell-pick-block' },
             (item.quantity || 1) > 1
               ? `All ${item.quantity} copies are already listed`
               : 'This item is already listed',
-            h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
+            h('span', { className: 'sell-pick-why' },
               'It is on sale right now — change the price or cancel it in ',
-              h('a', { href: '/me/stall', style: { color: 'var(--accent)', fontWeight: 700 } }, 'My Stall'),
+              h('a', { href: '/me/stall', className: 'dk-link' }, 'My Stall'),
               '.')),
           // A partially-listed stack is NOT blocked: there are free copies.
           // Say how many, because the ×N badge alone reads as "all of these
           // are available" and the seller has no other way to tell.
           isSteam && !pickBlock && (item.listedCount > 0) && h('div', {
-            style: { fontSize: 11, color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 }
-          }, `${item.listedCount} of ${item.quantity} already listed · listing copy ${item.listedCount + 1}`),
+            className: 'dk-hint' }, `${item.listedCount} of ${item.quantity} already listed · listing copy ${item.listedCount + 1}`),
           h(RarityBadge, { rarity: item.rarity || 'Standard' }),
           // ── The suggested price, its basis, or the reason there isn't one ──
           // Four distinct states, which this line used to render as two.
@@ -14269,59 +14265,52 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // that was never true (a listing cannot be $0.00; the server
           // rejects anything under a cent).
           priceProbeErr === null
-            ? h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 12 } },
+            ? h('div', { className: 'sell-pick-price' },
                 'Checking what this item is going for…')
           : priceProbeErr === true
             ? h('div', {
-                style: {
-                  fontSize: 12, marginTop: 12, padding: '8px 10px', borderRadius: 6,
-                  background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)',
-                  color: '#f87171', fontWeight: 600
-                }
-              },
+                className: 'dk-note is-bad' },
                 "Couldn't check this item's market price.",
-                h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
+                h('span', { className: 'sell-pick-why' },
                   'This is a connection problem on our side, not a price of zero — you can still set your own price and list.'),
                 h('button', {
                   type: 'button',
-                  className: 'btn btn-ghost',
-                  style: { marginTop: 6, padding: '4px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   onClick: () => loadPriceProbes(pickedItemId)
                 }, 'Retry price check')
               )
           : anchor.basis
-            ? h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 12 } },
+            ? h('div', { className: 'sell-pick-price' },
                 'Suggested price: ',
-                h('span', { style: { color: 'var(--accent)', fontWeight: 700 } }, fmtUsd(anchor.value)),
-                h('span', { style: { display: 'block', fontSize: 11, marginTop: 2 } }, 'Based on the ', anchorLabel, '.'))
-            : h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginTop: 12 } },
-                h('span', { style: { fontWeight: 700, color: 'var(--text-primary)' } }, 'No price reference for this item yet.'),
-                h('span', { style: { display: 'block', fontSize: 11, marginTop: 2, color: 'var(--text-muted)' } },
+                h('span', { className: 'sell-pick-anchor' }, fmtUsd(anchor.value)),
+                h('span', { className: 'dk-sub' }, 'Based on the ', anchorLabel, '.'))
+            : h('div', { className: 'sell-pick-price' },
+                h('span', { className: 'dk-strong' }, 'No price reference for this item yet.'),
+                h('span', { className: 'dk-sub' },
                   'Nothing like it is listed here right now and it has no recorded sales, so you are setting the first price.')),
+          item.steamStatus && h('div', { className: 'dk-hint' }, steamPriceNote(item)),
           // Competitive-landscape chip (batch 360). Only renders when
           // there's at least one competing active listing on this item
           // so a niche/new item's sell form stays uncluttered.
           pickedCompeting.count > 0 && h('div', {
-            style: { fontSize: 11, color: 'var(--text-secondary)', marginTop: 6 },
+            className: 'dk-hint',
             title: "Based on currently-active BUY NOW listings for this item — your own listings are excluded."
           },
             h('b', null, pickedCompeting.count),
             ' other seller', pickedCompeting.count === 1 ? '' : 's', ' · floor ',
-            h('span', {
-              style: { color: 'var(--accent)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" }
-            }, fmtUsd(pickedCompeting.floor))
+            h('span', null, fmtUsd(pickedCompeting.floor))
           )
         )
       ),
+      h('div', { className: 'sell-form-main' },
       // Listing-type toggle — Buy Now (flat price) vs Auction (starting bid
        // for `durationHours`). Default Buy Now so the common path stays a
        // one-click flow; Auction reveals the duration picker when chosen.
       h('div', { className: 'wallet-input-label' }, 'Listing type'),
-      h('div', { role: 'group', 'aria-label': 'Listing type', style: { display: 'flex', gap: 8, marginBottom: 14 } },
+      h('div', { role: 'group', 'aria-label': 'Listing type', className: 'dk-seg' },
         h('button', {
           type: 'button',
           className: `offer-tab ${sellType === 'BUY_NOW' ? 'active' : ''}`,
-          style: { flex: 1 },
           // A check made on the other type's fields (Buy Now price, Auto-accept)
           // must not stay on screen once that field is gone; List re-checks.
           onClick: () => { if (sellType !== 'BUY_NOW') setError(''); setSellType('BUY_NOW'); },
@@ -14331,15 +14320,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         h('button', {
           type: 'button',
           className: `offer-tab ${sellType === 'AUCTION' ? 'active' : ''}`,
-          style: { flex: 1 },
           onClick: () => { if (sellType !== 'AUCTION') setError(''); setSellType('AUCTION'); },
           'aria-pressed': sellType === 'AUCTION',
           title: 'Starting bid — bidders push the price up until the auction ends'
         }, 'Auction')
       ),
-      sellType === 'AUCTION' && h('div', { style: { marginBottom: 14 } },
+      sellType === 'AUCTION' && h('div', { className: 'sell-auction' },
         h('div', { className: 'wallet-input-label' }, 'Auction duration'),
-        h('div', { role: 'group', 'aria-label': 'Auction duration', style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+        h('div', { role: 'group', 'aria-label': 'Auction duration', className: 'dk-chips' },
           [
             { v: '6',   l: '6h' },
             { v: '12',  l: '12h' },
@@ -14352,20 +14340,16 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             type: 'button',
             className: `price-suggest-chip ${String(opt.v) === String(sellDurationHours) ? 'active' : ''}`,
             onClick: () => setSellDurationHours(opt.v),
-            'aria-pressed': String(opt.v) === String(sellDurationHours),
-            style: String(opt.v) === String(sellDurationHours)
-              ? { borderColor: 'var(--accent)', color: 'var(--accent)' }
-              : {}
-          }, opt.l))
+            'aria-pressed': String(opt.v) === String(sellDurationHours)}, opt.l))
         ),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 6 } },
+        h('div', { className: 'dk-hint' },
           'Bids are locked in when the auction ends. Anti-snipe: a bid placed in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction.'),
         // Buy-Now ceiling input (batch 371). Optional. When set, a
         // buyer can skip the auction and instantly settle at this price.
         // Must be > starting bid — server validates.
-        h('div', { className: 'wallet-input-label', style: { marginTop: 12 } }, 'Buy Now price (optional)'),
-        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-          h('span', { style: { color: 'var(--text-muted)', fontWeight: 700 } }, '$'),
+        h('div', { className: 'wallet-input-label' }, 'Buy Now price (optional)'),
+        h('div', { className: 'dk-field' },
+          h('span', null, '$'),
           h('input', {
             className: 'wallet-amount-input',
             type: 'text', min: '0', max: '100000', step: '0.01',
@@ -14375,11 +14359,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-describedby': error && (errField == null || errField === 'Buy Now price') ? 'sell-error-msg' : undefined,
             placeholder: 'Leave blank for no Buy Now',
             value: sellBuyNow,
-            onChange: e => setSellBuyNow(e.target.value),
-            style: { flex: 1 }
-          })
+            onChange: e => setSellBuyNow(e.target.value)})
         ),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 6 } },
+        h('div', { className: 'dk-hint' },
           'Optional ceiling — a buyer can hit Buy Now at this price to close the auction instantly. Must be above the starting bid.')
       ),
       h('div', { className: 'wallet-input-label' },
@@ -14458,7 +14440,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       (() => {
         const p = Math.round((parseMoneyInput(price) || 0) * 100) / 100;
         const isAuction = sellType === 'AUCTION';
-        if (p <= 0) return h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 8 } },
+        if (p <= 0) return h('div', { className: 'dk-hint' },
           'A 2% platform fee is deducted when the item sells.');
         const fee = platformFee(p);
         const net = sellerPayout(p);
@@ -14466,32 +14448,24 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         const vsFloor = (floor > 0 && p > 0) ? Math.round(((p - floor) / floor) * 100) : null;
         return h('div', {
           className: 'sell-fee-breakdown',
-          'data-testid': 'sell-fee-breakdown',
-          style: {
-            fontSize: 12, marginTop: 10, padding: 10, borderRadius: 6,
-            background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-            display: 'grid', gridTemplateColumns: '1fr auto', gap: 4, rowGap: 2
-          }
-        },
-          h('div', { style: { color: 'var(--text-muted)' } }, isAuction ? 'Starting bid' : 'Listed price'),
+          'data-testid': 'sell-fee-breakdown'},
+          h('div', null, isAuction ? 'Starting bid' : 'Listed price'),
           // The asking-price field is labeled "(USD)", so p/fee/net are literal
           // USD — render them with a fixed '$', NOT fmt() (which multiplies by
           // the selected-currency FX rate and would show e.g. "€90.16" under a
           // USD field, misleading a EUR seller about what they net). (wave-146)
-          h('div', { style: { color: 'var(--text-primary)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, '$' + p.toFixed(2)),
-          h('div', { style: { color: 'var(--text-muted)' } }, 'Platform fee (2%)'),
-          h('div', { style: { color: 'var(--red)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, '−$' + fee.toFixed(2)),
-          h('div', { style: { color: 'var(--text-muted)', fontWeight: 700 } },
+          h('div', { className: 'sell-fee-num' }, '$' + p.toFixed(2)),
+          h('div', null, 'Platform fee (2%)'),
+          h('div', { className: 'sell-fee-num' }, '−$' + fee.toFixed(2)),
+          h('div', { className: 'sell-fee-netlabel' },
             isAuction ? 'Minimum you\'ll receive' : "You'll receive"),
-          h('div', { style: { color: 'var(--accent)', fontWeight: 800, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, '$' + net.toFixed(2)),
+          h('div', { className: 'sell-fee-net' }, '$' + net.toFixed(2)),
           isAuction && h('div', {
-            style: { gridColumn: '1 / -1', fontSize: 10, color: 'var(--text-muted)', marginTop: 4, borderTop: '1px solid var(--border)', paddingTop: 6 }
-          },
+            className: 'sell-fee-note' },
             'Final payout scales with the winning bid — bidders push the price up until the auction ends. 2% platform fee applies to the final sale, not the starting bid.'
           ),
           !isAuction && vsFloor !== null && h('div', {
-            style: { gridColumn: '1 / -1', fontSize: 10, color: 'var(--text-muted)', marginTop: 4, borderTop: '1px solid var(--border)', paddingTop: 6 }
-          },
+            className: 'sell-fee-note' },
             vsFloor === 0 ? 'At the current floor — competitive with other active listings.' :
             vsFloor < 0    ? `${Math.abs(vsFloor)}% below floor — expected to sell quickly.` :
             vsFloor < 10   ? `${vsFloor}% above floor — may sit in queue behind cheaper listings.` :
@@ -14509,16 +14483,68 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             if (p <= steam + 0.04) return null;
             const vsSteam = Math.round(((p - steam) / steam) * 100);
             return h('div', {
-              style: {
-                gridColumn: '1 / -1', fontSize: 10,
-                marginTop: 4, padding: '6px 8px', borderRadius: 4,
-                background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.3)',
-                color: '#f87171', fontWeight: 600
-              }
-            }, `⚠ ${vsSteam}% above the Steam market price (${fmtUsd(steam)}). Buyers comparing against Steam will go there instead.`);
+              className: 'sell-fee-note dk-bad' }, `${vsSteam}% above the Steam market price (${fmtUsd(steam)}). Buyers comparing against Steam will go there instead.`);
           })()
         );
       })(),
+      // Batch 646 — Auto-accept offers (BUY_NOW only). Sellers who
+      // don't want to babysit incoming offers can let the server
+      // auto-accept anything above `price × (1 − maxDiscount)`. Offers
+      // below the threshold still queue for manual review. Auction
+      // listings skip this — they settle by bid, not offer.
+      sellType === 'BUY_NOW' && h('div', { className: 'sell-opt' },
+        h('div', { className: 'wallet-input-label' },
+          'Auto-accept offers',
+          h('span', { className: 'dk-opt' },
+            '(optional · 1–50 %)')
+        ),
+        h('div', { className: 'dk-field is-short' },
+          h('input', {
+            className: 'wallet-amount-input',
+            type: 'number', min: '0', max: '50', step: '1',
+            inputMode: 'numeric',
+            'aria-label': 'Auto-accept discount percent',
+            'aria-invalid': error && errField === 'Auto-accept discount percent' ? 'true' : undefined,
+            'aria-describedby': error && errField === 'Auto-accept discount percent' ? 'sell-error-msg' : undefined,
+            placeholder: 'e.g. 10',
+            value: sellAutoPct,
+            onChange: e => setSellAutoPct(e.target.value)}),
+          h('span', null, '%')
+        ),
+        (() => {
+          const pct = parseFloat(sellAutoPct);
+          const p = parseMoneyInput(price) || 0;
+          if (!Number.isFinite(pct) || pct <= 0 || p <= 0) {
+            return h('div', { className: 'dk-hint' },
+              'Leave blank to manually review every offer. Set a percent to instantly accept offers within that discount of your ask.');
+          }
+          // Whole cents, rounded half-up like the server's check; the float
+          // toFixed form previewed $1.03 on a $1.15 ask where $1.04 is needed.
+          const threshold = Math.round(Math.round(p * 100) * (100 - pct) / 100) / 100;
+          return h('div', {
+            className: 'dk-hint dk-good' }, `✓ Offers of ${fmtUsd(threshold)} or higher will auto-accept (${pct}% off ask).`);
+        })()
+      ),
+      // Optional seller note — helps move items faster by letting the
+      // seller spell out terms ("quick sale, accepting offers 10% below"
+      // or "mint, never worn"). Sanitised server-side, 500-char cap.
+      h('div', { className: 'sell-opt' },
+        h('div', { className: 'wallet-input-label' },
+          'Seller note',
+          h('span', { className: 'dk-opt' },
+            `(optional · ${sellDescription.length}/500)`)
+        ),
+        h('textarea', {
+          className: 'wallet-amount-input',
+          rows: 2,
+          maxLength: 500,
+          placeholder: 'e.g. "Quick sale, open to offers" or "Mint condition"',
+          'aria-label': 'Seller note (optional, max 500 characters)',
+          'aria-invalid': error && errField === 'Seller note (optional, max 500 characters)' ? 'true' : undefined,
+          'aria-describedby': error && errField === 'Seller note (optional, max 500 characters)' ? 'sell-error-msg' : undefined,
+          value: sellDescription,
+          onChange: e => setSellDescription(e.target.value)})
+      ),
       // ── What happens after it sells ──
       // The fee and the payout were on the form; the seller's side of the
       // trade was not. A first-time seller learned that he had to accept and
@@ -14533,77 +14559,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         isAuction: sellType === 'AUCTION',
         net: sellerPayout(parseMoneyInput(price) || 0)
       }),
-      // Batch 646 — Auto-accept offers (BUY_NOW only). Sellers who
-      // don't want to babysit incoming offers can let the server
-      // auto-accept anything above `price × (1 − maxDiscount)`. Offers
-      // below the threshold still queue for manual review. Auction
-      // listings skip this — they settle by bid, not offer.
-      sellType === 'BUY_NOW' && h('div', { style: { marginTop: 14 } },
-        h('div', { className: 'wallet-input-label' },
-          'Auto-accept offers',
-          h('span', { style: { marginLeft: 6, fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 } },
-            '(optional · 1–50 %)')
-        ),
-        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-          h('input', {
-            className: 'wallet-amount-input',
-            type: 'number', min: '0', max: '50', step: '1',
-            inputMode: 'numeric',
-            'aria-label': 'Auto-accept discount percent',
-            'aria-invalid': error && errField === 'Auto-accept discount percent' ? 'true' : undefined,
-            'aria-describedby': error && errField === 'Auto-accept discount percent' ? 'sell-error-msg' : undefined,
-            placeholder: 'e.g. 10',
-            value: sellAutoPct,
-            onChange: e => setSellAutoPct(e.target.value),
-            style: { flex: 1 }
-          }),
-          h('span', { style: { color: 'var(--text-muted)', fontWeight: 700, fontSize: 13 } }, '%')
-        ),
-        (() => {
-          const pct = parseFloat(sellAutoPct);
-          const p = parseMoneyInput(price) || 0;
-          if (!Number.isFinite(pct) || pct <= 0 || p <= 0) {
-            return h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 6 } },
-              'Leave blank to manually review every offer. Set a percent to instantly accept offers within that discount of your ask.');
-          }
-          // Whole cents, rounded half-up like the server's check; the float
-          // toFixed form previewed $1.03 on a $1.15 ask where $1.04 is needed.
-          const threshold = Math.round(Math.round(p * 100) * (100 - pct) / 100) / 100;
-          return h('div', {
-            style: {
-              fontSize: 11, color: 'var(--green)', marginTop: 6, fontWeight: 700
-            }
-          }, `✓ Offers of ${fmtUsd(threshold)} or higher will auto-accept (${pct}% off ask).`);
-        })()
-      ),
-      // Optional seller note — helps move items faster by letting the
-      // seller spell out terms ("quick sale, accepting offers 10% below"
-      // or "mint, never worn"). Sanitised server-side, 500-char cap.
-      h('div', { style: { marginTop: 14 } },
-        h('div', { className: 'wallet-input-label' },
-          'Seller note',
-          h('span', { style: { marginLeft: 6, fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 } },
-            `(optional · ${sellDescription.length}/500)`)
-        ),
-        h('textarea', {
-          className: 'wallet-amount-input',
-          rows: 2,
-          maxLength: 500,
-          placeholder: 'e.g. "Quick sale, open to offers" or "Mint condition"',
-          'aria-label': 'Seller note (optional, max 500 characters)',
-          'aria-invalid': error && errField === 'Seller note (optional, max 500 characters)' ? 'true' : undefined,
-          'aria-describedby': error && errField === 'Seller note (optional, max 500 characters)' ? 'sell-error-msg' : undefined,
-          value: sellDescription,
-          onChange: e => setSellDescription(e.target.value),
-          style: { fontFamily: 'inherit', fontSize: 13, lineHeight: 1.4, resize: 'vertical' }
-        })
-      ),
       (error || relistBlocked) && h('div', { className: 'wallet-error', id: 'sell-error-msg', role: 'alert' }, error || relistMsg),
-      h('div', { style: { display: 'flex', gap: 10, marginTop: 20 } },
-        h('button', { className: 'btn btn-ghost', style: { flex: 1, border: '1px solid var(--border)', justifyContent: 'center', padding: 13 }, onClick: () => setPicking(null) }, 'Back'),
+      h('div', { className: 'sell-form-actions' },
+        h('button', { className: 'btn btn-ghost btn-lg', onClick: () => setPicking(null) }, 'Back'),
         h('button', {
-          className: 'btn btn-accent',
-          style: { flex: 1, justifyContent: 'center', padding: 13 },
+          className: 'btn btn-accent btn-lg',
           // Blocked for either reason, not just the tradable one. While it
           // lists, aria-disabled keeps focus here for a refusal (submit
           // ignores clicks while busy).
@@ -14618,7 +14578,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               : null,
           onClick: submit
         }, busy ? 'Listing…' : 'List for Sale')
-      )
+      )))
     );
   }
 
@@ -14691,7 +14651,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // a real fetch lands. Tooltip explains why.
         steamData && h('span', {
           className: 'filter-count',
-          style: { marginLeft: 6 },
           title: steamData.blocked
             ? 'Count unavailable — Steam rate-limited our request'
             : (steamData.error || steamData.unreadable)
@@ -14699,22 +14658,16 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               : null
         }, (steamData.blocked || steamData.error || steamData.unreadable) && steamList.length === 0 ? '—' : steamList.length)),
       h('button', { className: `offer-tab ${source === 'internal' ? 'active' : ''}`, 'aria-pressed': source === 'internal', onClick: () => setSource('internal') },
-        'Platform Inventory', internal && h('span', { className: 'filter-count', style: { marginLeft: 6 } }, internalList.length)),
-      h('div', { style: { flex: 1 } }),
+        'Platform Inventory', internal && h('span', { className: 'filter-count' }, internalList.length)),
+      h('div', { className: 'dk-grow' }),
       // Price-freshness chip — quiet "Prices updated 23s ago" badge
       // so a seller can tell the suggested-price column on each row
       // hasn't gone stale. Compact variant (slim inline) so it
       // doesn't crowd the Sync Steam button next to it.
       h('div', {
-        style: { display: 'inline-flex', alignItems: 'center', marginRight: 8 }
-      }, h(PriceFreshnessChip, { compact: true })),
+        className: 'sell-fresh' }, h(PriceFreshnessChip, { compact: true })),
       source === 'steam' && h('button', {
-        className: 'btn btn-ghost',
-        style: {
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          height: 32, padding: '0 12px', fontSize: 11, lineHeight: 1,
-          border: '1px solid var(--border)', boxSizing: 'border-box'
-        },
+        className: 'btn btn-ghost btn-sm',
         // aria-disabled keeps keyboard focus here while it syncs; resync's latch ignores clicks.
         'aria-disabled': syncing || undefined,
         onClick: resync
@@ -14729,23 +14682,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     source === 'steam' && custody.known && custody.shortLabel === 'escrow-protected' &&
         me && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', {
       'data-testid': 'sell-trade-url-needed',
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'rgba(250,204,21,0.08)',
-        border: '1px solid rgba(250,204,21,0.35)',
-        borderRadius: 8, color: '#fde68a',
-        fontSize: 13, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap'
-      }
-    },
+      className: 'dk-note is-warn' },
       h('span', null,
         h('strong', null, 'Steam trade URL needed.'),
         ' Set your Steam trade URL in Profile before listing — our bot needs it to collect the item from you.'),
       h('a', {
         href: '/profile',
-        className: 'btn btn-accent',
-        style: { padding: '6px 14px', fontSize: 12, textDecoration: 'none' },
+        className: 'btn btn-accent btn-sm',
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
       }, 'Open Profile')
     ),
@@ -14753,11 +14696,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // before he picks anything, in the same box the sell form uses for what
     // happens after it sells.
     source === 'steam' && custody.known && custody.shortLabel === 'escrow-protected' && h('div', {
-      className: 'sell-obligations sell-deposit-steps', 'data-testid': 'sell-deposit-steps',
-      style: { marginTop: 0, marginBottom: 12 }
-    },
+      className: 'sell-obligations sell-deposit-steps', 'data-testid': 'sell-deposit-steps'},
       h('div', { className: 'sell-obligations-title' }, 'How a deposit works'),
-      h('ol', { className: 'sell-obligations-list', style: { listStyle: 'decimal' } },
+      h('ol', { className: 'sell-obligations-list is-steps' },
         h('li', null, 'Pick a skin below and set your price.'),
         h('li', null, `Accept the Steam trade offer from the ${BRAND.name} bot. It asks for that one skin and gives nothing in return.`),
         h('li', null, 'Your listing goes live automatically after a safety hold once the bot has it. Unsold skins can be withdrawn back to your Steam from My Stall at any time.'))
@@ -14814,12 +14755,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             : "Either your Steam inventory is set to Private, or there are no s&box cosmetics in it. If the inventory is public and you still see this, the sync cache may be stale — try again.";
 
       // A failed read is an error, not an empty state: announce it.
-      return h('div', { className: 'empty-inline', role: couldNotRead ? 'alert' : undefined },
-      h('div', { className: 'empty-icon' },
-        h(MaterialIcon, { name: icon, size: 26 })),
-      h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      return h('div', { className: 'empty-inline empty-state', role: couldNotRead ? 'alert' : undefined },
+      h('div', { className: 'empty-icon empty-state-icon' },
+        h(MaterialIcon, { name: icon, size: 38 })),
+      h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
         title),
-      h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 14px', lineHeight: 1.55 } },
+      h('div', { className: 'empty-state-sub' },
         detail),
       // Batch 831 — actionable empty-state. Two real CTAs instead of
       // one "Sync Steam" hint buried at the bottom of the page:
@@ -14828,11 +14769,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       // 2) Sync button right here so they don't have to scroll back
       //    up to the toolbar's Sync Steam affordance.
       h('div', {
-        style: {
-          display: 'inline-flex', gap: 8, justifyContent: 'center',
-          alignItems: 'center', flexWrap: 'wrap', marginBottom: 18
-        }
-      },
+        className: 'empty-state-actions' },
         // Privacy-settings link is only relevant to the "private inventory"
         // empty state — hide it on a connection error, where it would
         // misdirect the user away from the real fix (Re-sync / retry).
@@ -14842,11 +14779,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           href: 'https://steamcommunity.com/my/edit/settings',
           target: '_blank',
           rel: 'noopener noreferrer',
-          style: {
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            height: 32, padding: '0 14px', fontSize: 12, lineHeight: 1,
-            border: '1px solid var(--border)', boxSizing: 'border-box'
-          },
           title: "Opens Steam's privacy settings. Set Inventory → Public, then click Re-sync."
         },
           'Open Steam privacy settings',
@@ -14856,13 +14788,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           className: 'btn btn-accent',
           'aria-disabled': syncing || undefined,
           // A sync that finds items swaps this card for the grid; keep focus on the Steam Inventory tab, not <body>.
-          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); },
-          style: {
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            height: 32, padding: '0 14px', fontSize: 12, lineHeight: 1,
-            boxSizing: 'border-box'
-          }
-        },
+          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); }},
           h(MaterialIcon, { name: syncing ? 'hourglass_top' : 'refresh', size: 14 }),
           syncing ? 'Syncing…' : 'Re-sync now'
         ),
@@ -14872,13 +14798,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         !steamData?.error && !couldNotRead && !isPrivate && !isThrottled && h('a', {
           className: 'btn btn-ghost',
           href: '/market',
-          'data-testid': 'sell-empty-market',
-          style: {
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            height: 32, padding: '0 14px', fontSize: 12, lineHeight: 1,
-            border: '1px solid var(--border)', boxSizing: 'border-box'
-          }
-        }, 'Browse the market')
+          'data-testid': 'sell-empty-market'}, 'Browse the market')
       )
     );
     })(),
@@ -14899,13 +14819,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // Without this the missing items are indistinguishable from items the
         // seller does not own — a silent wrong answer on a successful 200.
         steamData?.truncated && h('div', {
-          style: {
-            display: 'flex', alignItems: 'flex-start', gap: 8,
-            padding: '10px 12px', marginBottom: 12, borderRadius: 8,
-            border: '1px solid var(--border)', background: 'var(--bg-elevated, rgba(255,180,0,0.08))',
-            fontSize: 12, lineHeight: 1.5, color: 'var(--text-secondary)'
-          }
-        },
+          className: 'dk-note is-warn' },
           h(MaterialIcon, { name: 'warning', size: 16 }),
           h('span', null, steamData.truncationMessage ||
             `Showing ${steamData.shownCount} of ${steamData.totalInventoryCount} items — this list is incomplete.`)
@@ -15020,7 +14934,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             liquidCount > 0 && h('div', {
               className: 'sell-summary-chip ok',
               title: `${liquidCount} stack${liquidCount === 1 ? ' has' : 's have'} a standing buy order — the total is the wallet credit if one copy of each were Quick Sold right now (before the 2% platform fee). Stacks of multiple copies may go further if buy-order depth allows.`
-            }, '⚡ ', h('span', { className: 'sell-summary-num' }, localStorage.getItem('sb_privacy') === '1' ? '$•••••' : fmt(liquidValue)), ' liquid now')
+            }, h('span', { className: 'sell-summary-num' }, localStorage.getItem('sb_privacy') === '1' ? '$•••••' : fmt(liquidValue)), ' liquid now')
           );
         })(),
         // Bulk-list action bar (batch 370). Sticky at the top of the
@@ -15028,25 +14942,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // to every selected item as a flat BUY_NOW listing. Hidden when
         // nothing is selected so the form stays clean for single-item use.
         bulkSelected.size > 0 && h('div', {
-          className: 'sell-bulk-bar inline-cta-row',
-          style: {
-            position: 'sticky', top: 0, zIndex: 5,
-            display: 'flex', alignItems: 'center', gap: 10,
-            padding: '10px 14px', marginBottom: 10,
-            background: 'rgba(30,165,255,0.12)',
-            border: '1px solid rgba(30,165,255,0.35)',
-            borderRadius: 8,
-            fontSize: 12, flexWrap: 'wrap'
-          }
-        },
+          className: 'sell-bulk-bar inline-cta-row' },
           h('span', null,
-            h('b', { style: { color: 'var(--accent)' } }, bulkSelected.size),
+            h('b', null, bulkSelected.size),
             ' selected for bulk list'),
-          h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, '·'),
-          h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'Price (USD)'),
+          h('span', { className: 'dk-label' }, 'Price (USD)'),
           h('input', {
-            className: 'wallet-amount-input',
-            style: { width: 100, fontSize: 13 },
+            className: 'wallet-amount-input is-price',
             type: 'text', min: '0', max: '100000', step: '0.01',
             inputMode: 'decimal',
             'aria-label': 'Bulk list price in USD',
@@ -15056,10 +14958,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }),
           // Batch 648 — bulk auto-accept percent. Compact 60px input so it
           // fits inline with the Price field; empty = no auto-accept.
-          h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'Auto-accept'),
+          h('span', { className: 'dk-label' }, 'Auto-accept'),
           h('input', {
-            className: 'wallet-amount-input',
-            style: { width: 60, fontSize: 13 },
+            className: 'wallet-amount-input is-pct',
             type: 'number', min: '0', max: '50', step: '1',
             inputMode: 'numeric',
             'aria-label': 'Bulk auto-accept percent',
@@ -15070,7 +14971,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }),
           h('button', {
             className: 'btn btn-accent',
-            style: { padding: '6px 14px', fontSize: 12, fontWeight: 700 },
             disabled: !bulkPrice,
             // aria-disabled keeps focus here for a refusal; submitBulk ignores clicks while busy.
             'aria-disabled': bulkBusy || undefined,
@@ -15078,7 +14978,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }, bulkBusy ? 'Listing…' : `List ${bulkSelected.size} @ ${fmtUsd(parseMoneyInput(bulkPrice) || 0)}`),
           h('button', {
             className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid var(--border)' },
             // The bar goes away with the selection; keep focus in the picker.
             onClick: (e) => {
               const box = e.currentTarget.closest('.sell-bulk-bar')?.parentElement;
@@ -15092,7 +14991,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // Also while a filter is on (a /sell?q= deep link, or a chip picked on
         // the other tab), or its Clear button is gone and the items stay hidden.
         (steamList.length > 6 || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar' },
-          h('div', { role: 'group', 'aria-label': 'Rarity', style: { display: 'contents' } },
+          h('div', { role: 'group', 'aria-label': 'Rarity', className: 'dk-chips' },
           h('button', {
             className: `wallet-tx-filter-chip ${sellRarityFilter === 'All' ? 'active' : ''}`,
             'aria-pressed': sellRarityFilter === 'All',
@@ -15112,15 +15011,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             onChange: e => setSellSearch(e.target.value)
           }),
           (sellRarityFilter !== 'All' || sellSearch) && h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             // The button goes away with the filter; keep focus in the search box.
             onClick: (e) => { setSellRarityFilter('All'); setSellSearch(''); e.currentTarget.parentElement.querySelector('input')?.focus(); }
           }, 'Clear')
         ),
         filtered.length === 0
           ? h('div', { className: 'empty-inline' },
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-muted)' } },
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                 'No Steam items match this filter.'))
           : h('div', { className: 'inventory-grid' },
         filtered.map(si => h('div', {
@@ -15129,9 +15027,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // every copy is already on sale now LOOKS unavailable, instead of
           // looking identical to a listable one and failing on submit.
           className: `inventory-item ${steamRowBlock(si) ? 'disabled' : ''} ${bulkSelected.has(si.assetId) ? 'bulk-selected' : ''}`,
-          style: bulkSelected.has(si.assetId)
-            ? { outline: '2px solid var(--accent)', outlineOffset: 2 }
-            : null,
           // A blocked row is not a button. It used to be one: `role="button"`
           // with `aria-disabled="true"` and a live onClick, which told
           // assistive tech the control was unavailable while sighted users
@@ -15165,14 +15060,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // toast with a code in it.
           !steamRowBlock(si) && h('label', {
             className: 'sell-bulk-check',
-            style: {
-              position: 'absolute', top: 4, left: 4,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: 22, height: 22, borderRadius: 4,
-              background: bulkSelected.has(si.assetId) ? 'var(--accent)' : 'rgba(11,15,26,0.75)',
-              border: '1px solid ' + (bulkSelected.has(si.assetId) ? 'var(--accent)' : 'var(--border)'),
-              cursor: 'pointer', zIndex: 2
-            },
             title: 'Select for bulk-list',
             // The label forwards its click to the checkbox, whose change
             // does the toggle; the box used to be display:none, so the
@@ -15186,13 +15073,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               onClick: e => e.stopPropagation(),
               'aria-label': `Select ${si.name} for bulk listing`,
               // Visually hidden, still focusable.
-              style: { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, overflow: 'hidden', clip: 'rect(0 0 0 0)', clipPath: 'inset(50%)', border: 0, whiteSpace: 'nowrap' }
-            }),
-            bulkSelected.has(si.assetId) && h('span', {
-              style: { color: '#0b0f1a', fontSize: 14, fontWeight: 900, lineHeight: 1 }
-            }, '✓')
+              className: 'visually-hidden' }),
+            bulkSelected.has(si.assetId) && h('span', null, '✓')
           ),
-          !si.catalogueId && h('div', { className: 'inventory-new-badge' }, 'NEW'),
+          !si.catalogueId && h('div', { className: 'inventory-new-badge' }, 'New'),
           // Stack-quantity badge — surfaces when one Steam descriptor
           // represents N physical copies (e.g. 50× Lunar Trousers). The
           // ×N pill lives in the top-right corner so it doesn't clash
@@ -15202,18 +15086,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // Below the NEW badge when both show; they used to sit on top of
           // each other in the same corner.
           (Number(si.quantity) || 1) > 1 && h('div', {
-            style: {
-              position: 'absolute', top: si.catalogueId ? 4 : 38, right: 4,
-              padding: '2px 8px', borderRadius: 999,
-              background: 'rgba(11,15,26,0.92)',
-              border: '1px solid var(--accent-border)',
-              color: 'var(--accent)', fontSize: 11, fontWeight: 800,
-              letterSpacing: '0.02em', lineHeight: 1, zIndex: 2,
-              boxShadow: '0 1px 3px rgba(0,0,0,0.45)'
-            },
+            className: 'sell-qty',
             title: `You have ${si.quantity} copies of this item. Listing creates one listing per click — repeat to list more, or use the bulk-list checkbox to list multiple at once.`
           }, '×', si.quantity),
-          h('div', { className: 'inventory-thumb' },
+          h('div', { className: 'inventory-thumb plate' },
             // Wrap the Steam-shape record into the shape ItemImage expects so it
             // gets the same lazy-load + poster-fallback treatment as every other
             // thumbnail. If Steam's CDN 404s we end up with a category glyph
@@ -15227,7 +15103,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                 type: 'button',
                 className: 'inventory-name',
                 title: si.name,
-                style: INVENTORY_NAME_BUTTON_STYLE,
                 'aria-label': `List ${si.name} for sale${bulkSelected.has(si.assetId) ? ' (selected for bulk)' : ''}`,
                 onClick: e => { e.stopPropagation(); startPickSteam(si); }
               }, si.name),
@@ -15243,7 +15118,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             const best = parseFloat(d.bestBid);
             if (!Number.isFinite(best) || best <= 0) return null;
             return h('div', {
-              style: { fontSize: 10, color: 'var(--accent)', fontWeight: 700, marginTop: 2 },
+              className: 'inventory-bid',
               title: `${d.count} buyer${d.count === 1 ? '' : 's'} want this — list at ${fmt(best)} or below to auto-fill`
             }, 'Top buy order · ', fmt(best));
           })(),
@@ -15266,17 +15141,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             const key = `steam:${si.assetId}`;
             const busyThis = quickSellBusy === key;
             return h('button', {
-              className: 'btn btn-accent',
-              style: {
-                marginTop: 4, padding: '4px 8px', fontSize: 10, fontWeight: 800,
-                width: '100%', letterSpacing: '0.03em',
-                opacity: quickSellBusy && !busyThis ? 0.5 : 1,
-                cursor: quickSellBusy && !busyThis ? 'not-allowed' : 'pointer'
-              },
+              className: 'btn btn-accent btn-sm',
               'aria-disabled': !!quickSellBusy || undefined,
               title: `List at ${fmt(best)} — auto-fills against the standing buy order on the next sweep`,
               onClick: e => { e.stopPropagation(); quickSell('steam', si, best); }
-            }, busyThis ? 'Listing…' : `⚡ Quick Sell · ${fmt(best)}`);
+            }, busyThis ? 'Listing…' : `Quick Sell · ${fmt(best)}`);
           })(),
           // The two blocked states, and the partially-listed one. Previously
           // only "NOT TRADABLE" existed, so a copy that could not be listed
@@ -15286,37 +15155,36 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           steamRowBlock(si) === 'NOT_TRADABLE' && (() => {
             const lock = steamTradeLock(si);
             return h('div', {
-              className: lock ? 'sell-trade-lock' : undefined,
-              style: { fontSize: 9, color: 'var(--red)', fontWeight: 700, marginTop: 2 },
+              className: 'inventory-state' + (lock ? ' sell-trade-lock' : ''),
               title: lock ? `Steam lets this item move on ${lock.on}` : undefined
-            }, lock ? `🔒 TRADE LOCK · ${lock.days} DAY${lock.days === 1 ? '' : 'S'}` : 'NOT TRADABLE');
+            }, lock ? `TRADE LOCK · ${lock.days} DAY${lock.days === 1 ? '' : 'S'}` : 'NOT TRADABLE');
           })(),
           steamRowBlock(si) === 'ALREADY_LISTED' &&
             h('div', {
-              style: { fontSize: 9, color: 'var(--red)', fontWeight: 700, marginTop: 2 },
+              className: 'inventory-state',
               title: 'Already on sale — reprice or cancel it in My Stall'
             }, (si.quantity || 1) > 1 ? `ALL ${si.quantity} LISTED` : 'ALREADY LISTED'),
           steamRowBlock(si) === 'ALREADY_SOLD' &&
             h('div', {
-              style: { fontSize: 9, color: 'var(--red)', fontWeight: 700, marginTop: 2 },
+              className: 'inventory-state',
               title: 'You sold this item and still have to send it'
             }, 'SOLD · SEND IT'),
           steamRowBlock(si) === 'ALREADY_SOLD' &&
             h('a', {
               href: '/profile/trades',
-              style: { fontSize: 9, color: 'var(--accent)', fontWeight: 700, marginTop: 2, display: 'inline-block' },
+              className: 'inventory-link',
               onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
             }, 'View trades'),
           // The way out, on the card, because the card is no longer clickable.
           steamRowBlock(si) === 'ALREADY_LISTED' &&
             h('a', {
               href: '/me/stall',
-              style: { fontSize: 9, color: 'var(--accent)', fontWeight: 700, marginTop: 2, display: 'inline-block' },
+              className: 'inventory-link',
               onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
             }, 'Manage in My Stall'),
           !steamRowBlock(si) && si.listedCount > 0 &&
             h('div', {
-              style: { fontSize: 9, color: 'var(--text-secondary)', fontWeight: 700, marginTop: 2 },
+              className: 'inventory-state is-ok',
               title: `${si.listedCount} of your ${si.quantity} copies are on sale; ${si.listableQuantity} can still be listed`
             }, `${si.listedCount} OF ${si.quantity} LISTED`)
         ))
@@ -15326,19 +15194,19 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
 
     // Announced like the Steam-inventory read error on the tab beside it.
     source === 'internal' && internalErr && h('div', { className: 'empty-inline', role: 'alert' },
-      h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-      h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
+      h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
         "Couldn't load your platform inventory"),
-      h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+      h('div', { className: 'empty-state-sub' },
         'Something interrupted the request. Your items are safe — this is only a display hiccup.'),
-      h('div', { style: { display: 'flex', justifyContent: 'center' } },
+      h('div', { className: 'empty-state-actions' },
         // The card turns into a spinner; keep focus on the Platform Inventory tab, not <body>.
-        h('button', { className: 'btn btn-secondary', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); setInternalErr(false); loadInternal(); } }, 'Retry'))),
+        h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); setInternalErr(false); loadInternal(); } }, 'Retry'))),
     source === 'internal' && !internalErr && internal === null && h('div', { className: 'spinner' }),
-    source === 'internal' && internal && internalList.length === 0 && h('div', { className: 'empty-inline' },
-      h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-      h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } }, 'Platform inventory empty'),
-      h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 18px' } },
+    source === 'internal' && internal && internalList.length === 0 && h('div', { className: 'empty-inline empty-state' },
+      h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
+      h('div', { className: 'empty-state-title' }, 'Platform inventory empty'),
+      h('div', { className: 'empty-state-sub' },
         `Items you buy on ${BRAND.name} appear here. You can relist any of them at a new price.`)
     ),
     // Batch 1006 — overflow banner when the server caps the payload at
@@ -15348,20 +15216,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // length, so "Showing most recent 500 of 742" renders accurately.
     source === 'internal' && internalTotal != null && internalList.length > 0
       && internalTotal > internalList.length && h('div', {
-        style: {
-          margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-          background: 'rgba(30,165,255,0.08)',
-          border: '1px solid var(--accent-border)',
-          borderRadius: 8, color: 'var(--text-secondary)',
-          display: 'flex', alignItems: 'center', gap: 10
-        },
+        className: 'dk-note',
         title: `Server caps this list at 500 rows per request. Older items stay safe in your inventory — list the most recent ones first.`
       },
         h('span', null,
           'Showing most recent ',
-          h('strong', { style: { color: 'var(--text-primary)' } }, internalList.length),
+          h('strong', null, internalList.length),
           ' of ',
-          h('strong', { style: { color: 'var(--accent)' } }, internalTotal),
+          h('strong', null, internalTotal),
           ' inventory items.')
       ),
     source === 'internal' && internalList.length > 0 && (() => {
@@ -15427,10 +15289,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           intLiquidCount > 0 && h('div', {
             className: 'sell-summary-chip ok',
             title: `${intLiquidCount} item${intLiquidCount === 1 ? ' has' : 's have'} a standing buy order — the total is the exact wallet credit if every row were Quick Sold right now (before the 2% platform fee).`
-          }, '⚡ ', h('span', { className: 'sell-summary-num' }, localStorage.getItem('sb_privacy') === '1' ? '$•••••' : fmt(intLiquidValue)), ' liquid now')
+          }, h('span', { className: 'sell-summary-num' }, localStorage.getItem('sb_privacy') === '1' ? '$•••••' : fmt(intLiquidValue)), ' liquid now')
         ),
-        (rarities.length > 1 || internalList.length > 6 || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar', style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 } },
-          h('div', { role: 'group', 'aria-label': 'Rarity', style: { display: 'contents' } },
+        (rarities.length > 1 || internalList.length > 6 || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar' },
+          h('div', { role: 'group', 'aria-label': 'Rarity', className: 'dk-chips' },
           h('button', {
             className: `wallet-tx-filter-chip ${sellRarityFilter === 'All' ? 'active' : ''}`,
             'aria-pressed': sellRarityFilter === 'All',
@@ -15442,10 +15304,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-pressed': sellRarityFilter === r,
             onClick: () => setSellRarityFilter(r)
           }, `${r === 'Off-Market' ? 'Scarce' : r} · ${internalList.filter(l => (l.item?.rarity || 'Standard') === r).length}`))),
-          h('div', { style: { flex: 1, minWidth: 140 } },
+          h('div', { className: 'dk-grow' },
             h('input', {
               className: 'price-input',
-              style: { width: '100%', fontSize: 12 },
               placeholder: 'Filter inventory…',
               'aria-label': 'Filter your inventory',
               value: sellSearch,
@@ -15453,15 +15314,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             })
           ),
           (sellRarityFilter !== 'All' || sellSearch) && h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             // The button goes away with the filter; keep focus in the search box.
             onClick: (e) => { setSellRarityFilter('All'); setSellSearch(''); e.currentTarget.parentElement.querySelector('input')?.focus(); }
           }, 'Clear')
         ),
         filtered.length === 0
-          ? h('div', { className: 'empty-inline', style: { marginTop: 8 } },
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-secondary)' } },
+          ? h('div', { className: 'empty-inline' },
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                 'No platform-inventory items match this filter.'))
           : h('div', { className: 'inventory-grid' },
               filtered.map(l => h('div', {
@@ -15470,12 +15330,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                 // the name, so Quick Sell is not a button inside a button.
                 onClick: () => startPickInternal(l)
               },
-                h('div', { className: 'inventory-thumb' }, h(ItemImage, { item: l.item || {}, variant: 'thumb' })),
+                h('div', { className: 'inventory-thumb plate' }, h(ItemImage, { item: l.item || {}, variant: 'thumb' })),
                 h('button', {
                   type: 'button',
                   className: 'inventory-name',
                   title: l.item?.name || 'Item',
-                  style: INVENTORY_NAME_BUTTON_STYLE,
                   'aria-label': (() => { const rv = rowValue(l.item); return `Relist ${l.item?.name || 'item'} (${rv.kind === 'floor' ? 'floor ' + fmt(rv.v) : rv.kind === 'est' ? 'est. ' + fmt(rv.v) : 'unpriced'})`; })(),
                   onClick: e => { e.stopPropagation(); startPickInternal(l); }
                 }, l.item?.name || 'Item'),
@@ -15504,7 +15363,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                   const best = parseFloat(d.bestBid);
                   if (!Number.isFinite(best) || best <= 0) return null;
                   return h('div', {
-                    style: { fontSize: 10, color: 'var(--accent)', fontWeight: 700, marginTop: 2 },
+                    className: 'inventory-bid',
                     title: `${d.count} buyer${d.count === 1 ? '' : 's'} want this — list at ${fmt(best)} or below to auto-fill`
                   }, 'Top buy order · ', fmt(best));
                 })(),
@@ -15521,17 +15380,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                   const key = `int:${l.id}`;
                   const busyThis = quickSellBusy === key;
                   return h('button', {
-                    className: 'btn btn-accent',
-                    style: {
-                      marginTop: 4, padding: '4px 8px', fontSize: 10, fontWeight: 800,
-                      width: '100%', letterSpacing: '0.03em',
-                      opacity: quickSellBusy && !busyThis ? 0.5 : 1,
-                      cursor: quickSellBusy && !busyThis ? 'not-allowed' : 'pointer'
-                    },
+                    className: 'btn btn-accent btn-sm',
                     'aria-disabled': !!quickSellBusy || undefined,
                     title: `List at ${fmt(best)} — auto-fills against the standing buy order on the next sweep`,
                     onClick: e => { e.stopPropagation(); quickSell('internal', l, best); }
-                  }, busyThis ? 'Listing…' : `⚡ Quick Sell · ${fmt(best)}`);
+                  }, busyThis ? 'Listing…' : `Quick Sell · ${fmt(best)}`);
                 })()
               ))
             )
@@ -15599,7 +15452,6 @@ function BotSecurityCode({ code, botSteamId, botName }) {
       h('a', {
         className: 'bot-code-account',
         // The label above is uppercased; the bot's name keeps its own capitals.
-        style: { textTransform: 'none', letterSpacing: 0 },
         href: 'https://steamcommunity.com/profiles/' + id,
         target: '_blank',
         rel: 'noopener noreferrer'
@@ -16013,11 +15865,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   if (stallErr) return h(InfoModal, { title: 'My Stall', onClose },
     h('div', { className: 'empty-inline', role: 'alert' },
       h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-      h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
         "Couldn't load your stall"),
-      h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px', lineHeight: 1.55 } },
+      h('div', { className: 'empty-state-sub' },
         "Something interrupted the request for your stall. Your listings are safe — this is only a display hiccup."),
-      h('div', { style: { display: 'flex', justifyContent: 'center' } },
+      h('div', { className: 'empty-state-actions' },
         h('button', { className: 'btn btn-secondary', onClick: () => { stallRetryFocusRef.current = true; setStallErr(false); load(); } }, 'Retry'))));
   if (stall === null) return h(InfoModal, { title: 'My Stall', onClose }, h('div', { className: 'spinner' }));
 
@@ -16379,57 +16231,45 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       const pctNum = parseMoneyInput(bulkAdjustPct);
       const previewValid = isFinite(pctNum) && pctNum !== 0 && Math.abs(pctNum) <= 50;
       return h('div', {
-        className: 'cart-confirm-backdrop',
-        onClick: () => !bulkAdjustBusy && setBulkAdjustOpen(false),
-        style: { zIndex: 100 }
-      },
+        className: 'cart-confirm-backdrop dk-dialog-back',
+        onClick: () => !bulkAdjustBusy && setBulkAdjustOpen(false)},
         h('div', {
           ref: bulkAdjustPanelRef,
-          className: 'cart-confirm-panel',
-          style: { maxWidth: 480 },
+          className: 'cart-confirm-panel dk-dialog',
           onClick: e => e.stopPropagation(),
           role: 'dialog',
           'aria-modal': true,
           'aria-labelledby': 'bulk-adjust-title'
         },
-          h('div', { className: 'cart-confirm-title', id: 'bulk-adjust-title' }, '⚖ Bulk price adjust'),
-          h('div', { className: 'cart-confirm-sub', style: { marginBottom: 10 } },
+          h('div', { className: 'cart-confirm-title', id: 'bulk-adjust-title' }, 'Bulk price adjust'),
+          h('div', { className: 'cart-confirm-sub' },
             'Apply a percentage to every active ',
             h('strong', null, 'BUY NOW'),
             ' listing. Auctions are skipped. Max ±50% per pass.'),
           h('div', {
-            style: {
-              display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12,
-              justifyContent: 'center'
-            }
-          },
+            className: 'dk-chips' },
             [-10, -5, -1, 1, 5, 10].map(n => h('button', {
               key: n,
               className: `price-suggest-chip ${String(n) === bulkAdjustPct ? 'active' : ''}`,
               'aria-pressed': String(n) === bulkAdjustPct,
               onClick: () => setChip(n),
-              disabled: bulkAdjustBusy,
-              style: n < 0
-                ? { color: '#fbbf24', borderColor: 'rgba(251,191,36,0.35)' }
-                : { color: 'var(--green)', borderColor: 'rgba(34,197,94,0.35)' }
-            }, (n > 0 ? '+' : '') + n + '%'))),
-          h('div', { className: 'wallet-input-label', style: { marginBottom: 4 } }, 'Or type a value'),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 } },
+              disabled: bulkAdjustBusy}, (n > 0 ? '+' : '') + n + '%'))),
+          h('div', { className: 'wallet-input-label dk-label' }, 'Or type a value'),
+          h('div', { className: 'dk-field' },
             h('input', {
-              className: 'wallet-amount-input',
+              className: 'wallet-amount-input dk-grow',
               type: 'text', step: '0.5', min: '-50', max: '50',
               inputMode: 'decimal',
               'aria-label': 'Bulk adjust percent',
               'aria-invalid': bulkAdjustErr ? 'true' : undefined,
               'aria-describedby': bulkAdjustErr ? 'bulk-adjust-err' : undefined,
-              style: { flex: 1 },
               placeholder: '-5 for 5% off',
               value: bulkAdjustPct,
               onChange: e => { setBulkAdjustPct(e.target.value); setBulkAdjustErr(''); }
             }),
-            h('span', { style: { fontSize: 14, color: 'var(--text-muted)' } }, '%')
+            h('span', null, '%')
           ),
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 } },
+          h('div', { className: 'dk-hint' },
             buyNowCount === 0
               ? 'You have no BUY NOW listings to adjust right now.'
               : previewValid
@@ -16440,17 +16280,15 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                       ' by ', h('strong', null, Math.abs(pctNum) + '%'), '.');
                   })()
                 : 'Pick a chip or type a non-zero percentage from -50 to +50.'),
-          bulkAdjustErr && h('div', { id: 'bulk-adjust-err', className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, bulkAdjustErr),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+          bulkAdjustErr && h('div', { id: 'bulk-adjust-err', className: 'wallet-error', role: 'alert'}, bulkAdjustErr),
+          h('div', { className: 'dk-actions' },
             h('button', {
               className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 12 },
               disabled: bulkAdjustBusy,
               onClick: () => setBulkAdjustOpen(false)
             }, 'Cancel'),
             h('button', {
               className: 'btn btn-accent',
-              style: { padding: '6px 14px', fontSize: 12 },
               // aria-disabled while saving keeps keyboard focus here when it fails; submitBulkAdjust ignores clicks then.
               disabled: !previewValid || buyNowCount === 0,
               'aria-disabled': bulkAdjustBusy || undefined,
@@ -16460,6 +16298,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         )
       );
     })(),
+    // Seller payouts card: available, pending, paid out, next payout date,
+    // Request payout (opens Wallet → Withdraw) and payout history.
+    h(SellerPayoutsCard, { refreshKey: (sold ? sold.length : 0) + ':' + stall.length, mask: maskEarn }),
     // Self response-stats strip (batch 393). Renders the exact metrics
     // buyers see on the public stall page so the seller can self-audit.
     // Only shows when at least one metric is populated (backend nulls
@@ -16481,33 +16322,20 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       const slow = hrs != null && hrs > 24;
       const lowRate = ratePct != null && ratePct < 70;
       return h('div', {
-        style: {
-          margin: '0 0 14px', padding: '10px 14px',
-          background: 'var(--bg-elevated)',
-          border: '1px solid ' + (slow || lowRate ? 'rgba(251,191,36,0.35)' : 'var(--border)'),
-          borderRadius: 8, display: 'flex', alignItems: 'center',
-          gap: 14, flexWrap: 'wrap', fontSize: 12
-        },
+        className: 'stall-fact',
         title: 'How your stall looks to buyers — exposed on the public stall hero. Improving both metrics lifts offer acceptance.'
       },
-        h('span', { style: { fontSize: 14 } }, 'ⓘ'),
-        h('span', { style: { color: 'var(--text-secondary)' } }, 'Buyer-visible stats ·'),
+        h('span', { className: 'stall-fact-name' }, 'What buyers see'),
         timeLabel && h('span', null,
           'Typically responds in ',
-          h('strong', {
-            style: { color: slow ? '#fbbf24' : 'var(--accent)' }
-          }, timeLabel)
+          h('strong', { className: slow ? 'dk-warn' : undefined }, timeLabel)
         ),
-        timeLabel && ratePct != null && h('span', { style: { color: 'var(--text-muted)' } }, '·'),
         ratePct != null && h('span', null,
-          h('strong', { style: { color: lowRate ? '#fbbf24' : 'var(--accent)' } }, ratePct + '%'),
+          h('strong', { className: lowRate ? 'dk-warn' : undefined }, ratePct + '%'),
           ' response rate'
         ),
         (slow || lowRate) && h('span', {
-          style: {
-            marginLeft: 'auto', fontSize: 11, color: '#fbbf24', fontWeight: 600
-          }
-        }, slow ? 'Slow vs peers' : 'Low response rate')
+          className: 'dk-warn' }, slow ? 'Slow vs peers' : 'Low response rate')
       );
     })(),
     // Verification progress (batch 595). Silent for brand-new sellers
@@ -16516,33 +16344,20 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // unverified sellers see a progress strip with the exact remaining
     // threshold so there's no guessing.
     verify && verify.soldCount > 0 && h('div', {
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'var(--bg-elevated)',
-        border: '1px solid ' + (verify.verified
-          ? 'rgba(74,222,128,0.4)'
-          : 'rgba(96,165,250,0.35)'),
-        borderRadius: 8, display: 'flex', alignItems: 'center',
-        gap: 12, flexWrap: 'wrap', fontSize: 12
-      },
+      className: 'stall-fact',
       title: 'Verified sellers get a ✓ badge on every listing they own. ' +
              'Requirements: 10+ completed sales AND a rating of 4★ or higher (or no reviews yet).'
     },
-      h('span', { style: { fontSize: 14 } }, verify.verified ? '✅' : '—'),
-      h('span', { style: { color: 'var(--text-secondary)' } },
-        verify.verified ? 'You\'re a verified seller · ' : 'Verified Seller progress ·'),
+      h('span', { className: 'stall-fact-name' }, verify.verified ? 'Verified seller' : 'Verified progress'),
       !verify.verified && verify.salesNeeded > 0 && h('span', null,
-        h('strong', { style: { color: 'var(--accent)' } }, verify.salesNeeded),
-        ' more sale' + (verify.salesNeeded === 1 ? '' : 's'),
-        ' (',
-        h('strong', null, verify.soldCount + '/' + verify.thresholdSales),
-        ')'
+        h('strong', null, verify.salesNeeded),
+        ' more sale' + (verify.salesNeeded === 1 ? '' : 's') + ' to go (' + verify.soldCount + ' of ' + verify.thresholdSales + ')'
       ),
       // The rating gate applies at any sales count, so say so even while
       // sales are still short.
       !verify.verified && !verify.ratingOk && h('span', null,
-        verify.salesNeeded > 0 ? ' · lift your rating to ' : 'Lift your rating to ',
-        h('strong', { style: { color: '#fbbf24' } }, verify.thresholdRating + '★'),
+        verify.salesNeeded > 0 ? 'lift your rating to ' : 'Lift your rating to ',
+        h('strong', { className: 'dk-warn' }, verify.thresholdRating + '★'),
         ' · currently ',
         h('strong', null,
           // Rounded down: 3.996 is under 4★ and must not read as 4★.
@@ -16550,7 +16365,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           verify.ratingCount > 0 ? ' (' + verify.ratingCount + (verify.ratingCount === 1 ? ' review)' : ' reviews)') : ''
         )
       ),
-      verify.verified && h('span', { style: { color: 'var(--green)', fontWeight: 600 } },
+      verify.verified && h('span', { className: 'dk-good' },
         'Verified badge active'
       )
     ),
@@ -16558,35 +16373,26 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // revenue + sold count per window. Silent until at least one sale
     // has happened so the "welcome new seller" view stays clean.
     earnings && earnings.soldLifetime > 0 && h('div', {
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'var(--bg-elevated)',
-        border: '1px solid var(--border)',
-        borderRadius: 8, display: 'flex', alignItems: 'center',
-        gap: 18, flexWrap: 'wrap', fontSize: 12
-      },
+      className: 'stall-fact',
       title: 'Gross revenue shown (listing price the buyer paid). ' +
              'Net-of-fee credits land in your Wallet transaction history.'
     },
-      h('span', { style: { fontSize: 14 } }, 'ⓘ'),
-      h('span', { style: { color: 'var(--text-secondary)' } }, 'Your earnings ·'),
+      h('span', { className: 'stall-fact-name' }, 'Earnings'),
       h('span', null,
         'Lifetime: ',
-        h('strong', { style: { color: 'var(--accent)' } }, maskEarn(earnings.lifetimeRevenue)),
+        h('strong', null, maskEarn(earnings.lifetimeRevenue)),
         ' · ',
         earnings.soldLifetime + ' sold'
       ),
-      earnings.sold30d > 0 && h('span', { style: { color: 'var(--text-secondary)' } }, '·'),
       earnings.sold30d > 0 && h('span', null,
         'Past 30d: ',
         h('strong', null, maskEarn(earnings.revenue30d)),
         ' · ',
         earnings.sold30d + ' sold'
       ),
-      earnings.sold7d > 0 && h('span', { style: { color: 'var(--text-secondary)' } }, '·'),
       earnings.sold7d > 0 && h('span', null,
         'Past 7d: ',
-        h('strong', { style: { color: 'var(--green)' } }, maskEarn(earnings.revenue7d)),
+        h('strong', { className: 'dk-good' }, maskEarn(earnings.revenue7d)),
         ' · ',
         earnings.sold7d + ' sold'
       ),
@@ -16595,12 +16401,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // having to wait for the 7d window to move. Only renders when
       // there's been at least one sale in the window so a dormant
       // seller's strip stays uncluttered.
-      earnings.sold24h > 0 && h('span', { style: { color: 'var(--text-secondary)' } }, '·'),
       earnings.sold24h > 0 && h('span', {
         title: 'Revenue + sold count across the last 24 hours — live pricing-experiment feedback'
       },
         'Past 24h: ',
-        h('strong', { style: { color: 'var(--green)' } }, maskEarn(earnings.revenue24h)),
+        h('strong', { className: 'dk-good' }, maskEarn(earnings.revenue24h)),
         ' · ',
         earnings.sold24h + ' sold'
       ),
@@ -16608,28 +16413,23 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // has actually paid fees (soldLifetime > 0 and fees > 0), keeps
       // the row clean for first-time sellers. Muted color because this
       // is a cost, not a gain.
-      parseFloat(earnings.lifetimeFees || 0) > 0 && h('span', { style: { color: 'var(--text-secondary)' } }, '·'),
       parseFloat(earnings.lifetimeFees || 0) > 0 && h('span', {
         title: `Platform fees (2% of each settled sale) collected by ${BRAND.name} across your lifetime. Counted only on VERIFIED trades.`
       },
         'Fees paid: ',
-        h('strong', { style: { color: 'var(--text-muted)' } }, maskEarn(earnings.lifetimeFees))
+        h('strong', null, maskEarn(earnings.lifetimeFees))
       )
     ),
-    // Seller payouts card: available, pending, paid out, next payout date,
-    // Request payout (opens Wallet → Withdraw) and payout history.
-    h(SellerPayoutsCard, { refreshKey: (sold ? sold.length : 0) + ':' + stall.length, mask: maskEarn }),
     h('div', { className: 'stall-toolbar' },
       h('button', {
         className: `toggle-switch ${away ? '' : 'off'}`,
         role: 'switch',
         'aria-checked': away,
         'aria-label': 'Away mode (hide all listings)',
-        style: { display: 'inline-block', verticalAlign: 'middle', marginRight: 10 },
         disabled: awayErr,
         onClick: toggleAway
       }),
-      h('span', { style: { fontSize: 12, color: 'var(--text-secondary)' } },
+      h('span', { className: 'stall-away-text' },
         'Away Mode — ', awayErr
           ? "couldn't load whether it is on. Reload the page to try again."
           : (away ? 'all listings hidden' : 'listings visible')
@@ -16645,8 +16445,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // reading "@Alice's stall on SkinBox · …" is much clickier than
       // the generic "My SkinBox stall".
       h('button', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 10, padding: '4px 10px', fontSize: 11, border: '1px solid var(--border)' },
+        className: 'btn btn-ghost btn-sm',
         title: `Share your public stall link (${window.location.origin}/stall/${me.id})`,
         onClick: async (e) => {
           const url = `${window.location.origin}/stall/${me.id}`;
@@ -16693,18 +16492,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // both ⇒ the chip + picker hide. Replaces the per-seller "I'll be
       // back" support ticket workflow.
       away && awayUntil && h('span', {
-        style: {
-          marginLeft: 10, fontSize: 11, fontWeight: 700, color: '#fbbf24',
-          background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.35)',
-          padding: '4px 10px', borderRadius: 6
-        },
+        className: 'dk-tag is-warn',
         title: 'Listings auto-resume at this date — the hourly sweep flips them back on.'
       },
         'Returns ', new Date(awayUntil).toLocaleDateString()
       ),
       away && !awayUntil && !pickingAwayUntil && h('button', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 10, fontSize: 11, padding: '3px 10px', border: '1px solid var(--border)' },
+        className: 'btn btn-ghost btn-sm',
         onClick: () => {
           // Pre-fill with one week from today as a friendly default.
           const iso = localYmd(new Date(Date.now() + 7 * 86400_000));
@@ -16716,9 +16510,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       pickingAwayUntil && h('span', {
         className: 'inline-cta-row',
         // Escape from Set or Cancel closes the picker too; the date box handles its own.
-        onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setPickingAwayUntil(false); } },
-        style: { marginLeft: 10, display: 'inline-flex', alignItems: 'center', gap: 6 }
-      },
+        onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setPickingAwayUntil(false); } }},
         h('input', {
           type: 'date',
           'aria-label': 'Stall return date',
@@ -16730,28 +16522,20 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           onKeyDown: e => {
             if (e.key === 'Enter') { e.preventDefault(); scheduleAwayReturn(); }
             else if (e.key === 'Escape') { e.preventDefault(); setPickingAwayUntil(false); }
-          },
-          style: { fontSize: 11, padding: '3px 6px' }
-        }),
+          } }),
         h('button', {
-          className: 'btn btn-accent',
-          style: { fontSize: 11, padding: '3px 10px' },
+          className: 'btn btn-accent btn-sm',
           onClick: scheduleAwayReturn
         }, 'Set'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { fontSize: 11, padding: '3px 8px', border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           onClick: () => setPickingAwayUntil(false)
         }, 'Cancel')
       ),
       // Book-value chip — neutral signal, silent when the stall is
       // empty so first-time sellers don't see a "$0.00" stub.
       stall.length > 0 && h('span', {
-        style: {
-          marginLeft: 14, fontSize: 11, fontWeight: 700, color: 'var(--text-primary)',
-          background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-          padding: '4px 10px', borderRadius: 6
-        },
+        className: 'stall-book',
         title: 'Sum of ask prices across every active listing. The "liquidation ceiling" before the 2% platform fee.'
       },
         // Privacy mode masks every seller dollar figure (see maskEarn
@@ -16765,30 +16549,23 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // scrolling. Amber tint matches the per-row chip.
       pendingOfferRows > 0 && h('a', {
         href: '/offers',
-        style: {
-          marginLeft: 8, fontSize: 11, fontWeight: 700, color: '#fbbf24',
-          background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.35)',
-          padding: '4px 10px', borderRadius: 6, textDecoration: 'none'
-        },
+        className: 'dk-tag is-warn',
         title: `${pendingOfferRows} listing${pendingOfferRows === 1 ? '' : 's'} with pending buyer offers`
       },
         pendingOfferRows, ' ', pendingOfferRows === 1 ? 'listing' : 'listings', ' with offers'
       ),
-      h('div', { style: { flex: 1 } }),
+      h('div', { className: 'dk-grow' }),
       stall.length > 0 && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         onClick: openBulkAdjust,
         title: 'Apply a ±% adjustment to every active BUY NOW listing'
-      }, '⚖ Bulk price adjust'),
+      }, 'Bulk price adjust'),
       // Bulk-cancel (batch 375) — "✕ Cancel all active" shortcut for
       // sellers taking a break / quitting the platform. Auctions with
       // live bids are skipped server-side to avoid noisy fanout; the
       // toast surfaces that summary so the seller sees what happened.
       stall.length > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.35)', color: 'var(--red)',
-                 padding: '6px 12px', fontSize: 11, marginLeft: 6 },
+        className: 'btn btn-ghost btn-danger btn-sm',
         onClick: async (e) => {
           const btn = e.currentTarget;
           if (bulkInFlight.has('stall-cancel-all')) return;
@@ -16841,14 +16618,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       });
       if (matchReady === 0 && nearMatch === 0) return null;
       return h('div', {
-        style: {
-          margin: '0 0 12px', padding: '8px 12px',
-          background: matchReady > 0 ? 'rgba(34,197,94,0.08)' : 'rgba(251,191,36,0.08)',
-          border: '1px solid ' + (matchReady > 0 ? 'rgba(34,197,94,0.35)' : 'rgba(251,191,36,0.35)'),
-          borderRadius: 8, fontSize: 12, lineHeight: 1.5,
-          color: matchReady > 0 ? 'var(--green)' : '#fbbf24'
-        }
-      },
+        className: 'dk-note is-warn' },
         matchReady > 0 && h('span', null,
           h('strong', null, matchReady),
           ' listing', matchReady === 1 ? '' : 's',
@@ -16896,7 +16666,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         const failed = e.custodyState === 'FAILED';
         const step = (e.custodyState === 'IN_ESCROW_HOLD' || e.custodyState === 'IN_TRADE_PROTECTION') ? 2 : (e.offerSent ? 1 : 0);
         return h('div', { key: l.id, className: 'stall-held-row bot-offer-row' },
-          h('div', { className: 'item-thumb bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
+          h('div', { className: 'item-thumb plate bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
           h('div', { className: 'bot-offer-main' },
             h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
             failed
@@ -16934,7 +16704,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         botCustody.returning.map(r => {
           const step = r.state === 'BACK' ? 3 : r.state === 'OFFER_SENT' ? 1 : 0;
           return h('div', { key: r.listingId, className: 'stall-returning-row bot-offer-row' },
-            h('div', { className: 'item-thumb bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
+            h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
             h('div', { className: 'bot-offer-main' },
               h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
               h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', 'Back in Steam'], active: step }),
@@ -16981,7 +16751,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           tabIndex: tab === id ? 0 : -1,
           onClick: () => pickTab(id),
           onKeyDown: onKey
-        }, labels[id], counts[id] != null && h('span', { className: 'filter-count', style: { marginLeft: 6 } }, counts[id])))
+        }, labels[id], counts[id] != null && h('span', { className: 'filter-count' }, counts[id])))
       );
     })(),
     // Tab-switched content region. Wrapped in a single role="tabpanel"
@@ -16997,24 +16767,22 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     tab === 'analytics' && (
       analytics === null && analyticsErr
         ? h('div', { className: 'empty-inline', role: 'alert' },
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your listing analytics.'),
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, 'Could not load your listing analytics.'),
             // The panel turns into a spinner; keep focus on the selected tab, not <body>.
-            h('button', { className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.mystall-tabs [role="tab"][aria-selected="true"]'); setAnalyticsErr(false); } }, 'Retry'))
+            h('button', { className: 'btn btn-ghost btn-sm', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.mystall-tabs [role="tab"][aria-selected="true"]'); setAnalyticsErr(false); } }, 'Retry'))
       : analytics === null
         ? h('div', { className: 'spinner' })
         : analytics.length === 0
-          ? h('div', { className: 'empty-inline' },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'analytics', size: 26 })),
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } }, 'No analytics yet'),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 16px', lineHeight: 1.55 } },
+          ? h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'analytics', size: 38 })),
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, 'No analytics yet'),
+              h('div', { className: 'empty-state-sub' },
                 'List an item from your inventory and stats land here — view counts, item supply, 30-day demand for the same SKU across the whole marketplace, and how your price compares to the floor.'),
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+              h('div', { className: 'empty-state-actions' },
                 h('a', {
                   className: 'btn btn-accent',
-                  href: '/sell',
-                  style: { padding: '10px 18px', fontWeight: 700 }
-                }, '＋ List an item →')))
-          : h('div', { className: 'analytics-grid', style: { display: 'grid', gap: 8, marginTop: 8 } },
+                  href: '/sell'}, 'List an item')))
+          : h('div', { className: 'analytics-grid' },
               // Toolbar — same CSV-export affordance the sold tab carries
               // so a seller running >50 listings can rank-sort offline in
               // Excel / build a re-pricing pivot on category-level demand.
@@ -17025,8 +16793,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 h('span', { className: 'mystall-sold-hint' },
                   '· View counts + 30-day demand + price-vs-floor delta'),
                 h('a', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11, marginLeft: 'auto' },
+                  className: 'btn btn-ghost btn-sm',
                   href: '/api/listings/my-stall/analytics.csv',
                   title: 'Download the per-listing analytics for every active listing in your stall (capped at 500 rows) as CSV — useful for offline rank-sorting / pivot-table work in Excel.'
                 }, '⇣ CSV')
@@ -17036,63 +16803,60 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               // grid per row the headings drifted off their numbers and a
               // seller read the price under "vs Floor".
               // Table roles so a screen reader ties each number to its column.
-              h('div', { role: 'table', 'aria-label': 'Per-listing analytics', style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto auto auto auto', columnGap: 10 } },
-              h('div', { role: 'row', style: { gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'subgrid', padding: '8px 12px', fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' } },
-                h('div', { role: 'columnheader', style: { textAlign: 'left' } }, 'Item'),
-                h('div', { role: 'columnheader', style: { textAlign: 'right' } }, 'My Price'),
-                h('div', { role: 'columnheader', style: { textAlign: 'right' } }, 'vs Floor'),
-                h('div', { role: 'columnheader', style: { textAlign: 'right' } }, 'Views'),
-                h('div', { role: 'columnheader', style: { textAlign: 'right' } }, '30d Sold')),
+              h('div', { role: 'table', 'aria-label': 'Per-listing analytics', className: 'an-table' },
+              h('div', { role: 'row', className: 'an-row an-head' },
+                h('div', { role: 'columnheader' }, 'Item'),
+                h('div', { role: 'columnheader', className: 'right' }, 'My Price'),
+                h('div', { role: 'columnheader', className: 'right' }, 'vs Floor'),
+                h('div', { role: 'columnheader', className: 'right' }, 'Views'),
+                h('div', { role: 'columnheader', className: 'right' }, '30d Sold')),
               analytics.map(row => h('div', {
                 key: row.listingId,
                 role: 'row',
-                style: { gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'subgrid', padding: '8px 12px', fontSize: 13, alignItems: 'center', borderBottom: '1px solid var(--border)' }
-              },
-                h('div', { role: 'cell', style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 } },
+                className: 'an-row' },
+                h('div', { role: 'cell', className: 'an-item' },
                   // A failed image falls back to the category glyph, not a broken-image box.
-                  row.imageUrl && h('div', { className: 'item-thumb', 'aria-hidden': 'true', style: { width: 32, height: 32, flex: '0 0 auto' } },
+                  row.imageUrl && h('div', { className: 'item-thumb plate', 'aria-hidden': 'true'},
                     h(ItemImage, { item: { name: row.itemName, imageUrl: row.imageUrl, category: row.category }, variant: 'mini' })),
-                  h('div', { style: { minWidth: 0, overflow: 'hidden', textAlign: 'left' } },
+                  h('div', null,
                     // Name wraps: on a phone the column is ~80px and an ellipsis left
                     // "Scienti…" for both Scientist Gloves and Scientist Respirator.
-                    h('div', { style: { fontWeight: 600, color: 'var(--text-primary)', overflowWrap: 'break-word', hyphens: 'auto' } }, row.itemName || `#${row.itemId}`),
-                    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${row.itemRarity || '—'} · ${row.category || '—'}`))),
-                h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontWeight: 600 } }, fmt(row.price)),
-                h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontSize: 12, color: row.floorDelta == null ? 'var(--text-muted)' : (parseFloat(row.floorDelta) > 0 ? 'var(--down)' : (parseFloat(row.floorDelta) < 0 ? 'var(--up)' : 'var(--text-muted)')) } },
+                    h('div', { className: 'an-name' }, row.itemName || `#${row.itemId}`),
+                    h('div', { className: 'dk-sub' }, `${row.itemRarity || '—'} · ${row.category || '—'}`))),
+                h('div', { role: 'cell', className: 'right an-num' }, fmt(row.price)),
+                h('div', { role: 'cell', className: 'right an-num' + (parseFloat(row.floorDelta) > 0 ? ' dk-bad' : parseFloat(row.floorDelta) < 0 ? ' dk-good' : '') },
                   row.floorDelta == null ? '—' : (parseFloat(row.floorDelta) >= 0 ? '+' : '') + fmt(row.floorDelta)),
-                h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", color: 'var(--text-secondary)' } }, Number(row.viewCount || 0).toLocaleString()),
-                h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontWeight: 600, color: row.itemSales30d > 0 ? 'var(--text-primary)' : 'var(--text-muted)' } }, row.itemSales30d > 0 ? Number(row.itemSales30d).toLocaleString() : '—')
+                h('div', { role: 'cell', className: 'right an-num' }, Number(row.viewCount || 0).toLocaleString()),
+                h('div', { role: 'cell', className: 'right an-num' }, row.itemSales30d > 0 ? Number(row.itemSales30d).toLocaleString() : '—')
               )))
             )
     ),
     tab === 'sold' && (
       soldErr
-        ? h('div', { className: 'empty-inline', role: 'alert' },
-            h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+        ? h('div', { className: 'empty-inline empty-state', role: 'alert' },
+            h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               "Couldn't load your sold history"),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px', lineHeight: 1.55 } },
+            h('div', { className: 'empty-state-sub' },
               "Something interrupted the request for your settled sales. Your payout history is safe — this is only a display hiccup."),
-            h('div', { style: { display: 'flex', justifyContent: 'center' } },
-              h('button', { className: 'btn btn-secondary', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.mystall-tabs [role="tab"][aria-selected="true"]'); setSoldErr(false); } }, 'Retry')))
+            h('div', { className: 'empty-state-actions' },
+              h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.mystall-tabs [role="tab"][aria-selected="true"]'); setSoldErr(false); } }, 'Retry')))
         : sold === null
           ? h('div', { className: 'spinner' })
           : sold.length === 0
-          ? h('div', { className: 'empty-inline' },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          ? h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                 "No sales yet"),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px', lineHeight: 1.55 } },
+              h('div', { className: 'empty-state-sub' },
                 "Your sales land here with the gross, platform fee, and payout. List an item; it shows up in this tab as soon as someone buys it."),
               // Batch 914 — same CTA pattern as the empty-active stall
               // state. One click to /sell gives the seller an on-ramp
               // back to the flow that seeds the future sales history.
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+              h('div', { className: 'empty-state-actions' },
                 h('a', {
                   className: 'btn btn-accent',
-                  href: '/sell',
-                  style: { padding: '10px 18px', fontWeight: 700 }
-                }, '＋ List an item →')
+                  href: '/sell'}, 'List an item')
               )
             )
           : h('div', null,
@@ -17101,20 +16865,14 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               // (soldRowCount == sold.length); only surfaces once a
               // prolific seller crosses the cap.
               soldRowCount != null && sold.length > 0 && soldRowCount > sold.length && h('div', {
-                style: {
-                  margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-                  background: 'rgba(30,165,255,0.08)',
-                  border: '1px solid var(--accent-border)',
-                  borderRadius: 8, color: 'var(--text-secondary)',
-                  display: 'flex', alignItems: 'center', gap: 10
-                },
+                className: 'dk-note',
                 title: 'Server caps the list at 200 rows. Full history lives in the CSV export.'
               },
                 h('span', null,
                   'Showing most recent ',
-                  h('strong', { style: { color: 'var(--text-primary)' } }, sold.length),
+                  h('strong', null, sold.length),
                   ' of ',
-                  h('strong', { style: { color: 'var(--accent)' } }, soldRowCount),
+                  h('strong', null, soldRowCount),
                   ' sales. Use CSV export for the full history.')
               ),
               // 30-day rollup card — CSFloat Visual §23. Only rendered when
@@ -17123,12 +16881,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               // above the all-time gross summary so seasonal sellers see
               // the recent number first.
               rollup30d && h('div', {
-                style: {
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                  gap: 10, marginBottom: 14
-                }
-              },
+                className: 'stall-rollup' },
                 h('div', { className: 'admin-stat' },
                   h('div', { className: 'admin-stat-label' }, '30d sales'),
                   h('div', { className: 'admin-stat-val' }, rollup30d.count)
@@ -17146,9 +16899,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 rollup30d.topItem && h('div', { className: 'admin-stat', title: `${rollup30d.topItem}: best-selling item over the last 30d by total revenue (${maskEarn(rollup30d.topItemGross)})` },
                   h('div', { className: 'admin-stat-label' }, 'Top seller'),
                   h('div', {
-                    className: 'admin-stat-val',
-                    style: { fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
-                  }, rollup30d.topItem)
+                    className: 'admin-stat-val is-text' }, rollup30d.topItem)
                 )
               ),
               h('div', { className: 'mystall-sold-summary' },
@@ -17158,9 +16909,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 h('span', { className: 'mystall-sold-total' }, maskEarn(soldTotal)),
                 h('span', { className: 'mystall-sold-hint' },
                   '· Net after 2% fee ',
-                  h('span', { style: { color: 'var(--accent)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, maskEarn(soldNet))
+                  h('span', null, maskEarn(soldNet))
                 ),
-                h('span', { style: { marginLeft: 'auto' } },
+                h('span', { className: 'dk-right' },
                   h(DateRangeFilter, {
                     from: soldDateFrom,
                     to:   soldDateTo,
@@ -17168,8 +16919,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   })
                 ),
                 h('a', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11, marginLeft: 8 },
+                  className: 'btn btn-ghost btn-sm',
                   href: appendDateRange('/api/listings/my-stall/sold.csv', soldDateFrom, soldDateTo),
                   title: 'Download the last 1,000 of your settled sales as CSV — pairs with the wallet transactions export for accounting. Honours the date filter when set.'
                 }, '⇣ CSV')
@@ -17178,9 +16928,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 soldShown.length === 0 && h('div', { className: 'recent-sales-row' },
                   h('span', { className: 'recent-sales-time' }, 'No sales in this date range.')),
                 soldShown.map(l => h('div', { key: l.id, className: 'recent-sales-row' },
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
-                    h('div', { className: 'item-thumb', style: { width: 28, height: 28, flexShrink: 0 } }, h(ItemImage, { item: l.item, variant: 'mini' })),
-                    h('span', { title: l.item?.name || 'Item', style: { fontSize: 12.5, color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, l.item?.name || 'Item')
+                  h('div', { className: 'sold-item' },
+                    h('div', { className: 'item-thumb plate' }, h(ItemImage, { item: l.item, alt: '', variant: 'mini' })),
+                    h('span', { title: l.item?.name || 'Item', className: 'sold-name' }, l.item?.name || 'Item')
                   ),
                   h('span', { className: 'recent-sales-price' }, fmt(l.price)),
                   h('span', { className: 'recent-sales-time' }, timeAgo(l.soldAt || l.updatedAt || l.listedAt))
@@ -17194,23 +16944,16 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // makes the row drop out automatically). Renders ABOVE the stall
     // list so the seller sees it on tab open.
     tab === 'active' && slowMovers.length > 0 && h('div', {
-      style: {
-        margin: '0 0 14px 0', padding: '10px 14px',
-        background: 'rgba(251,191,36,0.08)',
-        border: '1px solid rgba(251,191,36,0.35)',
-        borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10
-      }
-    },
-      h('span', { style: { fontSize: 16 } }, '⏳'),
-      h('div', { style: { flex: 1, minWidth: 0 } },
-        h('div', { style: { fontSize: 12, fontWeight: 700, color: '#fbbf24' } },
+      className: 'dk-note is-warn' },
+            h('div', { className: 'dk-grow' },
+        h('div', { className: 'dk-note-title' },
           slowMovers.length, ' slow mover',
           slowMovers.length === 1 ? '' : 's',
           ' — listed >14 days with no offers, no watchers'),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } },
+        h('div', null,
           'Consider re-pricing (try the bulk-adjust button above) or removing these to free up your stall slots.',
           slowMovers.length <= 5 && ' Names: ',
-          slowMovers.length <= 5 && h('span', { style: { color: 'var(--text-secondary)', fontWeight: 600 } },
+          slowMovers.length <= 5 && h('span', null,
             slowMovers.map(l => l.item?.name).filter(Boolean).join(', '))
         )
       )
@@ -17220,34 +16963,26 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // surfaces once a prolific seller crosses the cap so they know
     // the rest of their stall lives in the CSV export.
     tab === 'active' && stallTotal != null && stall.length > 0 && stallTotal > stall.length && h('div', {
-      style: {
-        margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-        background: 'rgba(30,165,255,0.08)',
-        border: '1px solid var(--accent-border)',
-        borderRadius: 8, color: 'var(--text-secondary)',
-        display: 'flex', alignItems: 'center', gap: 10
-      },
+      className: 'dk-note',
       title: 'Server caps the list at 500 rows. Download the CSV to see every active listing.'
     },
       h('span', null,
         'Showing most recent ',
-        h('strong', { style: { color: 'var(--text-primary)' } }, stall.length),
+        h('strong', null, stall.length),
         ' of ',
-        h('strong', { style: { color: 'var(--accent)' } }, stallTotal),
-        ' active listings. Use ⇣ Active CSV for the full list.')
+        h('strong', null, stallTotal),
+        ' active listings. Use Export CSV for the full list.')
     ),
     // Batch 681 — active-listings CSV download pill. Only shown when
     // the seller actually has listings to export. Small, out-of-the-way
     // so it doesn't compete with the price/hide/cancel controls.
     tab === 'active' && stall.length > 0 && h('div', {
-      style: { display: 'flex', justifyContent: 'flex-end', margin: '0 0 10px 0' }
-    },
+      className: 'stall-export' },
       h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         href: '/api/listings/my-stall/active.csv',
         title: 'Download your active listings as CSV — useful for bulk-reprice offline or reconciling against an inventory sheet'
-      }, '⇣ Active CSV')
+      }, 'Export CSV')
     ),
     // Batch 772 — active-tab filter chips. Counts compute over the
     // full stall so the chip labels stay truthful regardless of
@@ -17266,7 +17001,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       if (nonZero <= 1) return null;
       // A saved chip whose bucket emptied shows as All (the list does too).
       const activeChip = (stallTypeFilter !== 'ALL' && counts[stallTypeFilter] > 0) ? stallTypeFilter : 'ALL';
-      return h('div', { role: 'group', 'aria-label': 'Listing type', style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 } },
+      return h('div', { role: 'group', 'aria-label': 'Listing type', className: 'dk-chips' },
         [
           { id: 'ALL',     label: 'All' },
           { id: 'BUY_NOW', label: 'Buy Now' },
@@ -17282,11 +17017,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       );
     })(),
     tab === 'active' && (stall.length === 0
-      ? h('div', { className: 'empty-inline' },
-          h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      ? h('div', { className: 'empty-inline empty-state' },
+          h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             'Your stall is empty'),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px', lineHeight: 1.55 } },
+          h('div', { className: 'empty-state-sub' },
             `List an item to start selling — pick from your Steam inventory or anything you bought on ${BRAND.name}. Bulk-list at one price is available too.`),
           // Batch 914 — concrete CTA on an empty stall. Matches the
           // pattern from the empty-cart (batch 427), empty-watchlist
@@ -17294,16 +17029,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           // stall (batch 900), and empty-transactions (batch 902)
           // states — every dead-end gets at least one actionable
           // on-ramp instead of bare instructional copy.
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'empty-state-actions' },
             h('a', {
               className: 'btn btn-accent',
-              href: '/sell',
-              style: { padding: '10px 18px', fontWeight: 700 }
-            }, '＋ Sell an item →'),
+              href: '/sell'}, 'Sell an item'),
             h('a', {
               className: 'btn btn-ghost',
               href: '/db',
-              style: { border: '1px solid var(--border)', padding: '10px 18px' },
               title: `Research what sells on ${BRAND.name} — volume, supply, and current floor per item.`
             }, 'Browse catalogue')
           )
@@ -17343,14 +17075,14 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             const filtered = filteredByType.filter(l => l?.item);
             return filtered.length === 0
               ? [h('div', { key: 'empty', className: 'empty-inline' },
-                  h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
+                  h('div', { className: 'empty-state-title' },
                     `No ${typeFilter === 'ALL' ? 'active' : typeFilter.toLowerCase().replace('_', ' ')} listings.`))]
               : filtered.map(l => h('div', { key: l.id, 'data-listing-id': l.id, className: `stall-row ${l.hidden ? 'hidden-listing' : ''}` },
-            h('div', { className: 'item-thumb', style: { width: 48, height: 48 } }, h(ItemImage, { item: l.item, variant: 'mini' })),
-            h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { className: 'item-thumb plate' }, h(ItemImage, { item: l.item, alt: '', variant: 'thumb' })),
+            h('div', { className: 'stall-row-main' },
               // title: a phone cuts the name (and its chips) with an ellipsis.
               h('div', { className: 'item-name', title: l.item.name + (l.hidden ? ' · HIDDEN' : '') }, l.item.name,
-                l.hidden && h('span', { style: { marginLeft: 8, fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 } }, ' · HIDDEN'),
+                l.hidden && h('span', { className: 'dk-tag' }, 'HIDDEN'),
                 // Batch 722 — "⚠ reported" chip for sellers. Fires when
                 // a listing has at least one pending report from a
                 // buyer. Lets the seller know staff is about to review.
@@ -17360,26 +17092,16 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 // review the description / images / pricing for
                 // anything that might trip a moderation flag.
                 (l.reportCount || 0) > 0 && h('span', {
-                  style: {
-                    marginLeft: 8, fontSize: 10, fontWeight: 700,
-                    color: '#fbbf24',
-                    background: 'rgba(251,191,36,0.12)',
-                    border: '1px solid rgba(251,191,36,0.4)',
-                    padding: '2px 8px', borderRadius: 12
-                  },
+                  className: 'dk-tag is-warn',
                   title: 'This listing has been flagged by one or more buyers. Staff will review — no action needed on your end unless you want to pre-emptively fix anything misleading.'
                 }, 'reported'),
                 // Watcher-count chip — silent when zero so a fresh stall
                 // isn't visually noisy. Tooltip explains the signal so a
                 // seller knows whether to consider a price drop.
                 stallWatcherCounts[l.item.id] > 0 && h('span', {
-                  style: {
-                    marginLeft: 8, fontSize: 10, fontWeight: 700,
-                    color: 'var(--accent)', padding: '2px 8px', borderRadius: 8,
-                    background: 'rgba(30,165,255,0.10)', border: '1px solid rgba(30,165,255,0.35)'
-                  },
+                  className: 'dk-tag',
                   title: `${stallWatcherCounts[l.item.id]} ${stallWatcherCounts[l.item.id] === 1 ? 'buyer has' : 'buyers have'} starred this item — they're watching for a deal`
-                }, '★ ', stallWatcherCounts[l.item.id]),
+                }, stallWatcherCounts[l.item.id], ' watching'),
                 // Item view-count chip (batch 864) — shows sellers how
                 // much detail-page traffic their listing is pulling.
                 // Pairs with the watcher chip: high views + low watchers
@@ -17390,12 +17112,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 // a colored chip) to stay below the priority of the
                 // actionable demand signals.
                 Number(l.item?.viewCount) >= 10 && h('span', {
-                  style: {
-                    marginLeft: 8, fontSize: 10, color: 'var(--text-muted)',
-                    fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace"
-                  },
+                  className: 'dk-tag',
                   title: `${Number(l.item.viewCount).toLocaleString()} lifetime item-detail opens. High views with no watchers means people look but don't star — check the price, description, or condition.`
-                }, ' · ', Number(l.item.viewCount).toLocaleString(), ' views'),
+                }, Number(l.item.viewCount).toLocaleString(), ' views'),
                 // Buy-order demand chip (batch 415). Renders when at least
                 // one buyer has a standing buy order on this item —
                 // signals "someone is ready to auto-buy at $X if you
@@ -17411,30 +17130,24 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   return h('a', {
                     href: '/item/' + l.item.id,
                     onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
-                    style: {
-                      marginLeft: 8, fontSize: 10, fontWeight: 700,
-                      color: closesDeal ? 'var(--green)' : '#fbbf24',
-                      padding: '2px 8px', borderRadius: 8, textDecoration: 'none',
-                      background: closesDeal ? 'rgba(34,197,94,0.12)' : 'rgba(251,191,36,0.12)',
-                      border: '1px solid ' + (closesDeal ? 'rgba(34,197,94,0.4)' : 'rgba(251,191,36,0.4)')
-                    },
+                    className: 'dk-tag ' + (closesDeal ? 'is-good' : 'is-warn'),
                     title: closesDeal
                       ? `${demand.count} buy order${demand.count === 1 ? '' : 's'} · best bid ${fmt(best)} already meets your ${fmt(priced)} ask — selling at current price will auto-match.`
                       : `${demand.count} buy order${demand.count === 1 ? '' : 's'} on this item · best bid ${fmt(best)}. Drop your price to ≤ ${fmt(best)} to auto-match.`
-                  }, '⇄ ', demand.count, best > 0 ? ` · ${fmt(best)}` : '');
+                  }, demand.count, demand.count === 1 ? ' buy order' : ' buy orders', best > 0 ? ` · best ${fmt(best)}` : '');
                 })()
               ),
               editing === l.id
-                ? h('div', { style: { marginTop: 6 } },
-                    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                ? h('div', { className: 'stall-edit' },
+                    h('div', { className: 'stall-edit-fields' },
                       // Batch 825 — Enter submits, Esc cancels on the
                       // inline edit form. A seller editing 20 prices
                       // sequentially kept having to reach for the
                       // mouse to hit Save; keyboard parity cuts that
                       // to a typing-only flow.
-                      h('span', { style: { alignSelf: 'center', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' } }, 'USD'),
+                      h('span', { className: 'dk-label' }, 'USD'),
                       h('input', {
-                        className: 'price-input',
+                        className: 'price-input is-price',
                         inputMode: 'decimal',
                         value: editPrice,
                         onChange: e => setEditPrice(e.target.value),
@@ -17444,13 +17157,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                         },
                         // The edit takes US dollars while the page shows the
                         // viewer's currency; say so rather than let €10 be saved as $10.
-                        placeholder: 'price (USD)', style: { width: 90 },
-                        title: 'Enter the price in US dollars. Prices elsewhere on this page are converted to your display currency.',
+                        placeholder: 'price (USD)', title: 'Enter the price in US dollars. Prices elsewhere on this page are converted to your display currency.',
                         'aria-label': 'Price in US dollars',
                         autoFocus: true
                       }),
                       h('input', {
-                        className: 'price-input',
+                        className: 'price-input dk-grow',
                         value: editDesc,
                         maxLength: 500,
                         onChange: e => setEditDesc(e.target.value),
@@ -17459,11 +17171,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                           else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); }
                         },
                         placeholder: 'description (500 chars)',
-                        'aria-label': 'Listing description (max 500 characters)',
-                        style: { flex: 1 }
-                      }),
+                        'aria-label': 'Listing description (max 500 characters)'}),
                       h('input', {
-                        className: 'price-input',
+                        className: 'price-input is-pct',
                         value: editAutoPct,
                         onChange: e => setEditAutoPct(e.target.value.replace(/[^0-9.]/g, '')),
                         onKeyDown: (e) => {
@@ -17473,9 +17183,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                         placeholder: 'auto %',
                         title: 'Auto-accept offers at or above this % discount (blank = off). e.g. 20 = accept offers ≥ 80% of ask.',
                         'aria-label': 'Auto-accept offers at this % below ask (1–50, blank = off)',
-                        inputMode: 'numeric',
-                        style: { width: 80 }
-                      })
+                        inputMode: 'numeric'})
                     ),
                     // Batch 649 — live preview. Mirrors the sell-form
                     // preview from batch 646 so the seller sees exactly
@@ -17484,12 +17192,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                       const pct = parseFloat(editAutoPct);
                       const newP = parseMoneyInput(editPrice) || parseFloat(l.price) || 0;
                       if (!Number.isFinite(pct) || pct <= 0 || newP <= 0) return null;
-                      if (pct > 50 || !Number.isInteger(pct)) return h('div', { style: { fontSize: 11, color: 'var(--red)', marginTop: 6, fontWeight: 700 } },
+                      if (pct > 50 || !Number.isInteger(pct)) return h('div', { className: 'dk-hint dk-bad' },
                         'Auto-accept % must be a whole number from 1 to 50. Fix it before saving.');
                       const threshold = Math.round(Math.round(newP * 100) * (100 - pct) / 100) / 100;
                       return h('div', {
-                        style: { fontSize: 11, color: 'var(--green)', marginTop: 6, fontWeight: 700 }
-                      }, `✓ Offers of ${fmtUsd(threshold)} or higher will auto-accept (${pct}% off ${fmtUsd(newP)}).`);
+                        className: 'dk-hint dk-good' }, `✓ Offers of ${fmtUsd(threshold)} or higher will auto-accept (${pct}% off ${fmtUsd(newP) }).`);
                     })(),
                     // Batch 894 — live "payout after fees" preview when
                     // the seller types a new price. Shows what lands in
@@ -17504,17 +17211,15 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                       const netOld = sellerPayout(oldP);
                       const delta = netNew - netOld;
                       const deltaStr = (delta >= 0 ? '+' : '') + fmtUsd(delta);
-                      const color = delta > 0 ? 'var(--green)'
-                                  : delta < 0 ? 'var(--red)'
-                                  : 'var(--text-muted)';
+                      const tone = delta > 0 ? 'dk-good' : delta < 0 ? 'dk-bad' : undefined;
                       return h('div', {
-                        style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 6 },
+                        className: 'dk-hint',
                         title: 'Your wallet receives 98% of the sale price (2% platform fee)'
                       },
                         'Payout: ',
-                        h('strong', { style: { color: 'var(--text)' } }, fmtUsd(netNew)),
+                        h('strong', null, fmtUsd(netNew)),
                         ' ',
-                        h('span', { style: { color } }, `(${deltaStr} vs. current ${fmtUsd(netOld)})`)
+                        h('span', { className: tone }, `(${deltaStr} vs. current ${fmtUsd(netOld)})`)
                       );
                     })()
                   )
@@ -17525,13 +17230,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                     // hot auctions at a glance. Only renders for AUCTION
                     // rows; BUY_NOW stays clean.
                     l.listingType === 'AUCTION' && h('span', {
-                      style: {
-                        marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                        fontSize: 10, fontWeight: 700,
-                        background: 'var(--accent-dim)',
-                        color: 'var(--accent)',
-                        border: '1px solid var(--accent-border)'
-                      },
+                      className: 'dk-tag',
                       title: l.expiresAt
                         ? `Auction ends at ${new Date(l.expiresAt).toLocaleString()}`
                         : 'Auction listing'
@@ -17548,7 +17247,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                         ? ` · ${l.bidCount} bid${l.bidCount === 1 ? '' : 's'}${l.currentBid ? ` · now ${fmt(l.currentBid)}` : ''}`
                         : ' · no bids yet'
                     ),
-                    l.description && h('span', { style: { marginLeft: 8, fontStyle: 'italic' } }, '"' + l.description + '"'),
+                    l.description && h('span', { className: 'stall-row-note' }, '"' + l.description + '"'),
                     // Best-offer chip — renders when the seller has at
                     // least one PENDING buyer offer on this listing.
                     // One click routes straight to the Offers tab so
@@ -17561,13 +17260,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                       return h('a', {
                         href: '/offers',
                         onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
-                        style: {
-                          marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                          fontSize: 10, fontWeight: 700, color: '#fbbf24',
-                          background: 'rgba(251,191,36,0.12)',
-                          border: '1px solid rgba(251,191,36,0.35)',
-                          textDecoration: 'none'
-                        },
+                        className: 'dk-tag is-warn',
                         title: `${o.count} pending offer${o.count === 1 ? '' : 's'} · best ${fmt(o.bestAmount)}${pct > 0 ? ` (−${pct}% vs ask)` : ''}`
                       },
                         'Best offer ', fmt(o.bestAmount),
@@ -17577,12 +17270,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   )
             ),
             editing === l.id
-              ? h('div', { style: { display: 'flex', gap: 6 } },
-                  h('button', { className: 'buy-btn', onClick: () => saveEdit(l.id) }, 'Save'),
-                  h('button', { className: 'btn btn-ghost', style: { padding: '7px 12px', fontSize: 11 }, onClick: () => setEditing(null), 'aria-label': 'Cancel price edit' }, '✕')
+              ? h('div', { className: 'stall-row-actions' },
+                  h('button', { className: 'btn btn-accent btn-sm', onClick: () => saveEdit(l.id) }, 'Save'),
+                  h('button', { className: 'btn btn-ghost btn-sm', onClick: () => setEditing(null), 'aria-label': 'Cancel price edit' }, '✕')
                 )
-              : h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
-                  h('div', { className: 'price-val', style: { marginRight: 10 } }, fmt(l.price)),
+              : h('div', { className: 'stall-row-actions' },
+                  h('div', { className: 'price-val' }, fmt(l.price)),
                   // Auctions with live bids are price-locked (server-side
                   // guard in ListingController.updateStall). Surface that
                   // up-front so the seller doesn't click Edit and hit a
@@ -17590,14 +17283,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   // relist, which is the Remove button a few chips over.
                   (l.listingType === 'AUCTION' && (l.bidCount ?? 0) > 0)
                     ? h('button', {
-                        className: 'btn btn-ghost',
-                        style: { padding: '7px 10px', fontSize: 11, opacity: 0.5, cursor: 'not-allowed' },
+                        className: 'btn btn-ghost btn-sm',
                         disabled: true,
                         title: "Auctions with bids are locked — they settle when the timer ends",
                         // Every row's buttons otherwise read the same to a screen reader.
                         'aria-label': `Price locked on ${l.item?.name || 'listing #' + l.id}`
                       }, 'Price locked')
-                    : h('button', { className: 'btn btn-ghost', style: { padding: '7px 10px', fontSize: 11 }, onClick: () => startEdit(l), 'data-edit-listing': l.id, 'aria-label': `Edit price of ${l.item?.name || 'listing #' + l.id}` }, '✎ Edit'),
+                    : h('button', { className: 'btn btn-ghost btn-sm', onClick: () => startEdit(l), 'data-edit-listing': l.id, 'aria-label': `Edit price of ${l.item?.name || 'listing #' + l.id}` }, 'Edit'),
                   // Match-top-bid quick-action (batch 416). Renders only
                   // when a standing buy order exists on this item at a
                   // price BELOW the seller's current ask — one click
@@ -17615,11 +17307,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                     // auction or a hidden row this would just cut the price.
                     if ((l.listingType || 'BUY_NOW') !== 'BUY_NOW' || l.hidden) return null;
                     return h('button', {
-                      className: 'btn btn-ghost',
-                      style: {
-                        padding: '7px 10px', fontSize: 11,
-                        border: '1px solid rgba(34,197,94,0.4)', color: 'var(--green)'
-                      },
+                      className: 'btn btn-ghost btn-sm is-match',
                       title: `Drop this listing's price to ${fmt(best)} — the top standing buy order will auto-fill within seconds.`,
                       onClick: async () => {
                         if (!confirm(`Drop price from ${fmt(priced)} to ${fmt(best)} to match the top buy order? The listing will auto-fill.`)) return;
@@ -17637,8 +17325,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                     // The server refuses to hide an auction once it has bids.
                     const lockedHide = !l.hidden && l.listingType === 'AUCTION' && (l.bidCount ?? 0) > 0;
                     return h('button', {
-                      className: 'btn btn-ghost', style: { padding: '7px 10px', fontSize: 11 },
-                      disabled: lockedHide,
+                      className: 'btn btn-ghost btn-sm', disabled: lockedHide,
                       title: lockedHide ? 'Auctions with bids stay visible until they settle' : undefined,
                       // Every row's buttons otherwise read the same to a screen reader.
                       'aria-label': `${l.hidden ? 'Show' : 'Hide'} ${l.item?.name || 'listing #' + l.id}`,
@@ -17650,8 +17337,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   // traffic. Falls back to window.prompt on old browsers
                   // without Clipboard API access.
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '7px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     title: 'Copy a link to this listing',
                     'aria-label': `Copy a link to ${l.item?.name || 'listing #' + l.id}`,
                     onClick: async () => {
@@ -17667,7 +17353,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                         }
                       } catch (_) { window.prompt('Copy this link:', url); }
                     }
-                  }, '⎘ Link'),
+                  }, 'Link'),
                   // csfloat parity: an auction locks once it has its first bid,
                   // so the server rejects the cancel (AUCTION_HAS_BIDS). Show a
                   // disabled lock instead of a live ✕ so the seller isn't invited
@@ -17676,26 +17362,23 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   // before.
                   (l.listingType === 'AUCTION' && (l.bidCount ?? 0) > 0)
                     ? h('button', {
-                        className: 'btn btn-ghost',
+                        className: 'btn btn-ghost btn-sm',
                         disabled: true,
-                        style: { border: '1px solid var(--border)', color: 'var(--text-muted)', padding: '7px 10px', fontSize: 11, cursor: 'not-allowed', opacity: 0.7 },
                         title: 'This auction has bids and can no longer be cancelled — it settles when it ends.',
                         'aria-label': `Auction locked — ${l.item?.name || 'listing #' + l.id} has active bids`
-                      }, '🔒')
+                      }, h(MaterialIcon, { name: 'lock', size: 14 }))
                     : botCustody.heldListingIds.includes(l.id)
                     // The bot holds this skin: cancelling sends it back to
                     // the seller's Steam, so the button says Withdraw.
                     ? h('button', {
-                        className: 'btn btn-ghost stall-withdraw',
-                        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 10px', fontSize: 11 },
+                        className: 'btn btn-ghost stall-withdraw btn-danger btn-sm',
                         title: 'Take it off sale and send it back to your Steam',
                         'aria-label': 'Withdraw to Steam',
                         disabled: cancellingIds.includes(l.id),
                         onClick: () => doCancel(l)
                       }, 'Withdraw')
                     : h('button', {
-                        className: 'btn btn-ghost',
-                        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 10px', fontSize: 11 },
+                        className: 'btn btn-ghost btn-danger btn-sm',
                         title: 'Cancel listing',
                         'aria-label': `Cancel listing for ${l.item?.name || 'listing #' + l.id}`,
                         // aria-disabled keeps focus here if the cancel is refused; doCancel ignores repeat clicks.
@@ -18821,10 +18504,9 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
   const lookupNote = failedIds.length > 0 && h('div', {
     role: 'alert',
     'data-testid': 'watchlist-lookup-failed',
-    style: { fontSize: 12, color: 'var(--text-secondary)', margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 8 }
-  },
+    className: 'dk-note is-bad' },
     `Could not load ${failedIds.length} watched item${failedIds.length === 1 ? '' : 's'}.`,
-    h('button', { type: 'button', className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 12 }, onClick: retryLookup }, 'Retry'));
+    h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: retryLookup }, 'Retry'));
 
   useEffect(() => {
     const next = { ...snapshots };
@@ -18936,15 +18618,6 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
     // actually starred something — otherwise it's noise on the empty
     // state. Placed at the top-right via margin-left: auto so it sits
     // out of the way of the main content.
-    starred.length > 0 && h('div', { style: { display: 'flex', marginBottom: 10 } },
-      h('div', { style: { flex: 1 } }),
-      h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
-        href: '/api/watchlist/export.csv',
-        title: 'Download your watchlist as CSV — item ids, current floor, Steam price, and supply. Useful for tracking price movement across spreadsheet snapshots.'
-      }, '⇣ CSV')
-    ),
     // Price alerts sit above the watchlist itself: an alert can be set
     // without starring the item, so with an empty watchlist the strip
     // used to be unreachable and those alerts could not be seen or cancelled.
@@ -18952,22 +18625,16 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
       const active = serverAlerts.filter(a => a.status === 'ACTIVE');
       const fired  = serverAlerts.filter(a => a.status === 'FIRED');
       return h('div', {
-        style: {
-          background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-          borderRadius: 8, padding: '10px 14px', marginBottom: 14,
-          fontSize: 12
-        }
-      },
-        h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', marginBottom: active.length > 0 ? 8 : 0 } },
-          h('span', { style: { fontWeight: 700, color: 'var(--text-primary)' } },
+        className: 'wl-alerts' },
+        h('div', { className: 'wl-alerts-head' },
+          h('span', { className: 'wl-alerts-title' },
             'Price alerts'),
-          h('span', { style: { color: 'var(--green)', fontWeight: 700 } }, `${active.length} watching`),
-          fired.length > 0 && h('span', { style: { color: '#fbbf24', fontWeight: 700 } },
-            ` · ${fired.length} fired`),
-          h('div', { style: { flex: 1 } }),
+          h('span', { className: 'dk-good' }, `${active.length} watching`),
+          fired.length > 0 && h('span', { className: 'dk-warn' },
+            `${fired.length} fired`),
+          h('div', { className: 'dk-grow' }),
           fired.length > 0 && h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '3px 10px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             title: 'Delete every fired alert so only still-watching rows stay',
             disabled: clearFiredBusy,
             onClick: async () => {
@@ -18990,7 +18657,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             }
           }, 'Clear fired')
         ),
-        active.length > 0 && h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+        active.length > 0 && h('div', { className: 'wl-alerts-list' },
           (showAllAlerts ? active : active.slice(0, 5)).map(a => {
             // Enrich with item name + current floor (batch 394). Look
             // up the cheapest active listing for this item from the
@@ -19020,41 +18687,39 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             const gap = (!isRestock && Number.isFinite(target) && floor != null) ? floor - target : null;
             const gapPct = (gap != null && target > 0) ? (gap / target) * 100 : null;
             let gapLabel = null;
-            let gapColor = 'var(--text-muted)';
+            let gapTone = '';
             if (isRestock) {
               if (floor == null) {
                 gapLabel = 'awaiting restock';
-                gapColor = 'var(--text-muted)';
+                gapTone = '';
               } else {
                 gapLabel = 'restock fires next sweep';
-                gapColor = 'var(--green)';
+                gapTone = ' dk-good';
               }
             } else if (gap != null) {
-              if (gap <= 0) { gapLabel = 'match ready'; gapColor = 'var(--green)'; }
-              else if (gapPct < 10) { gapLabel = `${gapPct.toFixed(0)}% above`; gapColor = '#fbbf24'; }
-              else { gapLabel = `${gapPct.toFixed(0)}% above`; gapColor = 'var(--text-muted)'; }
+              if (gap <= 0) { gapLabel = 'match ready'; gapTone = ' dk-good'; }
+              else if (gapPct < 10) { gapLabel = `${gapPct.toFixed(0)}% above`; gapTone = ' dk-warn'; }
+              else { gapLabel = `${gapPct.toFixed(0)}% above`; gapTone = ''; }
             } else if (floor == null) {
               gapLabel = 'no listings';
-              gapColor = 'var(--text-muted)';
+              gapTone = '';
             }
             return h('div', {
               key: a.id,
-              style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-secondary)' }
-            },
+              className: 'wl-alert-row' },
               h('a', {
                 href: '/item/' + a.itemId,
-                style: { color: 'var(--accent)', textDecoration: 'none', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                className: 'wl-alert-name',
                 title: itemName || ('Item #' + a.itemId)
               }, itemName || ('Item #' + a.itemId)),
               h('span', {
                 className: 'db-mono',
-                style: { color: 'var(--text-primary)', fontWeight: 700 },
                 title: isRestock
                   ? 'Restock-style alert — fires on any future listing regardless of price.'
                   : `Fires when the floor drops to or below ${fmt(a.targetPrice)}.`
-              }, isRestock ? '↻ restock' : ('≤ ' + fmt(a.targetPrice))),
+              }, isRestock ? 'Restock' : ('≤ ' + fmt(a.targetPrice))),
               gapLabel && h('span', {
-                style: { fontSize: 10, color: gapColor, fontWeight: 700 },
+                className: 'wl-alert-gap' + gapTone,
                 title: gap != null
                   ? (gap <= 0
                       ? `Current floor ${fmt(floor)} is at or below your target — the sweeper will fire this alert on its next pass.`
@@ -19070,13 +18735,12 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             // an upsert, so resaving with the same itemId
             // updates the existing row).
             editingServerAlertId === a.id
-              ? h('span', { style: { display: 'inline-flex', gap: 4, alignItems: 'center' } },
+              ? h('span', { className: 'wl-alert-edit' },
                   h('input', {
                     className: 'price-input',
                     type: 'text', min: '0.01', step: '0.01',
                     inputMode: 'decimal', enterKeyHint: 'done',
                     'aria-label': 'New alert target price',
-                    style: { width: 72, padding: '1px 6px', fontSize: 10, height: 22 },
                     value: serverAlertDraft,
                     onChange: e => setServerAlertDraft(e.target.value),
                     onKeyDown: (e) => {
@@ -19091,16 +18755,14 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                     autoFocus: true
                   }),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '1px 6px', fontSize: 10, border: '1px solid var(--border)' },
+                    className: 'btn btn-ghost btn-sm',
                     disabled: serverAlertBusy,
                     onClick: () => saveEditServerAlert(a),
                     title: 'Save new target',
                     'aria-label': 'Save new target'
                   }, '✓'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '1px 6px', fontSize: 10, border: '1px solid var(--border)' },
+                    className: 'btn btn-ghost btn-sm',
                     disabled: serverAlertBusy,
                     onClick: () => { setEditingServerAlertId(null); setServerAlertDraft(''); },
                     title: 'Cancel edit',
@@ -19108,15 +18770,13 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   }, '✕')
                 )
               : h('button', {
-                  className: 'btn btn-ghost',
-                  style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   onClick: () => startEditServerAlert(a),
                   title: 'Change the target price for this alert',
                   'aria-label': 'Change the target price for this alert'
                 }, '✎'),
             editingServerAlertId !== a.id && h('button', {
-              className: 'btn btn-ghost',
-              style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
+              className: 'btn btn-ghost btn-sm',
               onClick: () => cancelServerAlert(a.id),
               title: 'Cancel this price alert',
               'aria-label': 'Cancel this price alert'
@@ -19126,9 +18786,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
           // Every alert past the fifth used to be a bare "+ N more" with
           // no way to edit or cancel it; it now opens the full list.
           active.length > 5 && h('button', {
-            className: 'btn btn-ghost',
+            className: 'btn btn-ghost btn-sm',
             'data-testid': 'watchlist-alerts-more',
-            style: { fontSize: 10, padding: '2px 8px', marginTop: 4, alignSelf: 'flex-start', border: '1px solid var(--border)' },
             'aria-expanded': showAllAlerts,
             onClick: () => setShowAllAlerts(v => !v)
           }, showAllAlerts ? 'Show fewer' : `+ ${active.length - 5} more`)
@@ -19136,7 +18795,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
       );
     })(),
     starred.length === 0 && waitingIds.length > 0
-      ? h('div', { className: 'empty-inline', 'aria-busy': 'true', 'data-testid': 'watchlist-loading', style: { fontSize: 13, color: 'var(--text-secondary)' } },
+      ? h('div', { className: 'empty-inline', 'aria-busy': 'true', 'data-testid': 'watchlist-loading'},
           'Loading your watchlist\u2026')
     : starred.length === 0 && failedIds.length > 0
       ? lookupNote
@@ -19146,22 +18805,9 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
           // accent-tinted chip; inline SVG inbox so the glyph survives
           // even when Material Symbols font hasn't finished loading
           // (headless screenshots, slow Google Fonts CDN).
-          h('div', { className: 'empty-inline' },
+          h('div', { className: 'empty-inline empty-state' },
             h('div', {
-              className: 'empty-icon empty-icon-lg',
-              style: {
-                width: 72, height: 72, borderRadius: 18,
-                margin: '0 auto 14px',
-                background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))',
-                border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))',
-                color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))',
-                display: 'grid', placeItems: 'center'
-              }
-            /* Boss QA cycle 11 — replaced generic shopping-cart SVG with a
-               watchlist-themed heart-on-card line drawing tied to the page
-               topic. Cycle 11 prompt: "Even a simple SVG line-drawing tied
-               to the page topic feels $10M." */
-            }, h('svg', {
+              className: 'empty-icon empty-state-icon' }, h('svg', {
                 width: 40, height: 40, viewBox: '0 0 24 24', fill: 'none',
                 stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round',
                 strokeLinejoin: 'round', 'aria-hidden': true
@@ -19171,8 +18817,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                 h('path', { d: 'M7 13h6' }),
                 h('path', { d: 'M16.5 16.5c1.4-1.1 2.5-2 2.5-3.2 0-1-.8-1.8-1.8-1.8-.5 0-1 .2-1.4.6-.4-.4-.9-.6-1.4-.6-1 0-1.8.8-1.8 1.8 0 1.2 1.1 2.1 2.5 3.2.3.2.7.2 1.4 0z', fill: 'currentColor', stroke: 'none' })
               )),
-            h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } }, 'Nothing on your watchlist'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
+            h('div', { className: 'empty-state-title' }, 'Nothing on your watchlist'),
+            h('div', { className: 'empty-state-sub' },
               !me
                 ? 'Sign in with Steam, then tap the ♡ on any item card to track price drops here.'
                 : 'Click the ♡ on any item card and it will show up here so you can watch its price. Use its Set price alert button to get notified when it drops.'),
@@ -19181,7 +18827,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   className: 'btn btn-accent',
                   onClick: () => signInWithSteam()
                 }, 'Sign in with Steam')
-              : h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace →')
+              : h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market')
           ),
           // Recently-viewed jumpstart (batch 428). Mirrors the empty-cart
           // pattern from batch 427 — offers one-click deep-links back to
@@ -19193,18 +18839,11 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             catch { recent = []; }
             recent = (recent || []).slice(0, 6);
             if (recent.length === 0) return null;
-            return h('div', { style: { marginTop: 20 } },
+            return h('div', { className: 'wl-recent' },
               h('div', {
-                style: {
-                  fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase',
-                  letterSpacing: 0.5, fontWeight: 700, marginBottom: 10, textAlign: 'center'
-                }
-              }, '⟲ Recently viewed · tap ♡ when you visit one'),
+                className: 'wl-recent-title' }, 'Recently viewed'),
               h('div', {
-                style: {
-                  display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center'
-                }
-              },
+                className: 'wl-recent-row' },
                 recent.map(it => {
                   // Batch 912 — same property-name fix as the cart-empty
                   // pill (app.js:6067). Stored records use imageUrl +
@@ -19214,25 +18853,16 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   return h('a', {
                   key: 'rv-wl-' + it.id,
                   href: '/item/' + it.id,
-                  style: {
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    padding: '6px 12px', borderRadius: 999,
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    textDecoration: 'none', color: 'var(--text-primary)',
-                    fontSize: 12, fontWeight: 600
-                  },
+                  className: 'wl-recent-item',
                   title: it.name + (priceVal != null ? ' · ' + fmt(priceVal) : '')
                 },
                   it.imageUrl && h('img', {
                     src: it.imageUrl, alt: '',
                     // Steam's CDN refuses hotlinks with a referrer; a dead image goes, the name follows.
                     referrerPolicy: 'no-referrer',
-                    onError: (e) => { e.currentTarget.style.display = 'none'; },
-                    style: { width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }
-                  }),
-                  h('span', { style: { maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, it.name),
-                  priceVal != null && h('span', { style: { color: 'var(--accent)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, fmt(priceVal))
+                    onError: (e) => { e.currentTarget.style.display = 'none'; } }),
+                  h('span', { className: 'wl-recent-name' }, it.name),
+                  priceVal != null && h('span', null, fmt(priceVal))
                 );
                 })
               )
@@ -19250,8 +18880,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
           // more than one category, so a user with 3 items in the same
           // category doesn't see noise. Each chip is a one-click filter.
           categoriesInWatchlist.length > 1 && h('div', { role: 'group', 'aria-label': 'Category',
-            style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }
-          },
+            className: 'dk-chips' },
             h('button', {
               className: `wallet-tx-filter-chip ${catFilter === 'All' ? 'active' : ''}`,
               'aria-pressed': catFilter === 'All',
@@ -19280,9 +18909,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             const gone    = rows.filter(r => r.listing?.__noListing === true).length;
             if (listedN === 0 || gone === 0) return null; // uniform state, hide
             return h('div', { role: 'group', 'aria-label': 'State',
-              style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10, alignItems: 'center' }
-            },
-              h('span', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, marginRight: 2 } }, 'State'),
+              className: 'dk-chips' },
+              h('span', { className: 'dk-chips-label' }, 'State'),
               [
                 { id: 'ALL',          label: 'All',          n: rows.length },
                 { id: 'LISTED',       label: 'Listed',       n: listedN },
@@ -19300,7 +18928,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
               }, `${opt.label} · ${opt.n}`))
             );
           })(),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }, role: 'tablist', 'aria-label': 'Watchlist filter' },
+          h('div', { className: 'wl-bar', role: 'tablist', 'aria-label': 'Watchlist filter' },
             // WAI-ARIA tabs pattern + keyboard nav, mirroring WalletModal /
             // LoadoutModal / MyStallModal. Use navigate() (not raw pushState)
             // so the SPA router fires popstate → title-effect → updates
@@ -19331,7 +18959,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   tabIndex: !showDropsOnly ? 0 : -1,
                   onKeyDown: onKey,
                   onClick: () => { setShowDropsOnly(false); navigate('/watchlist/all'); }
-                }, 'All ', h('span', { className: 'filter-count', style: { marginLeft: 6 } }, rows.length)),
+                }, 'All ', h('span', { className: 'filter-count' }, rows.length)),
                 h('button', {
                   key: 'drops',
                   className: `offer-tab ${showDropsOnly ? 'active' : ''}`,
@@ -19341,7 +18969,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   tabIndex: showDropsOnly ? 0 : -1,
                   onKeyDown: onKey,
                   onClick: () => { setShowDropsOnly(true); navigate('/watchlist/drops'); }
-                }, 'Price drops ', h('span', { className: 'filter-count', style: { marginLeft: 6 } }, rows.filter(r => r.delta < 0 || r.alertHit).length))
+                }, 'Price drops ', h('span', { className: 'filter-count' }, rows.filter(r => r.delta < 0 || r.alertHit).length))
               ];
             })(),
             // Sort select — defaults to "Added" (newest-first) so the
@@ -19352,16 +18980,14 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
               className: 'sort-select',
               value: sortBy,
               onChange: e => setSort(e.target.value),
-              'aria-label': 'Sort watchlist',
-              style: { fontSize: 12 }
-            },
+              'aria-label': 'Sort watchlist'},
               h('option', { value: 'added' },        'Newest added'),
               h('option', { value: 'price_asc' },    'Price: Low → High'),
               h('option', { value: 'price_desc' },   'Price: High → Low'),
               h('option', { value: 'biggest_drop' }, 'Biggest drop'),
               h('option', { value: 'alert_gap' },    'Closest to alert')
             ),
-            h('div', { style: { flex: 1 } }),
+            h('div', { className: 'dk-grow' }),
             // Add every watchlisted listing that's still actively for
             // sale to the cart in one click. Skips rows that have no
             // real listing yet (NO_LISTINGS badge) and items already
@@ -19376,11 +19002,10 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                 !(cartHas && cartHas(r.listing.id)));
               if (addable.length === 0) return null;
               return h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--accent-border)', color: 'var(--accent)', padding: '6px 12px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 onClick: () => addable.forEach(r => onAddToCart(r.listing)),
                 title: `Add ${addable.length} listing${addable.length === 1 ? '' : 's'} to your cart`
-              }, '+ Add all ' + addable.length + ' to cart');
+              }, 'Add all ' + addable.length + ' to cart');
             })(),
             // Bulk clear — one round-trip via DELETE /api/watchlist
             // instead of N per-item DELETEs. Drops price snapshots +
@@ -19389,9 +19014,13 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             // each id through `onToggleStar` so the marketplace cards
             // un-highlight immediately — the server-side DELETE is a
             // best-effort reconcile on top.
+            h('a', {
+        className: 'btn btn-ghost btn-sm wl-export',
+        href: '/api/watchlist/export.csv',
+        title: 'Download your watchlist as CSV — item ids, current floor, Steam price, and supply. Useful for tracking price movement across spreadsheet snapshots.'
+      }, 'Export CSV'),
             rows.length > 0 && h('button', {
-              className: 'btn-danger-ghost',
-              style: { padding: '6px 12px', fontSize: 11 },
+              className: 'btn btn-ghost btn-danger btn-sm',
               onClick: async (e) => {
                 const btn = e.currentTarget;
                 // Latch: a double click must not send a second clear.
@@ -19431,9 +19060,9 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             }, '✕ Clear all')
           ),
           filtered.length === 0
-            ? h('div', { id: 'watchlist-results', className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-                h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } },
+            ? h('div', { id: 'watchlist-results', className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
+                h('div', { className: 'empty-state-title' },
                   stateFilter === 'LISTED'
                     ? 'None of your watched items are actively listed right now.'
                     : stateFilter === 'UNAVAILABLE'
@@ -19444,15 +19073,14 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                           ? 'No price drops yet. We remember what each item cost when you starred it and show the diff here.'
                           : 'No watched items to show.'),
                 (catFilter !== 'All' || showDropsOnly || stateFilter !== 'ALL') && h('button', {
-                  className: 'btn btn-ghost',
-                  style: { marginTop: 10, border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+                  className: 'btn btn-ghost btn-sm',
                   // This button goes once rows show; land on the selected filter tab, not <body>.
                   onClick: (e) => { focusPastOnUnmount(e.currentTarget, '[aria-label="Watchlist filter"] [role="tab"][aria-selected="true"]'); setCatFilter('All'); setState('ALL');
                     // As the All tab does: the URL and title said Price Drops over the full list.
                     if (showDropsOnly) { setShowDropsOnly(false); navigate('/watchlist/all'); } }
                 }, 'Clear filters'))
-            : h('div', { id: 'watchlist-results', className: 'listing-grid', style: { gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' } },
-                filtered.map(r => h('div', { key: r.listing.id, style: { position: 'relative' } },
+            : h('div', { id: 'watchlist-results', className: 'listing-grid' },
+                filtered.map(r => h('div', { key: r.listing.id, className: 'wl-cell' },
                   h(GridCard, {
                     listing: r.listing,
                     starred: true,
@@ -19470,16 +19098,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   /* Stub-listing overlay: the item is watched but there's
                      nothing active on the market right now. */
                   r.listing.__noListing && h('div', {
-                    className: 'watchlist-delta',
-                    style: {
-                      background: 'rgba(15, 20, 36, 0.85)',
-                      color: 'var(--text-muted)',
-                      letterSpacing: '0.04em',
-                      fontWeight: 700,
-                      padding: '4px 8px',
-                      border: '1px solid var(--border)'
-                    }
-                  }, 'NO LISTINGS'),
+                    className: 'watchlist-delta' }, 'NO LISTINGS'),
                   !r.listing.__noListing && r.snap != null && r.delta !== 0 && h('div', {
                     className: 'watchlist-delta ' + (r.delta < 0 ? 'drop' : 'rise'),
                     title: `Starred at ${fmt(r.snap)} · now ${fmt(wlShownPrice(r.listing))}`
@@ -19515,13 +19134,11 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                             }
                           }),
                           h('button', {
-                            className: 'btn btn-accent',
-                            style: { padding: '4px 10px', fontSize: 11 },
+                            className: 'btn btn-accent btn-sm',
                             onClick: () => saveAlert(r.listing.item.id, alertDraft)
                           }, 'Set'),
                           r.target != null && h('button', {
-                            className: 'btn btn-ghost',
-                            style: { padding: '4px 8px', fontSize: 11, border: '1px solid var(--border)' },
+                            className: 'btn btn-ghost btn-sm',
                             onClick: () => saveAlert(r.listing.item.id, '')
                           }, 'Clear')
                         )
@@ -19534,7 +19151,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                           }
                         }, r.target != null
                           ? `Alert ≤ ${fmt(r.target)}`
-                          : r.restock ? '↻ Restock alert' : 'Set price alert')
+                          : r.restock ? 'Restock alert' : 'Set price alert')
                   )
                 )))
         )

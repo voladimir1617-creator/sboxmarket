@@ -55,9 +55,9 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
   const money = mask || fmt;
 
   if (data === null) {
-    return h('section', { className: 'seller-payouts', 'data-testid': 'seller-payouts', style: { margin: '0 0 14px', fontSize: 12, color: 'var(--ink-3)' } },
+    return h('section', { className: 'seller-payouts dk-hint', 'data-testid': 'seller-payouts' },
       'Could not load your payouts. ',
-      h('button', { type: 'button', className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 12 }, onClick: () => setReload(n => n + 1) }, 'Retry'));
+      h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: () => setReload(n => n + 1) }, 'Retry'));
   }
 
   // While the figures load, the card is drawn at its loaded size with blank
@@ -98,31 +98,22 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
     className: 'seller-payouts wallet-activity',
     'data-testid': 'seller-payouts',
     'aria-label': 'Payouts',
-    'aria-busy': loading ? 'true' : undefined,
-    style: { margin: '0 0 14px', textAlign: 'left' }
+    'aria-busy': loading ? 'true' : undefined
   },
-    h('div', { className: 'wallet-activity-head', style: { flexWrap: 'wrap' } },
+    h('div', { className: 'wallet-activity-head' },
       h('span', { className: 'wallet-activity-title' }, 'Payouts'),
       h('button', {
         type: 'button',
         // No `btn-accent` class: InfoModal restyles itself (and stretches the
         // button into a footer CTA) whenever it holds a button.btn-accent.
         className: 'seller-payouts-cta',
-        style: {
-          height: 32, padding: '0 14px', borderRadius: 8, border: 0,
-          background: 'var(--cta)', color: 'var(--cta-ink, #fff)', font: '600 12px/1 var(--ui)',
-          cursor: action.disabled ? 'not-allowed' : 'pointer', opacity: action.disabled ? 0.45 : 1
-        },
         disabled: action.disabled,
         title: action.tip,
         'data-testid': 'seller-payouts-request',
         onClick: () => navigate('/wallet/withdraw')
       }, action.label)
     ),
-    h('div', {
-      className: 'wallet-activity-grid',
-      style: { gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))' }
-    },
+    h('div', { className: 'wallet-activity-grid' },
       tiles.map(t => h('div', {
         key: t.key,
         className: 'wallet-activity-tile ' + t.dir + (t.amt === 0 ? ' is-zero' : ''),
@@ -133,38 +124,28 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
         h('div', { className: 'wallet-activity-sub' }, loading ? '\u00a0' : t.sub)
       ))
     ),
-    h('div', { className: 'wallet-activity-sub', 'data-testid': 'seller-payouts-next', style: { margin: '10px 2px 0', fontSize: 12 } },
-      h('strong', { style: { color: 'var(--ink-2)' } }, 'Next payout: '),
+    h('div', { className: 'seller-payouts-next', 'data-testid': 'seller-payouts-next' },
+      h('strong', null, 'Next payout: '),
       loading ? 'Loading\u2026' : next.text,
-      !loading && next.date ? h('span', null, ' ', h('strong', { style: { color: 'var(--ink)' } }, day(next.date)), '.') : null,
-      !loading && !p.live && h('span', { style: { color: 'var(--ink-4)' } }, ' Test mode: payouts are recorded, no real money moves.')
+      !loading && next.date ? h('span', null, ' ', h('strong', null, day(next.date)), '.') : null,
+      !loading && !p.live && h('span', null, ' Test mode: payouts are recorded, no real money moves.')
     ),
-    history.length > 0 && h('div', { style: { marginTop: 12 } },
-      h('div', { className: 'wallet-activity-label', style: { margin: '0 2px 6px' } }, 'Payout history'),
-      h('div', { role: 'list', style: { border: '1px solid var(--line)', borderRadius: 'var(--r-md)', overflow: 'hidden' } },
-        shown.map((t, i) => {
-          const tone = t.status === 'COMPLETED' ? 'var(--up)'
-            : t.status === 'PENDING' ? 'var(--ink-2)' : 'var(--ink-4)';
-          return h('div', {
-            key: t.id,
-            role: 'listitem',
-            style: {
-              display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px',
-              background: 'var(--bg-1)', fontSize: 12,
-              borderTop: i === 0 ? 'none' : '1px solid var(--line)'
-            }
-          },
-            h('span', { style: { color: 'var(--ink-3)', minWidth: 92 } }, day(t.createdAt)),
-            h('span', { style: { color: tone, fontWeight: 600, flex: 1, minWidth: 0 } },
+    history.length > 0 && h('div', { className: 'seller-payouts-history' },
+      h('div', { className: 'wallet-activity-label' }, 'Payout history'),
+      h('div', { role: 'list' },
+        shown.map(t => {
+          const tone = t.status === 'COMPLETED' ? ' dk-good' : '';
+          return h('div', { key: t.id, role: 'listitem', className: 'seller-payouts-row' },
+            h('span', null, day(t.createdAt)),
+            h('span', { className: 'dk-grow' + tone },
               STATUS_LABEL[t.status] || t.status),
-            h('span', { style: { fontFamily: 'var(--mono)', color: 'var(--ink)', whiteSpace: 'nowrap' } }, money(t.amount))
+            h('span', { className: 'dk-strong' }, money(t.amount))
           );
         })
       ),
       history.length > 3 && h('button', {
         type: 'button',
-        className: 'btn btn-ghost',
-        style: { marginTop: 6, padding: '2px 6px', fontSize: 12 },
+        className: 'dk-link',
         onClick: () => setShowAll(v => !v)
       }, showAll ? 'Show fewer' : 'Show all ' + history.length)
     )
