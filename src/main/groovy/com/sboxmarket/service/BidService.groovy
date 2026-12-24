@@ -93,6 +93,8 @@ class BidService {
     static final int MAX_SOFT_CLOSE_EXTENSIONS = 20
 
     @Autowired(required = false) AuctionFundsService auctionFundsService
+    /** Null when the service is built with `new` in a unit test. */
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager
     @Autowired ListingRepository listingRepository
     @Autowired BidRepository bidRepository
     @Autowired WalletRepository walletRepository
@@ -328,7 +330,7 @@ class BidService {
                         && bidderWallet.balance >= requiredBalance
                         && bidderWallet.balance - committed < requiredBalance) {
                     throw new BadRequestException("INSUFFICIENT_BALANCE",
-                        "You need \$${requiredBalance.toPlainString()} for this bid, but \$${committed.toPlainString()} " +
+                        "You need \$${requiredBalance.toPlainString()} for this bid, but \$${committed.min(bidderWallet.balance).toPlainString()} " +
                         "of your \$${bidderWallet.balance.toPlainString()} is backing auctions you're winning. " +
                         "Deposit more or bid lower.")
                 }
@@ -337,6 +339,7 @@ class BidService {
                         "You need at least \$${requiredBalance.toPlainString()} in your wallet to place this bid — " +
                         "deposit first. Your current balance: \$${(bidderWallet.balance ?: BigDecimal.ZERO).toPlainString()}")
                 }
+                auctionFundsService?.claimForBid(bidderWallet)
             }
         }
         // First bid floor = listing.price (matches starting price exactly).
@@ -508,28 +511,34 @@ class BidService {
                     def prevWallet = (prevUser?.steamId64 != null)
                         ? walletRepository.findByUsername("steam_${prevUser.steamId64}")
                         : null
-                    boolean prevClaimHeld = false
+                    // The holds placeBid refuses a bid for: a wallet settle()
+                    // won't charge must not outbid someone who can pay.
+                    List<String> hold = null
                     try {
-                        prevClaimHeld = (tradeProtectionRepository?.countClaimedOnDisputedTrades(previousTopId) ?: 0L) > 0L
+                        if ((tradeProtectionRepository?.countClaimedOnDisputedTrades(previousTopId) ?: 0L) > 0L) {
+                            hold = ['claim under review', 'a protection claim of yours is waiting for support']
+                        } else if (Boolean.TRUE.equals(prevWallet?.frozen)) {
+                            hold = ['wallet frozen', 'your wallet is frozen by staff']
+                        } else if (prevWallet != null && (transactionRepository?.countActiveDisputedDeposits(prevWallet.id) ?: 0L) > 0L) {
+                            hold = ['deposit dispute', 'you have an unresolved deposit dispute']
+                        }
                     } catch (Exception ignore) { /* never block a bid on the count probe */ }
-                    if (prevClaimHeld) {
-                        // Same claim hold as placeBid: no auto-raise with
-                        // cover money staff may still need back.
-                        log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: protection claim hold")
+                    if (hold != null) {
+                        log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: ${hold[0]}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
-                                "Auto-bid paused — claim under review",
-                                "You were outbid on ${listing.item?.name ?: 'an auction'} and your auto-bid couldn't fire while a protection claim of yours is waiting for support.",
+                                "Auto-bid paused — ${hold[0]}".toString(),
+                                "You were outbid on ${listing.item?.name ?: 'an auction'} and your auto-bid couldn't fire while ${hold[1]}.".toString(),
                                 listingId,
                                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null)
                         } catch (Exception e) {
-                            log.warn("Auto-bid claim-hold notification failed for ${previousTopId}: ${e.message}")
+                            log.warn("Auto-bid hold notification failed for ${previousTopId}: ${e.message}")
                         }
                         markOthersOutbid(listingId, bid)
                         publishBidEvent(listing, 'bid')
                         return bid
                     }
-                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance - (auctionFundsService?.committed(previousTopId, listingId) ?: BigDecimal.ZERO) < raised)) {
+                    if (prevWallet != null && (prevWallet.balance == null || prevWallet.balance - (auctionFundsService?.committed(previousTopId, listingId) ?: BigDecimal.ZERO) < raised)) {
                         log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: balance ${prevWallet?.balance} < raise \$${raised}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
@@ -955,7 +964,7 @@ class BidService {
             BigDecimal onBids = auctionFundsService?.committed(buyerUserId, listingId) ?: BigDecimal.ZERO
             if (onBids > BigDecimal.ZERO && buyerWallet.balance - onBids < listing.buyNowPrice) {
                 throw new BadRequestException("INSUFFICIENT_BALANCE",
-                    "You need \$${listing.buyNowPrice.toPlainString()} for Buy Now, but \$${onBids.toPlainString()} of your " +
+                    "You need \$${listing.buyNowPrice.toPlainString()} for Buy Now, but \$${onBids.min(buyerWallet.balance).toPlainString()} of your " +
                     "\$${buyerWallet.balance.toPlainString()} is backing other auctions you're winning.")
             }
         }
@@ -1061,11 +1070,24 @@ class BidService {
         // the bulk-cancel path uses.
         if (!(bid.status in ['WINNING', 'OUTBID'])) return 0
         if (bid.maxAmount == null && bid.kind != 'AUTO') return 0
+        claimAuction(bid.listingId)
         bid.maxAmount = null
         bid.kind = 'MANUAL'
         bidRepository.save(bid)
         clearOtherLiveCaps(userId, bid.listingId, [bid.id] as Set)
         1
+    }
+
+    /** A rival's bid landing while a cap is cancelled read the old cap and
+     *  raised with it, bringing back a cap the user was told is gone. Bids
+     *  always change the listing, so changing it here too makes the second of
+     *  the two fail and be retried. */
+    private void claimAuction(Long listingId) {
+        if (entityManager == null || listingId == null) return
+        def listing = entityManager.find(Listing, listingId)
+        if (listing != null && listing.status == 'ACTIVE') {
+            entityManager.lock(listing, jakarta.persistence.LockModeType.PESSIMISTIC_FORCE_INCREMENT)
+        }
     }
 
     /** The user's older live rows on the same auction can still carry a
@@ -1088,6 +1110,7 @@ class BidService {
     @Transactional
     int cancelAllAutoBidsForUser(Long userId) {
         def rows = bidRepository.findActiveAutoBidsForUser(userId)
+        rows*.listingId.unique().sort().each { claimAuction(it) }
         rows.each { b -> b.maxAmount = null; b.kind = 'MANUAL' }
         if (!rows.isEmpty()) bidRepository.saveAll(rows)
         def ids = rows*.id as Set

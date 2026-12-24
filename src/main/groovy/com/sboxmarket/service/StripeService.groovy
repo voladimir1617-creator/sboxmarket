@@ -2555,12 +2555,26 @@ class StripeService {
         long dayMs = 24L * 60L * 60L * 1000L
         if (cardHoldDays != null && cardHoldDays > 0L) {
             long ms = cardHoldDays * dayMs
-            (transactionRepository.findCompletedDepositsUpdatedSince(walletId, now - ms) ?: [])
-                .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null }
-                .each { Transaction t ->
-                    BigDecimal n = (t.amount ?: BigDecimal.ZERO) - (t.feeAmount ?: BigDecimal.ZERO)
-                    if (n > BigDecimal.ZERO) holds << [kind: 'card', amount: n, freeAt: t.updatedAt + ms]
+            // updatedAt is when the deposit completed, but a dispute closing in
+            // the user's favour moves it too. A Checkout Session lives at most a
+            // day, so the money can't have arrived later than that.
+            Closure<Long> freeAt = { Transaction t ->
+                Math.min(t.updatedAt, t.createdAt != null ? t.createdAt + dayMs : t.updatedAt) + ms
+            }
+            def cards = (transactionRepository.findCompletedDepositsUpdatedSince(walletId, now - ms) ?: [])
+                .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null && freeAt(it) > now }
+            // Money already sent back to the card is not here to be held.
+            Map<String, BigDecimal> refunded = [:].withDefault { BigDecimal.ZERO }
+            if (!cards.isEmpty()) {
+                (transactionRepository.findCompletedRefundsSince(walletId, cards*.createdAt.findAll { it != null }.min() ?: 0L) ?: []).each { r ->
+                    def m = (r.description ?: '') =~ /Refund of deposit #(\d+)(?: |$)/
+                    if (m.find()) refunded[m.group(1)] = refunded[m.group(1)] + (r.amount ?: BigDecimal.ZERO)
                 }
+            }
+            cards.each { Transaction t ->
+                BigDecimal n = (t.amount ?: BigDecimal.ZERO) - (t.feeAmount ?: BigDecimal.ZERO) - refunded[String.valueOf(t.id)]
+                if (n > BigDecimal.ZERO) holds << [kind: 'card', amount: n, freeAt: freeAt(t)]
+            }
         }
         if (saleHoldDays != null && saleHoldDays > 0L) {
             long ms = saleHoldDays * dayMs
@@ -2600,7 +2614,7 @@ class StripeService {
         BigDecimal unbid = bal - onBids
         if (unbid < BigDecimal.ZERO) unbid = BigDecimal.ZERO
         if (unbid < withdrawable) withdrawable = unbid
-        [withdrawable: withdrawable, onBids: onBids, held: waiting, nextFreeAt: nextAt,
+        [withdrawable: withdrawable, onBids: onBids.min(bal), held: waiting, nextFreeAt: nextAt,
          allFreeAt: waiting > BigDecimal.ZERO ? holds.last().freeAt : null,
          saleHoldDays: saleHoldDays ?: 0L, cardHoldDays: cardHoldDays ?: 0L]
     }
@@ -2654,7 +2668,7 @@ class StripeService {
         BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
         if (onBids > BigDecimal.ZERO && wallet.balance - onBids < amount) {
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BID_HOLD",
-                "\$${onBids.toPlainString()} of your \$${wallet.balance.toPlainString()} is backing auctions you're winning. " +
+                "\$${onBids.min(wallet.balance).toPlainString()} of your \$${wallet.balance.toPlainString()} is backing auctions you're winning. " +
                 "It frees up if you're outbid.")
         }
     }

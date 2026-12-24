@@ -371,7 +371,9 @@ class TradeProtectionService {
         boolean credited = false
         def buyerWalletId = trade?.buyerWalletId
         if (buyerWalletId != null) {
-            def wallet = walletRepository.findById(buyerWalletId).orElse(null)
+            // Row-locked: a bid or deposit on the same wallet at this moment
+            // must wait, not make the payout fail and leave the buyer unpaid.
+            def wallet = (walletRepository.findByIdForUpdate(buyerWalletId) ?: walletRepository.findById(buyerWalletId))?.orElse(null)
             if (wallet != null) {
                 wallet.balance = wallet.balance + protection.coverageAmount
                 walletRepository.save(wallet)
@@ -488,6 +490,7 @@ class TradeProtectionService {
         def trade = tradeRepository.findById(tradeId).orElse(null)
 
         def cover = protection.coverageAmount ?: BigDecimal.ZERO
+        BigDecimal reclaimed = BigDecimal.ZERO
         def buyerWalletId = trade?.buyerWalletId
         if (buyerWalletId != null && cover > BigDecimal.ZERO) {
             def wallet = walletRepository.findById(buyerWalletId).orElse(null)
@@ -500,6 +503,7 @@ class TradeProtectionService {
                 if (debit > BigDecimal.ZERO) {
                     wallet.balance = wallet.balance - debit
                     walletRepository.save(wallet)
+                    reclaimed = debit
                     transactionRepository.save(new Transaction(
                         walletId:        wallet.id,
                         type:            'PURCHASE',
@@ -553,11 +557,11 @@ class TradeProtectionService {
         if (protection.buyerUserId != null) {
             notificationService?.safePush(protection.buyerUserId, 'TRADE_PROTECTION_REVERSED',
                 "Protection claim reversed · ${trade?.itemName ?: 'your trade'}",
-                "\$${cover} was reclaimed from your wallet — the trade was released as valid.",
+                "\$${reclaimed} was reclaimed from your wallet — the trade was released as valid.",
                 tradeId, '/wallet')
         }
         auditService?.log('TRADE_PROTECTION_REVERSED', null, protection.buyerUserId, tradeId,
-            "Protection claim reversed, \$${cover} reclaimed: ${reason ?: 'trade released as valid'}")
+            "Protection claim reversed, \$${reclaimed} reclaimed: ${reason ?: 'trade released as valid'}")
         log.info("Trade #{} protection claim REVERSED — \${} reclaimed from buyer {} ({})",
             tradeId, cover, protection.buyerUserId, reason ?: 'trade released as valid')
         protection

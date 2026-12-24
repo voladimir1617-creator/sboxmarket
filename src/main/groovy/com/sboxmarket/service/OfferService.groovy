@@ -937,13 +937,15 @@ class OfferService {
         // The buyer accepting a counter is right here: let them top up and
         // try again. Expiring it killed the negotiation and told them their
         // own offer "was accepted", while the seller heard nothing.
-        if (buyerAcceptingCounter && actualWallet.balance < offer.amount) {
-            throw new InsufficientBalanceException(offer.amount, actualWallet.balance)
+        // Never more than the current ask, which is what buy() charges below.
+        BigDecimal toPay = (listing.price != null && listing.price < offer.amount) ? listing.price : offer.amount
+        if (buyerAcceptingCounter && actualWallet.balance < toPay) {
+            throw new InsufficientBalanceException(toPay, actualWallet.balance)
         }
-        if (buyerAcceptingCounter) auctionFundsService?.assertFree(actualWallet, offer.buyerUserId, offer.amount)
+        if (buyerAcceptingCounter) auctionFundsService?.assertFree(actualWallet, offer.buyerUserId, toPay)
         BigDecimal freeBalance = auctionFundsService != null
             ? auctionFundsService.free(actualWallet, offer.buyerUserId) : actualWallet.balance
-        if (freeBalance < offer.amount) {
+        if (freeBalance < toPay) {
             offer.status = 'EXPIRED'
             offerRepository.save(offer)
             // P1 bug fix — same dangling-COUNTERED-parent problem as the
@@ -967,7 +969,7 @@ class OfferService {
                     log.warn("Offer-insufficient-balance push failed for buyer ${offer.buyerUserId}: ${e.message}")
                 }
             }
-            throw new InsufficientBalanceException(offer.amount, freeBalance)
+            throw new com.sboxmarket.exception.BuyerCannotPayException()
         }
 
         // Buyer-ban fail-early. The downstream PurchaseService.buy also
@@ -1055,7 +1057,7 @@ class OfferService {
         }
 
         def originalPrice = listing.price
-        BigDecimal chargedPrice = (originalPrice != null && originalPrice < offer.amount) ? originalPrice : offer.amount
+        BigDecimal chargedPrice = toPay
         listing.price = chargedPrice
         listingRepository.save(listing)
 
