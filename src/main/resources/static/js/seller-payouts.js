@@ -87,6 +87,8 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
     : available <= 0
       ? { label: 'Request payout', disabled: true, tip: num(p.held) > 0
           ? 'Your recent sale and card money can be spent now and withdrawn once its waiting time ends.'
+          : num(p.onBids) > 0
+          ? 'Your balance is backing auctions you are winning.'
           : 'Nothing to cash out yet. Sale money lands here once the buyer confirms.' }
       : !p.cashoutReady
         ? { label: 'Set up cash-out', disabled: false, tip: 'Link your bank or debit card through Stripe once, then request payouts.' }
@@ -94,7 +96,8 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
 
   const tiles = [
     { key: 'available', label: 'Available', amt: available, dir: 'in',
-      sub: 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '') },
+      sub: 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
+        + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' backing your bids' : '') },
     { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',
       sub: (pending.count > 0 ? plural(pending.count, 'sale', 'sales') + ' in escrow' : 'No sales in escrow')
         + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' on hold' : '') },

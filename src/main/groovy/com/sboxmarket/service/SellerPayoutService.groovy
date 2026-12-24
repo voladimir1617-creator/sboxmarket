@@ -27,6 +27,8 @@ import java.time.ZoneOffset
  *       less fresh sale and card money and money backing leading bids.</li>
  *   <li><b>held</b> — that fresh money: spendable, withdrawable later;
  *       heldNextFreeAt is when the next part of it frees up.</li>
+ *   <li><b>onBids</b> — the part of the balance backing auctions the seller
+ *       is winning; it may overlap held.</li>
  *   <li><b>pending</b> — sales still in escrow (seller has not sent, or the
  *       buyer has not confirmed), net of the platform fee.</li>
  *   <li><b>onHold</b> — sales parked as DISPUTED; staff decide those.</li>
@@ -74,6 +76,7 @@ class SellerPayoutService {
             return [
                 available:             zero,
                 held:                  zero,
+                onBids:                zero,
                 heldNextFreeAt:        null,
                 pending:               pending,
                 onHold:                onHold,
@@ -104,6 +107,7 @@ class SellerPayoutService {
         [
             available:             hold ? hold.withdrawable : (wallet.balance ?: zero),
             held:                  hold ? hold.held : zero,
+            onBids:                hold ? hold.onBids : zero,
             heldNextFreeAt:        hold?.nextFreeAt,
             pending:               pending,
             onHold:                onHold,
