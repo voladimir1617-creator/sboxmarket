@@ -9240,7 +9240,7 @@ function ProfileTradesTab({ me, privacy }) {
         style: { borderColor: 'var(--line-2)' },
         title: `Total charged to your wallet across every VERIFIED buy. Pending / disputed / cancelled trades are excluded.`
       },
-        h('span', { className: 'trade-summary-num', style: { color: 'var(--blue-t)' } }, privacy ? '$•••••' : fmt(dollars.spent)),
+        h('span', { className: 'trade-summary-num' }, privacy ? '$•••••' : fmt(dollars.spent)),
         h('span', { className: 'trade-summary-label' }, 'spent')
       ),
       dollars.earned > 0 && h('div', {

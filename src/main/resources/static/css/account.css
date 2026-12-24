@@ -332,6 +332,9 @@ p + .affiliate-h { margin-top: 36px; }
 .affiliate-req strong { color: var(--ink); }
 .affiliate-apply { display: flex; gap: 10px; max-width: 420px; margin-top: 18px; }
 
+.api-key-new { margin: 18px 0; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.api-key-token { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
+
 /* ── Dialogs over an account page ───────────────────────────────────── */
 /* The page itself must not stack above the sticky header. */
 .full-page-mode > .modal-backdrop { z-index: auto; }
