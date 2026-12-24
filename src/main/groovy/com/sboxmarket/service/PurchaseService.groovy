@@ -328,7 +328,7 @@ class PurchaseService {
             amount         : listing.price,
             currency       : buyerWallet.currency,
             stripeReference: 'wallet',
-            description    : "Bought ${listing.item.name} from ${listing.sellerName}",
+            description    : "Bought ${listing.item.name} from ${listing.sellerUserId == null ? AnonymousShopService.HOUSE_LABEL : listing.sellerName}",
             listingId      : listing.id
         )
         transactionRepository.save(buyerTx)

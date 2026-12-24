@@ -5725,6 +5725,10 @@ export function App() {
         // Price-changed failures get a distinct toast so users know to
         // refresh instead of wondering what "failed" meant. Falls back
         // to the generic count-toast when the failures are mixed.
+        // House items open no trade: without this the buyer landed on
+        // Trades with fewer rows than items bought and no word on the rest.
+        const boughtIds = new Set(res.results.filter(r => r.status === 'OK').map(r => r.listingId));
+        const house = cart.filter(x => boughtIds.has(x.id) && x.sellerUserId === null).length;
         // Rows another buyer won (or the seller pulled) mid-checkout. Name
         // the reason: "1 failed" alone left the buyer retrying a dead row.
         const gone = failedRows.filter(r => r.code === 'LISTING_NOT_AVAILABLE' || r.code === 'NOT_FOUND');
@@ -5733,7 +5737,7 @@ export function App() {
         } else if (gone.length > 0 && gone.length === fail) {
           showToast(`${ok > 0 ? `Bought ${ok} item${ok === 1 ? '' : 's'} · ` : ''}${gone.length === 1 ? '1 item was' : `${gone.length} items were`} sold to someone else or removed. Nothing was charged for ${gone.length === 1 ? 'it' : 'them'}.`, 'err');
         } else {
-          showToast(`Bought ${ok} item${ok === 1 ? '' : 's'}${fail > 0 ? ` · ${fail} failed` : ''}`, fail > 0 ? 'err' : 'ok');
+          showToast(`Bought ${ok} item${ok === 1 ? '' : 's'}${house === 0 ? '' : house === ok ? ' · now in your Platform Inventory (Sell page)' : ` · ${house} now in your Platform Inventory (Sell page)`}${fail > 0 ? ` · ${fail} failed` : ''}`, fail > 0 ? 'err' : 'ok');
         }
         setCart(c => c.filter(x => failedIds.has(x.id)));
         // The freshness probe only re-runs when the cart's ids change, and a
@@ -5789,10 +5793,9 @@ export function App() {
           navigate(paths.wallet());
           return;
         }
-        // Every successful cart row opens a trade — route straight to
-        // the Trades tab so the user sees the escrow state machine
-        // instead of landing on the Personal tab and having to switch.
-        if (failedIds.size === 0) navigate('/profile/trades');
+        // A seller's item opens a trade, so go straight to the Trades tab.
+        // A cart of only SkinBox-held items opens none: go to where they are.
+        if (failedIds.size === 0) navigate(ok > 0 && house === ok ? '/sell?source=internal' : '/profile/trades');
       } else {
         showToast('Checkout failed', 'err');
       }
@@ -11505,15 +11508,16 @@ export function App() {
           h('div', { className: 'cart-confirm-sub' },
             `Buying ${cart.length} item${cart.length === 1 ? '' : 's'} · funds held in escrow until each seller delivers.`,
             // Batch 804 — multi-seller chip. Tells the buyer how many
-            // distinct sellers they're about to contract with, so they
-            // know to expect N separate trade offers (one per seller).
+            // distinct sellers they're about to contract with. Every
+            // seller item is its own trade and its own Steam offer, so
+            // the offers are counted per item, not per seller.
             (() => {
               const sellers = new Set();
               cart.forEach(it => { if (it.sellerUserId != null) sellers.add(it.sellerUserId); });
               if (sellers.size <= 1) return null;
               return h('div', {
                 style: { marginTop: 4, fontSize: 11, color: 'var(--accent)', fontWeight: 600 }
-              }, ` · ${sellers.size} sellers — expect ${sellers.size} separate trade offers`);
+              }, ` · ${sellers.size} sellers — expect ${cart.filter(it => it.sellerUserId != null).length} separate trade offers`);
             })())
         ),
         // WHAT "DELIVERED" MEANS, AT THE MOMENT THE MONEY MOVES.

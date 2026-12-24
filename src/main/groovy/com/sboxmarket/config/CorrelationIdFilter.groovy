@@ -116,7 +116,8 @@ class CorrelationIdFilter extends OncePerRequestFilter {
         // FLoC opt-out — keeps our user list out of Chrome's
         // cohort assignment.
         //
-        // NOTE: `ambient-light-sensor`, `battery` and `document-domain` are
+        // NOTE: `ambient-light-sensor`, `battery`, `document-domain`, `bluetooth`,
+        // `interest-cohort` and `web-share` are
         // intentionally NOT listed. Current Chrome no longer recognises those
         // Permissions-Policy tokens (the first two sensor/battery APIs were
         // removed / flag-gated, and document.domain relaxation is already
@@ -128,7 +129,6 @@ class CorrelationIdFilter extends OncePerRequestFilter {
         resp.setHeader("Permissions-Policy", String.join(', ',
             "accelerometer=()",
             "autoplay=()",
-            "bluetooth=()",
             "camera=()",
             "display-capture=()",
             "encrypted-media=()",
@@ -137,7 +137,6 @@ class CorrelationIdFilter extends OncePerRequestFilter {
             "gyroscope=()",
             "hid=()",
             "idle-detection=()",
-            "interest-cohort=()",
             "magnetometer=()",
             "microphone=()",
             "midi=()",
@@ -148,7 +147,6 @@ class CorrelationIdFilter extends OncePerRequestFilter {
             "serial=()",
             "sync-xhr=()",
             "usb=()",
-            "web-share=()",
             "xr-spatial-tracking=()"
         ))
         resp.setHeader("Cross-Origin-Opener-Policy", "same-origin")
