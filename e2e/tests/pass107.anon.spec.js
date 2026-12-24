@@ -77,11 +77,12 @@ test.describe('profile reviews pending view', () => {
   });
 });
 
+// The name and standing head the Personal Info page only; other sections open on their own title.
 test.describe('profile header standing', () => {
   test('header does not claim Good standing when the profile failed to load (real app)', async ({ page }) => {
     await realApi(page, 1);
     await page.route('**/api/profile/me', (r) => r.fulfill(json({ code: 'INTERNAL', message: 'boom' }, 500)));
-    await page.goto('/profile/trades');
+    await page.goto('/profile');
     await expect(page.locator('.profile-name')).toContainText('BoneTender');
     await expect(page.locator('.profile-name')).not.toContainText(/Good standing/);
   });
@@ -89,7 +90,7 @@ test.describe('profile header standing', () => {
   test('an At Risk seller is not shown Good standing while the profile loads', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/profile/me', slow({ user: { ...ME }, accountStanding: { state: 'at_risk', label: 'At Risk', note: 'Low ratings' } }, 3000));
-    await page.goto('/profile/trades');
+    await page.goto('/profile');
     const name = page.locator('.profile-name');
     await expect(name).toContainText('carol');
     expect(await name.getByText('Good standing', { exact: true }).count()).toBe(0);
