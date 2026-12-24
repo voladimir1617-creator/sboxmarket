@@ -103,6 +103,51 @@ class BidServiceSpec extends Specification {
         listing.bidCount == 1
     }
 
+    @Unroll
+    def "placeBid refuses #amount while Buy Now is open at 50 (current bid #currentBid)"() {
+        given: 'the bid would cost the bidder at least as much as buying outright'
+        def listing = auctionListing(currentBid: currentBid, currentBidderId: currentBid ? 77L : null)
+        listing.buyNowPrice = new BigDecimal('50')
+        listingRepository.findById(100L) >> Optional.of(listing)
+
+        when:
+        service.placeBid(10L, 'Alice', 100L, amount, null)
+
+        then:
+        def ex = thrown(BadRequestException)
+        ex.code == 'BID_ABOVE_BUY_NOW'
+        ex.message.contains('50')
+        0 * bidRepository.save(_)
+
+        where:
+        currentBid             | amount
+        null                   | new BigDecimal('50')
+        null                   | new BigDecimal('75')
+        new BigDecimal('49.9') | new BigDecimal('60')
+    }
+
+    @Unroll
+    def "placeBid takes #amount with a 50 Buy Now price and current bid #currentBid"() {
+        given: 'below Buy Now, or past it so Buy Now is already closed'
+        def listing = auctionListing(currentBid: currentBid, currentBidderId: currentBid ? 10L : null)
+        listing.buyNowPrice = new BigDecimal('50')
+        listingRepository.findById(100L) >> Optional.of(listing)
+        bidRepository.findByListing(_) >> []
+        bidRepository.save(_) >> { Bid b -> b.id = 1L; b }
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        def bid = service.placeBid(10L, 'Alice', 100L, amount, null)
+
+        then:
+        bid.amount == amount
+
+        where:
+        currentBid           | amount
+        null                 | new BigDecimal('49.99')
+        new BigDecimal('55') | new BigDecimal('70')
+    }
+
     def "placeBid refuses a bidder whose wallet is frozen (batch 510)"() {
         given:
         def bidder = new SteamUser(id: 10L, steamId64: '7656117', displayName: 'Alice', tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc')

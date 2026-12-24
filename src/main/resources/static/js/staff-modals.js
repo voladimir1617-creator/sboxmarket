@@ -122,7 +122,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'catalogue',   label: 'Catalogue' },
     { id: 'simulator',   label: 'Simulator' },
     { id: 'fraud',       label: 'Fraud' },
-    { id: 'disputes',    label: 'Disputes',    badge: badgeCounts.disputes },
+    { id: 'disputes',    label: 'Chargebacks', badge: badgeCounts.disputes },
     { id: 'reported',    label: 'Reports' },
     { id: 'deletions',   label: 'Deletions' },
     { id: 'announce',    label: 'Announce' },

@@ -4216,7 +4216,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     },
             h('span', null,
         h('strong', null, "You're the top bidder — "),
-        'staying on top is automatic if you set an auto-bid cap.'
+        yourAutoCap != null && yourAutoCap > parseFloat(view.currentBid || 0)
+          ? 'your auto-bid cap is set.'
+          : 'staying on top is automatic if you set an auto-bid cap.'
       )
     ),
     viewerIsLosing && h('div', {
@@ -4391,7 +4393,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
               if (!hasTradeUrl) return;
               if (busyRef.current) return;
               if (!await askConfirm({
-                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: 'Closes the auction instantly and transfers the item to you.',
+                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: view.sellerUserId != null
+                  // Not a hand-over: a seller's item still has to be sent.
+                  ? 'Ends the auction now and opens an escrow trade. Your money is held until the item reaches you.'
+                  : 'Ends the auction now and adds the item to your Platform Inventory.',
                 amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice) },
                 confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
               })) return;
@@ -4456,11 +4461,11 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         'aria-label': 'Bid amount in US dollars',
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
-        placeholder: `Min $${minNext} USD`, value: amount, onChange: e => setAmount(e.target.value) }),
+        placeholder: `Min $${minNext} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars',
-        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
+        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); } }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid. Min button just echoes the minimum, +$0.50 / +$5 add to
       // it, +10% is percentage-based for higher-value auctions where
@@ -4470,6 +4475,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         (() => {
           const base = parseFloat(minNext) || 0;
           if (!(base > 0)) return null;
+          // A chip at or above an open Buy Now price offers to pay more than
+          // buying outright; the server refuses that bid.
+          const bn = parseFloat(view.buyNowPrice) || 0;
+          const buyNowOpen = view.currentBid != null && parseFloat(view.currentBid) >= bn ? 0 : bn;
           // The chips fill the USD bid field, so they read in dollars: a
           // "+€0.50" chip that added $0.50 and showed a converted total
           // put a different number on the chip than in the field.
@@ -4478,12 +4487,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             { label: '+$0.50',        v: +(base + 0.50).toFixed(2) },
             { label: '+$5',           v: +(base + 5.00).toFixed(2) },
             { label: '+10%',          v: +(base * 1.10).toFixed(2) }
-          ];
+          ].filter(c => !(buyNowOpen > 0 && c.v >= buyNowOpen));
           return chips.map((c, i) => h('button', {
             key: i,
             type: 'button',
             className: 'price-suggest-chip',
-            onClick: () => setAmount(c.v.toFixed(2)),
+            onClick: () => { setAmount(c.v.toFixed(2)); setErr(''); },
             title: `Set bid to $${c.v.toFixed(2)} USD`
           },
             h('span', { className: 'price-suggest-chip-label' }, c.label),

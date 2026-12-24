@@ -363,6 +363,15 @@ class BidService {
                     "(current bid + \$${inc.toPlainString()} increment)")
             }
         }
+        // Buy Now is still on offer, so a bid at or above it can only cost
+        // the bidder more than buying outright. The "+$5" quick chip on a
+        // $2.50 auction with a $5 Buy Now placed exactly that bid.
+        if (listing.buyNowPrice != null && listing.buyNowPrice > BigDecimal.ZERO &&
+                (listing.currentBid == null || listing.currentBid < listing.buyNowPrice) &&
+                amount >= listing.buyNowPrice) {
+            throw new BadRequestException("BID_ABOVE_BUY_NOW",
+                "You can Buy Now for \$${listing.buyNowPrice.toPlainString()}. Bid less than that, or use Buy Now.")
+        }
 
         // A leader raising their own bid keeps the auto-bid cap they
         // already set. Without this the new MANUAL row (null cap) became

@@ -8969,7 +8969,11 @@ function ProfileTradesTab({ me, privacy }) {
                               if (by === 'SELLER_BANNED')  return 'Cancelled: the seller account was suspended' + refunded;
                               if (by === 'STAFF')          return `Cancelled by ${BRAND.name} support` + refunded;
                               return 'Trade cancelled';
-                            })())
+                            })()),
+                      // The item is the seller's again but not on sale, and
+                      // nothing here said so or where to list it again.
+                      isSeller && t.state === 'CANCELLED' && t.cancelledBy !== 'SELLER_BANNED' && h('span', null,
+                        ' ', h('a', { href: automated ? '/sell' : '/sell?source=internal' }, 'List it again'))
                     )
                   : h('div', { className: 'trade-progress-stepper six-node' },
                       (() => {
@@ -9766,6 +9770,9 @@ function ProfileTradesTab({ me, privacy }) {
 
 // In-flight ids for the API key Revoke and watchlist alert ✕ buttons.
 const revokeInFlight = new Set();
+// Counter / raise refusals the sender can put right in the form he has open.
+const OFFER_FORM_FIXABLE = new Set(['INVALID_COUNTER', 'COUNTER_TOO_HIGH', 'COUNTER_NOT_HIGHER',
+  'INVALID_RAISE', 'RAISE_NOT_HIGHER', 'RAISE_AT_OR_ABOVE_ASK', 'PRICE_TOO_HIGH', 'MESSAGE_TOO_LONG']);
 const alertCancelInFlight = new Set();
 // Keys of the bulk and per-row toggles in flight (unfollow/unblock all,
 // My Stall hide and cancel all).
@@ -9984,14 +9991,14 @@ function ProfileOffersTab() {
   const doCounter = async (id) => {
     if (moneyInputError(counterAmt)) { toast(moneyInputError(counterAmt), 'err'); return; }
     const amt = parseMoneyInput(counterAmt);
-    if (!amt || amt <= 0) return;
+    if (!amt || amt <= 0) { toast('Enter an amount above $0', 'err'); return; }
     if (busyRef.current) return;
     busyRef.current = true;
     const o = findOffer(id);
     setBusy(true);
     try {
       const res = await counterOffer(id, amt);
-      if (res.code || res.error) { toast(res.message || res.error || 'Counter failed', 'err'); setCounterFor(null); silentRefresh(); return; }
+      if (res.code || res.error) { toast(res.message || res.error || 'Counter failed', 'err'); if (!OFFER_FORM_FIXABLE.has(res.code)) setCounterFor(null); silentRefresh(); return; }
       setCounterFor(null); setCounterAmt('');
       await load();
       // Batch 910 — name the item + counter amount so the user sees the
@@ -10004,7 +10011,7 @@ function ProfileOffersTab() {
   const doRaise = async (id) => {
     if (moneyInputError(counterAmt)) { toast(moneyInputError(counterAmt), 'err'); return; }
     const amt = parseMoneyInput(counterAmt);
-    if (!amt || amt <= 0) return;
+    if (!amt || amt <= 0) { toast('Enter an amount above $0', 'err'); return; }
     if (busyRef.current) return;
     busyRef.current = true;
     const o = findOffer(id);
@@ -10012,7 +10019,7 @@ function ProfileOffersTab() {
     try {
       const { raiseOffer } = await import('./api.js');
       const res = await raiseOffer(id, amt);
-      if (res.code || res.error) { toast(res.message || res.error || 'Raise failed', 'err'); setCounterFor(null); silentRefresh(); return; }
+      if (res.code || res.error) { toast(res.message || res.error || 'Raise failed', 'err'); if (!OFFER_FORM_FIXABLE.has(res.code)) setCounterFor(null); silentRefresh(); return; }
       setCounterFor(null); setCounterAmt('');
       await load();
       // Batch 910 — name the item + new offer amount + original so the
@@ -12206,6 +12213,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // fetch resolves so the banner doesn't flash on initial render.
   const [internalTotal, setInternalTotal] = useState(null);
   const [source, setSource]       = useState('steam'); // steam | internal
+  const sourceChosenRef = useRef(false);   // a tab click or a ?source= link settles the tab
   const [steamData, setSteamData] = useState(null);    // {items, count, lastSyncedAt}
   const [internal, setInternal]   = useState(null);
   // Platform-inventory fetch failure (vs genuinely empty) so the Sell modal's
@@ -12294,7 +12302,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     try {
       const qs = new URLSearchParams(window.location.search);
       const src = qs.get('source');
-      if (src === 'internal' || src === 'steam') setSource(src);
+      if (src === 'internal' || src === 'steam') { setSource(src); sourceChosenRef.current = true; }
       // Strip the bridging params from the URL so a refresh doesn't
       // keep re-applying them against the user's will.
       if (qs.has('q') || qs.has('source')) {
@@ -12398,6 +12406,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     loadSteam();
     loadInternal();
   }, [me, loadSteam, loadInternal]);
+  // Nothing to sell from Steam but something held here: open on what can be
+  // sold, not on "No s&box items". Once, and never over the seller's choice.
+  useEffect(() => {
+    if (sourceChosenRef.current || steamData == null || internal == null) return;
+    sourceChosenRef.current = true;
+    if (!steamData.error && !(steamData.items || []).length && internal.length) setSource('internal');
+  }, [steamData, internal]);
 
   // Visibility-aware 30s poll — refresh both inventory views in the
   // background while the Sell modal is open so floor / suggested
@@ -13374,7 +13389,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   };
   return h(InfoModal, { title: 'Sell Items', onClose },
     h('div', { className: 'sell-source-tabs' },
-      h('button', { className: `offer-tab ${source === 'steam' ? 'active' : ''}`, 'aria-pressed': source === 'steam', onClick: () => setSource('steam') },
+      h('button', { className: `offer-tab ${source === 'steam' ? 'active' : ''}`, 'aria-pressed': source === 'steam', onClick: () => { sourceChosenRef.current = true; setSource('steam'); } },
         'Steam Inventory',
         // When Steam rate-limits us we don't actually know the inventory
         // count, so showing "0" misleadingly suggests the user is broke
@@ -13388,7 +13403,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               ? "Count unavailable — couldn't read your Steam inventory"
               : null
         }, (steamData.blocked || steamData.error || steamData.unreadable) && steamList.length === 0 ? '—' : steamList.length)),
-      h('button', { className: `offer-tab ${source === 'internal' ? 'active' : ''}`, 'aria-pressed': source === 'internal', onClick: () => setSource('internal') },
+      h('button', { className: `offer-tab ${source === 'internal' ? 'active' : ''}`, 'aria-pressed': source === 'internal', onClick: () => { sourceChosenRef.current = true; setSource('internal'); } },
         'Platform Inventory', internal && h('span', { className: 'filter-count' }, internalList.length)),
       h('div', { className: 'dk-grow' }),
       // Price-freshness chip — quiet "Prices updated 23s ago" badge
@@ -16348,8 +16363,9 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         : await counterOffer(id, amt, counterMsg);
       if (res.code || res.error) {
         toast(res.message || res.error || 'Action failed', 'err');
-        // The offer may have moved on (accepted, cancelled): show its real state.
-        setCounterFor(null);
+        // The offer may have moved on (accepted, cancelled): show its real
+        // state. A refused amount or note can be put right, so keep the form.
+        if (!OFFER_FORM_FIXABLE.has(res.code)) setCounterFor(null);
         await load();
         return;
       }
