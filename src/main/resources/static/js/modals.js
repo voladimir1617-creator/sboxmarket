@@ -3313,7 +3313,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         h('div', {
           ref: buyConfirmRef,
           className: 'cart-confirm-panel',
-          style: { maxWidth: 460 },
           onClick: (e) => e.stopPropagation(),
           role: 'dialog',
           'aria-modal': 'true',
@@ -3567,46 +3566,39 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
   };
   return h('div', {
     className: 'cart-confirm-backdrop',
-    onClick: () => !busy && onCancel(),
-    style: { zIndex: 100 }
+    onClick: () => !busy && onCancel()
   },
     h('div', {
       ref: panelRef,
       className: 'cart-confirm-panel',
-      style: { maxWidth: 420 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-modal': true,
       'aria-labelledby': 'report-listing-title-' + listing.id
     },
       h('div', { id: 'report-listing-title-' + listing.id, className: 'cart-confirm-title' }, 'Report listing'),
-      h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+      h('div', { className: 'cart-confirm-sub' },
         `Listing #${listing.id} · ${listing.sellerName || 'Seller'} · ${fmt(listing.price)}`),
       // Inset like the form it replaces, and announced: the Submit button
       // that had focus is gone, so nothing else said the report went in.
       done
-        ? h('div', { style: { padding: '0 24px 20px' } }, h('div', { role: 'status', className: 'acct-note ok', style: { textAlign: 'center' } }, done))
-        : h('div', { style: { padding: '0 24px 20px' } },
-            h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
+        ? h('div', { className: 'dlg-body' }, h('div', { role: 'status', className: 'acct-note ok', style: { textAlign: 'center' } }, done))
+        : h('div', { className: 'dlg-body' },
+            h('div', { className: 'dlg-label' }, 'Reason'),
             h('select', {
               ref: selectRef,
               className: 'price-input',
               'aria-label': 'Reason',
-              style: { width: '100%', marginBottom: 12 },
               value: reason,
               onChange: e => setReason(e.target.value),
               disabled: busy
             }, reasons.map(r => h('option', { key: r, value: r }, r))),
-            h('div', {
-              style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }
-            },
-              h('span', { style: { fontSize: 13, color: 'var(--text-muted)', fontWeight: 650 } }, 'Details (optional)'),
-              h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } },
-                `${note.length}/${MAX_NOTE}`)
+            h('div', { className: 'dlg-label dlg-label-row' },
+              h('span', null, 'Details (optional)'),
+              h('span', { className: 'dlg-count' }, `${note.length}/${MAX_NOTE}`)
             ),
             h('textarea', {
               className: 'price-input',
-              style: { width: '100%', minHeight: 70, marginBottom: 6, resize: 'vertical' },
               'aria-label': 'Optional moderator note',
               placeholder: 'Add any extra context that would help moderators. Ctrl+Enter submits.',
               value: note,
@@ -3621,8 +3613,8 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
               // disabled box dropped focus to the page when the send failed.
               readOnly: busy
             }),
-            err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, err),
-            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+            err && h('div', { className: 'wallet-error', role: 'alert' }, err),
+            h('div', { className: 'dlg-actions' },
               h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
               h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined, onClick: submit },
                 busy ? 'Submitting…' : 'Submit report')
@@ -3704,27 +3696,25 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
   };
   return h('div', {
     className: 'cart-confirm-backdrop',
-    onClick: () => !busy && onCancel(),
-    style: { zIndex: 100 }
+    onClick: () => !busy && onCancel()
   },
     h('div', {
       ref: panelRef,
       className: 'cart-confirm-panel',
-      style: { maxWidth: 480 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-modal': true,
       'aria-labelledby': 'mark-sent-title-' + trade.id
     },
       h('div', { id: 'mark-sent-title-' + trade.id, className: 'cart-confirm-title' }, 'Mark trade as sent'),
-      h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+      h('div', { className: 'cart-confirm-sub' },
         'You just sent the Steam offer to ',
         h('strong', null, trade.counterpartyName || `#${trade.buyerUserId || '?'}`),
         trade.itemName ? h('span', null, ' for ', h('strong', null, trade.itemName)) : null,
         trade.price ? h('span', null, ' (', fmt(trade.price), ')') : null, '.'),
       // Inset like ReportListingDrawer: the panel itself has no padding.
-      h('div', { style: { padding: '0 24px 20px' } },
-      h('div', { className: 'wallet-input-label', style: { marginTop: 4 } },
+      h('div', { className: 'dlg-body' },
+      h('div', { className: 'dlg-label' },
         'Steam offer URL (optional)'),
       h('input', {
         className: 'wallet-amount-input',
@@ -3752,22 +3742,22 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
             : trimmed.length > 200
               ? 'That URL is too long — the limit is 200 characters.'
               : 'Must start with https://steamcommunity.com/tradeoffer/...'),
-      err && h('div', { className: 'wallet-error', role: 'alert', style: { marginTop: 6 } }, err),
-      h('div', { style: { display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' } },
+      err && h('div', { className: 'wallet-error', role: 'alert' }, err),
+      h('div', { className: 'dlg-actions' },
         h('button', {
-          className: 'btn btn-ghost btn-sm',
+          className: 'btn btn-ghost',
           disabled: busy,
           onClick: onCancel
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-ghost btn-sm',
+          className: 'btn btn-ghost',
           style: { marginLeft: 'auto' },
           disabled: busy,
           onClick: () => submit(''),
           title: 'Mark sent without attaching a URL — buyer sees the generic Steam inbox link'
         }, 'Skip for now'),
         h('button', {
-          className: 'btn btn-accent btn-sm',
+          className: 'btn btn-accent',
           disabled: busy || !valid,
           onClick: () => submit()
         }, busy ? 'Marking…' : 'Mark sent')
@@ -3827,47 +3817,41 @@ function ReportCounterpartyDrawer({ trade, onCancel, onSubmitted }) {
   };
   return h('div', {
     className: 'cart-confirm-backdrop',
-    onClick: () => !busy && onCancel(),
-    style: { zIndex: 100 }
+    onClick: () => !busy && onCancel()
   },
     h('div', {
       ref: panelRef,
       className: 'cart-confirm-panel',
-      style: { maxWidth: 460 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-modal': true,
       'aria-labelledby': 'report-counterparty-title-' + trade.id
     },
       h('div', { id: 'report-counterparty-title-' + trade.id, className: 'cart-confirm-title' }, 'Report counterparty'),
-      h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+      h('div', { className: 'cart-confirm-sub' },
         'Trade #', String(trade.id), ' · ',
         h('strong', null, counterparty),
         trade.itemName ? h('span', null, ' · ', trade.itemName) : null),
       // Inset like ReportListingDrawer: the panel itself has no padding.
-      h('div', { style: { padding: '0 24px 20px' } },
+      h('div', { className: 'dlg-body' },
       h('div', {
         className: 'acct-note'
       },
         'Reports open a support ticket and are reviewed by staff. ',
         'For a dispute over the trade itself (item not received / wrong item) use ',
         h('strong', null, 'Dispute'), ' instead, so it is settled on the trade.'),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
+      h('div', { className: 'dlg-label' }, 'Reason'),
       h('select', {
         className: 'price-input',
         'aria-label': 'Report reason',
-        style: { width: '100%', marginBottom: 12 },
         value: reason,
         onChange: e => setReason(e.target.value),
         disabled: busy
       }, REASONS.map(r => h('option', { key: r, value: r }, r))),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } },
-        'Context — what happened? ',
-        h('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } },
-          `(${note.length}/1000)`)),
+      h('div', { className: 'dlg-label' },
+        'Context — what happened?'),
       h('textarea', {
         className: 'price-input',
-        style: { width: '100%', minHeight: 90, marginBottom: 4, resize: 'vertical', fontSize: 13 },
         'aria-label': 'Report context (what happened)',
         placeholder: 'Include timestamps, chat snippets, screenshots links — anything that helps staff triage.',
         value: note,
@@ -3875,11 +3859,9 @@ function ReportCounterpartyDrawer({ trade, onCancel, onSubmitted }) {
         onChange: e => setNote(e.target.value),
         disabled: busy
       }),
-      h('div', {
-        style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
-      }, note.length, ' / 1000'),
-      err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, err),
-      h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+      h('div', { className: 'dlg-count' }, note.length, ' / 1000'),
+      err && h('div', { className: 'wallet-error', role: 'alert' }, err),
+      h('div', { className: 'dlg-actions' },
         h('button', {
           className: 'btn btn-ghost',
           disabled: busy,
@@ -3970,41 +3952,37 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
   };
   return h('div', {
     className: 'cart-confirm-backdrop',
-    onClick: onCancel,
-    style: { zIndex: 100 }
+    onClick: onCancel
   },
     h('div', {
       ref: panelRef,
       className: 'cart-confirm-panel',
-      style: { maxWidth: 460 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-modal': true,
       'aria-labelledby': 'dispute-trade-title-' + trade.id
     },
       h('div', { id: 'dispute-trade-title-' + trade.id, className: 'cart-confirm-title' }, 'Dispute this trade'),
-      h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+      h('div', { className: 'cart-confirm-sub' },
         `Trade #${trade.id} · ${trade.itemName || 'Item'}`,
         trade.price != null && ` · ${fmt(trade.price)}`),
       // Inset like ReportListingDrawer: the panel itself has no padding.
-      h('div', { style: { padding: '0 24px 20px' } },
+      h('div', { className: 'dlg-body' },
       h('div', {
         className: 'acct-note bad'
       }, 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
         'Use this only when the counterparty has actually broken the deal. False disputes are tracked.'),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
+      h('div', { className: 'dlg-label' }, 'Reason'),
       h('select', {
         className: 'price-input',
         'aria-label': 'Dispute reason',
-        style: { width: '100%', marginBottom: 12 },
         value: reason,
         onChange: e => setReason(e.target.value),
         disabled: busy
       }, REASONS.map(r => h('option', { key: r, value: r }, r))),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Details (optional, helps staff)'),
+      h('div', { className: 'dlg-label' }, 'Details (optional, helps staff)'),
       h('textarea', {
         className: 'price-input',
-        style: { width: '100%', minHeight: 90, marginBottom: 4, resize: 'vertical' },
         'aria-label': 'Report details (optional)',
         placeholder: 'Paste the Steam offer link, a transcript, or a timeline. The more context, the faster staff can resolve.',
         value: note,
@@ -4014,11 +3992,9 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
       }),
       // Char counter — the cap isn't obvious until the user hits it,
       // so surface the count in the same way the refund drawer does.
-      h('div', {
-        style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
-      }, Math.min(note.length, detailsMax), ' / ', detailsMax),
-      err && h('div', { className: 'wallet-error', style: { marginBottom: 10 } }, err),
-      h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+      h('div', { className: 'dlg-count' }, Math.min(note.length, detailsMax), ' / ', detailsMax),
+      err && h('div', { className: 'wallet-error' }, err),
+      h('div', { className: 'dlg-actions' },
         h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
         h('button', { className: 'btn btn-accent', disabled: busy, onClick: submit },
           busy ? 'Filing…' : 'File dispute')
@@ -4569,7 +4545,7 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     // and the Notifications page without silencing everything else.
     me && Row('Mute notification types',
       'Hide these categories from the bell + /notifications. Applied client-side; the server still records the event.',
-      h('div', { role: 'group', 'aria-label': 'Mute notification types', 'aria-describedby': hint('Mute notification types'), style: { display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', maxWidth: 320 } },
+      h('div', { role: 'group', 'aria-label': 'Mute notification types', 'aria-describedby': hint('Mute notification types'), className: 'wallet-tx-filter-row settings-chips' },
         [
           { id: 'TRADES',   label: 'Trades' },
           { id: 'AUCTIONS', label: 'Auctions' },
@@ -7348,8 +7324,7 @@ function ProfileListingsTab({ me }) {
     // the SPA router (same as the Recently-viewed rail). `meId` lets the
     // card show the "You're winning" auction chip consistently.
     h('div', {
-      className: 'listing-grid',
-      style: { gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }
+      className: 'listing-grid'
     },
       shown.map(l => h(GridCard, {
         key: l.id,
@@ -9770,7 +9745,7 @@ function ProfileTradesTab({ me, privacy }) {
                     href: 'https://steamcommunity.com/my/inventory/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: { color: 'var(--blue-t)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
+                    className: 'btn btn-ghost btn-sm',
                     title: "Open your Steam inventory in a new tab — pick the item, then send a trade offer to the buyer's Steam URL above."
                   }, 'Open my Steam inventory')
                 ),
@@ -9790,14 +9765,14 @@ function ProfileTradesTab({ me, privacy }) {
                     href: t.tradeOfferUrl,
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: { color: '#0b1220', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', background: 'var(--green)', fontWeight: 650 },
+                    className: 'btn btn-ghost btn-sm',
                     title: 'Open the Steam offer the seller sent — direct link from the trade record'
                   }, 'Open this Steam offer'),
                   h('a', {
                     href: 'https://steamcommunity.com/my/tradeoffers/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: { color: 'var(--blue-t)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
+                    className: 'btn btn-ghost btn-sm',
                     title: "Open your Steam offers inbox in a new tab — verify the incoming offer is from the right Steam account, accept it, then click Confirm Receipt below."
                   }, t.tradeOfferUrl ? 'Inbox' : 'Check my Steam offers')
                 )
@@ -10345,13 +10320,11 @@ function ProfileTradesTab({ me, privacy }) {
     // trade summary inline + a generous textarea for the reason.
     refundTrade && h('div', {
       className: 'cart-confirm-backdrop',
-      onClick: () => { if (!refundBusy) { setRefundTrade(null); setRefundReason(''); } },
-      style: { zIndex: 100 }
+      onClick: () => { if (!refundBusy) { setRefundTrade(null); setRefundReason(''); } }
     },
       h('div', {
         ref: refundPanelRef,
         className: 'cart-confirm-panel',
-        style: { maxWidth: 460 },
         onClick: e => e.stopPropagation(),
         // Batch 840 — refund-request drawer a11y. Inline drawer
         // (not extracted to a function) so we add role=dialog +
@@ -10363,9 +10336,10 @@ function ProfileTradesTab({ me, privacy }) {
         'aria-modal': 'true',
         'aria-labelledby': 'refund-drawer-title'
       },
-        h('div', { className: 'cart-confirm-title', id: 'refund-drawer-title' }, '↩ Request a refund'),
+        h('div', { className: 'cart-confirm-title', id: 'refund-drawer-title' }, 'Request a refund'),
         h('div', { className: 'cart-confirm-sub' },
           'Files a support ticket with the trade details pre-attached. Staff will answer as soon as they can.'),
+        h('div', { className: 'dlg-body' },
         h('div', {
           className: 'acct-note'
         },
@@ -10378,7 +10352,7 @@ function ProfileTradesTab({ me, privacy }) {
             h('strong', null, refundTrade.counterpartyName))
         ),
         h('textarea', {
-          style: { width: '100%', minHeight: 110, padding: '10px 12px', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)', fontSize: 13 },
+          className: 'price-input',
           'aria-label': 'Refund / dispute reason',
           placeholder: "What went wrong? (item not received, item doesn't match, seller unresponsive…)",
           maxLength: 1000,
@@ -10386,10 +10360,8 @@ function ProfileTradesTab({ me, privacy }) {
           onChange: e => setRefundReason(e.target.value),
           autoFocus: true
         }),
-        h('div', {
-          style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, textAlign: 'right' }
-        }, refundReason.length, ' / 1000'),
-        h('div', { className: 'cart-confirm-actions', style: { marginTop: 14 } },
+        h('div', { className: 'dlg-count' }, refundReason.length, ' / 1000')),
+        h('div', { className: 'cart-confirm-actions' },
           h('button', {
             className: 'btn btn-ghost',
             disabled: refundBusy,
@@ -10824,7 +10796,7 @@ function ProfileOffersTab() {
               )
         )
       ),
-      isCountering && h('div', { className: 'offer-counter-form', style: { gridColumn: '1 / -1' } },
+      isCountering && h('div', { className: 'offer-counter-form' },
         h('input', {
           className: 'price-input',
           type: 'text', step: '0.01', min: '0.01',
@@ -10868,12 +10840,11 @@ function ProfileOffersTab() {
             { label: `${usd(justUnderAsk)} (−5% off ask)`, v: justUnderAsk }
           ].filter(c => c.v > offer && c.v <= ask);
           if (!chips.length) return null;
-          return h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', marginLeft: 4 } },
+          return h('div', { className: 'offer-counter-chips' },
             chips.map(c => h('button', {
               key: c.label,
               type: 'button',
               className: 'price-suggest-chip',
-              style: { fontSize: 12, padding: '3px 6px' },
               onClick: () => setCounterAmt(String(c.v)),
               title: 'Use this counter price'
             }, c.label))
@@ -12406,7 +12377,7 @@ function ProfileSupportTab({ me }) {
   // like the other profile tabs, instead of a lone button above it.
   const noTickets = Array.isArray(tickets) && tickets.length === 0;
   return h('div', { className: 'profile-panel' },
-    (creating || !noTickets) && h('button', { ref: newTicketBtnRef, className: 'btn btn-accent', style: { marginBottom: 14 }, onClick: () => {
+    (creating || !noTickets) && h('button', { ref: newTicketBtnRef, className: creating ? 'btn btn-ghost' : 'btn btn-accent', style: { marginBottom: 18 }, onClick: () => {
       // Cancel throws the draft away: New Ticket used to reopen it still typed.
       if (creating) { try { sessionStorage.removeItem('sb_ticket_unsent'); } catch (_) {} setForm({ subject: '', category: 'OTHER', body: '' }); }
       // A ticket clicked just before must not open over the new form when it answers.
@@ -12425,7 +12396,7 @@ function ProfileSupportTab({ me }) {
         className: 'acct-note'
       },
         h('div', { style: { color: 'var(--ink)', fontWeight: 650, marginBottom: 4 } },
-          '⏱ Response times'),
+          'Response times'),
         h('div', null,
           ['TRADE','PAYMENT','REFUND'].includes(form.category)
             ? 'Staff answer tickets as soon as they can. Include transaction IDs in the message to speed up review.'
@@ -15724,13 +15695,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       const previewValid = isFinite(pctNum) && pctNum !== 0 && Math.abs(pctNum) <= 50;
       return h('div', {
         className: 'cart-confirm-backdrop',
-        onClick: () => !bulkAdjustBusy && setBulkAdjustOpen(false),
-        style: { zIndex: 100 }
+        onClick: () => !bulkAdjustBusy && setBulkAdjustOpen(false)
       },
         h('div', {
           ref: bulkAdjustPanelRef,
           className: 'cart-confirm-panel',
-          style: { maxWidth: 480 },
           onClick: e => e.stopPropagation(),
           role: 'dialog',
           'aria-modal': true,
@@ -19984,7 +19953,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         'aria-label': '2FA code',
                         value: totpCode,
                         onChange: e => setTotpCode(e.target.value.replace(/\D/g, '')),
-                        style: { letterSpacing: '4px', marginTop: 8 }
+                        style: { letterSpacing: totpCode ? '4px' : undefined, marginTop: 8 }
                       })
                     )
                   )
