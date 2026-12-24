@@ -938,7 +938,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   // it fills Buy Now listings only, at the listing's price, and charges
   // the wallet at fill time.
   if (!me) return h(InfoModal, { title: 'Buy Orders', onClose },
-    h('p', { className: 'buy-orders-explainer', style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 14px', textAlign: 'center' } },
+    h('p', { className: 'buy-orders-explainer' },
       'Set a standing "pay up to $X" on any item and SkinBox buys the next matching Buy Now listing from your wallet. No money is held while it waits.'),
     h(SignInNeededEmptyState, { what: 'and manage your buy orders' }));
 
@@ -1096,33 +1096,22 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     : ((orders || []).filter(o => (o.status || '').toUpperCase() === orderStatusFilter).length);
   return h(InfoModal, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose },
     tradeUrlMissing && h('div', {
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'rgba(250,204,21,0.08)',
-        border: '1px solid rgba(250,204,21,0.35)',
-        borderRadius: 8, color: '#fde68a',
-        fontSize: 13, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap'
-      }
-    },
+      className: 'item-note is-warn' },
       h('span', null,
         h('strong', null, 'Steam trade URL needed'),
         ' — a buy order auto-purchases on match; sellers can\'t ship without your URL.'),
       h('a', {
         href: '/profile',
         className: 'btn btn-accent',
-        style: { padding: '6px 14px', fontSize: 12, textDecoration: 'none' },
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
       }, 'Open Profile')
     ),
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
+    h('div', { className: 'buyorder-top' },
       h('button', {
         // Once the form is open this button only closes it, so it steps
         // down to the ghost style every other Cancel uses; as a solid
         // accent button it out-shouted "Place Buy Order" below it.
         className: creating ? 'btn btn-ghost' : 'btn btn-accent',
-        style: creating ? { border: '1px solid var(--border)' } : undefined,
         disabled: tradeUrlMissing,
         title: tradeUrlMissing ? 'Set your Steam trade URL in Profile first' : null,
         onClick: () => { setCreating(c => !c); setErr(''); }
@@ -1133,7 +1122,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       !picked && h('div', null,
         h('div', { className: 'wallet-input-label' }, 'Item'),
         h('input', {
-          className: 'price-input', style: { width: '100%' }, autoFocus: true,
+          className: 'wallet-amount-input', autoFocus: true,
           'aria-label': 'Search catalogue for buy order target',
           placeholder: 'Search catalogue…',
           value: search,
@@ -1141,7 +1130,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         }),
         h('div', { className: 'buyorder-picker' },
           filteredPool.length === 0
-            ? h('div', { style: { padding: 12, fontSize: 12, color: poolErr ? 'var(--red)' : 'var(--text-muted)' } },
+            ? h('div', { className: 'buyorder-none' },
                 poolErr
                   ? "Couldn't load items — check your connection and reopen this form."
                   : 'No matches.')
@@ -1159,12 +1148,12 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   }
                 }
               },
-                h('div', { className: 'db-thumb', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
-                h('div', { style: { flex: 1, minWidth: 0 } },
-                  h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
-                  h('div', { style: { fontSize: 10, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
+                h('div', { className: 'db-thumb' }, h(ItemImage, { item: it, variant: 'mini' })),
+                h('div', { className: 'buyorder-info' },
+                  h('div', { className: 'buyorder-title' }, it.name),
+                  h('div', { className: 'buyorder-sub' }, it.category + ' · ' + it.rarity)
                 ),
-                h('div', { style: { fontSize: 12, fontWeight: 700, color: (parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)'), fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+                h('div', { className: 'buyorder-floor' },
                   parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
               ))
         )
@@ -1173,16 +1162,15 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       // STEP 2 — price + quantity with the selected item locked in
       picked && h('div', null,
         h('div', { className: 'buyorder-picked' },
-          h('div', { className: 'db-thumb', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
-          h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
-              ? h('strong', { style: { color: 'var(--accent)' } }, fmtUsd(picked.lowestPrice))
-              : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
+          h('div', { className: 'db-thumb' }, h(ItemImage, { item: picked, variant: 'mini' })),
+          h('div', { className: 'buyorder-info' },
+            h('div', { className: 'buyorder-title' }, picked.name),
+            h('div', { className: 'buyorder-sub' }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
+              ? h('strong', null, fmtUsd(picked.lowestPrice))
+              : h('strong', null, 'no active listings'))
           ),
           !preselectedItem && h('button', {
             className: 'btn btn-ghost',
-            style: { padding: '6px 10px', fontSize: 11, border: '1px solid var(--border)' },
             onClick: () => { setPicked(null); setMaxPrice(''); }
           }, 'Change')
         ),
@@ -1192,15 +1180,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           'aria-label': 'Maximum price per item',
           value: maxPrice, onChange: e => setMaxPrice(e.target.value),
           placeholder: picked.lowestPrice ? (parseFloat(picked.lowestPrice) * 0.9).toFixed(2) : '0.00' }),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } },
+        h('div', { className: 'buyorder-sub' },
           'When a listing for this item drops to or below your max, it is auto-purchased from your wallet.'),
         // White.market sells orders on not-yet-listed skins as a feature;
         // ours already allow it, so say so where the buyer sees "no
         // active listings" above and might think the order is pointless.
         !(parseFloat(picked.lowestPrice) > 0) && h('div', {
           'data-testid': 'buyorder-unlisted-note',
-          style: { fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }
-        }, 'Nobody is selling this yet. Your order waits and fills the moment a Buy Now listing at or under your max appears.'),
+          className: 'buyorder-sub' }, 'Nobody is selling this yet. Your order waits and fills the moment a Buy Now listing at or under your max appears.'),
         // Projected queue-position chip. Previews where this order
         // would land under the engine's priority (maxPrice DESC,
         // createdAt ASC) so the buyer can tune their max price before
@@ -1208,19 +1195,11 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         // deeper. Silent while the request is in flight or inputs
         // are invalid.
         projectedPos != null && (() => {
-          const cls = projectedPos <= 1 ? 'var(--green)'
-                   :  projectedPos <= 3 ? '#fbbf24'
-                   :                      'var(--text-muted)';
           const tip = projectedPos === 1
             ? 'At this price you would be first in line — the next matching listing fills your order.'
             : `${projectedPos - 1} other buyer${projectedPos - 1 === 1 ? ' is' : 's are'} already bidding at least this much for this item. Raise your max to jump the queue.`;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '6px 10px', borderRadius: 6, fontSize: 11,
-              fontWeight: 700, color: cls,
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              display: 'inline-block'
-            },
+            className: 'buyorder-queue' + (projectedPos <= 1 ? ' is-up' : projectedPos <= 3 ? ' is-warn' : ''),
             title: tip
           }, 'At this price · #' + projectedPos + ' in queue');
         })(),
@@ -1247,20 +1226,13 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           const bal  = parseFloat(wallet.balance) || 0;
           if (bal >= need) return null;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '8px 12px', borderRadius: 6,
-              fontSize: 11, lineHeight: 1.5,
-              color: 'var(--red)',
-              background: 'var(--red-dim)',
-              border: '1px solid rgba(248,113,113,0.35)'
-            },
+            className: 'item-note is-bad',
             title: 'The buy-order match engine skips orders whose buyer can\'t cover the max × qty at match time.'
           },
             h('strong', null, 'Wallet short · '),
             `This order could charge up to ${fmt(need)} (${fmt(max)} × ${q}), but your wallet has ${fmt(bal)}. `,
             h('a', {
               href: '/wallet',
-              style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' },
               onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
             }, `Deposit ${fmt(need - bal)} →`)
           );
@@ -1275,11 +1247,9 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       /* Audit fix — fetchBuyOrdersWithTotal() rejected. Without this
          branch `orders` stayed null and the skeleton below shimmered
          forever. Surface a real error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' }, role: 'alert' },
-          h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
-            "Couldn't load buy orders"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+      ? h('div', { className: 'empty-inline cart-empty', role: 'alert' },
+          h('h2', null, "Couldn't load buy orders"),
+          h('div', null,
             'Your buy orders failed to load. Check your connection and try again.'),
           // The error goes away once the orders load; move on past it.
           h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget); load(); } }, 'Retry')
@@ -1291,39 +1261,25 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
          post-load row layout (title, sub, cap+status, cancel button) so
          the modal stays composed during the round-trip. */
       ? h('div', { className: 'buyorder-list', 'aria-label': 'Loading buy orders', role: 'status' },
-          Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'buyorder-row' },
-            h('div', { style: { flex: 1, minWidth: 0 } },
-              h('div', { className: 'skeleton-line', style: { width: '55%', height: 14, marginBottom: 6 } }),
-              h('div', { className: 'skeleton-line', style: { width: '40%', height: 11 } })
-            ),
-            h('div', { style: { textAlign: 'right', marginRight: 14 } },
-              h('div', { className: 'skeleton-line', style: { width: 70, height: 14, marginBottom: 6, marginLeft: 'auto' } }),
-              h('div', { className: 'skeleton-line', style: { width: 50, height: 11, marginLeft: 'auto' } })
-            ),
-            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 6 } })
-          ))
+          Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'item-skel buyorder-skel' }))
         )
       : orders.length === 0
-        ? h('div', { className: 'empty-inline' },
-            h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
-            h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
-              'No buy orders yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 16px' } },
+        ? h('div', { className: 'empty-inline cart-empty' },
+            h('h2', null, 'No buy orders yet'),
+            h('p', null,
               'Set a standing "pay up to $X for this item" order and the matching engine auto-buys the next listing that drops to your max. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
             // Batch 901 — inline CTA. Previous copy instructed users to
             // click an item and use "+ Create Buy Order" — buried in
             // the item-detail modal. Now the Buy Orders modal itself
             // drives the flow via the existing search-picker path
             // (`creating === true` opens the autocomplete).
-            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+            h('div', { className: 'cart-empty-actions' },
               h('button', {
                 className: 'btn btn-accent',
-                style: { padding: '8px 18px', fontSize: 13 },
                 onClick: () => setCreating(true)
               }, '+ Create your first buy order'),
               h('a', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '8px 18px', fontSize: 13, textDecoration: 'none' },
                 href: '/'
               }, 'Browse items →')
             ))
@@ -1335,28 +1291,21 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           // historical orders so they know older rows still exist
           // server-side (queryable via CSV export).
           ordersTotal != null && orders.length > 0 && ordersTotal > orders.length && h('div', {
-            style: {
-              margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-              background: 'rgba(30,165,255,0.08)',
-              border: '1px solid var(--accent-border)',
-              borderRadius: 8, color: 'var(--text-secondary)',
-              display: 'flex', alignItems: 'center', gap: 10
-            },
+            className: 'item-note',
             title: 'Server caps the list at 300 rows. Older orders stay on file — use ⇣ CSV for the full history.'
           },
             h('span', null,
               'Showing most recent ',
-              h('strong', { style: { color: 'var(--text-primary)' } }, orders.length),
+              h('strong', null, orders.length),
               ' of ',
-              h('strong', { style: { color: 'var(--accent)' } }, ordersTotal),
+              h('strong', null, ordersTotal),
               ' buy orders.')
           ),
           // Status filter chips — only shown when there's something
           // other than pure ACTIVE to look at. Fresh users with only
           // live orders never see the chips, keeping the UX clean.
           orders.length > 0 && orders.some(o => o.status !== 'ACTIVE') && h('div', { role: 'group', 'aria-label': 'Order status',
-            style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }
-          },
+            className: 'buyorder-filter' },
             ['ACTIVE','PAUSED','FILLED','CANCELLED','EXPIRED','ALL'].map(opt => {
               const count = opt === 'ALL'
                 ? orders.length
@@ -1376,8 +1325,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               : orders.filter(o => (o.status || '').toUpperCase() === orderStatusFilter);
             if (filtered.length === 0) {
               return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
-                h('div', { style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
+                h('div', null,
                   `No ${orderStatusFilter.toLowerCase()} orders`),
                 h('button', {
                   className: 'btn btn-accent',
@@ -1387,7 +1335,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }
             return h('div', { className: 'buyorder-list' },
               filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
-              h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { className: 'buyorder-info' },
                 h('div', { className: 'buyorder-title' },
                   o.itemName || ('Any ' + (o.category || 'item'))
                 ),
@@ -1396,7 +1344,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   ' · Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity
                 )
               ),
-              h('div', { style: { textAlign: 'right', marginRight: 14 } },
+              h('div', { className: 'buyorder-side' },
                 h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
                 h('div', { className: `buyorder-status ${o.status}` },
                   o.status === 'ACTIVE'    ? 'Active'
@@ -1412,7 +1360,6 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               ),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '7px 14px', fontSize: 12, marginRight: 6 },
                 onClick: () => togglePause(o),
                 // Every row's buttons otherwise read the same to a screen reader.
                 'aria-label': `${o.status === 'PAUSED' ? 'Resume' : 'Pause'} buy order for ${o.itemName || 'item'}`,
@@ -1421,8 +1368,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   : 'Stop this order from buying without deleting it. Resume it any time.'
               }, o.status === 'PAUSED' ? 'Resume' : 'Pause'),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 14px', fontSize: 12 },
+                className: 'btn btn-danger',
                 'aria-label': `Cancel buy order for ${o.itemName || 'item'}`,
                 onClick: () => cancel(o.id)
               }, 'Cancel')

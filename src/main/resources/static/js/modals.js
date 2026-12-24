@@ -2656,6 +2656,16 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             buyConfirmIsHouse
               ? 'Review your purchase. Your wallet is charged the listing price and the item is added to your Platform Inventory.'
               : 'Review your purchase. Your wallet is charged the listing price and an escrow trade opens with the seller.'),
+          // Item row — image + name, mirroring csfloat's confirm dialog
+          // which shows what you're about to buy at the top.
+          h('div', { className: 'buy-confirm-item' },
+            h('div', { className: 'plate' },
+              h(ItemImage, { item: confirmItem, variant: 'thumb' })),
+            h('div', null,
+              h('div', { className: 'buy-confirm-name' }, confirmItem?.name || 'Item'),
+              confirmItem?.category && h('div', { className: 'item-sub' }, confirmItem.category)
+            )
+          ),
           // "An escrow trade opens with the seller" names a mechanism and
           // answers neither question a buyer has at this moment: what do I
           // get, and when. The multi-item cart confirm has said so since the
@@ -2676,16 +2686,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               compact: true
             });
           })(),
-          // Item row — image + name, mirroring csfloat's confirm dialog
-          // which shows what you're about to buy at the top.
-          h('div', { className: 'buy-confirm-item' },
-            h('div', { className: 'plate' },
-              h(ItemImage, { item: confirmItem, variant: 'thumb' })),
-            h('div', null,
-              h('div', { className: 'buy-confirm-name' }, confirmItem?.name || 'Item'),
-              confirmItem?.category && h('div', { className: 'item-sub' }, confirmItem.category)
-            )
-          ),
           needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
             h('label', { htmlFor: 'buy-confirm-tradeurl-input', className: 'buy-confirm-tradeurl-label' },
               'Where should the seller send it?'),
