@@ -2635,7 +2635,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             focusPastOnUnmount(e.currentTarget, '.loadout-tabs [role="tab"][aria-selected="true"]'); load();
           } }, 'Retry'))
       : list === null
-      ? h('div', { className: 'spinner' })
+      // The cards' own size, so the page does not move when they arrive.
+      ? h('div', { className: 'loadout-loading', role: 'status', 'aria-label': 'Loading loadouts' },
+          [0, 1, 2, 3].map(i => h('div', { key: i, className: 'skeleton-card', 'aria-hidden': 'true' },
+            h('div', { className: 'skeleton-thumb' }),
+            h('div', { className: 'skeleton-body' },
+              h('div', { className: 'skeleton-line skeleton-line-md' }),
+              h('div', { className: 'skeleton-line skeleton-line-sm' })))))
       : list.length === 0
         ? (() => {
             // Batch 868 — distinguish "search matched nothing" from
@@ -2756,7 +2762,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // previewItems is decorated server-side; absent on any legacy
               // payload, in which case the strip self-hides.
               Array.isArray(l.previewItems) && l.previewItems.length > 0 && h('div', { className: 'loadout-card-preview' },
-                l.previewItems.slice(0, 8).map((pi, idx) => h('div', {
+                l.previewItems.slice(0, 4).map((pi, idx) => h('div', {
                   key: 'lcp-' + l.id + '-' + idx,
                   className: 'loadout-card-preview-tile',
                   title: (pi.itemName || pi.slot || '') + (pi.currentPrice != null

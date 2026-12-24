@@ -121,7 +121,7 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
       },
         h('div', { className: 'wallet-activity-label' }, t.label),
         h('div', { className: 'wallet-activity-amt' }, loading ? '\u2014' : money(t.amt)),
-        h('div', { className: 'wallet-activity-sub' }, loading ? '\u00a0' : t.sub)
+        h('div', { className: 'wallet-activity-sub' }, loading && t.key !== 'available' ? '\u00a0' : t.sub)
       ))
     ),
     h('div', { className: 'seller-payouts-next', 'data-testid': 'seller-payouts-next' },

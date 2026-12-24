@@ -359,11 +359,10 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-create { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 640px; margin-bottom: 28px; }
 .loadout-create .price-input { flex: 1 1 200px; width: auto; }
 .price-input.loadout-search { display: block; max-width: 380px; margin-bottom: 28px; }
-.loadout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 40px 28px; }
+.loadout-list, .loadout-loading { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 40px 28px; }
 .loadout-card { position: relative; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
 .loadout-card-preview { display: grid; order: -1; grid-template-columns: repeat(2, 1fr); align-content: center; gap: 4%; aspect-ratio: 1; margin-bottom: 14px; padding: 6%; overflow: hidden; border-radius: var(--r-lg); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
 /* one outfit reads at a glance: hat, jacket, shirt, trousers. The rest is on its page. */
-.loadout-card-preview-tile:nth-child(n + 5) { display: none; }
 .loadout-card-preview-tile { display: grid; place-items: center; min-width: 0; height: 100%; }
 .loadout-card-preview-img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 .loadout-card-preview-emoji { color: var(--plate-lo); font-size: 24px; }
@@ -399,6 +398,8 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-add-btn { min-width: 100%; min-height: 44px; color: var(--blue-t); font-weight: 600; text-align: center; }
 .loadout-slot-empty > .loadout-add-btn { height: 100%; border-radius: var(--r-lg); }
 .loadout-add-btn:hover { background: var(--bg-1); }
+.loadout-picker > .price-input { width: 100%; max-width: none; }
+.loadout-picker { width: 100%; }
 .loadout-picker-list { max-height: 300px; margin-top: 8px; overflow-y: auto; }
 .loadout-picker-item { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px; border-radius: var(--r-sm); font-size: 13px; cursor: pointer; }
 .loadout-picker-item:hover, .loadout-picker-item:focus-visible { background: var(--bg-2); }
@@ -428,10 +429,17 @@ tbody .db-row:hover { background: var(--bg-1); }
   .sell-filter-bar .sell-filter-search { flex-basis: 100%; }
   .sell-summary { gap: 4px 20px; }
   .btn-sm, .dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .price-suggest-row .price-suggest-chip, .dk-chips .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful { min-height: 40px; }
+  .item-panel .price-suggest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
+  .item-panel .price-suggest-chip { justify-content: center; padding: 0; }
+  .item-offer-drawer .price-suggest-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .item-offer-drawer .price-suggest-chip { justify-content: center; }
+  .dk-dialog .dk-chips { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .loadout-slot:has(.loadout-picker) { grid-column: 1 / -1; }
   .seller-payouts .wallet-activity-tile { flex-basis: 0; padding: 0 12px; }
   .seller-payouts .wallet-activity-tile + .wallet-activity-tile { border-left: 1px solid var(--line); }
   .seller-payouts .wallet-activity-tile:first-child { padding-left: 0; }
   .seller-payouts .wallet-activity-amt { font-size: 19px; }
+  .seller-payouts-next { min-height: 2lh; }
   .stall-fact-name { width: 100%; }
   .stall-row { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
   .stall-row .item-thumb { width: 64px; }
@@ -459,7 +467,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .loadout-tabs .btn { min-height: 40px; padding: 0 12px; }
   .db-controls .db-price { flex: 1; }
   .seller-payouts-cta, .dk-seg .offer-tab { min-height: 42px; }
-  .loadout-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
+  .loadout-list, .loadout-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-total { width: 100%; margin: 0; }
 

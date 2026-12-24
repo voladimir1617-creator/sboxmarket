@@ -7510,8 +7510,7 @@ export function App() {
                   // their own outgoing offers are waiting on the other party.
                   pendingActions && ((pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0)) > 0 &&
                     h('span', {
-                      className: 'filter-count',
-                      style: { marginLeft: 'auto', background: 'var(--red)', color: '#0b0f1a', fontWeight: 800 }
+                      className: 'filter-count'
                     }, (pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0))
                 ),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.buyorders(),     onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'bolt', size: 18, fill: true, color: 'var(--ink-2)' }), 'Buy Orders'),

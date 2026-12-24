@@ -66,7 +66,6 @@
 /* one primary action per row */
 .acct-main .buy-btn, .trade-protection-panel .buy-btn, .buyorder-form .buy-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s; }
 .acct-main .buy-btn:hover { background: var(--blue-d); }
-.acct-main .buy-btn:disabled { opacity: .45; }
 
 /* tables */
 .acct-main .db-table { margin-top: 18px; }
@@ -375,6 +374,7 @@ a.trade-party:hover { color: var(--ink); }
   .acct-main .db-table--list td[data-label]::before { content: attr(data-label) ' · '; color: var(--ink-3); font-weight: 400; }
   .wallet-activity.is-loading { min-height: 290px; }
   .buyorder-row { gap: 12px 8px; }
+  .buyorder-price:has(.btn) { flex: 1 1 100%; }
   .buyorder-main { flex-basis: calc(100% - 110px); }
   .wallet-preset-row { gap: 6px; }
   .wallet-preset-btn { font-size: 13px; }

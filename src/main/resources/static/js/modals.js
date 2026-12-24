@@ -6789,7 +6789,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
       )
     ),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' } },
-      h('div', { className: 'wallet-tx-filter-row', role: 'group', 'aria-label': 'Transaction type', style: { flex: '1 1 260px', minWidth: 0 } },
+      h('div', { className: 'wallet-tx-filter-row', role: 'group', 'aria-label': 'Transaction type', style: { flex: '1 1 100%', minWidth: 0 } },
         [
           { id: 'ALL',      label: 'All' },
           { id: 'IN',       label: 'Credits' },

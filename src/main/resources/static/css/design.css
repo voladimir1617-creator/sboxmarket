@@ -163,7 +163,7 @@ code, kbd, pre { font: 500 .92em/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, m
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; transform: none; }
 .btn-accent, .btn-primary { background: var(--blue); color: #fff; }
 .btn-accent:hover, .btn-primary:hover { background: var(--blue-d); }
-.btn-accent:disabled, .btn-accent[aria-disabled="true"], .btn-primary:disabled { opacity: 1; background: var(--bg-3); color: var(--ink-4); }
+.btn-accent:disabled, .btn-accent[aria-disabled="true"], .btn-primary:disabled, .btn-primary[aria-disabled="true"] { opacity: 1; background: var(--bg-3); color: var(--ink-4); }
 .btn-ghost { background: transparent; border-color: var(--line-2); color: var(--ink-2); }
 .btn-ghost:hover { background: var(--bg-2); color: var(--ink); }
 .btn-danger { background: transparent; border-color: rgba(255, 122, 112, .5); color: var(--down); }
@@ -414,6 +414,8 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .wallet-btn-amt { font-size: 14px; font-weight: 650; }
 
 /* footer */
+/* the page code is still loading: keep the footer where the page will put it */
+.nav + .site-footer { margin-top: 100vh; }
 .site-footer { border-top: 1px solid var(--line); background: var(--bg-1); color: var(--ink-3); }
 .site-footer-inner { display: grid; grid-template-columns: 1.7fr repeat(4, 1fr); gap: 40px; max-width: var(--container); margin: 0 auto; padding: 64px var(--gutter) 48px; }
 .site-footer-logo { display: flex; align-items: center; gap: 11px; color: var(--ink); }
@@ -460,6 +462,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
   .csfloat-mobile-nav-link.is-active { color: var(--ink); }
   .csfloat-mobile-nav-link-fab { color: var(--blue-t); }
   .csfloat-mobile-nav-link { position: relative; }
+  .csfloat-mobile-nav-link-icon { display: grid; place-items: center; height: 20px; }
   .csfloat-mobile-nav-link-badge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
   .site-footer { padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
 }

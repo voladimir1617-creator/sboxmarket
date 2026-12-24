@@ -21,6 +21,7 @@ async function asAdmin(page) {
 // the disabled look of aria-disabled .btn Send/Save buttons, and the
 // report/mark-sent/catalogue drawers whose fields ran to the panel edges.
 
+const DISABLED_BG = 'rgb(38, 42, 47)'; // --bg-3, the one disabled fill
 const base = process.env.JAR || process.env.E2E_BASE_URL || 'http://localhost:8082';
 const consent = (page) => page.addInitScript(() => {
   try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
@@ -65,12 +66,12 @@ test.describe('aria-disabled buttons look disabled (real app)', () => {
     await page.getByRole('button', { name: /Contact/ }).click();
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('opacity', '0.45');
-    await expect(send).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
+    await expect(send).toHaveCSS('opacity', '1');
+    await expect(send).toHaveCSS('background-color', DISABLED_BG);
     await expect(send).toHaveCSS('cursor', 'not-allowed');
     await page.getByRole('textbox', { name: /message/i }).fill('Is this still available?');
     await expect(send).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('background-color', 'rgb(35, 123, 255)');
+    await expect(send).toHaveCSS('background-color', 'rgb(43, 102, 240)');
     await expect(send).toHaveCSS('cursor', 'pointer');
   });
 
@@ -87,7 +88,7 @@ test.describe('aria-disabled buttons look disabled (real app)', () => {
     await expect(reply).toBeVisible();
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('opacity', '0.45');
+    await expect(send).toHaveCSS('opacity', '1');
     await expect(send).toHaveCSS('cursor', 'not-allowed');
     await reply.fill('More detail');
     await expect(send).not.toHaveAttribute('aria-disabled', 'true');

@@ -521,7 +521,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
               className: 'seller-avatar'
             })
           // Decorative like the photo above: the name follows.
-          : h('div', { className: 'seller-avatar', 'aria-hidden': 'true' }, (listing.sellerAvatar || 'US').toUpperCase()),
+          : h('div', { className: 'seller-avatar', 'aria-hidden': 'true' }, (listing.sellerAvatar || Array.from(listing.sellerName || '').slice(0, 2).join('') || '–').toUpperCase()),
         h('div', { className: 'seller-id' },
           h('span', { className: 'seller-name' }, listing.sellerName),
           // Inline seller rating chip on table-view rows — populated by
