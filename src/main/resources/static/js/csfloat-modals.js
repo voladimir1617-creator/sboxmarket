@@ -4404,8 +4404,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       className: 'auction-status-banner winning',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '✓'),
-      h('span', null,
+            h('span', null,
         h('strong', null, "You're the top bidder — "),
         'staying on top is automatic if you set an auto-bid cap.'
       )
@@ -4414,8 +4413,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       className: 'auction-status-banner losing',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '↑'),
-      h('span', null,
+            h('span', null,
         h('strong', null, 'You were outbid — '),
         `min next bid is ${fmt(minNext)}.`
       )
@@ -4425,8 +4423,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // second bid triggered anti-snipe). Flashes for ~8s then
     // auto-hides.
     extensionActive && h('div', {
-      className: 'auction-status-banner',
-      style: { background: 'rgba(251,191,36,0.15)', border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24' },
+      className: 'auction-status-banner losing',
       // Batch 904 — aria-live announcement. A bidder using a screen
       // reader who is camping the last 30s needs to hear that the
       // anti-snipe rule fired and the auction just got extended —
@@ -4438,8 +4435,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       'aria-live': 'polite',
       'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '⏱'),
-      h('span', null,
+            h('span', null,
         h('strong', null, 'Auction extended — '),
         'a last-second bid tripped the anti-snipe rule; new close time is above.'
       )
@@ -4450,17 +4446,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // no-bids). This banner makes the outcome human-readable so the
     // bidder doesn't have to parse the mute "Ended" label.
     ended && h('div', {
-      className: 'auction-status-banner',
-      style: auctionHadBids && !settling && wonRow
-        ? (viewerWon
-            ? { background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: 'var(--green)' }
-            : { background: 'rgba(148,163,184,0.1)', border: '1px solid var(--border)', color: 'var(--text-secondary)' })
-        : { background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24' }
+      className: 'auction-status-banner' + (viewerWon && !settling ? ' winning' : '')
     },
-      h('span', { className: 'auction-status-icon' },
-        (!auctionHadBids || settling || !wonRow) ? '…' :
-        viewerWon ? '✓' : '!'),
-      h('span', { style: { flex: 1 } },
+            h('span', null,
         settling
           ? h('span', null,
               h('strong', null, 'Auction ended — settling. '),
@@ -4494,7 +4482,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         // exactly; the $0.05 increment applies to subsequent bids only —
         // see the minNext fix dated 2026-05-20).
         h('div', { className: 'auction-label' },
-          (view.bidCount > 0 || view.currentBid != null) ? 'CURRENT BID' : 'STARTING BID'),
+          (view.bidCount > 0 || view.currentBid != null) ? 'Current bid' : 'Starting bid'),
         h('div', { className: 'auction-bid' }, fmt(view.currentBid || view.price)),
         view.currentBidderName && h('div', { className: 'auction-bidder' },
           viewerIsTop ? 'by you' : ('by ' + view.currentBidderName)),
@@ -4503,13 +4491,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         // an existing bid to beat.
         !ended && (view.bidCount === 0 && view.currentBid == null) && h('div', {
           className: 'auction-bidder',
-          style: { marginTop: 4, fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: 0.3 },
           // Display copy — convert through fmt() so a CAD/EUR/etc. viewer
           // sees the minimum-next-bid in their selected currency. The bid
           // input below still takes USD (matches deposit-preset pattern),
           // so this header label is a pure display read.
           title: `No bids yet — be the first to bid. Minimum is ${fmt(parseFloat(minNext))}.`
-        }, '○ No bids yet · min ', fmt(parseFloat(minNext))),
+        }, 'No bids yet · minimum ', fmt(parseFloat(minNext))),
         // Batch 643 — "Last bid Xm ago" activity chip. Surfaces the
         // temperature of the auction without forcing the viewer to
         // scroll to the Bid History section. `history[0]` is the most
@@ -4521,20 +4508,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           const since = now - history[0].createdAt;
           const quiet = since > 30 * 60_000;
           return h('div', {
-            className: 'auction-bidder',
-            style: {
-              marginTop: 4, fontSize: 10, fontWeight: 700,
-              color: quiet ? 'var(--text-muted)' : '#22c55e',
-              letterSpacing: 0.3
-            },
+            className: 'auction-bidder' + (quiet ? '' : ' is-up'),
             title: quiet
               ? 'No recent bidding activity — this auction may be sleeping.'
               : 'Bidding active — someone placed a bid recently.'
-          }, (quiet ? '○ ' : '● '), 'Last bid ', timeAgo(history[0].createdAt));
+          }, 'Last bid ', timeAgo(history[0].createdAt));
         })()
       ),
-      h('div', { style: { textAlign: 'right' } },
-        h('div', { className: 'auction-label' }, ended ? 'STATUS' : 'TIME LEFT'),
+      h('div', { className: 'auction-clock' },
+        h('div', { className: 'auction-label' }, ended ? 'Status' : 'Time left'),
         h('div', { className: `auction-timer ${remaining < 60_000 ? 'urgent' : ''}` }, fmtTime(remaining))
       )
     ),
@@ -4544,11 +4526,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // current bid moves, so the displayed value won't match their cap).
     yourAutoCap != null && !ended && h('div', {
       className: 'auction-status-banner',
-      style: { background: 'rgba(30,165,255,0.12)', border: '1px solid rgba(30,165,255,0.4)', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 8 },
       title: 'The proxy-bidder will auto-raise your bid up to this cap whenever someone outbids you.'
     },
-      h('span', { className: 'auction-status-icon' }, 'ⓘ'),
-      h('span', { style: { flex: 1 } },
+            h('span', null,
         h('strong', null, 'Your auto-bid cap · '),
         fmt(yourAutoCap),
         ' — we\'ll keep you on top up to this amount while your wallet covers it.',
@@ -4559,11 +4539,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           ' · ',
           h('a', {
             href: '#',
-            style: {
-              color: 'var(--text-muted)', textDecoration: 'underline',
-              fontSize: 11, cursor: cancellingCap ? 'wait' : 'pointer',
-              opacity: cancellingCap ? 0.5 : 1
-            },
+            className: 'is-quiet-link',
             onClick: (e) => { e.preventDefault(); if (!cancellingCap) stopAutoBid(); },
             title: 'Stop the proxy-bidder from auto-raising this bid. Your current bid amount stays.'
           }, cancellingCap ? 'stopping…' : 'cancel')
@@ -4580,12 +4556,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     !ended && view.buyNowPrice != null && parseFloat(view.buyNowPrice) > 0 &&
       !(view.currentBid != null && parseFloat(view.currentBid) >= parseFloat(view.buyNowPrice)) &&
       (!me || me.id !== view.sellerUserId) && h('div', {
-        className: 'auction-status-banner',
-        style: { background: 'rgba(34,197,94,0.10)', border: '1px solid rgba(34,197,94,0.35)',
-                 color: 'var(--green)', display: 'flex', alignItems: 'center', gap: 10 }
+        className: 'auction-status-banner'
       },
-        h('span', { className: 'auction-status-icon' }, '↗'),
-        h('span', { style: { flex: 1 } },
+                h('span', null,
           h('strong', null, 'Buy Now · ', fmt(view.buyNowPrice)),
           ' — skip the auction and settle instantly.'),
         // Anonymous viewers see the Buy Now price + a sign-in CTA rather
@@ -4596,15 +4569,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         !me
           ? h('button', {
               className: 'buy-btn',
-              style: { padding: '8px 14px', background: 'var(--green)', color: '#0b0f1a', fontWeight: 800 },
               onClick: () => signInWithSteam()
             }, 'Sign in to buy')
           : (() => {
           const hasTradeUrl = !!(me && me.tradeUrl && String(me.tradeUrl).trim());
           return h('button', {
             className: 'buy-btn',
-            style: { padding: '8px 14px', background: 'var(--green)', color: '#0b0f1a', fontWeight: 800,
-                     opacity: hasTradeUrl ? 1 : 0.55, cursor: hasTradeUrl ? 'pointer' : 'not-allowed' },
             disabled: busy || !hasTradeUrl,
             title: hasTradeUrl ? '' : 'Add your Steam trade URL in Profile before using Buy Now',
             onClick: async () => {
@@ -4657,23 +4627,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // already gated on trade URL, but a banner explains WHY so the
     // bidder understands and jumps to fix it. Only shown to signed-in
     // users (not-signed-in sees a Sign-in CTA below instead).
-    !ended && me && me.id !== view.sellerUserId && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', {
-      style: {
-        marginBottom: 10, padding: '8px 12px', borderRadius: 8,
-        background: 'rgba(250,204,21,0.1)',
-        border: '1px solid rgba(250,204,21,0.4)',
-        color: '#fde68a', fontSize: 11, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'
-      }
-    },
-      h('span', null, '⚠ '),
-      h('span', { style: { flex: 1 } },
+    !ended && me && me.id !== view.sellerUserId && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', { className: 'item-note is-warn' },
+      h('span', null,
         h('strong', null, 'Steam trade URL needed '),
         '— required so the seller can ship if you win.'),
       h('a', {
-        href: '/profile',
-        style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline', fontSize: 11 }
-      }, 'Fix in Profile →')
+        href: '/profile', className: 'btn btn-sm'
+      }, 'Open Profile')
     ),
     // No bid form on your own auction — the server refuses seller bids.
     !ended && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
@@ -4686,13 +4646,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars',
-        placeholder: 'Auto-bid cap, USD (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
+        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid. Min button just echoes the minimum, +$0.50 / +$5 add to
       // it, +10% is percentage-based for higher-value auctions where
       // flat increments feel stingy. All pre-fill the amount input so
       // the user can still tweak before hitting Place Bid.
-      h('div', { className: 'price-suggest-row', style: { marginTop: 6 } },
+      h('div', { className: 'price-suggest-row' },
         (() => {
           const base = parseFloat(minNext) || 0;
           if (!(base > 0)) return null;
@@ -4731,19 +4691,14 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         const bal = parseFloat(wallet.balance) || 0;
         if (!(commit > 0) || bal >= commit) return null;
         return h('div', {
-          style: {
-            marginTop: 6, padding: '8px 10px', borderRadius: 6,
-            background: 'var(--red-dim)', border: '1px solid rgba(248,113,113,0.35)',
-            color: 'var(--red)', fontSize: 11, lineHeight: 1.5
-          },
+          className: 'item-note is-bad',
           title: 'The server requires your wallet to cover the higher of bid / auto-bid cap at placeBid time.'
         },
-          h('strong', null, 'Wallet short · '),
-          `need ${fmt(commit)} to honor this bid; you have ${fmt(bal)}. `,
+          h('span', null, h('strong', null, 'Wallet short. '),
+          `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}.`),
           h('a', {
-            href: '/wallet',
-            style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' }
-          }, `Deposit ${fmt(commit - bal)} →`)
+            href: '/wallet', className: 'btn btn-sm'
+          }, `Deposit ${fmt(commit - bal)}`)
         );
       })(),
       // Same anon-aware pattern as batches 144/145: swap the submit for
@@ -4772,15 +4727,14 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           })()
     ),
     history.length > 0 && h('div', { className: 'auction-history' },
-      h('h3', { className: 'modal-section-title', style: { marginTop: 16 } },
-        h('div', { className: 'section-title-dot' }),
+      h('h3', { className: 'auction-history-title' },
         `Bid History (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),
       // Progression sparkline — lets a viewer see the climb at a glance.
       // The history list is amount-DESC; rebuild a time-ordered copy for
       // the chart so the line reads left-to-right from first bid to last.
       // Only render with 3+ bids; 2 points is just a diagonal line.
       (() => {
-        if (history.length < 3) return null;
+        if (history.length < 3 || !showAllHistory) return null;
         const timeOrdered = [...history].sort((a, b) => a.createdAt - b.createdAt);
         const chartData = timeOrdered.map(b => ({
           price: parseFloat(b.amount),
@@ -4789,35 +4743,28 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         }));
         // <section>, not <div>: `.auction-history > div` is the bidder-row
         // grid, which squeezed this chart into a 56px column.
-        return h('section', {
-          style: { marginTop: 10, marginBottom: 10, padding: '10px 12px 6px',
-            border: '1px solid var(--border)', borderRadius: 8, background: 'rgba(255,255,255,0.02)' }
-        },
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, letterSpacing: 0.4, textTransform: 'uppercase' } },
+        return h('section', { className: 'auction-progress' },
+          h('div', { className: 'item-sub' },
             'Bid progression'),
           h(Sparkline, { data: chartData, color: 'var(--up)', height: 90 })
         );
       })(),
-      (showAllHistory ? history : history.slice(0, 8)).map(b => {
+      (showAllHistory ? history : history.slice(0, 4)).map(b => {
         const isMine = me && b.bidderUserId && b.bidderUserId === me.id;
         return h('div', { key: b.id, className: `auction-history-row${isMine ? ' you' : ''}` },
           h('div', { className: 'auction-history-bidder' },
             isMine ? 'You' : (b.bidderName || 'anon'),
             isMine && h('span', { className: 'auction-history-you-tag' }, 'YOU')
           ),
-          h('div', { className: 'auction-history-kind' }, b.kind),
+          h('div', { className: 'auction-history-kind' }, b.kind === 'AUTO' ? 'auto-bid' : ''),
           h('div', { className: 'auction-history-amt' }, fmt(b.amount)),
           h('div', { className: 'auction-history-time' }, timeAgo(b.createdAt))
         );
       }),
-      history.length > 8 && h('button', {
-        className: 'btn btn-ghost',
-        style: {
-          width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-          border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-        },
+      history.length > 4 && h('button', {
+        className: 'btn btn-ghost item-more',
         onClick: () => setShowAllHistory(v => !v)
-      }, showAllHistory ? '↑ Collapse' : `↓ Show all ${history.length} bids`)
+      }, showAllHistory ? 'Collapse' : `Show all ${history.length} bids`)
     )
   );
 }

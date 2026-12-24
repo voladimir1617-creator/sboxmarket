@@ -81,40 +81,26 @@ export function DeliveryExpectation({ sellerUserId, days, compact }) {
   const fromSeller = !unknown && sellerUserId != null;
   if (unknown) {
     return h('div', {
-      className: 'delivery-expectation',
+      className: 'delivery-expectation' + (compact ? ' compact' : ''),
       'data-testid': 'delivery-expectation-unknown',
-      'data-delivery-deadline': 'unknown',
-      style: {
-        display: 'flex', gap: 8, alignItems: 'flex-start', textAlign: 'left',
-        margin: compact ? '2px 0 12px' : '10px 0 4px',
-        padding: '9px 12px', borderRadius: 8,
-        background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-        fontSize: 12, lineHeight: 1.5, color: 'var(--text-secondary)'
-      }
+      'data-delivery-deadline': 'unknown'
     },
-      h(MaterialIcon, { name: 'help', size: 16 }),
+      h(MaterialIcon, { name: 'help', size: 20 }),
       h('span', null,
-        h('strong', { style: { color: 'var(--text-primary)' } }, 'We could not confirm how this one is delivered. '),
+        h('strong', null, 'We could not confirm how this one is delivered. '),
         'Treat it as a seller listing: your wallet is charged straight away and the item may have to be sent to you by hand. ',
         'Reload the page before buying if you want the exact answer.')
     );
   }
   return h('div', {
-    className: 'delivery-expectation',
+    className: 'delivery-expectation' + (compact ? ' compact' : ''),
     'data-testid': fromSeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform',
-    'data-delivery-deadline': fromSeller ? (days == null ? 'unknown' : String(days)) : 'n/a',
-    style: {
-      display: 'flex', gap: 8, alignItems: 'flex-start', textAlign: 'left',
-      margin: compact ? '2px 0 12px' : '10px 0 4px',
-      padding: '9px 12px', borderRadius: 8,
-      background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-      fontSize: 12, lineHeight: 1.5, color: 'var(--text-secondary)'
-    }
+    'data-delivery-deadline': fromSeller ? (days == null ? 'unknown' : String(days)) : 'n/a'
   },
-    h(MaterialIcon, { name: fromSeller ? 'schedule' : 'bolt', size: 16 }),
+    h(MaterialIcon, { name: fromSeller ? 'schedule' : 'bolt', size: 20 }),
     fromSeller
       ? h('span', null,
-          h('strong', { style: { color: 'var(--text-primary)' } }, 'Delivery is not instant. '),
+          h('strong', null, 'Delivery is not instant. '),
           'Your wallet is charged straight away and the item comes to you as a Steam trade offer, from the seller or from our escrow bot. ',
           'Your money stays in escrow until the item is yours',
           days == null
@@ -123,11 +109,11 @@ export function DeliveryExpectation({ sellerUserId, days, compact }) {
             // made.
             ? h('span', null, ', and if it is never sent the purchase cancels itself and you are refunded in full.')
             : h('span', null, ', and if it has not been sent within ',
-                h('strong', { style: { color: 'var(--text-primary)' } }, days, days === 1 ? ' day' : ' days'),
+                h('strong', null, days, days === 1 ? ' day' : ' days'),
                 ' the purchase cancels itself and you are refunded in full.')
         )
       : h('span', null,
-          h('strong', { style: { color: 'var(--text-primary)' } }, 'Delivered in-platform. '),
+          h('strong', null, 'Delivered in-platform. '),
           `${BRAND.name} holds this item itself, so there is no seller to wait on and no Steam trade offer to accept.`)
   );
 }
@@ -274,7 +260,7 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
             h('span', { className: 'seller-trust-val' }, '\u00a0'),
             h('span', { className: 'seller-trust-label' }, label)))),
       // Two lines: the new-seller note it most often becomes wraps to two.
-      h('div', { className: 'seller-trust-note', 'aria-busy': 'true', style: { minHeight: 36 } }, 'Checking trade record…'));
+      h('div', { className: 'seller-trust-note', 'aria-busy': 'true' }, 'Checking trade record…'));
   } else if (trust === null) {
     body = h('div', { className: 'seller-trust-note', 'data-state': 'unavailable' },
       'Trade record unavailable right now. Your payment is held in escrow either way.');
@@ -337,20 +323,9 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
         verified
           // The same chip the Active Listings row gives this seller below;
           // a long name gives way to it rather than clipping it.
-          ? h('span', { className: 'seller-trust-name', style: { display: 'flex', alignItems: 'center' } },
-              h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 } }, name),
-              h('span', {
-                style: {
-                  flexShrink: 0,
-                  marginLeft: 6, fontSize: 10, fontWeight: 700,
-                  color: 'var(--green)',
-                  background: 'rgba(34,197,94,0.12)',
-                  border: '1px solid rgba(34,197,94,0.35)',
-                  padding: '1px 6px', borderRadius: 10,
-                  letterSpacing: 0.3, whiteSpace: 'nowrap'
-                },
-                title: VERIFIED_SELLER_RULE
-              }, 'Verified'))
+          ? h('span', { className: 'seller-trust-name has-chip' },
+              h('span', null, name),
+              h('span', { className: 'verified-chip', title: VERIFIED_SELLER_RULE }, 'Verified'))
           : h('span', { className: 'seller-trust-name' }, name)),
       h('span', {
         className: 'seller-trust-presence' + (online ? ' is-online' : ''),
@@ -359,6 +334,41 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
     ),
     body
   );
+}
+
+/**
+ * What Steam quoted, drawn apart from SkinBox's own sales: its own line, its
+ * own heading, and only days the server really asked Steam. A day when Steam
+ * showed only an ask uses that ask. Nothing is drawn below two days.
+ */
+function SteamHistory({ item, chartRange, narrow }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    if (!item?.id) return;
+    let alive = true;
+    setRows(null);
+    fetch(`/api/items/${item.id}/steam-history`, { credentials: 'same-origin' })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (alive) setRows(Array.isArray(d) ? d : null); })
+      .catch(() => { /* the section just stays out */ });
+    return () => { alive = false; };
+  }, [item?.id]);
+  const points = useMemo(() => (rows || [])
+    .map(r => ({
+      price: r.reference ?? r.lowest,
+      recordedAt: Number(r.recordedAt),
+      dayLabel: new Date(Number(r.recordedAt)).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+    }))
+    .filter(r => r.price != null), [rows]);
+  const range = CHART_RANGES.find(r => r.id === chartRange);
+  const shown = range?.days ? historyWithinDays(points, range.days, true) : points;
+  if (points.length < 2) return null;
+  return h('div', { className: 'steam-history', 'data-testid': 'steam-history' },
+    h('h3', null, 'Steam Market price'),
+    h('div', { className: 'item-sub' }, `One point for each day we checked Steam. ${steamPriceNote(item)}.`),
+    shown.length >= 2
+      ? h(Sparkline, { data: shown, color: 'var(--ink-3)', showAxes: true, height: narrow ? 240 : 130 })
+      : h('div', { className: 'chart-empty' }, 'Steam was checked fewer than two times in this range.'));
 }
 
 export function ItemModal({ item, listings, history, historyFailed, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode }) {
@@ -412,10 +422,23 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const [buyRailOut, setBuyRailOut] = useState(false);
   useEffect(() => {
     if (!buyRailEl || typeof IntersectionObserver === 'undefined') { setBuyRailOut(false); return; }
-    const io = new IntersectionObserver(([e]) => setBuyRailOut(!e.isIntersecting && e.boundingClientRect.top < 0));
+    const io = new IntersectionObserver(([e]) => setBuyRailOut(!e.isIntersecting && e.boundingClientRect.top < 0),
+      // The area reaches far below the screen, so a jump straight past the
+      // button (End key) still counts as leaving it.
+      { rootMargin: '0px 0px 100000px 0px' });
     io.observe(buyRailEl);
     return () => io.disconnect();
   }, [buyRailEl]);
+  // Desktop: the buy panel sticks under the header. Taller than the window,
+  // it sticks by its foot instead, so its last line can always be reached.
+  const [panelEl, setPanelEl] = useState(null);
+  useEffect(() => {
+    if (!panelEl || typeof ResizeObserver === 'undefined') return;
+    const place = () => panelEl.style.setProperty('--panel-h', panelEl.offsetHeight + 'px');
+    const ro = new ResizeObserver(place);
+    ro.observe(panelEl);
+    return () => ro.disconnect();
+  }, [panelEl]);
   // CSFloat-1:1 — single-listing "Buy Now" is a two-step flow on csfloat:
   // the click opens a confirm dialog showing the item + price breakdown,
   // and only the "Confirm purchase" button actually fires the purchase.
@@ -720,23 +743,19 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   }, [item?.id]);
   const buyOrderCount = buyOrderInfo.count;
   const bestBid = buyOrderInfo.bestBid;
-  // The item's public buy-order book, grouped by price (aggregate only,
-  // no order ids, no counterparty identity). Drives the "Buy offers"
-  // block on the item page. Open by default (White.market shows open
-  // orders on every item page, empty state included); the demand chips
-  // still fold it away.
-  const [buyOrdersOpen, setBuyOrdersOpen] = useState(true);
+  // The item's public buy-order book, grouped by price (aggregate only, no
+  // order ids, no counterparty identity). Drives the "Buy offers" section.
   // null = loading, false = the load failed.
   const [buyOrderRows, setBuyOrderRows]   = useState(null);
   const [buyOrderRetry, setBuyOrderRetry] = useState(0);
   useEffect(() => {
-    if (!item?.id || !buyOrdersOpen || buyOrderRows !== null) return;
+    if (!item?.id || buyOrderRows !== null) return;
     let alive = true;
     fetchBuyOrderBook(item.id, 10).then(rows => {
       if (alive) setBuyOrderRows(Array.isArray(rows) ? rows : false);
     });
     return () => { alive = false; };
-  }, [item?.id, buyOrdersOpen, buyOrderRetry]);
+  }, [item?.id, buyOrderRetry]);
   // Viewer's own buy order on THIS item, if any. Lets the user see
   // their queue position + cancel without hopping to the Profile →
   // Buy Orders tab (batch 287). Signed-in only.
@@ -1111,31 +1130,23 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
      if (document.querySelector('.site-root.full-page-mode')) return;
      onClose && onClose();
   };
-  // Price-alert button. The item page hides the bottom action bar, so it
-  // also renders (compact) next to Share there; otherwise it was unreachable.
-  // The item page hides the bottom action bar (design.css), so the
-  // watchlist heart and "List one of these" are also drawn in the header
-  // next to Share, like the alert button; `compact` sizes them to match.
-  const compactBtn = { padding: '5px 10px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 };
-  const renderListOneLink = (compact) => {
+  const renderListOneLink = () => {
     // Hidden when the viewer is the only seller of every active listing
     // (no point telling them to compete with themselves).
     const allMine = listings && listings.length > 0 &&
       listings.every(l => l.sellerUserId === me.id);
     if (allMine) return null;
     return h('a', {
-      className: 'btn btn-ghost',
-      style: { border: '1px solid var(--border)', textDecoration: 'none', ...(compact ? compactBtn : {}) },
+      className: 'item-tool',
       href: '/sell?q=' + encodeURIComponent(item.name || ''),
       title: 'Jump to Sell with this item pre-filtered in your inventory'
     },
-      h(MaterialIcon, { name: 'sell', size: compact ? 12 : 16 }), ' List one of these');
+      h(MaterialIcon, { name: 'sell', size: 18 }), ' List one of these');
   };
-  const renderWatchButton = (compact) => {
+  const renderWatchButton = () => {
     const starred = Array.isArray(watchlist) && item?.id != null && watchlist.includes(item.id);
     return h('button', {
-      className: 'btn btn-ghost btn-wishlist' + (starred ? ' on' : ''),
-      style: { border: '1px solid var(--border)', ...(compact ? compactBtn : {}) },
+      className: 'item-tool btn-wishlist' + (starred ? ' on' : ''),
       onClick: () => {
         if (!onToggleStar || item?.id == null) return;
         onToggleStar(item.id);
@@ -1149,9 +1160,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       title: starred ? 'Remove from watchlist' : 'Add to watchlist',
       'aria-label': starred ? `Remove ${item.name} from watchlist` : `Add ${item.name} to watchlist`,
       'aria-pressed': starred
-    }, starred ? '♥' : '♡', compact ? (starred ? ' Watching' : ' Watch') : null);
+    }, h('span', { className: 'item-tool-heart', 'aria-hidden': 'true' }, starred ? '♥' : '♡'), starred ? ' Watching' : ' Watch');
   };
-  const renderAlertButton = (compact) => {
+  const renderAlertButton = (className) => {
     // When the item has zero active listings, the floor price is 0
     // and "drop to target" is meaningless. Swap to a restock-style
     // alert — uses the $100k cap as the target so any future
@@ -1172,15 +1183,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         ? (isRestock ? ' Restock Alert · Edit' : ` Alert at ${fmtUsd(myAlert.targetPrice)} · Edit`)
         : ' Set Price Alert';
     return h('button', {
-      className: 'btn btn-ghost',
-      style: {
-        border: '1px solid var(--border)',
-        // Compact: the item page's header copy, sized like Share.
-        ...(compact ? { padding: '5px 10px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 5 } : {}),
-        // Subtle accent border when an alert is already active so the
-        // button visually reads as "done" rather than "todo".
-        ...(myAlert ? { borderColor: 'rgba(34,197,94,0.4)', color: '#22c55e' } : {})
-      },
+      className: className + (myAlert ? ' on' : ''),
       title: restockMode
         ? (myAlert ? 'Restock alert active — fires within a few minutes of a listing appearing.' : 'Get notified when this item is listed again')
         : myAlert
@@ -1228,7 +1231,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         // "notifications_active", which drew as raw text.
         name: 'notifications',
         fill: !!myAlert,
-        size: compact ? 12 : 16
+        size: 18
       }),
       alertLabel
     );
@@ -1246,25 +1249,14 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // The sweep fires when floor <= target, so a target equal to the
     // floor fires right away too.
     const aboveFloor = valid && floor > 0 && typed >= floor;
-    const bump = (deltaPct) => {
-      const base = Number.isFinite(typed) && typed > 0 ? typed : floor;
-      if (!base) return;
-      const next = Math.max(0.01, base * (1 + deltaPct / 100));
-      setAlertTarget(next.toFixed(2));
-    };
     return h('div', {
       className: 'item-alert-panel',
       // Escape closes the panel, not the page (app.js skips its
       // Escape-to-market while this panel is open).
-      onKeyDown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); setAlertOpen(false); } },
-      style: {
-        padding: isPageMode ? 14 : '14px 30px', background: 'var(--bg-secondary)',
-        borderRadius: 8, margin: isPageMode ? '0 0 14px' : '10px 30px'
-      }
+      onKeyDown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); setAlertOpen(false); } }
     },
       h('div', {
-        className: 'wallet-input-label',
-        style: { marginBottom: 8, fontSize: 13, color: 'var(--text-secondary)' }
+        className: 'offer-drawer-label'
       }, 'Notify me when the floor drops to…'),
       // Percent-off preset chips — csfloat-parity quick-set for "10%
       // drop / 20% drop / etc." patterns. Computes
@@ -1272,48 +1264,25 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       // and seeds the input. Only renders when there's a real floor
       // to discount from; out-of-stock items use the restock flow
       // instead (handled at the Notify-When-Listed branch above).
-      floor > 0 && h('div', {
-        style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }
-      },
-        h('span', {
-          style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', alignSelf: 'center', marginRight: 4 }
-        }, 'Quick:'),
+      floor > 0 && h('div', { className: 'price-suggest-row' },
         [5, 10, 20, 30, 50].map(pct => {
           const next = Math.max(0.01, floor * (1 - pct / 100));
           const isActive = Number.isFinite(typed) && Math.abs(typed - next) < 0.005;
           return h('button', {
             key: 'pct-' + pct,
             type: 'button',
-            className: 'btn btn-ghost',
-            style: {
-              padding: '4px 10px', fontSize: 11,
-              border: '1px solid ' + (isActive ? 'var(--accent)' : 'var(--border)'),
-              color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
-              fontWeight: isActive ? 700 : 500
-            },
+            className: 'price-suggest-chip' + (isActive ? ' active' : ''),
+            'aria-pressed': isActive,
             onClick: () => setAlertTarget(next.toFixed(2)),
             title: `Notify me when the floor drops ${pct}% from current — that's ${fmtUsd(next)}`
           }, '−', pct, '%');
         })
       ),
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-        h('div', {
-          style: {
-            display: 'flex', alignItems: 'center', flex: 1,
-            background: 'var(--bg-page-2, #0d1320)',
-            border: '1px solid var(--border)', borderRadius: 6,
-            padding: '0 10px'
-          }
-        },
-          h('span', {
-            style: { color: 'var(--text-muted)', fontSize: 14, marginRight: 6 }
-          }, '$'),
+      h('div', { className: 'item-alert-row' },
+        h('div', { className: 'money-field' },
+          h('span', { 'aria-hidden': 'true' }, '$'),
           h('input', {
             className: 'wallet-amount-input',
-            style: {
-              flex: 1, background: 'transparent', border: 'none',
-              padding: '8px 0', fontSize: 14, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace"
-            },
             type: 'text', step: '0.01', min: '0.01', max: '100000',
             inputMode: 'decimal',
             enterKeyHint: 'done',
@@ -1331,20 +1300,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           })
         ),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '8px 10px', fontSize: 11, border: '1px solid var(--border)' },
-          onClick: () => bump(-10),
-          title: '-10%'
-        }, '−10%'),
-        h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '8px 10px', fontSize: 11, border: '1px solid var(--border)' },
-          onClick: () => bump(10),
-          title: '+10%'
-        }, '+10%'),
-        h('button', {
           className: 'btn btn-accent',
-          style: { padding: '8px 18px', fontSize: 13 },
           disabled: alertBusy || !valid,
           'data-alert-save': '',
           onClick: async () => {
@@ -1367,21 +1323,14 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               setAlertOpen(false);
             } finally { bulkInFlight.delete('alert-save:' + item.id); setAlertBusy(false); }
           }
-        }, alertBusy ? '…' : 'Save'),
+        }, alertBusy ? 'Saving…' : 'Save'),
         h('button', {
           className: 'btn btn-ghost',
-          style: { padding: '8px 10px', fontSize: 11 },
           onClick: () => setAlertOpen(false),
           'aria-label': 'Close alert editor'
         }, '✕')
       ),
-      h('div', {
-        style: {
-          fontSize: 11, marginTop: 8,
-          color: aboveFloor ? 'var(--amber, #fbbf24)' : 'var(--text-muted)',
-          lineHeight: 1.5
-        }
-      },
+      h('div', { className: 'item-sub' + (aboveFloor ? ' is-warn' : '') },
         floor > 0 && h('span', null, 'Current floor ', h('strong', null, fmtUsd(floor)), ' · '),
         valid
           ? (aboveFloor
@@ -1389,15 +1338,27 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               : `We'll ping you when any listing on this item drops to ${fmtUsd(typed)} or lower.`)
           : (moneyInputError(alertTarget) || 'Enter a positive dollar amount.')
       ),
-      alertErr && h('div', {
-        style: { color: 'var(--red)', fontSize: 12, marginTop: 6 }
-      }, alertErr)
+      alertErr && h('div', { className: 'wallet-error', role: 'alert' }, alertErr)
     );
   };
+  const auctions = listings.filter(l => l && l.listingType === 'AUCTION');
+  const auctionListing = auctions.find(l => l.id === selectedAuctionId) || auctions[0];
+  const bidPanel = auctionListing && h('div', { 'data-auction-panel': 'true' },
+    h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh }));
+  // The listing the buy panel is about: the one its button buys, or the
+  // auction on show when nothing can be bought outright.
+  const panelListing = cheapestBuyNow || auctionListing;
+  const needsUrlNote = !!me && !auctionOnly && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
+    listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
+  const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
+  const saving = discountPct(floorPrice, item.steamPrice);
+  const hasVolume = !!slicedHistory && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0);
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 760;
+
   return h('div', { className: 'modal-backdrop' + (isPageMode ? ' page-mode' : ''), onClick: handleBackdropClick },
     h(isPageMode ? 'main' : 'div', {
       ref: isPageMode ? undefined : panelRef,
-      className: 'modal' + (isPageMode ? ' item-page' : ''),
+      className: 'modal item-page',
       onClick: isPageMode ? undefined : (e => e.stopPropagation()),
       // id="main": the "Skip to main content" link's target.
       ...(isPageMode ? { id: 'main', role: 'main', 'aria-label': item?.name ? `${item.name} — item details page` : 'Item details page' } : {
@@ -1407,164 +1368,84 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       })
     },
       !isPageMode && h('button', { className: 'modal-close', onClick: onClose, 'aria-label': 'Close item details' }, '✕'),
-      h('div', { className: 'modal-header' },
-        h('div', {
-          className: 'modal-preview' + (zoomOpen ? ' zoom-active' : ''),
-          onClick: isPageMode ? (() => setZoomOpen(true)) : undefined,
-          style: isPageMode ? { cursor: 'zoom-in' } : undefined
-        },
+      h('nav', {
+        className: 'modal-breadcrumb',
+        // a11y: <nav aria-label="Breadcrumb"> is the landmark screen
+        // readers use to identify breadcrumb navigation. Without it
+        // assistive tech can't distinguish breadcrumbs from any other
+        // styled link group.
+        'aria-label': 'Breadcrumb'
+      },
+        h('a', {
+          className: 'modal-breadcrumb-link',
+          href: '/market',
+          onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
+          title: 'Browse the marketplace'
+        }, 'Market'),
+        h('span', { className: 'modal-breadcrumb-sep', 'aria-hidden': true }, '›'),
+        h('a', {
+          className: 'modal-breadcrumb-link',
+          href: '/market?category=' + encodeURIComponent(item.category || ''),
+          onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
+          title: `Browse every ${item.category || 'item'} listing`
+        }, item.category || 'Items'),
+        h('span', { className: 'modal-breadcrumb-sep', 'aria-hidden': true }, '›'),
+        // The current page in a breadcrumb gets aria-current="page" so
+        // screen readers announce "current page" when reading it.
+        h('span', { className: 'modal-breadcrumb-cur', 'aria-current': 'page' }, item.name || 'Item')
+      ),
+      h('div', { className: 'item-layout' },
+        h('div', { className: 'plate modal-preview', onClick: () => setZoomOpen(true) },
           h(ItemImage, { item, variant: 'hero' }),
-          h(RarityBadge, { rarity: item.rarity }),
-          /* Clickable magnifier — opens a centered lightbox at full
-             item-image resolution. Available in page mode only since the
-             modal-mode lightbox conflicts with the parent dialog. */
           h('button', {
             type: 'button',
             className: 'modal-preview-zoom',
             'aria-label': 'Open item image at full size',
             onClick: (e) => { e.stopPropagation(); setZoomOpen(true); }
-          }, '⌕')
-          /* I1/H1/S5 Boss-QA — float-value gradient bar removed.
-             s&box has no float/wear/condition mechanic (CS-only).
-             Leaving the red→green bar under every item viewer was
-             leaking CS chrome into a non-CS marketplace. */
+          }, h(MaterialIcon, { name: 'search', size: 20 }))
         ),
-        h('div', null,
-          /* CSFloat-1:1: full breadcrumb on /item page — "Market › Category › Item Name".
-             Market crumb links to /market (the bare grid, post home/market
-             split); category crumb deep-links to /market?category=...; the
-             item-name terminal is plain text. */
-          h('nav', {
-            className: 'modal-breadcrumb',
-            // a11y: <nav aria-label="Breadcrumb"> is the landmark screen
-            // readers use to identify breadcrumb navigation. Without it
-            // assistive tech can't distinguish breadcrumbs from any other
-            // styled link group.
-            'aria-label': 'Breadcrumb'
-          },
-            h('a', {
-              className: 'modal-breadcrumb-link',
-              href: '/market',
-              onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
-              title: 'Browse the marketplace'
-            }, 'Market'),
-            h('span', { className: 'modal-breadcrumb-sep', 'aria-hidden': true }, '›'),
-            h('a', {
-              className: 'modal-breadcrumb-link',
-              href: '/market?category=' + encodeURIComponent(item.category || ''),
-              onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
-              title: `Browse every ${item.category || 'item'} listing`
-            }, item.category || 'Items'),
-            h('span', { className: 'modal-breadcrumb-sep', 'aria-hidden': true }, '›'),
-            // The current page in a breadcrumb gets aria-current="page" so
-            // screen readers announce "current page" when reading it.
-            h('span', { className: 'modal-breadcrumb-cur', 'aria-current': 'page' }, item.name || 'Item')
-          ),
-          // Hidden eyebrow (kept for legacy CSS that targets `.modal-cat`)
+
+        // ── Buy panel: name, price, the one action, who and when ──
+        h('div', { className: 'item-panel', ref: setPanelEl },
           h('a', {
-            className: 'modal-cat',
-            href: '/market?category=' + encodeURIComponent(item.category || ''),
-            style: { display: 'none' },
-            onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
-            title: `Browse every ${item.category || 'item'} listing`
-          }, item.category),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-            h('h1', { className: 'modal-name' }, item.name),
-            /* CSFloat-1:1: rarity chip in orange italic next to title (csfloat
-               shows StatTrak™ here). For s&box we use the rarity tier.
-               Clickable — filters the marketplace by this rarity. */
-            h('a', {
-              className: 'modal-name-rarity',
-              href: '/market?rarity=' + encodeURIComponent(item.rarity || 'Standard'),
-              onClick: (e) => { if (isPageMode) return; e.stopPropagation(); onClose && onClose(); },
-              title: `Browse all ${item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard')} items`,
-              // "Standard" alone did not say the link opens the market.
-              'aria-label': `Browse all ${item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard')} items`
-            }, item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard')),
-            // Share button — tries the Web Share API first (opens the
-            // native share sheet on mobile + Chrome desktop with every
-            // installed app: Discord, Twitter, Messages, AirDrop, etc).
-            // Falls back to clipboard when the API isn't available, and
-            // to window.prompt when clipboard's also blocked.
-            h('button', {
-              className: 'btn btn-ghost',
-              style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)', opacity: 0.75, display: 'inline-flex', alignItems: 'center', gap: 5 },
-              title: 'Share this item',
-              onClick: async (e) => {
-                e.stopPropagation();
-                const url = window.location.origin + '/item/' + item.id;
-                const title = item.name + ` · ${BRAND.name}`;
-                // An unlisted / sold-out item comes back with lowestPrice 0
-                // (not null) — don't share "listed from $0.00 on SkinBox".
-                // Same 0-floor guard as the Listing-price stat above.
-                const _lp = parseFloat(item.lowestPrice);
-                const text  = (Number.isFinite(_lp) && _lp > 0)
-                  ? `${item.name} — listed from ${fmt(item.lowestPrice)} on ${BRAND.name}`
-                  : `${item.name} on ${BRAND.name}`;
-                const btn = e.currentTarget;
-                const flashCopied = () => {
-                  /* Use innerHTML so the Material icon span survives the
-                     "Copied" flash. Otherwise textContent overwrites the
-                     icon and only the literal word "Copied" remains. */
-                  // A second copy restarts the flash: the first copy's timer
-                  // used to cut the second "Copied" short.
-                  if (btn.dataset.flashing) clearTimeout(btn._copiedTimer);
-                  else {
-                    btn.dataset.flashing = '1';
-                    btn._copiedPrev = btn.innerHTML;
-                    btn.textContent = 'Copied';
-                    btn.style.color = 'var(--green)';
-                  }
-                  btn._copiedTimer = setTimeout(() => { btn.innerHTML = btn._copiedPrev; btn.style.color = ''; delete btn.dataset.flashing; }, 1400);
-                };
-                // Native share sheet: Discord, Twitter/X, Messages,
-                // AirDrop, etc. — the standard mobile experience and
-                // the one Chrome desktop now supports. User-dismissed
-                // sheet throws AbortError which we deliberately swallow.
-                if (typeof navigator.share === 'function') {
-                  try {
-                    await navigator.share({ title, text, url });
-                    return;
-                  } catch (err) {
-                    if (err && err.name === 'AbortError') return;
-                    // Fall through to clipboard on other failures.
-                  }
-                }
-                try {
-                  if (navigator.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(url);
-                    flashCopied();
-                    // The flash alone is not read out.
-                    toast('Link copied to clipboard.', 'ok');
-                  } else {
-                    window.prompt('Copy this link:', url);
-                  }
-                } catch (_) {
-                  window.prompt('Copy this link:', url);
-                }
-              }
-            }, h(MaterialIcon, { name: 'share', size: 12 }), 'Share'),
-            isPageMode && me && renderAlertButton(true),
-            isPageMode && renderWatchButton(true),
-            isPageMode && me && renderListOneLink(true)
+            className: 'modal-name-rarity rarity-' + (item.rarity || 'Standard').replace(/\s+/g, '-'),
+            href: '/market?rarity=' + encodeURIComponent(item.rarity || 'Standard'),
+            title: `Browse all ${rarityLabel} items`,
+            // "Standard" alone did not say the link opens the market.
+            'aria-label': `Browse all ${rarityLabel} items`
+          }, rarityLabel),
+          h('h1', { className: 'modal-name' }, item.name),
+          h('div', { className: 'modal-stats' },
+            // An auction's own panel below carries the bid as its big number.
+            !auctionOnly && h('div', { className: 'modal-stat-box item-price' },
+              h('div', { className: 'modal-stat-label' }, 'Listing price'),
+              // floorPrice is the live cheapest copy; item.lowestPrice lags
+              // a sale until the sweep, and is 0.00 for a sold-out item.
+              floorPrice > 0
+                ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
+                : h('div', { className: 'modal-stat-val' }, 'Not listed')),
+            h('div', { className: 'modal-stat-box item-steam' },
+              h('div', { className: 'visually-hidden' }, 'Steam reference'),
+              h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),
+              saving > 0 && h('span', { className: 'grid-discount' }, `Save ${saving}%`),
+              item.steamStatus !== 'NOT_LISTED' && h(SteamMarketLink, { item, compact: true }))
           ),
-          isPageMode && alertOpen && renderAlertPanel(),
-          /* CSFloat-1:1: inline Buy Now action group at the TOP of the right
-             rail — csfloat's most prominent action sits next to the price.
-             Renders only when there is at least one BUY_NOW listing AND the
-             viewer isn't the seller of that listing. Sticky bottom action
-             bar still shows below for scroll-friendliness. */
+          auctionOnly && bidPanel,
           (() => {
             const cheap = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id);
             if (!cheap) return null;
             const youOwn = me && cheap.sellerUserId === me.id;
+            // Low-balance pre-check (batch 391): the shortfall is said here,
+            // before the click, instead of bouncing off a 402.
+            const gap = me && wallet && !youOwn
+              ? (parseFloat(cheap.price) || 0) - (parseFloat(wallet.balance) || 0) : 0;
             const cheapInCart = !!(cartHas && cartHas(cheap.id));
             return h(React.Fragment, null,
               /* Phone Buy bar: same handlers as the row below, so Buy opens
                  the usual confirm step and nothing about buying changes.
                  Portalled to <body> because this rail is a containing block
                  for fixed elements (will-change: transform). */
-              isPageMode && buyRailOut && !youOwn && ReactDOM.createPortal(h('div', {
+              buyRailOut && !youOwn && !offerOpen && ReactDOM.createPortal(h('div', {
                 className: 'item-buy-bar',
                 role: 'region',
                 'aria-label': 'Buy this item'
@@ -1622,772 +1503,175 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   'aria-disabled': (!youOwn && cartHas && cartHas(cheap.id)) || undefined,
                   title: youOwn ? 'You are the seller of the cheapest listing' : cartHas && cartHas(cheap.id) ? 'Already in your cart' : 'Add this listing to your cart'
                 },
-                  h(MaterialIcon, { name: 'shopping_cart', size: 14 }),
+                  h(MaterialIcon, { name: 'shopping_cart', size: 18 }),
                   cartHas && cartHas(cheap.id) ? 'In Cart' : 'Cart'
+                ),
+                !youOwn && h('button', {
+                  className: 'item-rail-actions-bargain',
+                  'aria-expanded': me ? offerOpen : undefined,
+                  onClick: () => {
+                    if (!me) { signInWithSteam(); return; }
+                    setOfferListingId(null);
+                    setOfferOpen(o => !o);
+                  }
+                },
+                  h(MaterialIcon, { name: 'forum', size: 18 }),
+                  me ? (offerOpen ? 'Cancel Offer' : 'Bargain') : 'Sign in to bargain'
                 )
               ),
-              /* CSFloat-1:1: Bargain row underneath Buy / Cart, blue ghost.
-                 Anon → redirect to Steam OpenID (matches the action-bar
-                 "Sign in to make offer" button). Signed-in → open the
-                 inline offer drawer (same as the action-bar Make Offer).
-                 Pre-fix this button called `onMakeOffer(cheap)` which
-                 funnelled into App's `handleMakeOffer(listingId, amount,
-                 message)` with `listingId=cheap-object` and `amount=undefined`
-                 — the validator returned `{error: 'Missing data'}` SILENTLY.
-                 Result: anon clicks did nothing, signed-in clicks did
-                 nothing. Now both surfaces have a real path. */
-              !youOwn && h('button', {
-                className: 'item-rail-actions-bargain',
-                onClick: () => {
-                  if (!me) { signInWithSteam(); return; }
-                  setOfferListingId(null);
-                  setOfferOpen(o => !o);
-                }
-              },
-                h(MaterialIcon, { name: 'forum', size: 14 }),
-                me ? (offerOpen ? 'Cancel Offer' : 'Bargain') : 'Sign in to bargain'
-              ),
-              // The buying decision is made HERE, next to the price — not in
-              // the dialog that opens after the buyer has already decided,
-              // and not after the money has moved. Keyed off the same
-              // `cheap` listing the Buy button targets, so the line always
-              // describes the purchase the button would make.
-              h(DeliveryExpectation, {
-                sellerUserId: cheap.sellerUserId,
-                days: deliveryDays
-              }),
-              // Who that is, and whether they deliver — same `cheap` listing.
-              h(SellerTrustCard, {
-                listing: cheap,
-                trust: sellerTrust,
-                avatarUrl: cheap.sellerUserId != null ? sellerAvatars[cheap.sellerUserId] : null,
-                verified: cheap.sellerUserId != null && !!sellerVerified[cheap.sellerUserId]
-              })
+              gap > 0 && h('div', { className: 'item-note is-bad' },
+                h('span', null, 'Balance ', h('strong', null, fmt(wallet.balance)), ', ',
+                  h('strong', null, fmt(gap)), ' short of this price.'),
+                h('a', { href: '/wallet', className: 'btn btn-sm' }, 'Deposit')),
+              // Not "log in again" and not a dead button: the owner is told
+              // whose listing this is and where to change it.
+              youOwn && h('div', { className: 'item-note' },
+                h('span', null, 'The cheapest listing is yours.'),
+                h('a', { href: '/me/stall', className: 'btn btn-sm' }, 'Manage in My Stall'))
             );
           })(),
-          h('div', { className: 'modal-stats' },
-            // I2 Boss-QA: relabel "Floor Price" → "Listing price" to
-            // remove the two-unlabeled-prices confusion. The cheapest
-            // active listing is what the buyer pays before fees.
-            h('div', { className: 'modal-stat-box' },
-              h('div', { className: 'modal-stat-label' }, 'Listing price'),
-              // A sold-out / delisted item comes back with lowestPrice 0.00
-              // (NOT null), so an ungated fmt() rendered "$0.00" — reading as
-              // a free item. Mirror the search-suggest guard: only show a
-              // price when there's a live listing, else an honest "Not listed".
-              //
-              // The live cheapest copy wins over `item.lowestPrice`: that
-              // column is refreshed by a sweep, so right after a sale it
-              // still held the sold copy's price and this box read $0.46
-              // beside a "Buy now · $0.52" button.
-              (() => {
-                const live = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id);
-                // No listings at all (the last copy just sold — e.g. a buyer
-                // who lost the race sees the page refresh): lowestPrice still
-                // holds the sold copy's price until the sweep, so this box
-                // kept "$9.00" beside "Notify When Listed". Same out-of-stock
-                // rule as the alert button.
-                const shown = live ? parseFloat(live.price)
-                  : (listings && listings.length > 0 ? parseFloat(item.lowestPrice) : 0);
-                return shown > 0
-                  ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: shown }))
-                  : h('div', { className: 'modal-stat-val', style: { color: 'var(--text-muted)' } }, 'Not listed');
-              })()
-            ),
-            // I2 Boss-QA: "Steam Price" relabelled "Steam reference"
-            // so the relationship to Listing price is obvious — it's a
-            // fairness anchor, not the price you pay.
-            h('div', { className: 'modal-stat-box' },
-              h('div', { className: 'modal-stat-label' }, 'Steam reference'),
-              item.steamPrice
-                ? h('a', {
-                    // Batch 725 — clickable "Steam Price" stat jumps to
-                    // the same item's listing on the Steam Community
-                    // Market. Gives buyers a one-click fairness check
-                    // ("is SkinBox's price genuinely below Steam's?")
-                    // and adds credibility by pointing at the anchor
-                    // price. s&box appid is 590830; the market-hash-name
-                    // typically matches the catalogue display name.
-                    href: 'https://steamcommunity.com/market/listings/590830/' +
-                          encodeURIComponent(item.name || ''),
-                    target: '_blank',
-                    rel: 'noopener noreferrer',
-                    style: { textDecoration: 'none', color: 'inherit', display: 'block' },
-                    title: `View ${item.name} on the Steam Community Market`,
-                    onClick: (e) => e.stopPropagation()
-                  },
-                    /* Strikethrough only when our floor BEATS Steam — that's
-                       the only context where the strike communicates a saving.
-                       When our floor is higher than Steam, the strike read
-                       as a stale/cancelled price and was confusing. */
-                    h('div', {
-                      className: 'modal-stat-val',
-                      style: discountPct(floorPrice, item.steamPrice) > 0
-                        ? { textDecoration: 'line-through', color: 'var(--text-muted)' }
-                        : { color: 'var(--text-muted)' }
-                    }, fmt(item.steamPrice)),
-                    discountPct(floorPrice, item.steamPrice) > 0
-                      ? h('div', { style: { fontSize: 11, fontWeight: 700, color: 'var(--green)', marginTop: 2 } },
-                          `Save ${discountPct(floorPrice, item.steamPrice)}%`
-                        )
-                      : null,
-                    h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2, letterSpacing: 0.3 } }, '↗ View on Steam')
-                  )
-                // No Steam reference until the live price sync fills it (seed
-                // data never invents one), so say why instead of a bare dash.
-                : h('div', { className: 'modal-stat-val', style: { color: 'var(--text-muted)', fontSize: 14 } }, steamPriceNote(item))
-            ),
-            // I3 Boss-QA: 30D delta promoted to a proper trend pill
-            // (matches the home Hottest rail style). Filled badge with
-            // arrow icon + bg tint, not just colored text.
-            h('div', { className: 'modal-stat-box' },
-              h('div', { className: 'modal-stat-label' }, '30-day price change'),
-              !hasChange30dData
-                // No price history yet — show an honest "no data" marker
-                // rather than a fabricated +$0.00 / 0.0% pill that reads
-                // as a confident "no change".
-                ? h('div', { className: 'modal-stat-val', style: { color: 'var(--ink-3)' },
-                    title: historyFailed ? 'Price history could not be loaded' : 'Not enough price history yet to compute a 30-day change' },
-                    historyFailed ? 'Unavailable' : 'No data yet')
-                : h('div', { className: 'modal-stat-val', style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-                    h('span', {
-                      className: 'modal-trend-pill ' + (trendFlat ? 'flat' : trendUp ? 'up' : 'down'),
-                      title: trendFlat
-                        ? 'No change over the last 30 days'
-                        : (trendUp ? `Up ${changePct}% over 30 days` : `Down ${Math.abs(parseFloat(changePct) || 0)}% over 30 days`)
-                    },
-                      trendFlat ? '·' : (trendUp ? '▲' : '▼'),
-                      ' ',
-                      `${trendUp ? '+' : ''}${fmt(change30d)}`,
-                      h('span', { style: { opacity: 0.85, marginLeft: 4 } },
-                        `(${trendUp ? '+' : ''}${changePct}%)`)
-                    )
-                  )
-            ),
-            // I4 Boss-QA: explicit label — the unlabeled "11,652" was
-            // unparseable to the boss. Data-honesty fix (fabricated-stats
-            // audit): `item.supply` is the count of ACTIVE listings on
-            // SkinBox (reconciled every 60s by ListingFloorRefreshService),
-            // NOT a Workshop mint count — no mint-count source exists
-            // (the SCMM sync that once fed one is retired). The old
-            // "minted on the Steam Workshop / in circulation" wording
-            // claimed data we don't have.
-            h('div', { className: 'modal-stat-box' },
-              h('div', { className: 'modal-stat-label' },
-                'Supply',
-                h('span', { className: 'modal-stat-sublabel' }, ` · listed on ${BRAND.name}`)
-              ),
-              h('div', {
-                className: 'modal-stat-val',
-                title: `${Number(item.supply).toLocaleString()} active listing${Number(item.supply) === 1 ? '' : 's'} of ${item.name || 'this item'} on ${BRAND.name} right now`
-              },
-                Number(item.supply).toLocaleString(),
-                h('span', { className: 'modal-stat-unit' }, Number(item.supply) === 1 ? ' item' : ' items')
-              )
-            )
-          ),
-          // View count chip (batch 409). Lifetime GET /api/items/{id}
-          // hits — a low-cost liquidity + interest signal that
-          // complements the buy-order / watcher chips. Threshold at
-          // 10 so a fresh item doesn't render a noisy "1 view" chip
-          // (and so the viewer's own first-open doesn't look weird).
-          // CSFloat parity — "N active listings" chip. Pulled from the
-          // already-loaded `listings` array so no extra round-trip. Visible
-          // even when 0 (so a buyer who lands on a freshly sold-out item
-          // sees explicit "0 listings" instead of guessing). Distinct
-          // counters next to it on CSFloat: total listings + unique
-          // sellers — we render both.
-          listings && h('button', {
-            className: 'modal-demand-chip',
-            style: { cursor: 'pointer', border: 'inherit', background: 'inherit', color: 'inherit', font: 'inherit' },
-            title: `${listings.length} listing${listings.length === 1 ? '' : 's'} from ${sellerCount(listings)} seller${sellerCount(listings) === 1 ? '' : 's'} — click to scroll to the active listings section`,
-            onClick: () => {
-              const section = document.querySelector('.active-listings-anchor, .listings-section');
-              const reduce = (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion'));
-              if (section) section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-              // Keyboard focus follows, so Tab goes on into the listings.
-              section?.focus({ preventScroll: true });
-            }
-          },
-            h('span', { className: 'modal-demand-chip-num' }, listings.length),
-            ' listing' + (listings.length === 1 ? '' : 's')
-          ),
-          item && Number(item.viewCount) >= 10 && h('div', {
-            className: 'modal-demand-chip',
-            title: `${Number(item.viewCount).toLocaleString()} lifetime item-detail opens`
-          },
-            h('span', { 'aria-hidden': 'true' }, '—'),
-            h('span', { className: 'modal-demand-chip-num' }, Number(item.viewCount).toLocaleString()),
-            ' views'
-          ),
-          // Batch 585 — "N sold" social-proof chip. Silent below 3
-          // total sales so fresh items don't look empty; green accent
-          // to distinguish from the blue view chip. Lifetime count,
-          // not recent — the recent-sales strip below already surfaces
-          // the velocity angle.
-          item && Number(item.totalSold) >= 3 && h('div', {
-            className: 'modal-demand-chip',
-            title: `${Number(item.totalSold).toLocaleString()} lifetime sales on ${BRAND.name}`
-          },
-            h('span', { 'aria-hidden': 'true' }, '✓ '),
-            h('span', { className: 'modal-demand-chip-num' }, Number(item.totalSold).toLocaleString()),
-            ' sold'
-          ),
-          // Demand chip — number of standing buy orders pinned to this
-          // item. Silent when 0 so new items don't look empty. Batch 639:
-          // now a toggle that expands an inline CSFloat-style Buy Orders
-          // table below the chip row (lazy-loaded the first time it opens).
-          buyOrderCount > 0 && h('button', {
-            className: 'modal-demand-chip',
-            onClick: () => setBuyOrdersOpen(v => !v),
-            style: { cursor: 'pointer', border: 'inherit', background: 'inherit', color: 'inherit' },
-            title: buyOrdersOpen ? 'Hide the buy orders table' : 'Show the standing buy orders for this item'
-          },
-            h('span', { className: 'modal-demand-chip-num' }, buyOrderCount),
-            ' buyer', buyOrderCount === 1 ? '' : 's',
-            ' want', buyOrderCount === 1 ? 's' : '', ' this right now',
-            h('span', { style: { marginLeft: 6, fontSize: 10, opacity: 0.7 } }, buyOrdersOpen ? '▲' : '▼')
-          ),
-          // Empty state of the same chip: the buy-orders panel used to exist
-          // only once someone had placed an order, so the first buyer had no
-          // way in from here. Only on a real zero (the lookup answered), never
-          // on a failed lookup.
-          buyOrderInfo.loaded && buyOrderCount === 0 && h('button', {
-            className: 'modal-demand-chip',
-            'data-testid': 'buy-orders-empty-chip',
-            onClick: () => setBuyOrdersOpen(v => !v),
-            style: { cursor: 'pointer', border: 'inherit', background: 'inherit', color: 'inherit' },
-            title: buyOrdersOpen ? 'Hide buy orders' : 'Nobody has a buy order on this item yet'
-          },
-            'No buy orders yet',
-            h('span', { style: { marginLeft: 6, fontSize: 10, opacity: 0.7 } }, buyOrdersOpen ? '▲' : '▼')
-          ),
-          // Watcher chip — passive-demand signal complementing the
-          // buyer-demand chip. "N watching" tells you who's waiting for
-          // a price drop; the buy-order chip tells you who's committed
-          // to paying up to $X right now. Different signals, both
-          // aggregate-only. Silent when nobody is watching so new
-          // items don't look empty.
-          watcherCount > 0 && h('div', { className: 'modal-demand-chip' },
-            h('span', { className: 'modal-demand-chip-num' }, watcherCount),
-            ' watching'
-          ),
-          // Best-bid chip — top-of-book from the buy-order side. Pairs
-          // with the demand count: "N want this" tells you whether
-          // there's pressure, "Best bid $X" tells you the cheapest way
-          // to auto-match. Silent when no standing bids.
-          bestBid != null && bestBid > 0 &&
-            h('div', { className: 'modal-demand-chip' },
-              'Best bid · ',
-              h('span', { className: 'modal-demand-chip-num' }, fmt(bestBid))
-            ),
-          // Viewer's own buy order on this item (batch 287). Lets the
-          // user see + cancel without hopping to the Buy Orders tab.
-          // Queue position chip when the order is in a competitive
-          // queue (#1 = top, omitted when null which means basket-
-          // style orders pinned to category/rarity rather than item).
-          myBuyOrder && h('div', {
-            className: 'modal-demand-chip',
-            style: { display: 'flex', alignItems: 'center', gap: 6 }
-          },
-            'Your buy order · ',
-            h('span', { className: 'modal-demand-chip-num' }, fmt(myBuyOrder.maxPrice)),
-            myBuyOrder.queuePosition != null && h('span', {
-              style: { fontSize: 10, color: 'var(--text-muted)', marginLeft: 4 }
-            }, '#' + myBuyOrder.queuePosition + ' in queue'),
+          // Nothing for sale: the two things a buyer can still do.
+          listings.length === 0 && h('div', { className: 'item-rail-actions' },
+            me
+              ? h(React.Fragment, null,
+                  onCreateBuyOrder && h('button', { className: 'btn btn-accent', onClick: () => onCreateBuyOrder(item) }, 'Place Buy Order'),
+                  renderAlertButton('btn btn-ghost'))
+              : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in with Steam')),
+          // Without a trade URL the server refuses a purchase, bid or offer
+          // on a person's listing, so say it before the click.
+          needsUrlNote && h('div', { className: 'item-note is-warn' },
+            h('span', null, h('strong', null, 'Steam trade URL needed.'),
+              ' Sellers can\'t send you the item without it. Add yours before buying or bidding.'),
+            h('a', { href: '/profile', className: 'btn btn-sm' }, 'Open Profile')),
+          // The buying decision is made HERE, next to the price. Keyed off
+          // the listing the button targets, so the lines always describe the
+          // purchase the button would make.
+          panelListing && h(DeliveryExpectation, { sellerUserId: panelListing.sellerUserId, days: deliveryDays }),
+          panelListing && h(SellerTrustCard, {
+            listing: panelListing,
+            trust: sellerTrust,
+            avatarUrl: panelListing.sellerUserId != null ? sellerAvatars[panelListing.sellerUserId] : null,
+            verified: panelListing.sellerUserId != null && !!sellerVerified[panelListing.sellerUserId]
+          }),
+          h('div', { className: 'item-tools' },
+            renderWatchButton(),
+            me && listings.length > 0 && renderAlertButton('item-tool'),
             h('button', {
-              className: 'btn btn-ghost',
-              style: {
-                marginLeft: 6, padding: '0 8px', fontSize: 10, fontWeight: 700,
-                color: 'var(--red)', border: '1px solid rgba(248,113,113,0.35)',
-                background: 'transparent', cursor: 'pointer'
-              },
-              onClick: cancelMyBuyOrder,
-              title: 'Cancel this buy order'
-            }, '✕ Cancel')
+              className: 'item-tool',
+              title: 'Share this item',
+              onClick: async (e) => {
+                e.stopPropagation();
+                const url = window.location.origin + '/item/' + item.id;
+                const title = item.name + ` · ${BRAND.name}`;
+                // An unlisted / sold-out item comes back with lowestPrice 0
+                // (not null) — don't share "listed from $0.00 on SkinBox".
+                // Same 0-floor guard as the Listing-price stat above.
+                const _lp = parseFloat(item.lowestPrice);
+                const text  = (Number.isFinite(_lp) && _lp > 0)
+                  ? `${item.name} — listed from ${fmt(item.lowestPrice)} on ${BRAND.name}`
+                  : `${item.name} on ${BRAND.name}`;
+                const btn = e.currentTarget;
+                const flashCopied = () => {
+                  /* Use innerHTML so the Material icon span survives the
+                     "Copied" flash. Otherwise textContent overwrites the
+                     icon and only the literal word "Copied" remains. */
+                  // A second copy restarts the flash: the first copy's timer
+                  // used to cut the second "Copied" short.
+                  if (btn.dataset.flashing) clearTimeout(btn._copiedTimer);
+                  else {
+                    btn.dataset.flashing = '1';
+                    btn._copiedPrev = btn.innerHTML;
+                    btn.textContent = 'Copied';
+                    btn.style.color = 'var(--green)';
+                  }
+                  btn._copiedTimer = setTimeout(() => { btn.innerHTML = btn._copiedPrev; btn.style.color = ''; delete btn.dataset.flashing; }, 1400);
+                };
+                // Native share sheet: Discord, Twitter/X, Messages,
+                // AirDrop, etc. — the standard mobile experience and
+                // the one Chrome desktop now supports. User-dismissed
+                // sheet throws AbortError which we deliberately swallow.
+                if (typeof navigator.share === 'function') {
+                  try {
+                    await navigator.share({ title, text, url });
+                    return;
+                  } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    // Fall through to clipboard on other failures.
+                  }
+                }
+                try {
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(url);
+                    flashCopied();
+                    // The flash alone is not read out.
+                    toast('Link copied to clipboard.', 'ok');
+                  } else {
+                    window.prompt('Copy this link:', url);
+                  }
+                } catch (_) {
+                  window.prompt('Copy this link:', url);
+                }
+              }
+            }, h(MaterialIcon, { name: 'share', size: 18 }), 'Share'),
+            me && renderListOneLink()
           ),
-          // Velocity chip — social proof via realised sales, complement
-          // to the demand chip. Batch 874 — prefer the 24h count when
-          // there's fresh activity ("N sold today" is a much stronger
-          // signal than the week-average). Falls through to 7d → 30d
-          // for quieter items.
-          (velocity.soldLast24h > 0 || velocity.soldLast7d > 0 || velocity.soldLast30d > 0) &&
-            h('div', { className: 'modal-demand-chip', style: { background: 'rgba(34,197,94,0.15)', borderColor: 'rgba(34,197,94,0.4)', color: '#22c55e' } },
-              // Grouped like the views and sold chips beside it.
-              h('span', { className: 'modal-demand-chip-num' },
-                Number(velocity.soldLast24h > 0 ? velocity.soldLast24h
-                  : velocity.soldLast7d > 0 ? velocity.soldLast7d
-                  : velocity.soldLast30d).toLocaleString()),
-              velocity.soldLast24h > 0 ? ' sold in 24h'
-                : velocity.soldLast7d > 0 ? ' sold this week'
-                : ' sold this month'
+          alertOpen && renderAlertPanel()
+        ),
+
+        h('div', { className: 'modal-body' },
+          h('div', { className: 'item-facts item-facts-top' },
+            listings && h('button', {
+              className: 'modal-demand-chip',
+              title: `${listings.length} listing${listings.length === 1 ? '' : 's'} from ${sellerCount(listings)} seller${sellerCount(listings) === 1 ? '' : 's'} — click to scroll to the active listings section`,
+              onClick: () => {
+                const section = document.querySelector('.active-listings-anchor, .listings-section');
+                const reduce = (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion'));
+                if (section) section.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+                // Keyboard focus follows, so Tab goes on into the listings.
+                section?.focus({ preventScroll: true });
+              }
+            },
+              h('span', { className: 'modal-demand-chip-num' }, listings.length),
+              ' listing' + (listings.length === 1 ? '' : 's')
             ),
-          // A quiet item says so, instead of looking like a page that has
-          // not loaded yet. Only on a real answer from /velocity.
-          velocityLoaded && Number(velocity.soldLast30d) === 0 &&
-            h('div', { className: 'modal-demand-chip', style: { background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text-secondary)' } },
-              'No sales on SkinBox in 30 days'
+            buyOrderCount > 0 && h('div', { className: 'modal-demand-chip' },
+              h('span', { className: 'modal-demand-chip-num' }, buyOrderCount),
+              ' buyer', buyOrderCount === 1 ? '' : 's',
+              ' want', buyOrderCount === 1 ? 's' : '', ' this right now'
             ),
-          // Last-sold chip — price at the most recent settlement. A
-          // useful complement to floor because a listing can drop the
-          // floor below any historic sale without any trades at that
-          // price. Silent when the item has never sold.
-          velocity.lastSoldPrice != null && velocity.lastSoldAt != null &&
-            h('div', { className: 'modal-demand-chip', style: { background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text-secondary)' } },
-              'Last sold · ',
-              h('span', { className: 'modal-demand-chip-num', style: { color: 'var(--text-primary)' } },
-                fmt(velocity.lastSoldPrice)),
-              ' · ', timeAgo(velocity.lastSoldAt)
+            watcherCount > 0 && h('div', { className: 'modal-demand-chip' },
+              h('span', { className: 'modal-demand-chip-num' }, watcherCount),
+              ' watching'
             ),
-          // 30d volume chip — total dollars of sold listings for this
-          // item in the last 30 days. Complements the count chip
-          // ("N sold this month") with the $ scale. Silent when zero.
-          parseFloat(velocity.volumeLast30d) > 0 &&
-            h('div', { className: 'modal-demand-chip', style: { background: 'rgba(96,165,250,0.12)', borderColor: 'rgba(96,165,250,0.35)', color: '#60a5fa' } },
-              h('span', { className: 'modal-demand-chip-num' }, fmt(velocity.volumeLast30d)),
-              ' volume · 30d'
+            item && Number(item.viewCount) >= 10 && h('div', {
+              className: 'modal-demand-chip',
+              title: `${Number(item.viewCount).toLocaleString()} lifetime item-detail opens`
+            },
+              h('span', { className: 'modal-demand-chip-num' }, Number(item.viewCount).toLocaleString()),
+              ' views'
             ),
-          // 30D range chip — "is the current ask near the recent ceiling
-          // or the recent floor?" A cheap anchor for buyers. Silent until
-          // there are at least two price-history rows to compare.
-          priceExtremes && priceExtremes.low30d != null &&
-            h('div', { className: 'modal-demand-chip' },
-              '30D range · ',
-              h('span', { className: 'modal-demand-chip-num' },
-                `${fmt(priceExtremes.low30d)} – ${fmt(priceExtremes.high30d)}`)
-            ),
-          // Price-check chip — collapses the 30D range comparison into a
-          // single red/green/amber verdict so a buyer doesn't have to do
-          // the "is $35 closer to $30 or $50?" math in their head. Mirrors
-          // CSFloat's "Good deal · priced below market" tag. Four buckets:
-          //  - floor < 30D low      → "Below 30D low" (emerald)
-          //  - floor ≤ low + 25%    → "Good deal"     (green)
-          //  - floor ≥ low + 75%    → "High price"    (red)
-          //  - else                 → "Fair price"    (neutral, hidden)
-          //                            // when range is too narrow (<$0.02)
-          //                            // since percentiles are meaningless.
-          priceExtremes && priceExtremes.low30d != null && floorPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
-            const floor = floorPrice;
-            const { low30d, high30d } = priceExtremes;
-            const span = high30d - low30d;
-            if (floor < low30d) {
-              return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor ${fmt(floor)} is below the 30-day low of ${fmt(low30d)}.` },
-                'Below 30D low');
-            }
-            const pct = (floor - low30d) / span;
-            if (pct <= 0.25) {
-              return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor is in the bottom ${Math.round(pct * 100)}% of the 30-day range.` },
-                'Good deal');
-            }
-            if (pct >= 0.75) {
-              return h('div', { className: 'modal-demand-chip signal-down', title: `Current floor is in the top ${Math.round((1 - pct) * 100)}% of the 30-day range — consider waiting.` },
-                'High price');
-            }
-            return null;
-          })(),
-          // All-time low chip — standard buyer reference point: "is this
-          // below the cheapest it's ever been?" Green to match the rest
-          // of the "this is a deal" signals (below-30D-low + good-deal).
-          priceExtremes && priceExtremes.low30d != null && priceExtremes.allTimeLow < priceExtremes.low30d &&
-            h('div', { className: 'modal-demand-chip signal-up' },
-              // The history endpoint returns about a year, so "all-time" overstated it.
-              '1Y low · ',
-              h('span', { className: 'modal-demand-chip-num' }, fmt(priceExtremes.allTimeLow))
+            item && Number(item.totalSold) >= 3 && h('div', {
+              className: 'modal-demand-chip',
+              title: `${Number(item.totalSold).toLocaleString()} lifetime sales on ${BRAND.name}`
+            },
+              h('span', { className: 'modal-demand-chip-num' }, Number(item.totalSold).toLocaleString()),
+              ' sold'
             )
-        )
-      ),
-
-      // "Buy offers": the item's open buy orders grouped by price, best
-      // first (the top row is the next to fill a new Buy Now listing at or
-      // under it). Price, quantity wanted and how many orders sit at that
-      // price; no buyer is named or numbered. Same server read as the
-      // market's Buy orders tab.
-      buyOrdersOpen && h('div', {
-        'data-testid': 'buy-offers',
-        style: {
-          margin: '0 0 16px', padding: '12px 14px',
-          background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-          borderRadius: 10, fontSize: 12
-        }
-      },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 } },
-          h('div', { style: { fontWeight: 700, color: 'var(--text-primary)', fontSize: 13 } }, 'Buy offers'),
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } },
-            Array.isArray(buyOrderRows) && buyOrderRows.length > 0
-              ? (() => {
-                  const orders = buyOrderRows.reduce((n, l) => n + (Number(l.orders) || 0), 0);
-                  const wanted = buyOrderRows.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
-                  return `${orders} ${orders === 1 ? 'order' : 'orders'} · ${wanted} wanted · buyers not shown`;
-                })()
-              : 'Best price first · buyers not shown')
-        ),
-        buyOrderRows === null
-          ? h('div', { style: { padding: 8, color: 'var(--text-muted)', fontStyle: 'italic' } }, 'Loading…')
-          : buyOrderRows === false
-            ? h('div', { role: 'alert', style: { padding: 8, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
-                h('span', null, "Couldn't load buy orders."),
-                h('button', {
-                  className: 'btn btn-ghost',
-                  style: { padding: '6px 14px', fontSize: 12, border: '1px solid var(--border)' },
-                  onClick: (e) => { focusPastOnUnmount(e.currentTarget); setBuyOrderRows(null); setBuyOrderRetry(n => n + 1); }
-                }, 'Retry'))
-          : buyOrderRows.length === 0
-            // White.market's empty Buy offers panel puts the action on the
-            // same line as the "no orders" sentence.
-            ? h('div', { 'data-testid': 'buy-orders-empty', style: { padding: 8, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
-                h('span', null, 'There are no active buy orders for this item.'),
-                me
-                  ? (!myBuyOrder && onCreateBuyOrder && h('button', {
-                      className: 'btn btn-accent',
-                      style: { padding: '6px 14px', fontSize: 12 },
-                      onClick: () => onCreateBuyOrder(item)
-                    }, 'Create a new order'))
-                  : h('button', {
-                      className: 'btn btn-accent',
-                      style: { padding: '6px 14px', fontSize: 12 },
-                      onClick: () => signInWithSteam()
-                    }, 'Sign in to place one'))
-            : h('table', { 'data-testid': 'buy-offers-book', style: { width: '100%', borderCollapse: 'collapse', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
-                h('caption', { className: 'visually-hidden' }, 'Open buy orders for this item, grouped by price'),
-                h('thead', null,
-                  h('tr', { style: { color: 'var(--text-muted)', fontSize: 10, letterSpacing: 0.4 } },
-                    h('th', { scope: 'col', style: { textAlign: 'left',  padding: '6px 4px', fontWeight: 700 } }, 'Price'),
-                    h('th', { scope: 'col', style: { textAlign: 'right', padding: '6px 4px', fontWeight: 700 } }, 'Quantity'),
-                    h('th', { scope: 'col', style: { textAlign: 'right', padding: '6px 4px', fontWeight: 700 } }, 'Orders')
-                  )
-                ),
-                h('tbody', null,
-                  buyOrderRows.map((r, i) => {
-                    const mine = myBuyOrder && parseFloat(myBuyOrder.maxPrice) === parseFloat(r.price);
-                    return h('tr', {
-                      key: String(r.price),
-                      style: {
-                        borderTop: '1px solid var(--border)',
-                        color: i === 0 ? 'var(--accent)' : 'var(--text-secondary)'
-                      }
-                    },
-                      h('td', { style: { padding: '7px 4px', fontWeight: i === 0 ? 800 : 600 } }, fmt(r.price)),
-                      h('td', { style: { padding: '7px 4px', textAlign: 'right' } }, Number(r.quantity) || 0),
-                      h('td', { style: { padding: '7px 4px', textAlign: 'right', color: 'var(--text-muted)' } },
-                        Number(r.orders) || 0,
-                        mine && h('span', { style: { marginLeft: 6, fontSize: 10, color: 'var(--accent)' } }, ' · incl. yours'))
-                    );
-                  })
-                )
-              ),
-        me && !myBuyOrder && buyOrderRows && buyOrderRows.length > 0 && h('button', {
-          className: 'btn btn-ghost',
-          style: { marginTop: 10, width: '100%', border: '1px dashed var(--accent-border)', padding: '8px 12px', fontSize: 11, color: 'var(--accent)' },
-          onClick: () => onCreateBuyOrder && onCreateBuyOrder(item),
-          title: 'Place your own buy order for this item'
-        }, '+ Create a new order'),
-        // A visitor sees the book too; the same action, behind sign-in.
-        !me && buyOrderRows && buyOrderRows.length > 0 && h('button', {
-          className: 'btn btn-ghost',
-          style: { marginTop: 10, width: '100%', border: '1px dashed var(--accent-border)', padding: '8px 12px', fontSize: 11, color: 'var(--accent)' },
-          onClick: () => signInWithSteam()
-        }, 'Sign in to place a buy order')
-      ),
-
-      h('div', { className: 'modal-body' },
-        // Trade-URL nag — signed-in viewers with no Steam trade URL set can't
-        // buy / bid / offer on a P2P listing (server rejects with
-        // TRADE_URL_MISSING). Surface the blocker upfront so the user fixes
-        // Profile instead of pressing Buy and getting a red error. Only
-        // renders when there's actually a P2P listing to act on (system
-        // listings don't need a trade URL since no Steam handoff happens).
-        me && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
-            listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id) && h('div', {
-          style: {
-            margin: '0 0 14px', padding: '10px 14px',
-            background: 'rgba(250,204,21,0.08)',
-            border: '1px solid rgba(250,204,21,0.35)',
-            borderRadius: 8, color: '#fde68a',
-            fontSize: 13, lineHeight: 1.5,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: 12, flexWrap: 'wrap'
-          }
-        },
-          h('span', null,
-            h('strong', null, 'Steam trade URL needed'),
-            ' — sellers can\'t send you the item without it. Add yours before buying or bidding.'),
-          h('a', {
-            href: '/profile',
-            className: 'btn btn-accent',
-            style: { padding: '6px 14px', fontSize: 12, textDecoration: 'none' },
-            onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
-          }, 'Open Profile')
-        ),
-        (() => {
-          // Render the bid panel whenever ANY auction listing exists for this
-          // item — NOT just when listings[0] is an auction. Listings come back
-          // price-ascending, so a cheaper BUY_NOW would otherwise occupy
-          // listings[0] and hide a perfectly biddable auction (un-biddable
-          // dead-end on the most common mixed-listing case).
-          const auctions = (listings || []).filter(l => l.listingType === 'AUCTION');
-          const auctionListing = auctions.find(l => l.id === selectedAuctionId) || auctions[0];
-          return auctionListing && h('div', { 'data-auction-panel': 'true' },
-            h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh })
-          );
-        })(),
-        // The range buttons sit inside the heading; name it by its text alone.
-        h('h2', { className: 'modal-section-title', 'aria-label': 'Price History' },
-          h('div', { className: 'section-title-dot' }),
-          'Price History',
-          // Batch 640 — CSFloat Visual Manual §15 parity time ranges
-          // (1M / 3M / 1Y / ALL). Kept 7D too because for items with a
-          // sparse history it's the only range that shows movement.
-          // "90D" / "365D" beat calendar-accurate 3M/1Y math — the
-          // sparkline is a trend indicator, not an accountant.
-          h('div', { className: 'chart-range' },
-            // Disable ranges that don't add information — if history has 11 rows,
-            // 1M/3M/1Y/ALL all return the same 11 points and clicking them
-            // produces no visible change. CSFloat parity: only enable ranges
-            // whose window is shorter than the available history (so they'd
-            // actually clamp the series to fewer points).
-            CHART_RANGES.map(r => {
-              const insufficient = !chartRangeUsable(history, r);
-              // Off because the history is shorter than the range before it,
-              // not because there is too little to draw: it would show ALL.
-              const sameAsAll = insufficient && !historyFailed && r.needs > 0
-                && historyWithinDays(history, r.days, true).length >= 2;
-              return h('button', {
-                key: r.id,
-                className: `chart-range-btn ${chartRange === r.id ? 'active' : ''}${insufficient ? ' is-disabled' : ''}`,
-                'aria-pressed': chartRange === r.id,
-                onClick: () => { if (!insufficient) setChartRange(r.id); },
-                disabled: insufficient,
-                // A failed load is not "not enough history".
-                title: sameAsAll
-                  ? `Price history covers less than ${CHART_RANGES.find(x => x.days === r.needs)?.label || r.label}, so ${r.label} would show the same chart as ALL.`
-                  : insufficient
-                  ? (historyFailed ? 'Price history could not be loaded.' : `Not enough price history in the last ${r.label} to draw a chart${history.length >= 2 ? ' — try ALL' : ''}.`)
-                  : null,
-                'aria-label': sameAsAll
-                  ? `${r.label} (same as ALL)`
-                  : insufficient
-                  ? `${r.label} (${historyFailed ? 'price history unavailable' : 'insufficient history'})`
-                  : `Show ${r.label} price history`
-              }, r.label);
-            })
-          )
-        ),
-        h('div', { className: 'chart-wrap' },
-          slicedHistory && slicedHistory.length >= 2
-            // Bars under the line count each day's SkinBox sales (the
-            // history rows' `volume`); the strip only appears when the
-            // range holds at least one sale, so the chart grows to fit it.
-            ? h(Sparkline, { data: slicedHistory, color: 'var(--cta)', showAxes: true, showVolume: true,
-                height: slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0) ? 190 : 150 })
-            : h('div', { className: 'chart-empty', style: { height: 150, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13, border: '1px dashed var(--border)', borderRadius: 10 } },
-                // Listed items only gain history from sales, so "next sync" never came.
-                historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
-                  : 'Not enough sales in this range to chart yet.')
-        ),
-        // The series is SkinBox sales only; Steam's figure is stated beside it.
-        item.steamPrice != null && h('div', { className: 'chart-source', style: { marginTop: 6, fontSize: 12, color: 'var(--text-muted)' } },
-          `Prices: sales on SkinBox. ${steamPriceNote(item)}.`),
-        // Legend for the volume strip, same muted line as the source note.
-        slicedHistory && slicedHistory.length >= 2 && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0)
-          && h('div', { className: 'chart-volume-legend', style: { marginTop: 6, fontSize: 12, color: 'var(--text-muted)' } },
-            'Bars: number of sales on SkinBox each day.'),
-
-        // Recent sales strip — buyers anchor fairness on the actual sale
-        // ladder (floor price alone tells them what sellers ASK for, not
-        // what the market PAID). Counterparties aren't surfaced — buyer
-        // privacy is non-negotiable.
-        recentSales && recentSales.length > 0 && h('div', null,
-          h('h2', { className: 'modal-section-title' },
-            h('div', { className: 'section-title-dot' }),
-            `Recent sales on SkinBox (${recentSales.length})`
           ),
-          // Median summary chip — buyers want an at-a-glance "what is this
-          // item actually clearing at?" number without squinting at the row
-          // list. Median not mean so one outlier (auction spike, typo'd
-          // 0.01 sale) doesn't drag the signal. Only shown with 3+ sales
-          // so a noisy single data point doesn't read as an anchor.
-          (() => {
-            const prices = recentSales
-              .map(s => parseFloat(s.price))
-              .filter(n => Number.isFinite(n) && n > 0)
-              .sort((a, b) => a - b);
-            if (prices.length < 3) return null;
-            const mid = Math.floor(prices.length / 2);
-            const median = prices.length % 2 === 0
-              ? (prices[mid - 1] + prices[mid]) / 2
-              : prices[mid];
-            const lo = prices[0];
-            const hi = prices[prices.length - 1];
-            const floor = floorPrice || 0;
-            let deltaChip = null;
-            if (floor > 0 && median > 0) {
-              const pct = Math.round(((floor - median) / median) * 100);
-              if (pct <= -5) {
-                deltaChip = h('span', {
-                  style: { color: 'var(--green)', fontWeight: 700 },
-                  title: `Current floor (${fmt(floor)}) is ${Math.abs(pct)}% below the median clearing price — likely a deal.`
-                }, ` · floor ${pct}% vs median`);
-              } else if (pct >= 5) {
-                deltaChip = h('span', {
-                  style: { color: 'var(--red)', fontWeight: 700 },
-                  title: `Current floor (${fmt(floor)}) is ${pct}% above the median clearing price — you may want to make an offer or wait.`
-                }, ` · floor +${pct}% vs median`);
-              }
-            }
-            return h('div', {
-              style: {
-                marginTop: 2, marginBottom: 10, fontSize: 11,
-                color: 'var(--text-secondary)', lineHeight: 1.5
-              }
-            },
-              'Median ', h('strong', { style: { color: 'var(--text-primary)' } }, fmt(median)),
-              ' · range ', fmt(lo), '–', fmt(hi),
-              deltaChip
-            );
-          })(),
-          h('div', {
-            className: 'recent-sales-list',
-            // When expanded to 50 rows, cap the visible height so the
-            // modal doesn't balloon vertically. ~10 visible rows before
-            // the internal scrollbar kicks in. Default 10-row view stays
-            // unconstrained so the CSS grid renders naturally.
-            style: recentSalesLimit > 10 ? { maxHeight: 360, overflowY: 'auto' } : undefined
-          },
-            recentSales.map(s => h('div', { key: s.listingId, className: 'recent-sales-row' },
-              h('span', { className: 'recent-sales-type' },
-                s.listingType === 'AUCTION' ? 'Auction' : 'Buy now'),
-              h('span', { className: 'recent-sales-price' }, fmt(s.price)),
-              h('span', { className: 'recent-sales-time' }, timeAgo(s.soldAt))
-            ))
-          ),
-          // "Show more" expander — bumps the fetch to limit=50 when the
-          // viewer wants a deeper sample. Only appears when the current
-          // payload is at the 10-row default AND already full (fewer
-          // than 10 sales means there's nothing more to show). Once
-          // expanded, replaced with a row count so the user knows the
-          // view is at the server cap.
-          recentSalesLimit === 10 && recentSales.length >= 10 && h('button', {
-            className: 'btn btn-ghost', 'data-recent-sales-more': '',
-            style: {
-              width: '100%', marginTop: 6, padding: '6px 12px', fontSize: 11,
-              border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-            },
-            // The count line below takes this button's place; move focus there.
-            onClick: () => { setRecentSalesLimit(50); requestAnimationFrame(() => document.querySelector('[data-recent-sales-note]')?.focus()); },
-            title: 'Load up to 50 of the most-recent sales for a deeper price anchor'
-          }, h('span', { 'aria-hidden': 'true' }, '↓ '), 'Show more sales'),
-          recentSalesLimit > 10 && h('div', {
-            'data-recent-sales-note': '', tabIndex: -1,
-            style: { fontSize: 10, marginTop: 6, color: 'var(--text-muted)', textAlign: 'center' }
-          }, `Showing ${recentSales.length} most-recent sales (server cap: 50)`)
-        ),
+          !auctionOnly && bidPanel,
 
-        thread && thread.length > 0 && h('div', null,
-          h('h2', { className: 'modal-section-title' }, h('div', { className: 'section-title-dot' }), `Offer thread (${thread.length})`),
-          h('div', { className: 'item-offer-thread' },
-            // The thread arrives newest first: keep the 8 newest (the live offer
-            // and its counters) and show them oldest to newest.
-            thread.slice(0, 8).reverse().map(o => h('div', {
-              key: o.id,
-              className: `item-offer-bubble ${o.author === 'SELLER' ? 'seller' : 'buyer'} ${o.status !== 'PENDING' ? 'past' : ''}`
-            },
-              h('div', { className: 'item-offer-head' },
-                o.author === 'SELLER' ? 'Seller counter' : (o.buyerName || 'buyer'),
-                ' · ', timeAgo(o.createdAt)
-              ),
-              h('div', { className: 'item-offer-amt' }, fmt(o.amount)),
-              // Buyer/seller note attached to this thread entry (V43 / V45).
-              // Italic + truncated so the bubble stays tight. Title attribute
-              // carries the full text for hover reveal on long messages.
-              o.message && h('div', {
-                className: 'item-offer-note', dir: 'auto',
-                style: {
-                  fontSize: 11, fontStyle: 'italic',
-                  color: 'var(--text-secondary)', marginTop: 3,
-                  overflow: 'hidden', textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap', maxWidth: 180
-                },
-                title: o.message
-              }, '“', o.message, '”'),
-              o.status === 'REJECTED' && o.sellerReply && h('div', {
-                style: {
-                  fontSize: 10, color: 'var(--red)', marginTop: 2,
-                  overflow: 'hidden', textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap', maxWidth: 180
-                },
-                title: o.sellerReply
-              }, '↩ “', h('span', { dir: 'auto' }, o.sellerReply), '”'),
-              h('div', { className: 'item-offer-status' },
-                ({ PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
-                   EXPIRED: 'Expired', COUNTERED: 'Countered', CLOSED: 'Closed' })[o.status] || o.status)
-            ))
-          )
-        ),
-        h('h2', { className: 'modal-section-title active-listings-anchor', id: 'active-listings', tabIndex: -1 }, h('div', { className: 'section-title-dot' }), `Active Listings (${listings.length})`),
-        h('div', { className: 'modal-listings' },
-          listings.length === 0
-            ? h('div', { style: { padding: '14px 16px', background: 'var(--bg-1, var(--bg-elevated))', border: '1px solid var(--line, var(--border))', borderRadius: 'var(--r-md, 8px)', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' } },
-                // Batch 1068 — 📭 mailbox emoji + ⚡ bolt stripped for
-                // editorial parity. Empty-listings block is all type now.
-                // Boss QA cycle 11 — added a small page-topic SVG (an empty
-                // price-tag stack) before the copy. Cycle 11 prompt: every
-                // empty-state should have a custom branded illustration so
-                // the surface feels $10M instead of like a flat error chip.
-                h('div', {
-                  style: {
-                    width: 42, height: 42, borderRadius: 10, flexShrink: 0,
-                    background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))',
-                    border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))',
-                    color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))',
-                    display: 'grid', placeItems: 'center'
-                  },
-                  'aria-hidden': true
-                },
-                  h('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
-                    h('path', { d: 'M3 9l8 8a2 2 0 0 0 2.8 0L21 10V4h-6L3 9z' }),
-                    h('circle', { cx: 16.5, cy: 7.5, r: 1.2, fill: 'currentColor', stroke: 'none' })
-                  )
-                ),
-                h('div', { style: { flex: 1, minWidth: 200 } },
-                  h('div', { role: 'heading', 'aria-level': 3, style: { fontFamily: "'Geist', 'Inter', system-ui, sans-serif", fontSize: 13, fontWeight: 600, letterSpacing: '-0.005em', color: 'var(--ink, var(--text-primary))', marginBottom: 4 } },
-                    'No active listings'),
-                  // I6 Boss-QA: copy tweaked to point users at Database
-                  // (past sales) as the next-best surface when nothing
-                  // is currently for sale. Mirrors CSFloat parity.
-                  h('div', { style: { fontSize: 12, color: 'var(--ink-3, var(--text-muted))', lineHeight: 1.55 } },
-                    me
-                      ? h(React.Fragment, null,
-                          'Set a buy order at your max price and let the system auto-match — or browse ',
-                          /* Boss QA cycle 12 — inline link inside paragraph copy needs an
-   underline (or other non-color affordance) per WCAG 1.4.1: links
-   distinguishable without color. axe-link-in-text-block flagged
-   the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
-                          ' to look it up.')
-                      : h(React.Fragment, null,
-                          'Sign in to set a restock alert or place a standing buy order — or browse ',
-                          /* Boss QA cycle 12 — inline link inside paragraph copy needs an
-   underline (or other non-color affordance) per WCAG 1.4.1: links
-   distinguishable without color. axe-link-in-text-block flagged
-   the bare-color variant. */
-                          h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '2px' } }, 'Database'),
-                          ' to look it up.'))
-                ),
-                me
-                  ? h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                      onCreateBuyOrder && h('button', {
-                        className: 'btn btn-accent',
-                        style: { padding: '6px 14px', fontSize: 12 },
-                        onClick: () => onCreateBuyOrder(item)
-                      }, 'Place Buy Order')
-                    )
-                  : h('button', {
-                      className: 'btn btn-accent',
-                      style: { padding: '6px 14px', fontSize: 12 },
-                      onClick: () => signInWithSteam()
-                    }, 'Sign in with Steam')
-              )
-            : (showAllListings ? listings : listings.slice(0, 6)).map(l => {
+          h('section', { className: 'item-section' },
+          h('h2', { className: 'modal-section-title active-listings-anchor', id: 'active-listings', tabIndex: -1 }, `Active Listings (${listings.length})`),
+          h('div', { className: 'modal-listings' },
+            listings.length === 0
+              ? h('div', { className: 'item-empty' },
+                  h('h3', null, 'No active listings'),
+                  h('p', null,
+                    me ? 'Set a buy order at your max price and the next matching listing is bought for you, or browse '
+                       : 'Sign in to set a restock alert or place a standing buy order, or browse ',
+                    h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0' }, 'Database'),
+                    ' to look it up.'))
+              : (showAllListings ? listings : listings.slice(0, 6)).map(l => {
                 // Prefer the inline sellerRating attached by ListingController
                 // (single GROUP BY for all sellers in the request) over the
                 // legacy per-seller fetchReviewSummary loop. Fall back to the
@@ -2400,10 +1684,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 return h('div', {
                     key: l.id,
                     'data-listing-id': l.id,
-                    className: 'modal-listing-row' + (l.id === deepLinkListingId ? ' is-deeplinked' : ''),
-                    style: isMine
-                      ? { background: 'rgba(30,165,255,0.06)', borderLeft: '3px solid var(--accent)' }
-                      : null,
+                    className: 'modal-listing-row' + (l.id === deepLinkListingId ? ' is-deeplinked' : '') + (isMine ? ' is-mine' : ''),
                     title: isMine ? 'This is your listing' : null
                   },
                   (() => {
@@ -2418,8 +1699,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                       // Decorative: the seller's name link follows (read as "TR TradeHaven").
                       return h('div', {
                         className: 'modal-seller-av',
-                        'aria-hidden': 'true',
-                        style: { overflow: 'hidden', padding: 0, background: 'var(--bg-2, var(--bg-elevated))' }
+                        'aria-hidden': 'true'
                       },
                         h('img', {
                           src: url,
@@ -2427,7 +1707,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                           loading: 'lazy',
                           decoding: 'async',
                           referrerPolicy: 'no-referrer',
-                          style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' },
                           onError: (e) => { e.currentTarget.parentNode.textContent = (l.sellerName?.substring(0,2) || 'US').toUpperCase(); }
                         })
                       );
@@ -2436,298 +1715,530 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                       (l.sellerAvatar || l.sellerName?.substring(0,2) || 'US').toUpperCase());
                   })(),
                   h('div', { className: 'modal-seller-info' },
-                    l.sellerUserId
-                      ? h('a', {
-                          className: 'modal-seller-name',
-                          href: '/stall/' + l.sellerUserId,
-                          onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
-                          style: { color: 'inherit', textDecoration: 'none' },
-                          title: `View ${l.sellerName}'s stall`
-                        }, l.sellerName)
-                      : h('span', { className: 'modal-seller-name' }, l.sellerName),
-                    // Verified-seller chip — 10+ completed sales AND
-                    // (no ratings OR avg >= 4). Computed server-side
-                    // (/api/sellers/verified bulk endpoint) so the
-                    // threshold stays consistent with the stall hero.
-                    !!l.sellerUserId && sellerVerified[l.sellerUserId] && h('span', {
-                      style: {
-                        marginLeft: 6, fontSize: 10, fontWeight: 700,
-                        color: 'var(--green)',
-                        background: 'rgba(34,197,94,0.12)',
-                        border: '1px solid rgba(34,197,94,0.35)',
-                        padding: '1px 6px', borderRadius: 10,
-                        letterSpacing: 0.3, whiteSpace: 'nowrap'
-                      },
-                      title: VERIFIED_SELLER_RULE
-                    }, 'Verified'),
-                    // Read "Rated 4.5 out of 5 from 3 reviews", not "black star 4.5 (3)".
-                    rating && rating.count > 0 && h('span', { className: 'modal-seller-rating', role: 'img', 'aria-label': `Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} review${rating.count === 1 ? '' : 's'}`, title: `${rating.count} review${rating.count === 1 ? '' : 's'}` },
-                      '★ ', rating.average.toFixed(1),
-                      h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count})`)
+                    h('div', { className: 'listing-seller-line' },
+                      l.sellerUserId
+                        ? h('a', {
+                            className: 'modal-seller-name',
+                            href: '/stall/' + l.sellerUserId,
+                            onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
+                            title: `View ${l.sellerName}'s stall`
+                          }, l.sellerName)
+                        : h('span', { className: 'modal-seller-name' }, l.sellerName),
+                      // 10+ completed sales AND (no ratings OR avg >= 4),
+                      // computed server-side (/api/sellers/verified).
+                      !!l.sellerUserId && sellerVerified[l.sellerUserId]
+                        && h('span', { className: 'verified-chip', title: VERIFIED_SELLER_RULE }, 'Verified'),
+                      // Read "Rated 4.5 out of 5 from 3 reviews", not "black star 4.5 (3)".
+                      rating && rating.count > 0 && h('span', { className: 'modal-seller-rating', role: 'img', 'aria-label': `Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} review${rating.count === 1 ? '' : 's'}`, title: `${rating.count} review${rating.count === 1 ? '' : 's'}` },
+                        '★ ', rating.average.toFixed(1),
+                        h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count})`)
+                      )
                     ),
-                    // Batch 710 — typical ship-time chip. Renders only
-                    // when the seller has ≥ 3 samples in the last 90 days
-                    // (server-side noise floor). Amber when >24h, yellow
-                    // when >6h, green otherwise — lets buyers comparing
-                    // 10 listings of the same item pick a fast shipper.
+                    h('div', { className: 'listing-meta' },
+                      // Trade record chip — every row, not only sellers with
+                      // reviews: "12 trades" or "New seller". A row with no chip
+                      // used to look the same for a seller with 200 completed
+                      // trades and one with none. Hidden while loading and when
+                      // the lookup failed (the "Sold by" card says so).
+                      (() => {
+                        if (!l.sellerUserId || !sellerTrust) return null;
+                        const rec = sellerTrust[l.sellerUserId];
+                        if (!rec) return null;
+                        const done = Number(rec.completedTrades || 0);
+                        const decided = done + Number(rec.failedTrades || 0);
+                        return h('span', {
+                          className: 'listing-trade-chip' + (decided === 0 ? ' is-new' : ''),
+                          'data-testid': 'listing-trade-chip',
+                          title: decided === 0
+                            ? `No completed trades yet on ${BRAND.name}`
+                            : `${done} completed trade${done === 1 ? '' : 's'} · ${rec.completionRate}% of ${decided} decided trades completed`
+                        }, decided === 0 ? 'New seller' : `${done} trade${done === 1 ? '' : 's'} · ${rec.completionRate}%`);
+                      })(),
+                      // Typical ship time: only from 3 samples in 90 days.
+                      (() => {
+                        const ms = l.sellerUserId ? sellerShipTimes[l.sellerUserId] : null;
+                        if (!ms || ms <= 0) return null;
+                        const hours = ms / 3600000;
+                        const label = hours < 1 ? Math.max(1, Math.round(ms / 60000)) + 'm'
+                          : hours < 24 ? Math.round(hours) + 'h' : Math.round(hours / 24) + 'd';
+                        return h('span', { title: `Typical ship time · median over this seller's last 90 days of trades` }, 'ships in ~' + label);
+                      })(),
+                      l.listedAt && h('span', { title: 'Listed ' + new Date(l.listedAt).toLocaleString() },
+                        'listed ', timeAgo(l.listedAt).replace(/^Just now$/, 'just now')),
+                      h('span', { className: 'modal-listing-condition' }, '#' + l.id)
+                    ),
+                    // Seller's optional note (server-sanitised, 500 chars).
+                    l.description && l.description.trim() && h('div', { className: 'listing-note', dir: 'auto', title: l.description },
+                      '"' + (l.description.length > 100 ? Array.from(l.description).slice(0, 97).join('') + '…' : l.description) + '"')
+                  ),
+                  h('div', { className: 'listing-cost' },
+                    h('span', { className: 'modal-listing-price' },
+                      fmt(l.listingType === 'AUCTION' && l.currentBid ? l.currentBid : l.price)),
+                    // An auction row shows the top bid, or the opening bid when
+                    // nobody has bid; unlabelled, both read as a Buy Now price.
+                    l.listingType === 'AUCTION' && h('span', { className: 'listing-cost-note' },
+                      (l.bidCount ?? 0) > 0 ? 'top bid' : 'opening bid'),
                     (() => {
-                      const ms = l.sellerUserId ? sellerShipTimes[l.sellerUserId] : null;
-                      if (!ms || ms <= 0) return null;
-                      const hours = ms / 3600000;
-                      let label, color;
-                      if (hours < 1)      { label = Math.max(1, Math.round(ms / 60000)) + 'm'; color = 'var(--green)'; }
-                      else if (hours < 6) { label = Math.round(hours) + 'h'; color = 'var(--green)'; }
-                      else if (hours < 24){ label = Math.round(hours) + 'h'; color = '#fbbf24'; }
-                      else                { label = Math.round(hours / 24) + 'd'; color = 'var(--text-muted)'; }
-                      return h('span', {
-                        style: { marginLeft: 6, fontSize: 10, fontWeight: 700, color,
-                                 padding: '1px 6px', borderRadius: 10, whiteSpace: 'nowrap',
-                                 border: '1px solid currentColor', opacity: 0.85,
-                                 display: 'inline-flex', alignItems: 'center', gap: 3 },
-                        title: `Typical ship time · median over this seller's last 90 days of trades`
-                      }, h(LineIcon, { name: 'bolt', size: 10 }), label);
+                      const ref = parseFloat(item.steamPrice) || 0;
+                      // An auction is priced at its current bid, not its start price.
+                      const p = parseFloat(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0;
+                      if (ref <= 0 || p <= 0 || p >= ref) return null;
+                      const pct = Math.round((1 - p / ref) * 100);
+                      if (pct < 5) return null;
+                      return h('span', { className: 'listing-cost-note is-up', title: `Listed at ${pct}% below Steam market (${fmt(ref)})` }, '−' + pct + '% vs Steam');
                     })(),
-                    // Trade record chip — every row, not only sellers with
-                    // reviews: "12 trades" or "New seller". A row with no chip
-                    // used to look the same for a seller with 200 completed
-                    // trades and one with none. Hidden while loading and when
-                    // the lookup failed (the "Sold by" card says so).
+                    // The viewer's own live offer on this listing (batch 368).
                     (() => {
-                      if (!l.sellerUserId || !sellerTrust) return null;
-                      const rec = sellerTrust[l.sellerUserId];
-                      if (!rec) return null;
-                      const done = Number(rec.completedTrades || 0);
-                      const decided = done + Number(rec.failedTrades || 0);
+                      const mine = me && !isMine ? myOffersByListing[l.id] : null;
+                      if (!mine) return null;
+                      // The seller's own counter row (PENDING, author SELLER) is the live one.
+                      const isCountered = mine.status === 'COUNTERED' || mine.author === 'SELLER';
                       return h('span', {
-                        className: 'listing-trade-chip' + (decided === 0 ? ' is-new' : ''),
-                        'data-testid': 'listing-trade-chip',
-                        title: decided === 0
-                          ? `No completed trades yet on ${BRAND.name}`
-                          : `${done} completed trade${done === 1 ? '' : 's'} · ${rec.completionRate}% of ${decided} decided trades completed`
-                      }, decided === 0 ? 'New seller' : `${done} trade${done === 1 ? '' : 's'} · ${rec.completionRate}%`);
+                        className: 'listing-cost-note' + (isCountered ? ' is-warn' : ' is-blue'),
+                        title: isCountered
+                          ? 'The seller countered your offer. Check Profile → Offers to accept or decline.'
+                          : 'Your offer is pending. Seller has not responded yet.'
+                      }, isCountered ? 'Countered ' : 'Offered ', fmt(parseFloat(mine.amount || 0)));
                     })()
                   ),
-                  h('span', { className: 'modal-listing-condition' }, '#' + l.id),
-                  l.listedAt && h('span', {
-                    className: 'modal-listing-condition',
-                    title: 'Listed ' + new Date(l.listedAt).toLocaleString(),
-                    style: { fontSize: 10, color: 'var(--text-muted)' }
-                  },
-                    'listed ', timeAgo(l.listedAt).replace(/^Just now$/, 'just now')
-                  ),
-                  // Seller's optional description — lets a seller say
-                  // "quick sale, accept 10% below" or "mint, never worn"
-                  // without having to chat. Backend sanitizes + caps at
-                  // 500 chars; we truncate to 100 for the row with an
-                  // ellipsis + full-text tooltip. Hidden when blank.
-                  l.description && l.description.trim() && h('span', {
-                    style: {
-                      fontSize: 11, color: 'var(--text-muted)',
-                      fontStyle: 'italic', marginLeft: 8,
-                      maxWidth: 180, overflow: 'hidden',
-                      textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                    },
-                    title: l.description
-                  }, '"' + (l.description.length > 100 ? Array.from(l.description).slice(0, 97).join('') + '…' : l.description) + '"'),
-                  // (A decorative "float bar" used to sit here; s&box items have
-                  // no float, and on the row it drew as a stray blue tick.)
-                  (() => {
-                    const ref = parseFloat(item.steamPrice) || 0;
-                    // An auction is priced at its current bid, not its start price.
-                    const p = parseFloat(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0;
-                    if (ref <= 0 || p <= 0 || p >= ref) return null;
-                    const pct = Math.round((1 - p / ref) * 100);
-                    if (pct < 5) return null;
-                    return h('span', {
-                      style: {
-                        fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-                        background: pct >= 25 ? 'rgba(34,197,94,0.15)' : 'rgba(251,191,36,0.15)',
-                        color:      pct >= 25 ? '#22c55e' : '#fbbf24',
-                        marginRight: 6
-                      },
-                      title: `Listed at ${pct}% below Steam market (${fmt(ref)})`
-                    }, '−' + pct + '%');
-                  })(),
-                  // Viewer's live offer chip (batch 368) — "You offered $X"
-                  // when the signed-in user has a PENDING or COUNTERED
-                  // offer on this specific listing. Lets a returning user
-                  // pick up where they left off without hitting the Offers
-                  // tab. Hidden when the viewer owns the listing (nothing
-                  // to offer on).
-                  (() => {
-                    if (!me || isMine) return null;
-                    const mine = myOffersByListing[l.id];
-                    if (!mine) return null;
-                    // The seller's own counter row (PENDING, author SELLER) is the live one.
-                    const isCountered = mine.status === 'COUNTERED' || mine.author === 'SELLER';
-                    return h('span', {
-                      style: {
-                        fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-                        background: isCountered ? 'rgba(251,191,36,0.15)' : 'rgba(30,165,255,0.12)',
-                        color:      isCountered ? '#fbbf24'                : 'var(--accent)',
-                        border:     '1px solid ' + (isCountered ? 'rgba(251,191,36,0.4)' : 'rgba(30,165,255,0.35)'),
-                        marginRight: 6, whiteSpace: 'nowrap'
-                      },
-                      title: isCountered
-                        ? 'The seller countered your offer. Check Profile → Offers to accept or decline.'
-                        : 'Your offer is pending. Seller has not responded yet.'
-                    }, isCountered ? '↩ Countered ' : 'Offered ',
-                      fmt(parseFloat(mine.amount || 0)));
-                  })(),
-                  // For an auction row, the displayed amount is either the
-                  // current top bid (≥1 bid) or the seller's reserve (0 bids).
-                  // Without a label both read identical to a Buy-Now price,
-                  // which can mislead a buyer into thinking someone has
-                  // already bid the reserve and they need to outbid it. Show
-                  // a small muted prefix so the meaning is unambiguous.
-                  l.listingType === 'AUCTION' && h('span', {
-                    style: {
-                      fontSize: 10, fontWeight: 700, color: 'var(--text-muted)',
-                      letterSpacing: 0.4, textTransform: 'uppercase',
-                      marginRight: 6
-                    },
-                    title: (l.bidCount ?? 0) > 0
-                      ? "Current top bid in this auction"
-                      : "Seller's starting bid — be the first to bid"
-                  }, (l.bidCount ?? 0) > 0 ? 'BID' : 'START'),
-                  h('span', { className: 'modal-listing-price' },
-                    fmt(l.listingType === 'AUCTION' && l.currentBid ? l.currentBid : l.price)),
-                  // Make offer on THIS listing. The drawer used to bargain only
-                  // with the cheapest seller; a buyer who preferred a faster
-                  // shipper or a better-rated seller a few cents up had no way
-                  // to offer on their row. Same drawer, same checks, aimed at
-                  // this row's listing id. Buy-now rows only (auctions bid),
-                  // never the viewer's own listing.
-                  l.listingType === 'BUY_NOW' && !isMine && h('button', {
-                    className: 'listing-offer-btn' + (offerOpen && offerTarget && offerTarget.id === l.id ? ' is-open' : ''),
-                    type: 'button',
-                    'data-testid': 'listing-offer-btn',
-                    'aria-label': me ? `Make an offer on listing #${l.id}` : `Sign in with Steam to make an offer on listing #${l.id}`,
-                    'aria-expanded': me ? !!(offerOpen && offerTarget && offerTarget.id === l.id) : undefined,
-                    title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : 'Sign in with Steam to make an offer',
-                    onClick: () => {
-                      if (!me) { signInWithSteam(); return; }
-                      if (offerOpen && offerTarget && offerTarget.id === l.id) { setOfferOpen(false); return; }
-                      setOfferListingId(l.id);
-                      setOfferAmt('');
-                      setOfferErr('');
-                      setOfferOpen(true);
-                      requestAnimationFrame(() => {
-                        const el = document.querySelector('.item-offer-drawer');
-                        // No explicit 'smooth': the CSS smooth scroll honours reduced motion.
-                        if (el) el.scrollIntoView({ block: 'center' });
-                      });
-                    }
-                  }, h(MaterialIcon, { name: 'forum', size: 16 }), h('span', { className: 'listing-offer-btn-label' }, 'Make offer')),
-                  // Anon users get a sign-in CTA — bouncing into the API would
-                  // fail with a generic auth error that reads as a bug. Own
-                  // listings disable the button so sellers don't accidentally
-                  // try to buy themselves (the server also rejects but the UI
-                  // should surface it up front).
-                  l.listingType === 'AUCTION' && !isMine
-                    ? h('button', {
-                        className: 'buy-btn',
-                        onClick: () => {
-                          // Point the bid panel at THIS auction, then scroll
-                          // it into view. The main AuctionBidPanel mounts at
-                          // the top of the modal — data-auction-panel lets us
-                          // find it without wiring refs through the tree.
-                          setSelectedAuctionId(l.id);
-                          const el = document.querySelector('[data-auction-panel]');
-                          if (el) el.scrollIntoView({ block: 'start' });
-                          // Keyboard focus follows to the bid box (after the panel
-                          // switches auction), not left on this row below.
-                          requestAnimationFrame(() => document.querySelector('[data-auction-panel] input')?.focus({ preventScroll: true }));
-                        },
-                        title: 'Place or update your bid in the auction panel above'
-                      }, 'Bid')
-                    : !me
+                  h('div', { className: 'listing-actions' },
+                    // Make offer on THIS listing. The drawer used to bargain only
+                    // with the cheapest seller; a buyer who preferred a faster
+                    // shipper or a better-rated seller a few cents up had no way
+                    // to offer on their row. Same drawer, same checks, aimed at
+                    // this row's listing id. Buy-now rows only (auctions bid),
+                    // never the viewer's own listing.
+                    l.listingType === 'BUY_NOW' && !isMine && h('button', {
+                      className: 'listing-offer-btn' + (offerOpen && offerTarget && offerTarget.id === l.id ? ' is-open' : ''),
+                      type: 'button',
+                      'data-testid': 'listing-offer-btn',
+                      'aria-label': me ? `Make an offer on listing #${l.id}` : `Sign in with Steam to make an offer on listing #${l.id}`,
+                      'aria-expanded': me ? !!(offerOpen && offerTarget && offerTarget.id === l.id) : undefined,
+                      title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : 'Sign in with Steam to make an offer',
+                      onClick: () => {
+                        if (!me) { signInWithSteam(); return; }
+                        if (offerOpen && offerTarget && offerTarget.id === l.id) { setOfferOpen(false); return; }
+                        setOfferListingId(l.id);
+                        setOfferAmt('');
+                        setOfferErr('');
+                        setOfferOpen(true);
+                        requestAnimationFrame(() => {
+                          const el = document.querySelector('.item-offer-drawer');
+                          // No explicit 'smooth': the CSS smooth scroll honours reduced motion.
+                          if (el) el.scrollIntoView({ block: 'center' });
+                        });
+                      }
+                    }, h(MaterialIcon, { name: 'forum', size: 16 }), h('span', { className: 'listing-offer-btn-label' }, 'Make offer')),
+                    // Anon users get a sign-in CTA — bouncing into the API would
+                    // fail with a generic auth error that reads as a bug. Own
+                    // listings disable the button so sellers don't accidentally
+                    // try to buy themselves (the server also rejects but the UI
+                    // should surface it up front).
+                    l.listingType === 'AUCTION' && !isMine
                       ? h('button', {
                           className: 'buy-btn',
-                          onClick: () => signInWithSteam(),
-                          title: 'Sign in with Steam to buy'
-                        }, 'Sign in to buy')
-                      : me.id === l.sellerUserId
-                        ? h('a', {
+                          onClick: () => {
+                            // Point the bid panel at THIS auction, then scroll
+                            // it into view. The main AuctionBidPanel mounts at
+                            // the top of the modal — data-auction-panel lets us
+                            // find it without wiring refs through the tree.
+                            setSelectedAuctionId(l.id);
+                            const el = document.querySelector('[data-auction-panel]');
+                            if (el) el.scrollIntoView({ block: 'start' });
+                            // Keyboard focus follows to the bid box (after the panel
+                            // switches auction), not left on this row below.
+                            requestAnimationFrame(() => document.querySelector('[data-auction-panel] input')?.focus({ preventScroll: true }));
+                          },
+                          title: 'Place or update your bid in the auction panel above'
+                        }, 'Bid')
+                      : !me
+                        ? h('button', {
                             className: 'buy-btn',
-                            href: '/me/stall',
-                            style: { background: 'var(--bg-card)', color: 'var(--accent)',
-                                     border: '1px solid var(--accent-border)',
-                                     textDecoration: 'none', textAlign: 'center' },
-                            title: 'Your listing — manage it in My Stall'
-                          }, '✎ Manage')
-                        : (() => {
-                            // Batch 793 — gate Buy on trade URL. Backend
-                            // PurchaseService.buy throws TRADE_URL_MISSING
-                            // when the buyer has no URL; the UI used to
-                            // fire into that error instead of blocking
-                            // the click. Now matches the cart + offer +
-                            // bid preflight pattern.
-                            // House rows (sellerUserId == null) deliver in-platform;
-                            // PurchaseService skips TRADE_URL_MISSING for them, so
-                            // the gate must too -- it was disabling a buy the server
-                            // accepts (the hero "Buy now" for the same row worked).
-                            const hasTradeUrl = l.sellerUserId == null || (me.tradeUrl && String(me.tradeUrl).trim());
-                            return h('button', {
-                              className: 'buy-btn',
-                              disabled: !hasTradeUrl,
-                              title: !hasTradeUrl
-                                ? 'Add your Steam trade URL in Profile before buying'
-                                : undefined,
-                              onClick: () => requestBuy(l.id, l.price, l.item)
-                            }, 'Buy');
-                          })(),
-                  // Report — a quiet flag. It was labelled "—" (an emoji
-                  // stripped to a dash) and picked up the row's blue button
-                  // styling, so the second-largest control on every row was a
-                  // blank blue box with no meaning.
-                  me && me.id !== l.sellerUserId && h('button', {
-                    className: 'listing-report-btn',
-                    type: 'button',
-                    onClick: () => setReportTarget(l),
-                    title: 'Report this listing to the moderation team',
-                    'aria-label': `Report listing ${l.id}`
-                  }, h(LineIcon, { name: 'flag', size: 14 }))
+                            onClick: () => signInWithSteam(),
+                            title: 'Sign in with Steam to buy'
+                          }, 'Sign in to buy')
+                        : me.id === l.sellerUserId
+                          ? h('a', {
+                              className: 'buy-btn is-own',
+                              href: '/me/stall',
+                              title: 'Your listing — manage it in My Stall'
+                            }, 'Manage')
+                          : (() => {
+                              // Batch 793 — gate Buy on trade URL. Backend
+                              // PurchaseService.buy throws TRADE_URL_MISSING
+                              // when the buyer has no URL; the UI used to
+                              // fire into that error instead of blocking
+                              // the click. Now matches the cart + offer +
+                              // bid preflight pattern.
+                              // House rows (sellerUserId == null) deliver in-platform;
+                              // PurchaseService skips TRADE_URL_MISSING for them, so
+                              // the gate must too -- it was disabling a buy the server
+                              // accepts (the hero "Buy now" for the same row worked).
+                              const hasTradeUrl = l.sellerUserId == null || (me.tradeUrl && String(me.tradeUrl).trim());
+                              return h('button', {
+                                className: 'buy-btn',
+                                disabled: !hasTradeUrl,
+                                title: !hasTradeUrl
+                                  ? 'Add your Steam trade URL in Profile before buying'
+                                  : undefined,
+                                onClick: () => requestBuy(l.id, l.price, l.item)
+                              }, 'Buy');
+                            })(),
+                    // Report — a quiet flag. It was labelled "—" (an emoji
+                    // stripped to a dash) and picked up the row's blue button
+                    // styling, so the second-largest control on every row was a
+                    // blank blue box with no meaning.
+                    me && me.id !== l.sellerUserId && h('button', {
+                      className: 'listing-report-btn',
+                      type: 'button',
+                      onClick: () => setReportTarget(l),
+                      title: 'Report this listing to the moderation team',
+                      'aria-label': `Report listing ${l.id}`
+                    }, h(LineIcon, { name: 'flag', size: 14 }))
+                  )
                 );
               })
-        ),
-        // Batch 836 — "Show all N" expander below the listings list.
-        // Only surfaces when there are more than the 6-row default so
-        // the common case (sparse items) stays clean. Collapse back
-        // to 6 after expanding — a big list on a small modal becomes
-        // unwieldy and users sometimes want to re-focus on the floor.
-        listings && listings.length > 6 && h('div', {
-          style: { marginTop: 6, textAlign: 'center' }
-        },
-          h('button', {
-            className: 'btn btn-ghost',
-            style: {
-              width: '100%', padding: '6px 12px', fontSize: 11,
-              border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-            },
+          ),
+          // The cheapest 6 first; the button opens the rest.
+          listings.length > 6 && h('button', {
+            className: 'btn btn-ghost item-more',
             'aria-expanded': showAllListings,
-            onClick: () => setShowAllListings(v => !v),
-            title: showAllListings
-              ? `Collapse back to the cheapest 6 listings`
-              : `Load every active listing on this item — compare seller rating, ship time, and price across the full set`
-          }, h('span', { 'aria-hidden': 'true' }, showAllListings ? '↑ ' : '↓ '), showAllListings
-              ? `Collapse to top 6`
-              : `Show all ${listings.length} listings (+${listings.length - 6})`)
-        ),
+            onClick: () => setShowAllListings(v => !v)
+          }, showAllListings ? 'Collapse to top 6' : `Show all ${listings.length} listings`)
+          ),
 
-        // ── More from this seller strip (batch 312) ───────────────
-        // Rail of other active listings from the cheapest listing's
-        // seller. Tops the "You might also like" strip because a buyer
-        // browsing item X by seller Y is more likely to want another
-        // item from Y than a random similar-SKU match.
+          h('section', { className: 'item-section' },
+            // The range buttons sit inside the heading; name it by its text alone.
+            h('h2', { className: 'modal-section-title', 'aria-label': 'Price History' },
+              'Price History',
+              h('div', { className: 'chart-range' },
+                // Disable ranges that don't add information — if history has 11 rows,
+                // 1M/3M/1Y/ALL all return the same 11 points and clicking them
+                // produces no visible change. CSFloat parity: only enable ranges
+                // whose window is shorter than the available history (so they'd
+                // actually clamp the series to fewer points).
+                CHART_RANGES.map(r => {
+                  const insufficient = !chartRangeUsable(history, r);
+                  // Off because the history is shorter than the range before it,
+                  // not because there is too little to draw: it would show ALL.
+                  const sameAsAll = insufficient && !historyFailed && r.needs > 0
+                    && historyWithinDays(history, r.days, true).length >= 2;
+                  return h('button', {
+                    key: r.id,
+                    className: `chart-range-btn ${chartRange === r.id ? 'active' : ''}${insufficient ? ' is-disabled' : ''}`,
+                    'aria-pressed': chartRange === r.id,
+                    onClick: () => { if (!insufficient) setChartRange(r.id); },
+                    disabled: insufficient,
+                    // A failed load is not "not enough history".
+                    title: sameAsAll
+                      ? `Price history covers less than ${CHART_RANGES.find(x => x.days === r.needs)?.label || r.label}, so ${r.label} would show the same chart as ALL.`
+                      : insufficient
+                      ? (historyFailed ? 'Price history could not be loaded.' : `Not enough price history in the last ${r.label} to draw a chart${history.length >= 2 ? ' — try ALL' : ''}.`)
+                      : null,
+                    'aria-label': sameAsAll
+                      ? `${r.label} (same as ALL)`
+                      : insufficient
+                      ? `${r.label} (${historyFailed ? 'price history unavailable' : 'insufficient history'})`
+                      : `Show ${r.label} price history`
+                  }, r.label);
+                })
+              )
+            ),
+            h('div', { className: 'item-facts' },
+              // Only with a real 30-day-old price AND a live one to compare.
+              hasChange30dData && h('div', { className: 'modal-demand-chip ' + (trendFlat ? '' : trendUp ? 'signal-up' : 'signal-down') },
+                h('span', { className: 'modal-demand-chip-num' },
+                  `${trendUp ? '+' : ''}${fmt(change30d)} (${trendUp ? '+' : ''}${changePct}%)`),
+                ' in 30 days'),
+              priceExtremes && priceExtremes.low30d != null && floorPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
+                const floor = floorPrice;
+                const { low30d, high30d } = priceExtremes;
+                const span = high30d - low30d;
+                if (floor < low30d) {
+                  return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor ${fmt(floor)} is below the 30-day low of ${fmt(low30d)}.` },
+                    'Below 30D low');
+                }
+                const pct = (floor - low30d) / span;
+                if (pct <= 0.25) {
+                  return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor is in the bottom ${Math.round(pct * 100)}% of the 30-day range.` },
+                    'Good deal');
+                }
+                if (pct >= 0.75) {
+                  return h('div', { className: 'modal-demand-chip signal-down', title: `Current floor is in the top ${Math.round((1 - pct) * 100)}% of the 30-day range — consider waiting.` },
+                    'High price');
+                }
+                return null;
+              })(),
+              velocity.lastSoldPrice != null && velocity.lastSoldAt != null &&
+                h('div', { className: 'modal-demand-chip' },
+                  'Last sold · ',
+                  h('span', { className: 'modal-demand-chip-num' },
+                    fmt(velocity.lastSoldPrice)),
+                  ' · ', timeAgo(velocity.lastSoldAt)
+                ),
+              (velocity.soldLast24h > 0 || velocity.soldLast7d > 0 || velocity.soldLast30d > 0) &&
+                h('div', { className: 'modal-demand-chip' },
+                  // Grouped like the views and sold chips beside it.
+                  h('span', { className: 'modal-demand-chip-num' },
+                    Number(velocity.soldLast24h > 0 ? velocity.soldLast24h
+                      : velocity.soldLast7d > 0 ? velocity.soldLast7d
+                      : velocity.soldLast30d).toLocaleString()),
+                  velocity.soldLast24h > 0 ? ' sold in 24h'
+                    : velocity.soldLast7d > 0 ? ' sold this week'
+                    : ' sold this month'
+                ),
+              velocityLoaded && Number(velocity.soldLast30d) === 0 &&
+                h('div', { className: 'modal-demand-chip' },
+                  'No sales on SkinBox in 30 days'
+                ),
+              parseFloat(velocity.volumeLast30d) > 0 &&
+                h('div', { className: 'modal-demand-chip' },
+                  h('span', { className: 'modal-demand-chip-num' }, fmt(velocity.volumeLast30d)),
+                  ' volume · 30d'
+                ),
+              priceExtremes && priceExtremes.low30d != null &&
+                h('div', { className: 'modal-demand-chip' },
+                  '30D range · ',
+                  h('span', { className: 'modal-demand-chip-num' },
+                    `${fmt(priceExtremes.low30d)} – ${fmt(priceExtremes.high30d)}`)
+                ),
+              priceExtremes && priceExtremes.low30d != null && priceExtremes.allTimeLow < priceExtremes.low30d &&
+                h('div', { className: 'modal-demand-chip signal-up' },
+                  // The history endpoint returns about a year, so "all-time" overstated it.
+                  '1Y low · ',
+                  h('span', { className: 'modal-demand-chip-num' }, fmt(priceExtremes.allTimeLow))
+                )
+            ),
+            h('div', { className: 'chart-wrap' },
+              slicedHistory && slicedHistory.length >= 2
+                // Bars under the line count each day's SkinBox sales (the
+                // history rows' `volume`); the strip only appears when the
+                // range holds at least one sale, so the chart grows to fit it.
+                ? h(Sparkline, { data: slicedHistory, color: 'var(--blue-t)', showAxes: true, showVolume: true,
+                    height: narrow ? 300 : hasVolume ? 210 : 170 })
+                : h('div', { className: 'chart-empty' },
+                    // Listed items only gain history from sales, so "next sync" never came.
+                    historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
+                      : 'Not enough sales in this range to chart yet.')
+            ),
+            // The series is SkinBox sales only; Steam's figure is stated beside it.
+            item.steamPrice != null && h('div', { className: 'chart-source' },
+              `Prices: sales on SkinBox. ${steamPriceNote(item)}.`),
+            slicedHistory && slicedHistory.length >= 2 && hasVolume
+              && h('div', { className: 'chart-volume-legend' }, 'Bars: number of sales on SkinBox each day.'),
+            h(SteamHistory, { item, chartRange, narrow })
+          ),
+
+          h('div', { className: 'item-pair' },
+            h('section', { 'data-testid': 'buy-offers', className: 'item-section' },
+                h('h2', { className: 'modal-section-title' }, 'Buy offers'),
+                h('div', { className: 'item-facts' },
+                  bestBid != null && bestBid > 0 &&
+                    h('div', { className: 'modal-demand-chip' },
+                      'Best bid · ',
+                      h('span', { className: 'modal-demand-chip-num' }, fmt(bestBid))
+                    ),
+                  myBuyOrder && h('div', {
+                    className: 'modal-demand-chip item-my-order'
+                  },
+                    'Your buy order · ',
+                    h('span', { className: 'modal-demand-chip-num' }, fmt(myBuyOrder.maxPrice)),
+                    myBuyOrder.queuePosition != null && h('span', null, ' · #' + myBuyOrder.queuePosition + ' in queue'),
+                    h('button', {
+                      className: 'btn btn-danger btn-sm',
+                      onClick: cancelMyBuyOrder,
+                      title: 'Cancel this buy order'
+                    }, 'Cancel')
+                  )
+                ),
+                h('div', { className: 'item-sub' },
+                  Array.isArray(buyOrderRows) && buyOrderRows.length > 0
+                    ? (() => {
+                        const orders = buyOrderRows.reduce((n, l) => n + (Number(l.orders) || 0), 0);
+                        const wanted = buyOrderRows.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+                        return `${orders} ${orders === 1 ? 'order' : 'orders'} · ${wanted} wanted · buyers not shown`;
+                      })()
+                    : 'Best price first · buyers not shown'),
+              buyOrderRows === null
+                ? h('div', { className: 'item-sub', role: 'status' }, 'Loading…')
+                : buyOrderRows === false
+                  ? h('div', { role: 'alert', className: 'item-note' },
+                      h('span', null, "Couldn't load buy orders."),
+                      h('button', {
+                        className: 'btn btn-sm',
+                        onClick: (e) => { focusPastOnUnmount(e.currentTarget); setBuyOrderRows(null); setBuyOrderRetry(n => n + 1); }
+                      }, 'Retry'))
+                : buyOrderRows.length === 0
+                  // White.market's empty Buy offers panel puts the action on the
+                  // same line as the "no orders" sentence.
+                  ? h('div', { 'data-testid': 'buy-orders-empty', className: 'item-note' },
+                      h('span', null, 'There are no active buy orders for this item.'),
+                      me
+                        ? (!myBuyOrder && onCreateBuyOrder && h('button', {
+                            className: 'btn btn-sm',
+                            onClick: () => onCreateBuyOrder(item)
+                          }, 'Create a new order'))
+                        : h('button', {
+                            className: 'btn btn-sm',
+                            onClick: () => signInWithSteam()
+                          }, 'Sign in to place one'))
+                  : h('table', { 'data-testid': 'buy-offers-book', className: 'item-book' },
+                      h('caption', { className: 'visually-hidden' }, 'Open buy orders for this item, grouped by price'),
+                      h('thead', null,
+                        h('tr', null,
+                          h('th', { scope: 'col' }, 'Price'),
+                          h('th', { scope: 'col' }, 'Quantity'),
+                          h('th', { scope: 'col' }, 'Orders')
+                        )
+                      ),
+                      h('tbody', null,
+                        buyOrderRows.map(r => {
+                          const mine = myBuyOrder && parseFloat(myBuyOrder.maxPrice) === parseFloat(r.price);
+                          return h('tr', { key: String(r.price) },
+                            h('td', null, fmt(r.price)),
+                            h('td', null, Number(r.quantity) || 0),
+                            h('td', null,
+                              Number(r.orders) || 0,
+                              mine && h('span', { className: 'is-blue' }, ' · incl. yours'))
+                          );
+                        })
+                      )
+                    ),
+              me && !myBuyOrder && buyOrderRows && buyOrderRows.length > 0 && h('button', {
+                className: 'btn btn-ghost item-more',
+                onClick: () => onCreateBuyOrder && onCreateBuyOrder(item),
+                title: 'Place your own buy order for this item'
+              }, 'Create a new order'),
+              // A visitor sees the book too; the same action, behind sign-in.
+              !me && buyOrderRows && buyOrderRows.length > 0 && h('button', {
+                className: 'btn btn-ghost item-more',
+                onClick: () => signInWithSteam()
+              }, 'Sign in to place a buy order')
+            ),
+            recentSales && recentSales.length > 0 && h('section', { className: 'item-section' },
+              h('h2', { className: 'modal-section-title' },
+                `Recent sales on SkinBox (${recentSales.length})`
+              ),
+              // Median summary chip — buyers want an at-a-glance "what is this
+              // item actually clearing at?" number without squinting at the row
+              // list. Median not mean so one outlier (auction spike, typo'd
+              // 0.01 sale) doesn't drag the signal. Only shown with 3+ sales
+              // so a noisy single data point doesn't read as an anchor.
+              (() => {
+                const prices = recentSales
+                  .map(s => parseFloat(s.price))
+                  .filter(n => Number.isFinite(n) && n > 0)
+                  .sort((a, b) => a - b);
+                if (prices.length < 3) return null;
+                const mid = Math.floor(prices.length / 2);
+                const median = prices.length % 2 === 0
+                  ? (prices[mid - 1] + prices[mid]) / 2
+                  : prices[mid];
+                const lo = prices[0];
+                const hi = prices[prices.length - 1];
+                const floor = floorPrice || 0;
+                let deltaChip = null;
+                if (floor > 0 && median > 0) {
+                  const pct = Math.round(((floor - median) / median) * 100);
+                  if (pct <= -5) {
+                    deltaChip = h('span', {
+                      className: 'is-up',
+                      title: `Current floor (${fmt(floor)}) is ${Math.abs(pct)}% below the median clearing price — likely a deal.`
+                    }, ` · floor ${pct}% vs median`);
+                  } else if (pct >= 5) {
+                    deltaChip = h('span', {
+                      className: 'is-down',
+                      title: `Current floor (${fmt(floor)}) is ${pct}% above the median clearing price — you may want to make an offer or wait.`
+                    }, ` · floor +${pct}% vs median`);
+                  }
+                }
+                return h('div', { className: 'item-sub' },
+                  'Median ', h('strong', null, fmt(median)),
+                  ' · range ', fmt(lo), '–', fmt(hi),
+                  deltaChip
+                );
+              })(),
+              h('div', {
+                className: 'recent-sales-list' + (recentSalesLimit > 10 ? ' is-long' : '')
+              },
+                recentSales.map(s => h('div', { key: s.listingId, className: 'recent-sales-row' },
+                  h('span', { className: 'recent-sales-type' },
+                    s.listingType === 'AUCTION' ? 'Auction' : 'Buy now'),
+                  h('span', { className: 'recent-sales-price' }, fmt(s.price)),
+                  h('span', { className: 'recent-sales-time' }, timeAgo(s.soldAt))
+                ))
+              ),
+              // "Show more" expander — bumps the fetch to limit=50 when the
+              // viewer wants a deeper sample. Only appears when the current
+              // payload is at the 10-row default AND already full (fewer
+              // than 10 sales means there's nothing more to show). Once
+              // expanded, replaced with a row count so the user knows the
+              // view is at the server cap.
+              recentSalesLimit === 10 && recentSales.length >= 10 && h('button', {
+                className: 'btn btn-ghost item-more', 'data-recent-sales-more': '',
+                // The count line below takes this button's place; move focus there.
+                onClick: () => { setRecentSalesLimit(50); requestAnimationFrame(() => document.querySelector('[data-recent-sales-note]')?.focus()); },
+                title: 'Load up to 50 of the most-recent sales for a deeper price anchor'
+              }, 'Show more sales', h('span', { 'aria-hidden': 'true' }, ' ↓')),
+              recentSalesLimit > 10 && h('div', {
+                'data-recent-sales-note': '', tabIndex: -1, className: 'item-sub'
+              }, `Showing ${recentSales.length} most-recent sales (server cap: 50)`)
+            )
+          ),
+
+          thread && thread.length > 0 && h('section', { className: 'item-section' },
+            h('h2', { className: 'modal-section-title' }, `Offer thread (${thread.length})`),
+            h('div', { className: 'item-offer-thread' },
+              // The thread arrives newest first: keep the 8 newest (the live offer
+              // and its counters) and show them oldest to newest.
+              thread.slice(0, 8).reverse().map(o => h('div', {
+                key: o.id,
+                className: `item-offer-bubble ${o.author === 'SELLER' ? 'seller' : 'buyer'} ${o.status !== 'PENDING' ? 'past' : ''}`
+              },
+                h('div', { className: 'item-offer-head' },
+                  o.author === 'SELLER' ? 'Seller counter' : (o.buyerName || 'buyer'),
+                  ' · ', timeAgo(o.createdAt)
+                ),
+                h('div', { className: 'item-offer-amt' }, fmt(o.amount)),
+                // Buyer/seller note attached to this thread entry (V43 / V45).
+                // Italic + truncated so the bubble stays tight. Title attribute
+                // carries the full text for hover reveal on long messages.
+                o.message && h('div', {
+                  className: 'item-offer-note', dir: 'auto',
+                  title: o.message
+                }, '“', o.message, '”'),
+                o.status === 'REJECTED' && o.sellerReply && h('div', {
+                  className: 'item-offer-note is-down',
+                  title: o.sellerReply
+                }, '“', h('span', { dir: 'auto' }, o.sellerReply), '”'),
+                h('div', { className: 'item-offer-status' },
+                  ({ PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
+                     EXPIRED: 'Expired', COUNTERED: 'Countered', CLOSED: 'Closed' })[o.status] || o.status)
+              ))
+            )
+          ),
+
+          h('section', { className: 'item-section' },
+            h('h2', { className: 'modal-section-title' }, 'Details'),
+            h('dl', { className: 'item-details' },
+              [['Category', h('a', { href: '/market?category=' + encodeURIComponent(item.category || '') }, item.category || 'Items')],
+               ['Rarity', rarityLabel],
+               // `supply` counts ACTIVE listings here, not Workshop mints: no
+               // source for a mint count exists.
+               [`Listed on ${BRAND.name}`, listings.length.toLocaleString()],
+               ['Steam', steamPriceNote(item)]
+              ].map(([k, v]) => h('div', { key: k }, h('dt', null, k), h('dd', null, v)))))
+        )
+      ),
+
+      h('div', { className: 'item-rails' },
         otherFromSeller && otherFromSeller.listings.length > 0 && h('div', null,
           // Named without its "Visit stall →" link, like Price History.
-          h('h2', { className: 'modal-section-title', style: { marginTop: 22 }, 'data-more-from': '', 'aria-label': `More from ${otherFromSeller.sellerName || 'this seller'}` },
-            h('div', { className: 'section-title-dot' }),
+          h('h2', { className: 'modal-section-title', 'data-more-from': '', 'aria-label': `More from ${otherFromSeller.sellerName || 'this seller'}` },
             `More from ${otherFromSeller.sellerName || 'this seller'}`,
             otherFromSeller.sellerId && h('a', {
               href: '/stall/' + otherFromSeller.sellerId,
-              style: { marginLeft: 10, fontSize: 11, color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }
+              className: 'item-more-link'
             }, 'Visit stall', h('span', { 'aria-hidden': 'true' }, ' →'))),
           h('div', { className: 'similar-strip' },
             otherFromSeller.listings.map(l => h('a', {
@@ -2747,14 +2258,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           )
         ),
 
-        // ── Similar offers / You might also like ──────────────────
-        // White.market shows "Similar offers" under an item: the same thing
-        // in other variants, each with its cheapest live price. s&box has no
-        // exteriors, so the variants here are the nearest items by category,
-        // rarity and price (the /similar query). Items someone is selling
-        // right now go in "Similar offers" with their cheapest price and how
-        // many offers back it; items with no live offer keep the old
-        // "You might also like" strip below it, with no price.
         similar && similar.length > 0 && (() => {
           const offered = similar.filter(it => it.isListed && parseFloat(it.lowestPrice) > 0);
           const rest = similar.filter(it => !(it.isListed && parseFloat(it.lowestPrice) > 0));
@@ -2777,155 +2280,21 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             h('div', { className: 'similar-price' }, live ? h(Money, { value: it.lowestPrice }) : '—',
               // supply is the active-listing count the floor sweep keeps.
               live && Number(it.supply) > 0 && h('span', {
-                'data-testid': 'similar-offer-count',
-                style: { marginLeft: 6, fontFamily: 'var(--ui)', fontWeight: 400, fontSize: 11, color: 'var(--ink-3)' }
+                'data-testid': 'similar-offer-count', className: 'similar-count'
               }, Number(it.supply).toLocaleString() + (Number(it.supply) === 1 ? ' offer' : ' offers')))
           );
           return h(React.Fragment, null,
             offered.length > 0 && h('div', { 'data-testid': 'similar-offers' },
-              h('h2', { className: 'modal-section-title', style: { marginTop: 22 } },
-                h('div', { className: 'section-title-dot' }), 'Similar offers'),
+              h('h2', { className: 'modal-section-title' },
+                'Similar offers'),
               h('div', { className: 'similar-strip' }, offered.map(it => card(it, true)))),
             rest.length > 0 && h('div', null,
-              h('h2', { className: 'modal-section-title', style: { marginTop: 22 } },
-                h('div', { className: 'section-title-dot' }), 'You might also like'),
+              h('h2', { className: 'modal-section-title' },
+                'You might also like'),
               h('div', { className: 'similar-strip' }, rest.map(it => card(it, false)))));
         })()
       ),
 
-      (() => {
-        // Low-balance pre-check (batch 391). Surfaces the shortfall
-        // inline next to the Buy Now button so the user sees it before
-        // clicking — no round-trip to the 402 toast. Only rendered when
-        // the viewer is signed-in, the item has a buy-now listing, and
-        // the wallet can't cover it. Auction listings use their own bid
-        // panel with its own solvency check.
-        if (!(me && wallet && cheapestBuyNow)) return null;
-        const price = parseFloat(cheapestBuyNow.price) || 0;
-        const bal   = parseFloat(wallet.balance) || 0;
-        const gap   = price - bal;
-        if (!(gap > 0)) return null;
-        return h('div', {
-          style: {
-            margin: '0 30px 10px', padding: '8px 12px',
-            background: 'var(--red-dim)',
-            border: '1px solid rgba(248,113,113,0.35)',
-            borderRadius: 8, color: 'var(--red)',
-            fontSize: 12, lineHeight: 1.45,
-            display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-            justifyContent: 'space-between'
-          }
-        },
-          h('div', null,
-            h('strong', null, 'Balance '), fmt(bal), ' · ',
-            'need ', h('strong', null, fmt(gap)), ' more to buy.'
-          ),
-          h('a', {
-            href: '/wallet',
-            className: 'btn btn-accent',
-            style: { padding: '5px 12px', fontSize: 11, textDecoration: 'none' },
-            onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
-          }, 'Deposit →')
-        );
-      })(),
-
-      h('div', { className: 'modal-actions' },
-        // CSFloat-1:1 — drive Buy Now / Make Offer off the cheapest
-        // BUY_NOW listing. The single "Place Bid" CTA only takes over
-        // when the item is auction-only (no buy-now listing at all):
-        // before this fix an auction sitting at listings[0] hid a
-        // perfectly buyable BUY_NOW listing behind a bid-only bar.
-        auctionOnly
-          ? h('button', {
-              className: 'btn btn-accent',
-              onClick: () => {
-                const el = document.querySelector('[data-auction-panel]');
-                if (el) el.scrollIntoView({ block: 'start' });
-                document.querySelector('[data-auction-panel] input')?.focus({ preventScroll: true });
-              },
-              'aria-label': 'Place a bid in the auction panel above'
-            }, 'Place Bid')
-          : !me && cheapestBuyNow
-            ? h('button', {
-                className: 'btn btn-accent',
-                onClick: () => { signInWithSteam(); },
-                'aria-label': 'Sign in with Steam to buy this listing'
-              }, `Sign in to buy · ${fmt(cheapestBuyNow.price)}`)
-            : (() => {
-                // Disable Buy Now when the wallet can't cover the price —
-                // the banner above already tells the user what to do.
-                // Clicking would just 402 on the server.
-                const price = cheapestBuyNow ? (parseFloat(cheapestBuyNow.price) || 0) : 0;
-                const bal   = wallet ? (parseFloat(wallet.balance) || 0) : Infinity;
-                const broke = me && wallet && cheapestBuyNow && bal < price;
-                return h('button', {
-                  className: 'btn btn-accent',
-                  disabled: !cheapestBuyNow || broke,
-                  onClick: () => cheapestBuyNow && requestBuy(cheapestBuyNow.id, cheapestBuyNow.price, cheapestBuyNow.item),
-                  'aria-label': cheapestBuyNow ? `Buy for ${fmt(cheapestBuyNow.price)}` : 'Out of stock',
-                  title: broke ? 'Deposit funds first — your wallet is short' : null
-                },
-                  !cheapestBuyNow
-                    ? 'Out of Stock'
-                    : broke
-                      ? `Deposit to buy · ${fmt(cheapestBuyNow.price)}`
-                      : `Buy Now · ${fmt(cheapestBuyNow.price)}`
-                );
-              })(),
-        // "Make Offer" — redirect to Steam OpenID for anon viewers so
-        // the sign-in lands them back on the item URL with the modal
-        // restored, rather than opening an empty bargaining form that
-        // 401s on submit. Hidden when the item is auction-only — the
-        // bid surface is the only valid bargain path there.
-        auctionOnly
-          ? null
-          : !me
-            ? h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
-                onClick: () => { signInWithSteam(); },
-                disabled: !cheapestBuyNow
-              }, 'Sign in to make offer')
-            : h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
-                onClick: () => { setOfferListingId(null); setOfferOpen(o => !o); },
-                disabled: !cheapestBuyNow
-              }, offerOpen ? 'Cancel Offer' : 'Make Offer'),
-        /* Place Buy Order hidden for anon viewers — requires auth anyway.
-           Keeps the action bar focused like csfloat's item page. */
-        onCreateBuyOrder && me && h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)' },
-          onClick: () => onCreateBuyOrder(item),
-          title: 'Create a standing buy order for this item'
-        }, h(MaterialIcon, { name: 'bolt', size: 16 }), ' Place Buy Order'),
-        me && renderAlertButton(false),
-        onAddToCart && cheapestBuyNow && h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)' },
-          disabled: (me && cheapestBuyNow.sellerUserId === me.id) || (cartHas && cartHas(cheapestBuyNow.id)),
-          onClick: () => onAddToCart(cheapestBuyNow),
-          title: 'Add cheapest buy-now listing to cart'
-        }, h(MaterialIcon, { name: 'shopping_cart', size: 16 }),
-          cartHas && cartHas(cheapestBuyNow.id) ? ' In Cart' : ' Add to Cart'),
-        // "List one of these" — deep-links the seller to /sell with the
-        // item name pre-filled in the inventory search filter so they
-        // land on the right row without scrolling. Signed-in only;
-        // anonymous viewers can't list anyway. Hidden when the viewer
-        // is the only seller of every active listing (no point telling
-        // them to compete with themselves).
-        me && renderListOneLink(false),
-        h(SteamMarketLink, { item }),
-        // Wishlist toggle - reads watchlist + toggleStar from props (passed
-        // through from App). Was previously a placeholder button with no
-        // onClick, so anon visitors saw a heart that did nothing. Now the
-        // heart fills + the localStorage watchlist updates + the nav badge
-        // re-counts, matching the GridCard star behavior.
-        renderWatchButton(false)
-      ),
-
-      !isPageMode && alertOpen && renderAlertPanel(),
       offerOpen && (() => {
         // Live preview math (batch 407). Updates as the buyer types so
         // they see the % below ask, the $ they're saving, and an
@@ -2951,42 +2320,34 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         // upfront with a clear "View / raise it instead" route so the
         // user doesn't type a price, hit Send, and bounce off a 400.
         const myLive = offerTarget ? myOffersByListing[offerTarget.id] : null;
-        return h('div', { className: 'item-offer-drawer', style: { padding: '14px 30px', background: 'var(--bg-secondary)', borderRadius: 8, margin: '10px 30px' } },
-        myLive && h('div', {
-          style: {
-            margin: '0 0 10px', padding: '10px 12px',
-            background: 'rgba(30,165,255,0.08)',
-            border: '1px solid rgba(30,165,255,0.35)',
-            borderRadius: 6, color: 'var(--text-primary)',
-            fontSize: 12, lineHeight: 1.5,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: 10, flexWrap: 'wrap'
-          }
-        },
+        return h('div', { className: 'item-offer-drawer', role: 'dialog', 'aria-labelledby': 'offer-drawer-title' },
+        h('div', { className: 'offer-drawer-head' },
+          h('h2', { id: 'offer-drawer-title' }, 'Make an offer'),
+          h('button', { type: 'button', className: 'modal-close', 'aria-label': 'Close offer', onClick: () => setOfferOpen(false) }, '✕')),
+        myLive && h('div', { className: 'item-note' },
           // A live seller counter is the buyer's to accept or decline, not raise.
           myLive.author === 'SELLER'
             ? h('span', null,
                 'The seller countered your offer at ',
-                h('strong', { style: { color: 'var(--accent)' } }, fmt(parseFloat(myLive.amount || 0))),
+                h('strong', null, fmt(parseFloat(myLive.amount || 0))),
                 '. Accept or decline it from your Offers tab.'
               )
             : h('span', null,
                 'You already have a ',
                 h('strong', null, myLive.status === 'COUNTERED' ? 'COUNTERED' : 'PENDING'),
                 ' offer on this listing at ',
-                h('strong', { style: { color: 'var(--accent)' } }, fmt(parseFloat(myLive.amount || 0))),
+                h('strong', null, fmt(parseFloat(myLive.amount || 0))),
                 '. Raise it from your Offers tab instead of creating a new one.'
               ),
           h('a', {
             href: '/offers/outgoing',
-            className: 'btn btn-accent',
-            style: { padding: '5px 12px', fontSize: 11, textDecoration: 'none' },
+            className: 'btn btn-sm',
             // No onClose: on the item page it is history.back(), which
             // undid this push and landed on the market.
             onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
-          }, 'View offer →')
+          }, 'View offer')
         ),
-        h('div', { className: 'wallet-input-label offer-drawer-label', style: { marginBottom: 8, fontSize: 13, color: 'var(--text-secondary)' } },
+        h('div', { className: 'offer-drawer-label' },
           'Your offer',
           // Name the seller when the offer is not on the cheapest listing, so
           // the buyer can see which row they are bargaining on.
@@ -3027,7 +2388,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               setOfferErr('');
             }
           },
-          style: { width: '100%' },
           autoFocus: true
         }),
         // Batch 764 — quick-fill chips below the offer input, mirror
@@ -3055,7 +2415,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               accept: true
             });
           }
-          return h('div', { className: 'price-suggest-row', style: { marginTop: 8 } },
+          return h('div', { className: 'price-suggest-row' },
             chips.map((c, i) => h('button', {
               key: i,
               type: 'button',
@@ -3072,30 +2432,18 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         // purchase, will pay fast" lands very differently from a silent
         // 30%-off offer. Char counter goes red past the cap so the buyer
         // notices before the server bounces them.
-        h('div', { style: { marginTop: 10 } },
+        h('div', { className: 'offer-drawer-note' },
           h('textarea', {
-            className: 'price-input',
-            style: {
-              width: '100%', minHeight: 56, padding: '8px 10px',
-              fontFamily: 'inherit', fontSize: 12, resize: 'vertical',
-              background: 'var(--bg-page-2, #0d1320)',
-              border: '1px solid var(--border)',
-              borderRadius: 6, color: 'var(--text-primary)'
-            },
+            rows: 2,
             'aria-label': 'Optional note to seller (max 280 characters)',
             placeholder: 'Optional note to the seller (e.g. "brand new account, fast pay")',
             maxLength: 280,
             value: offerMsg,
             onChange: e => setOfferMsg(e.target.value)
           }),
-          h('div', {
-            style: {
-              fontSize: 11, marginTop: 4, textAlign: 'right',
-              color: offerMsg.length > 280 ? 'var(--red)' : 'var(--text-muted)'
-            }
-          }, `${offerMsg.length}/280`)
+          h('div', { className: 'offer-drawer-count' }, `${offerMsg.length}/280`)
         ),
-        h('div', { style: { display: 'flex', gap: 10, marginTop: 10 } },
+        h('div', { className: 'offer-drawer-send' },
           (() => {
             // Batch 791 — gate Send Offer on trade-URL presence. If the
             // seller's auto-accept fires and PurchaseService hits
@@ -3120,7 +2468,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             return h(React.Fragment, null, h('button', {
               className: 'btn btn-accent',
               'data-offer-send': '',
-              style: { padding: '0 22px', fontSize: 13 },
               disabled: offerBusy || !offerAmt || atOrAboveAsk || !!myLive || !hasTradeUrl,
               title: whyDisabled,
               onClick: async () => {
@@ -3152,7 +2499,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   }
                 } finally { offerBusyRef.current = false; setOfferBusy(false); }
               }
-            }, offerBusy ? '...' : 'Send Offer'),
+            }, offerBusy ? 'Sending…' : 'Send Offer'),
               whyDisabled && !offerBusy && h('span', { className: 'offer-drawer-why', 'data-testid': 'offer-why-disabled' }, whyDisabled));
           })()
         ),
@@ -3177,25 +2524,16 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         // Live math preview chip. Green when auto-accept would fire,
         // amber when the offer is under the seller's maxDiscount or
         // the amount is blank/invalid, red when at/above ask.
-        belowAskPct != null && h('div', {
-          style: {
-            fontSize: 11, marginTop: 8, lineHeight: 1.5,
-            color: atOrAboveAsk
-              ? 'var(--red)'
-              : autoAccept
-                ? 'var(--green)'
-                : 'var(--text-muted)'
-          }
-        },
+        belowAskPct != null && h('div', { className: 'offer-drawer-math ' + (atOrAboveAsk ? 'is-down' : autoAccept ? 'is-up' : '') },
           atOrAboveAsk
-            ? `⚠ ${fmt(amt)} is at or above the asking price (${fmt(ask)}) — use Buy Now instead.`
+            ? `${fmt(amt)} is at or above the asking price (${fmt(ask)}) — use Buy Now instead.`
             : (
                 autoAccept
-                  ? `✓ ${belowAskPct.toFixed(1)}% below ask · save ${fmt(savings)} · at or above seller's auto-accept threshold (${fmt(autoThreshold)}) — may accept instantly.`
+                  ? `${belowAskPct.toFixed(1)}% below ask · save ${fmt(savings)} · at or above seller's auto-accept threshold (${fmt(autoThreshold)}) — may accept instantly.`
                   : `${belowAskPct.toFixed(1)}% below ask · save ${fmt(savings)}${autoThreshold > 0 ? ` · auto-accept at ${fmt(autoThreshold)}` : ''}`
               )
         ),
-        offerErr && h('div', { id: 'offer-error-msg', role: 'alert', style: { color: 'var(--red)', fontSize: 12, marginTop: 6 } }, offerErr)
+        offerErr && h('div', { id: 'offer-error-msg', role: 'alert', className: 'wallet-error' }, offerErr)
       );
       })(),
       reportTarget && h(ReportListingDrawer, {
@@ -3215,9 +2553,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         try { recent = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]'); } catch (_) {}
         const visible = (recent || []).filter(r => !item?.id || String(r.id) !== String(item.id));
         if (visible.length < 4) return null;
-        return h('section', { className: 'recently-viewed', style: { padding: '0 30px 20px' } },
+        return h('section', { className: 'recently-viewed' },
           h('h2', { className: 'recently-viewed-head' },
-            h('span', { className: 'section-title-dot' }),
             'Recently viewed'
           ),
           h('div', { className: 'recently-viewed-rail' },
@@ -3232,7 +2569,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               h('div', { className: 'recently-viewed-thumb', 'aria-hidden': 'true' },
                 it.imageUrl
                   ? h(ItemImage, { item: it, variant: 'thumb' })
-                  : h('div', { className: 'recently-viewed-glyph', style: { color: 'var(--ink-3)' } },
+                  : h('div', { className: 'recently-viewed-glyph' },
                       ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—')
               ),
               h('div', { className: 'recently-viewed-name' }, it.name),
@@ -3304,15 +2641,11 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         && !(me.tradeUrl && String(me.tradeUrl).trim());
       return h('div', {
         className: 'cart-confirm-backdrop',
-        // Higher than the item modal (modal-backdrop is z-index 200) so
-        // the confirm sits above the page it was launched from.
-        style: { zIndex: 240 },
         onClick: () => closeBuyConfirm()
       },
         h('div', {
           ref: buyConfirmRef,
           className: 'cart-confirm-panel',
-          style: { maxWidth: 460 },
           onClick: (e) => e.stopPropagation(),
           role: 'dialog',
           'aria-modal': 'true',
@@ -3326,6 +2659,16 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             buyConfirmIsHouse
               ? 'Review your purchase. Your wallet is charged the listing price and the item is added to your Platform Inventory.'
               : 'Review your purchase. Your wallet is charged the listing price and an escrow trade opens with the seller.'),
+          // Item row — image + name, mirroring csfloat's confirm dialog
+          // which shows what you're about to buy at the top.
+          h('div', { className: 'buy-confirm-item' },
+            h('div', { className: 'plate' },
+              h(ItemImage, { item: confirmItem, variant: 'thumb' })),
+            h('div', null,
+              h('div', { className: 'buy-confirm-name' }, confirmItem?.name || 'Item'),
+              confirmItem?.category && h('div', { className: 'item-sub' }, confirmItem.category)
+            )
+          ),
           // "An escrow trade opens with the seller" names a mechanism and
           // answers neither question a buyer has at this moment: what do I
           // get, and when. The multi-item cart confirm has said so since the
@@ -3346,31 +2689,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               compact: true
             });
           })(),
-          // Item row — image + name, mirroring csfloat's confirm dialog
-          // which shows what you're about to buy at the top.
-          h('div', {
-            style: {
-              display: 'flex', alignItems: 'center', gap: 12,
-              margin: '4px 0 14px', padding: '10px 12px',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border)', borderRadius: 8
-            }
-          },
-            h('div', { style: { width: 48, height: 48, flexShrink: 0 } },
-              h(ItemImage, { item: confirmItem, variant: 'thumb' })),
-            h('div', { style: { flex: 1, minWidth: 0 } },
-              h('div', {
-                title: confirmItem?.name || 'Item',
-                style: {
-                  fontSize: 13, fontWeight: 700, color: 'var(--text-primary)',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                }
-              }, confirmItem?.name || 'Item'),
-              confirmItem?.category && h('div', {
-                style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }
-              }, confirmItem.category)
-            )
-          ),
           needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
             h('label', { htmlFor: 'buy-confirm-tradeurl-input', className: 'buy-confirm-tradeurl-label' },
               'Where should the seller send it?'),
@@ -3400,12 +2718,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           // the rows did not add up to the total; it is not charged here at
           // all (it can be added to the trade afterwards). It is described
           // under the total instead, with what it does and does not cover.
-          h('div', { style: { margin: '0 0 6px' } },
-            h('div', { className: 'cart-confirm-row' },
-              h('div', { style: { flex: 1 } }, 'Item price'),
-              h('div', { className: 'cart-confirm-amt' }, fmt(price))
-            )
-          ),
+          h('div', { className: 'cart-confirm-row' },
+            h('div', null, 'Item price'),
+            h('div', { className: 'cart-confirm-amt' }, fmt(price))),
           h('div', { className: 'cart-confirm-total' },
             h('div', null,
               h('div', { className: 'cart-confirm-total-label' }, 'Total charged to wallet'),
@@ -3421,7 +2736,6 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           h('div', { className: 'cart-confirm-actions' },
             h('button', {
               className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)' },
               // Always allow back-out, even mid-purchase (customer-readiness
               // BLOCKER): disabling Cancel on busy trapped the user when a
               // request hung. The Confirm guard below still blocks double-submit.
@@ -3566,51 +2880,39 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
   };
   return h('div', {
     className: 'cart-confirm-backdrop',
-    onClick: () => !busy && onCancel(),
-    style: { zIndex: 100 }
+    onClick: () => !busy && onCancel()
   },
     h('div', {
       ref: panelRef,
       className: 'cart-confirm-panel',
-      style: { maxWidth: 420 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-modal': true,
       'aria-labelledby': 'report-listing-title-' + listing.id
     },
       h('div', { id: 'report-listing-title-' + listing.id, className: 'cart-confirm-title' }, 'Report listing'),
-      h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+      h('div', { className: 'cart-confirm-sub' },
         `Listing #${listing.id} · ${listing.sellerName || 'Seller'} · ${fmt(listing.price)}`),
       // Inset like the form it replaces, and announced: the Submit button
       // that had focus is gone, so nothing else said the report went in.
       done
-        ? h('div', { style: { padding: '0 24px 20px' } }, h('div', { role: 'status', style: {
-            background: 'rgba(34,197,94,0.1)',
-            border: '1px solid rgba(34,197,94,0.4)',
-            color: '#22c55e',
-            padding: 12, borderRadius: 6, fontSize: 13, textAlign: 'center'
-          } }, done))
-        : h('div', { style: { padding: '0 24px 20px' } },
-            h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+        ? h('div', { className: 'dlg-body' }, h('div', { role: 'status', className: 'acct-note ok', style: { textAlign: 'center' } }, done))
+        : h('div', { className: 'dlg-body' },
+            h('div', { className: 'dlg-label' }, 'Reason'),
             h('select', {
               ref: selectRef,
               className: 'price-input',
               'aria-label': 'Reason',
-              style: { width: '100%', marginBottom: 12 },
               value: reason,
               onChange: e => setReason(e.target.value),
               disabled: busy
             }, reasons.map(r => h('option', { key: r, value: r }, r))),
-            h('div', {
-              style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }
-            },
-              h('span', { style: { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Details (optional)'),
-              h('span', { style: { fontSize: 10, color: 'var(--text-muted)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
-                `${note.length}/${MAX_NOTE}`)
+            h('div', { className: 'dlg-label dlg-label-row' },
+              h('span', null, 'Details (optional)'),
+              h('span', { className: 'dlg-count' }, `${note.length}/${MAX_NOTE}`)
             ),
             h('textarea', {
               className: 'price-input',
-              style: { width: '100%', minHeight: 70, marginBottom: 6, resize: 'vertical' },
               'aria-label': 'Optional moderator note',
               placeholder: 'Add any extra context that would help moderators. Ctrl+Enter submits.',
               value: note,
@@ -3625,9 +2927,9 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
               // disabled box dropped focus to the page when the send failed.
               readOnly: busy
             }),
-            err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, err),
-            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
-              h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: onCancel }, 'Cancel'),
+            err && h('div', { className: 'wallet-error', role: 'alert' }, err),
+            h('div', { className: 'dlg-actions' },
+              h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
               h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined, onClick: submit },
                 busy ? 'Submitting…' : 'Submit report')
             )
