@@ -5,6 +5,13 @@ const { test, expect } = require('@playwright/test');
    names it in the page head, and the loading frame draws it from there. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNomLCAJMQwqmFUw/DVAACJy7AQku31YgAAAABJRU5ErkJggg==', 'base64');
 
+// The frame can be redrawn between finding it and measuring it: measure again.
+async function previewTop(page) {
+  let box = null;
+  await expect.poll(async () => { box = await page.locator('.modal-preview').boundingBox(); return !!box; }).toBe(true);
+  return box.y;
+}
+
 test('the picture is up before the item page code arrives, and is fetched once', async ({ page }) => {
   const asked = [];
   await page.route(/economy\/image\//, (route) => {
@@ -19,7 +26,7 @@ test('the picture is up before the item page code arrives, and is fetched once',
   const early = page.getByTestId('item-skeleton').locator('.modal-preview .item-img.loaded');
   await expect(early).toBeVisible({ timeout: 15_000 });
   const src = await early.getAttribute('src');
-  const top = (await page.locator('.modal-preview').boundingBox()).y;
+  const top = await previewTop(page);
 
   release();
   await expect(page.getByTestId('item-skeleton')).toHaveCount(0, { timeout: 15_000 });
@@ -27,7 +34,7 @@ test('the picture is up before the item page code arrives, and is fetched once',
   // The same picture, already shown: it does not fade in from nothing again.
   await expect(real).toHaveAttribute('src', src || '');
   await expect(real).toHaveClass(/loaded/);
-  expect(Math.abs((await page.locator('.modal-preview').boundingBox()).y - top)).toBeLessThanOrEqual(3);
+  expect(Math.abs(await previewTop(page) - top)).toBeLessThanOrEqual(3);
   expect(asked.length).toBe(1);
 });
 
