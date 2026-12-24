@@ -422,7 +422,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const [buyRailOut, setBuyRailOut] = useState(false);
   useEffect(() => {
     if (!buyRailEl || typeof IntersectionObserver === 'undefined') { setBuyRailOut(false); return; }
-    const io = new IntersectionObserver(([e]) => setBuyRailOut(!e.isIntersecting && e.boundingClientRect.top < 0));
+    const io = new IntersectionObserver(([e]) => setBuyRailOut(!e.isIntersecting && e.boundingClientRect.top < 0),
+      // The area reaches far below the screen, so a jump straight past the
+      // button (End key) still counts as leaving it.
+      { rootMargin: '0px 0px 100000px 0px' });
     io.observe(buyRailEl);
     return () => io.disconnect();
   }, [buyRailEl]);
