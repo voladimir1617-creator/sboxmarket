@@ -984,7 +984,7 @@ export function appendDateRange(href, from, to) {
 // /api/items/price-refresh-status which reports the more-recent of:
 //   • ListingFloorRefreshService (every 60s — covers cancels, sales,
 //     new listings — the dominant signal)
-//   • SteamMarketPriceService    (every 30 min — Steam Market floor
+//   • SteamMarketPriceService    (one item every few seconds, hottest first
 //     for unlisted items, rate-limited)
 // Polls every 30s — same cadence as the marketplace grid's silent
 // refetch so the chip and the prices stay in lockstep. A separate
@@ -1030,57 +1030,25 @@ export function PriceFreshnessChip({ compact = false }) {
   // wedged. Healthy: green. Sweep cadence is 60s so anything past
   // 300s is genuinely off the rails.
   const stale = ageMs > 5 * 60_000;
-  const dotColor   = stale ? 'var(--amber, #d4a015)' : 'var(--green, #28a745)';
   const text       = 'Prices updated ' + timeAgo(status.lastUpdatedAt).replace(/^Just now$/, 'just now');
   const titleAttr  = 'Last sweep: ' + new Date(status.lastUpdatedAt).toLocaleString()
-                   + '\nFloor sweep every 60s · Steam Market every 30 min';
+                   + '\nMarket floor prices are checked every minute. Each item\'s Steam price shows its own age.';
   if (compact) {
     return h('span', {
-      style: {
-        display: 'inline-flex', alignItems: 'center', gap: 6,
-        fontSize: 11, color: 'var(--text-muted)',
-        fontWeight: 600, letterSpacing: '0.02em'
-      },
+      className: 'price-freshness-chip is-compact' + (stale ? ' is-stale' : ''),
       title: titleAttr
     },
-      h('span', {
-        style: {
-          width: 7, height: 7, borderRadius: '50%',
-          background: dotColor,
-          boxShadow: '0 0 6px ' + dotColor,
-          animation: stale ? 'none' : 'pulse 2.4s ease-in-out infinite',
-          flexShrink: 0
-        },
-        'aria-hidden': 'true'
-      }),
+      h('span', { className: 'live-dot', 'aria-hidden': 'true' }),
       text
     );
   }
   return h('div', {
-    className: 'price-freshness-chip',
-    style: {
-      display: 'inline-flex', alignItems: 'center', gap: 8,
-      padding: '6px 12px',
-      borderRadius: 999,
-      background: 'var(--bg-card)',
-      border: '1px solid var(--border)',
-      fontSize: 12, color: 'var(--text-secondary)',
-      fontWeight: 600, letterSpacing: '0.02em'
-    },
+    className: 'price-freshness-chip' + (stale ? ' is-stale' : ''),
     title: titleAttr,
     role: 'status',
     'aria-live': 'polite'
   },
-    h('span', {
-      style: {
-        width: 8, height: 8, borderRadius: '50%',
-        background: dotColor,
-        boxShadow: '0 0 8px ' + dotColor,
-        animation: stale ? 'none' : 'pulse 2.4s ease-in-out infinite',
-        flexShrink: 0
-      },
-      'aria-hidden': 'true'
-    }),
+    h('span', { className: 'live-dot', 'aria-hidden': 'true' }),
     text
   );
 }
