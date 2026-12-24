@@ -340,8 +340,10 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
 
 /**
  * What Steam quoted, drawn apart from SkinBox's own sales: its own line, its
- * own heading, and only days the server really asked Steam. A day when Steam
- * showed only an ask uses that ask. Nothing is drawn below two days.
+ * own heading, and only days the server really asked Steam. An ask nobody
+ * paid is not a price: days with only an ask are left out of the price line,
+ * and an item that never had more is drawn as asking prices and says so.
+ * Nothing is drawn below two days.
  */
 function SteamHistory({ item, chartRange, narrow }) {
   const [rows, setRows] = useState(null);
@@ -355,9 +357,10 @@ function SteamHistory({ item, chartRange, narrow }) {
       .catch(() => { /* the section just stays out */ });
     return () => { alive = false; };
   }, [item?.id]);
+  const asksOnly = !(rows || []).some(r => r.reference != null);
   const points = useMemo(() => (rows || [])
     .map(r => ({
-      price: r.reference ?? r.lowest,
+      price: asksOnly ? r.lowest : r.reference,
       recordedAt: Number(r.recordedAt),
       dayLabel: new Date(Number(r.recordedAt)).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
     }))
@@ -366,8 +369,8 @@ function SteamHistory({ item, chartRange, narrow }) {
   const shown = range?.days ? historyWithinDays(points, range.days, true) : points;
   if (points.length < 2) return null;
   return h('div', { className: 'steam-history', 'data-testid': 'steam-history' },
-    h('h3', null, 'Steam Market price'),
-    h('div', { className: 'item-sub' }, `One point for each day we checked Steam. ${steamPriceNote(item)}.`),
+    h('h3', null, asksOnly ? 'Steam asking price' : 'Steam Market price'),
+    h('div', { className: 'item-sub' }, `${asksOnly ? 'The lowest ask on each day we checked Steam; no sale seen.' : 'One point for each day we checked Steam.'} ${steamPriceNote(item)}.`),
     shown.length >= 2
       ? h(Sparkline, { data: shown, color: 'var(--ink-3)', showAxes: true, height: narrow ? 240 : 130 })
       : h('div', { className: 'chart-empty' }, 'Steam was checked fewer than two times in this range.'));
@@ -13222,8 +13225,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           (() => {
             const steam = parseFloat(item.steamPrice || 0);
             if (!(steam > 0) || !(p > 0)) return null;
-            if (p <= steam + 0.04) return null;
             const vsSteam = Math.round(((p - steam) / steam) * 100);
+            // The floor here can sit far under Steam, and the suggested price
+            // follows the floor: say what the seller would be giving up.
+            if (!isAuction && vsSteam <= -25) return h('div', {
+              className: 'sell-fee-note dk-bad', 'data-testid': 'sell-below-steam' }, `${-vsSteam}% below the Steam market price (${fmtUsd(steam)}). Check that you want to sell this low.`);
+            if (p <= steam + 0.04) return null;
             return h('div', {
               className: 'sell-fee-note dk-bad' }, `${vsSteam}% above the Steam market price (${fmtUsd(steam)}). Buyers comparing against Steam will go there instead.`);
           })()

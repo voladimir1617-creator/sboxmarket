@@ -79,6 +79,7 @@ class SteamMarketPriceService {
     @Autowired(required = false) SteamPricePointRepository pointRepository
     @Autowired(required = false) SteamSyncStateRepository stateRepository
     @Autowired(required = false) WatchlistItemRepository watchlistItemRepository
+    @Autowired(required = false) SampleListingPriceService sampleListingPriceService
 
     /** On in the prod and demo profiles, off for local runs and CI
      *  (STEAM_PRICE_SYNC_ENABLED, app.steam-price-sync.enabled). */
@@ -92,6 +93,8 @@ class SteamMarketPriceService {
     private final Deque<Long> plan = new ArrayDeque<>()
     private long planBuiltAt = 0L
     private volatile boolean refreshAllListed = false
+    /** Something was viewed that the current plan did not know about. */
+    private volatile boolean viewedSincePlan = false
 
     private volatile long nextRequestAt = 0L
     private volatile SteamSyncState state = null
@@ -101,6 +104,14 @@ class SteamMarketPriceService {
      *  sitting at the head of the queue. */
     private final Map<Long, List<Long>> failures = [:]
     private int consecutiveErrors = 0
+    /** Items we had a price for that Steam just called "not listed", since its
+     *  last real quote. Several different ones together is Steam having
+     *  trouble, not several items leaving the market. */
+    private final Set<Long> knownMisses = new HashSet<>()
+    static final int OUTAGE_MISSES = 3
+    /** First-time "not listed" answers, asked again after an hour: Steam says
+     *  no now and then for items it does sell. */
+    private final Set<Long> unconfirmedMisses = new HashSet<>()
 
     // Counters since boot for the admin Health tab.
     private volatile long startedAt = 0L
@@ -113,7 +124,7 @@ class SteamMarketPriceService {
     /** An item page was opened: for a day it is refreshed more often. */
     void noteViewed(Long itemId) {
         if (!steamSyncEnabled || itemId == null) return
-        lastViewedAt.put(itemId, now())
+        if (lastViewedAt.put(itemId, now()) == null) viewedSincePlan = true
         if (lastViewedAt.size() > VIEW_MAX_KEYS) {
             long cutoff = lastViewedAt.values().sort()[lastViewedAt.size().intdiv(2)]
             lastViewedAt.entrySet().removeIf { it.value < cutoff }
@@ -144,13 +155,23 @@ class SteamMarketPriceService {
     /** One step of the follower. Returns the item asked for, or null. */
     Long syncNextItem() {
         long at = now()
-        if (at < nextRequestAt || at < loadState().blockedUntil) return null
-        Long itemId = nextDueItem(at)
-        if (itemId == null) return null
-        def item = itemRepository.findById(itemId).orElse(null)
-        if (!item?.name) return null
+        if (at < nextRequestAt || at < readState().blockedUntil) return null
+        // Two servers (a deploy overlaps the old one) share one address and one
+        // pace: the row's updated_at is when either of them last asked.
+        long sinceAnyRequest = at - (state.updatedAt ?: 0L)
+        if (sinceAnyRequest >= 0 && sinceAnyRequest < REQUEST_GAP_MS) return null
+
+        Long itemId
+        Item item
+        do {
+            itemId = nextDueItem(at)
+            if (itemId == null) return null
+            item = itemRepository.findById(itemId).orElse(null)
+            // Gone, or the other server answered it after this plan was made.
+        } while (!item?.name || (item.steamCheckedAt ?: 0L) > planBuiltAt)
 
         if (startedAt == 0L) startedAt = at
+        saveState(state.blockedUntil ?: 0L, state.consecutiveBlocks ?: 0, at)
         nextRequestAt = at + REQUEST_GAP_MS + ThreadLocalRandom.current().nextLong(REQUEST_JITTER_MS)
         Map quote
         try {
@@ -171,12 +192,23 @@ class SteamMarketPriceService {
             noteFailure(itemId, at)
             return itemId
         }
+        boolean miss = quote.lowest == null && quote.median == null
+        if (!miss) knownMisses.clear()
+        else if (hasSteamPrice(item)) knownMisses << itemId
+        if (miss && knownMisses.size() >= OUTAGE_MISSES) {
+            noteFailure(itemId, at)
+            return itemId
+        }
         failures.remove(itemId)
         consecutiveErrors = 0
         if (state.consecutiveBlocks > 0) saveState(0L, 0, at)
         lastAnswerAt = at
         applyQuote(item, quote, at)
         itemId
+    }
+
+    private static boolean hasSteamPrice(Item item) {
+        item.steamReference != null || (item.steamStatus == SteamPriceRules.ASK_ONLY && item.steamLowest != null)
     }
 
     // ── What to ask for next ─────────────────────────────────────────
@@ -203,10 +235,12 @@ class SteamMarketPriceService {
         // Locals: a closure cannot see a private field from a subclass (a Spy).
         def viewedAt = lastViewedAt
         def failed = failures
+        def unconfirmed = unconfirmedMisses
         items.findAll { it?.id != null && it.name }
             .collect { item ->
                 boolean viewed = (viewedAt.get(item.id) ?: 0L) > at - VIEW_WINDOW_MS
                 long interval = refreshInterval(item, watched.contains(item.id), viewed)
+                if (unconfirmed.contains(item.id)) interval = Math.min(interval, HOUR_MS)
                 // Never asked: as if last asked at the epoch, so the shortest
                 // interval still wins between two of them.
                 long age = at - (item.steamCheckedAt ?: 0L)
@@ -220,8 +254,10 @@ class SteamMarketPriceService {
 
     private Long nextDueItem(long at) {
         boolean force = refreshAllListed
-        if (force || at - planBuiltAt >= (plan.isEmpty() ? PLAN_IDLE_MS : PLAN_TTL_MS)) {
+        // An item someone just opened should not wait for the whole old plan.
+        if (force || at - planBuiltAt >= (plan.isEmpty() || viewedSincePlan ? PLAN_IDLE_MS : PLAN_TTL_MS)) {
             refreshAllListed = false
+            viewedSincePlan = false
             planBuiltAt = at
             def items = itemRepository.findAll()
             total = items.size()
@@ -244,15 +280,18 @@ class SteamMarketPriceService {
             // price survives a few of those. It is not re-stamped, so it still
             // goes out of date on time.
             int misses = (item.steamMisses ?: 0) + 1
-            if (item.steamReference != null && misses < MISSES_BEFORE_DROP) {
+            if (hasSteamPrice(item) && misses < MISSES_BEFORE_DROP) {
                 itemRepository.updateSteamMiss(item.id, misses, at)
             } else {
+                if (item.steamStatus != SteamPriceRules.NOT_LISTED) unconfirmedMisses << item.id
+                else unconfirmedMisses.remove(item.id)
                 itemRepository.updateSteamQuote(item.id, null, null, null, null, SteamPriceRules.NOT_LISTED, 0, at)
             }
             skipped++
             return
         }
 
+        unconfirmedMisses.remove(item.id)
         long today = Math.floorDiv(at, SteamPricePoint.DAY_MS)
         def past = pointRepository?.findSince(item.id, today - 40) ?: []
         BigDecimal reference = SteamPriceRules.reference(lowest, median, volume, past, at)
@@ -275,6 +314,7 @@ class SteamMarketPriceService {
             }
         }
         updated++
+        if (reference != null) sampleListingPriceService?.followSteam(item.id, reference)
     }
 
     private void noteFailure(Long itemId, long at) {
@@ -307,11 +347,11 @@ class SteamMarketPriceService {
         log.warn("Steam Market rate-limited us (${n} in a row), pausing ${pause.intdiv(MINUTE_MS)} min")
     }
 
-    private SteamSyncState loadState() {
-        if (state == null) {
-            state = stateRepository?.findById(SteamSyncState.SINGLETON_ID)?.orElse(null) ?: new SteamSyncState()
-        }
-        state
+    private SteamSyncState loadState() { state ?: readState() }
+
+    /** The row as it is now: another server may have been told to back off. */
+    private SteamSyncState readState() {
+        state = stateRepository?.findById(SteamSyncState.SINGLETON_ID)?.orElse(null) ?: state ?: new SteamSyncState()
     }
 
     private void saveState(long blockedUntil, int consecutive, long at) {
@@ -360,7 +400,11 @@ class SteamMarketPriceService {
     Map fetchSteamPrice(String marketHashName) {
         // %20, not '+': the canonical form, and what the extension sends.
         def encoded = URLEncoder.encode(marketHashName, 'UTF-8').replace('+', '%20')
-        def url = "https://steamcommunity.com/market/priceoverview/?country=US&currency=1&appid=${SBOX_APP_ID}&market_hash_name=${encoded}"
+        ask("https://steamcommunity.com/market/priceoverview/?country=US&currency=1&appid=${SBOX_APP_ID}&market_hash_name=${encoded}")
+    }
+
+    /** Replaced in specs. */
+    protected Map ask(String url) {
         HttpURLConnection conn = null
         try {
             conn = (HttpURLConnection) new URL(url).openConnection()
@@ -378,6 +422,8 @@ class SteamMarketPriceService {
         }
     }
 
+    private static final String USD = /\$\s?\d[\d,]*(\.\d+)?(\sUSD)?/
+
     /** Turns a raw Steam response into the map {@link #fetchSteamPrice} returns. */
     static Map interpret(int status, byte[] raw, String retryAfter, long at) {
         if (status == 429 || status == 403) {
@@ -390,6 +436,9 @@ class SteamMarketPriceService {
         // 200 or a 500 depending on the day.
         if (json.success == false && (status == 200 || status == 500)) return [lowest: null, median: null, volume: null]
         if (status != 200 || json.success != true) return [error: true]
+        // We ask for US dollars. Any other currency stored as dollars would be a
+        // false price, so an answer in one is no answer.
+        if ([json.lowest_price, json.median_price].any { it != null && !(it.toString().trim() ==~ USD) }) return [error: true]
         def digits = json.volume?.toString()?.replaceAll(/\D/, '')
         [
             lowest: parseSteamPrice(json.lowest_price as String),
@@ -463,7 +512,9 @@ class SteamMarketPriceService {
         // collapses to 1234 under this rule, which is the correct
         // dollar amount — Steam ordinarily ships "$1,234.00" but the
         // pure-thousands form is parsed correctly either way.
-        def cleaned = raw.replaceAll(/[^\d.,]/, '')
+        // Dots and commas outside the digits belong to the currency ("1,50 pуб.",
+        // "S/.1.50"), not to the number.
+        def cleaned = raw.replaceAll(/[^\d.,]/, '').replaceAll(/^[.,]+|[.,]+$/, '')
         if (cleaned.isEmpty()) return null
         // Find the last separator (',' or '.') — that's the decimal.
         // String overload (not the char one) — Groovy's `as char` boxes

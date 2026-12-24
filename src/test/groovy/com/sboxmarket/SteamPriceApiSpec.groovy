@@ -75,6 +75,7 @@ class SteamPriceApiSpec extends Specification {
         then:
         json.steamPrice == null
         json.steamStale == true
+        json.trendPercent == 0
         json.steamReference == 0.80
         !get('/api/listings/top-deals').any { it.item?.id == i.id }
     }

@@ -579,6 +579,27 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     int claimEndingSoonNotify(@Param("id") Long id)
 
+    /** Active listings of one item nobody has bid on or made an offer for:
+     *  the candidates SampleListingPriceService looks at. */
+    @Query("""
+        SELECT l FROM Listing l
+         WHERE l.item.id = :itemId AND l.status = 'ACTIVE'
+           AND COALESCE(l.bidCount, 0) = 0 AND l.currentBid IS NULL
+           AND NOT EXISTS (SELECT 1 FROM Offer o WHERE o.listingId = l.id AND o.status IN ('PENDING', 'COUNTERED'))
+    """)
+    List<Listing> findUntouchedActive(@Param("itemId") Long itemId)
+
+    /** Moves a sample listing's price, unless it was bid on, sold or edited
+     *  since it was read. */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("""
+        UPDATE Listing l SET l.price = :price
+         WHERE l.id = :id AND l.status = 'ACTIVE' AND l.price = :was
+           AND COALESCE(l.bidCount, 0) = 0 AND l.currentBid IS NULL
+    """)
+    int repriceSample(@Param("id") Long id, @Param("was") BigDecimal was, @Param("price") BigDecimal price)
+
     /** s&box items have no wear levels. Blanks the Counter-Strike ones older
      *  demo seeds and the old column default wrote. */
     @org.springframework.transaction.annotation.Transactional

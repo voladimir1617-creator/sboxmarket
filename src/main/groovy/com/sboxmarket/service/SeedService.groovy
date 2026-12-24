@@ -335,6 +335,16 @@ class SeedService {
         steamId64 in LEGACY_SEED_STEAMIDS || SEED_SELLER_ACCOUNTS.any { it[1] == steamId64 }
     }
 
+    /** True for a listing this seed made up: one of its handles with the seed's
+     *  own avatar token, no Steam asset, and nobody's account behind it except
+     *  a demo seller's ({@code sellerSteamId} is the owner's steamId64, null
+     *  for a listing without an owner). A listing a person made always has an
+     *  owner that is not a demo account. */
+    static boolean isSampleListing(Listing l, String sellerSteamId) {
+        l != null && l.assetId == null && l.sellerName in SEED_SELLERS && l.sellerAvatar == initialsFor(l.sellerName) &&
+            (l.sellerUserId == null || isSeedSteamId(sellerSteamId))
+    }
+
     private static final String SEED_SELLER_PROBE_STEAMID = '76561202255232729'
 
     /**

@@ -113,6 +113,10 @@ class Item {
     /** The Steam reference if it is fresh enough to compare with, else null. */
     BigDecimal getSteamPrice() { isSteamStale() ? null : this.@steamPrice }
 
+    /** 30-day change of the Steam reference. Like the price itself, it says
+     *  nothing once the quote is out of date. */
+    Integer getTrendPercent() { isSteamStale() ? 0 : this.@trendPercent }
+
     /** A price set by hand (admin override) is current as of now. */
     void setSteamPrice(BigDecimal value) {
         this.@steamPrice = value

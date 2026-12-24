@@ -464,7 +464,7 @@ class SeedServiceSpec extends Specification {
         then:
         prices.size() == 38
         prices['Grand Ball Gown'] == new BigDecimal('0.80')   // ask 2.87, median 0.80
-        prices['WW1 Helmet'] == new BigDecimal('0.48')        // ask only
+        prices['Police Hat'] == new BigDecimal('2.09')        // ask only
         !prices.containsKey('Denim Jeans')                    // never seen on the Steam market
         prices.values().every { it > BigDecimal.ZERO }
     }

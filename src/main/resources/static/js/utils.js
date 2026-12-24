@@ -467,7 +467,7 @@ export function discountPct(listingPrice, steamPrice) {
 export function steamPriceNote(item) {
   if (!item) return '';
   const age = item.steamUpdatedAt ? timeAgo(item.steamUpdatedAt).replace(/^Just now$/, 'just now') : '';
-  if (item.steamStatus === 'NOT_LISTED') return 'Not on the Steam Market';
+  if (item.steamStatus === 'NOT_LISTED') return 'Not for sale on the Steam Market';
   if (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null) {
     return `Steam ask ${fmt(item.steamLowest)}, no recent sales · checked ${age}`;
   }

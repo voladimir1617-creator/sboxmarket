@@ -66,7 +66,7 @@ test.describe('pass152k · market table rows (real jar)', () => {
     await expect(table).toBeVisible({ timeout: 20_000 });
     const row = table.getByRole('rowgroup').nth(1).getByRole('row').first();
     // Column 4 is Trend.
-    await expect(row.getByRole('cell').nth(3).getByRole('img')).toHaveAccessibleName(/^(No change|Up \d+(\.\d+)?%|Down \d+(\.\d+)?%)$/);
+    await expect(row.getByRole('cell').nth(3).getByRole('img')).toHaveAccessibleName(/^(No change on record|Up \d+(\.\d+)?%|Down \d+(\.\d+)?%)$/);
   });
 });
 
