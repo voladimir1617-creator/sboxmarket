@@ -262,7 +262,9 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
   // client-side 2%/$0.25 compute if the public endpoint is unreachable.
   const showOptIn = isBuyer
     && protection === null
-    && PROTECTABLE_STATES.includes(trade.state);
+    && PROTECTABLE_STATES.includes(trade.state)
+    // The $0.25 minimum on a $0.15 item: the fee would be more than the refund.
+    && computeFee(trade.price) < parseFloat(trade.price);
   useEffect(() => {
     if (!showOptIn) return;
     let cancelled = false;

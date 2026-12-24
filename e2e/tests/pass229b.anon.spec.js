@@ -45,10 +45,10 @@ test.describe('pass229b · Status page probes, Settings switches (real jar, writ
     const row = (name) => page.locator('.status-row').filter({ has: page.getByRole('heading', { name, exact: true }) });
     await expect(row('Database')).toContainText('DOWN', { timeout: 15_000 });
     await expect(row('Database').locator('.status-row-sub')).toContainText('HTTP 503');
-    await expect(row('Auction engine').locator('.status-row-sub')).toContainText('HTTP 429');
-    await expect(row('Session sanitiser').locator('.status-row-sub')).toContainText(/unreachable/i);
+    await expect(row('Auctions').locator('.status-row-sub')).toContainText('HTTP 429');
+    await expect(row('Sign-in').locator('.status-row-sub')).toContainText(/unreachable/i);
     // A healthy row keeps its usual description.
-    await expect(row('API').locator('.status-row-sub')).toContainText('Core REST API');
+    await expect(row('API').locator('.status-row-sub')).toContainText('The service behind every page');
   });
 
   test('Status: the Price refresh row names its endpoint once', async ({ page }) => {

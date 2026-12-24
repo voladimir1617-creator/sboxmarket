@@ -200,12 +200,12 @@ const SHORTCUTS = [
 ];
 
 const STEPS = [
-  { icon: 'login',        title: 'Sign in with Steam',  body: 'No password — OpenID handshake via steamcommunity.com.' },
+  { icon: 'login',        title: 'Sign in with Steam',  body: 'You sign in on steamcommunity.com. SkinBox never sees your password.' },
   { icon: 'account_balance_wallet', title: 'Top up your wallet', body: 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment. Test mode: no real money moves yet.' },
   { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Press / to jump straight into search.' },
   { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing instantly, or set a standing max price and walk away.' },
   { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once.' },
-  { icon: 'verified',     title: 'Trade safely', body: 'Every change you make on the website carries an anti-forgery token, trading and wallet actions are rate-limited, and purchases, trades and wallet changes are logged. Support is one click away.' },
+  { icon: 'verified',     title: 'Trade safely', body: 'Only accept offers that show up on your Trades page, and check the item before you confirm. If something looks wrong, open a dispute or a support ticket.' },
 ];
 
 // A seller's first listing, step by step. Kept to what the code does: the

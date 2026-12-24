@@ -96,7 +96,7 @@ export function MaterialIcon({ name, size, fill, className, color }) {
 // once because Steam's inventory JSON returned a Uint8Array-like object
 // for `imageUrl` on a specific item. Accept only actual strings; anything
 // else falls through to the poster glyph.
-function upscaleSteamImage(url, variant) {
+export function upscaleSteamImage(url, variant) {
   if (typeof url !== 'string' || !url) return null;
   /* Boss QA cycle 13 — original implementation only RESIZED URLs that
      already had a `/{w}x{h}` suffix. The /api/items + /api/listings
@@ -120,26 +120,32 @@ function upscaleSteamImage(url, variant) {
 // returns a 404. Batch 1068: emojis out (🎩🧥👕👖🧤🥾💍), editorial geometric
 // glyphs in (◈▲■▮◉▼◆❖) per the operator's design template. Matches the
 // s&box clothing slot vocabulary.
-const CATEGORY_GLYPH = {
-  Hats:        '◈',
-  Jackets:     '▲',
-  Shirts:      '■',
-  Pants:       '▮',
-  Gloves:      '◉',
-  Boots:       '▼',
-  Accessories: '◆',
-  Workshop:    '❖'
+//
+// The geometric glyphs read as a broken picture: a pair of jeans drew as one
+// grey bar. Each category now draws an outline of the garment itself.
+const CATEGORY_OUTLINE = {
+  Hats:        ['M5 16v-2a7 7 0 0 1 14 0v2', 'M2.5 16h19v2.5h-19z'],
+  Jackets:     ['M8.5 3 3.5 6v14h4V11', 'M15.5 3l5 3v14h-4V11', 'M8.5 3 12 6l3.5-3', 'M7.5 20h9', 'M12 6v14'],
+  Shirts:      ['M20.4 3.5 16 2a4 4 0 0 1-8 0L3.6 3.5a2 2 0 0 0-1.3 2.2l.6 3.5a1 1 0 0 0 1 .8H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.1a1 1 0 0 0 1-.8l.6-3.5a2 2 0 0 0-1.3-2.2z'],
+  Pants:       ['M6.5 3h11l1.8 18h-5.1L12 10 9.8 21H4.7z', 'M6.2 6.5h11.6'],
+  Gloves:      ['M8.5 21v-3.5L5 13.8a1.5 1.5 0 0 1 2.3-1.9L9 13.5v-8a1.5 1.5 0 0 1 3 0V11 4.5a1.5 1.5 0 0 1 3 0V11 6a1.5 1.5 0 0 1 3 0v9c0 1-.4 1.9-1 2.7V21z'],
+  Boots:       ['M7 3h7v10l5 2.3a3 3 0 0 1 1.7 2.7v3H7z', 'M7 17.5h13.5'],
+  Accessories: ['M2 9.5h20', 'M3.5 9.5V12a3.7 3.7 0 0 0 7.4 0V9.5', 'M13.1 9.5V12a3.7 3.7 0 0 0 7.4 0V9.5'],
+  Workshop:    ['M12 9V7.7a2 2 0 1 0-2-2', 'M12 9 2.8 15.8a1.5 1.5 0 0 0 .9 2.7h16.6a1.5 1.5 0 0 0 .9-2.7z']
 };
 
-function posterGlyph(item) {
+export function posterGlyph(item) {
   // Batch 1068 — ignore the legacy `item.iconEmoji` field from the DB. That
   // column was seeded with CS-style category emojis (🎩 🧥 👕 …) when the
   // marketplace launched; the editorial redesign bans emoji chrome so we
   // fall back to the geometric CATEGORY_GLYPH map instead, keyed on the
   // item's editorial category. The DB field still exists for back-compat
   // but no longer reaches the render path.
-  if (!item) return '❖';
-  return CATEGORY_GLYPH[item.category] || '❖';
+  const paths = CATEGORY_OUTLINE[item && item.category] || CATEGORY_OUTLINE.Workshop;
+  return h('svg', {
+    className: 'item-poster-art', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true'
+  }, paths.map((d, i) => h('path', { key: i, d })));
 }
 
 /**
@@ -207,14 +213,17 @@ export function Money({ value, className }) {
  *   'hero'   — 1024x768  (modal hero)
  */
 export function ItemImage({ item, alt, variant = 'card' }) {
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  // Reset the failed/loaded flags when the underlying image URL changes.
-  // Without this, a React-recycled ItemImage (same DOM slot, new `item`
-  // prop after a grid sort / list refresh) keeps a stale `failed: true`
-  // and renders the poster glyph for a perfectly valid new image.
+  // Which picture failed or arrived, not a bare flag: a React-recycled
+  // ItemImage (same DOM slot, new `item` after a sort or refresh) must not
+  // keep the last picture's answer. An effect that cleared flags ran after a
+  // cached picture had already reported in, which left it marked as loading.
+  const [failedKey, setFailedKey] = useState(null);
+  const [loadedKey, setLoadedKey] = useState(null);
   const srcKey = item && item.imageUrl;
-  useEffect(() => { setFailed(false); setLoaded(false); }, [srcKey]);
+  const failed = !!srcKey && failedKey === srcKey;
+  const loaded = !!srcKey && loadedKey === srcKey;
+  const setFailed = () => setFailedKey(srcKey);
+  const setLoaded = () => setLoadedKey(srcKey);
   if (!item) return h('span', null, '—');
 
   const url = item.imageUrl && !failed
@@ -250,8 +259,15 @@ export function ItemImage({ item, alt, variant = 'card' }) {
   }
   return h('img', {
     src: url,
+    // A card is 170 to 320 px wide, and Steam's 512 px PNG weighs about four
+    // times its 256 px one. Let the browser take the size it will draw.
+    ...(variant === 'card' && url !== item.imageUrl ? {
+      sizes: 'auto, (max-width: 760px) 50vw, 260px',
+      srcSet: [192, 256, 384, 512].map(w => `${upscaleSteamImage(item.imageUrl, `${w}x${w}`)} ${w}w`).join(', ')
+    } : null),
     alt: alt != null ? alt : (item.name || ''),
-    loading: 'lazy',
+    // The item page's one big picture is what the visitor came for.
+    loading: variant === 'hero' ? 'eager' : 'lazy',
     decoding: 'async',
     // Steam's CDN (steamcommunity-a.akamaihd.net) returns 403 for hotlinked
     // requests that carry a cross-origin `Referer` header — the dominant
@@ -274,13 +290,13 @@ export function ItemImage({ item, alt, variant = 'card' }) {
     ref: (node) => {
       if (!node) return;
       if (node.complete) {
-        if (node.naturalWidth === 0 || node.naturalHeight === 0) setFailed(true);
-        else if (node.naturalWidth < 10 || node.naturalHeight < 10) setFailed(true);
+        if (node.naturalWidth === 0 || node.naturalHeight === 0) setFailed();
+        else if (node.naturalWidth < 10 || node.naturalHeight < 10) setFailed();
         // Cached-SUCCESS case: an image already decoded at mount fires neither
         // onLoad nor onError, so without this the card stayed opacity:0
         // ("loading") forever — the market grid rendered ~37/38 blank cards on
         // cold/cached load. Reveal a valid cached image immediately.
-        else setLoaded(true);
+        else setLoaded();
       }
     },
     onLoad: (e) => {
@@ -289,12 +305,12 @@ export function ItemImage({ item, alt, variant = 'card' }) {
       // we'd render an "empty rectangle" card. Treat suspiciously small
       // natural dimensions as a load failure and fall back to the poster.
       if (e.target.naturalWidth < 10 || e.target.naturalHeight < 10) {
-        setFailed(true);
+        setFailed();
       } else {
-        setLoaded(true);
+        setLoaded();
       }
     },
-    onError: () => setFailed(true)
+    onError: () => setFailed()
   });
 }
 

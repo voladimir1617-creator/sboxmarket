@@ -41,7 +41,6 @@
 .modal-preview { aspect-ratio: 860 / 620; border-radius: var(--r-xl); cursor: zoom-in; }
 .modal-preview .item-img { inset: 5% 0 0; height: 95%; }
 .modal-preview:hover .item-img { transform: scale(1.02); transform-origin: 50% 100%; }
-.modal-preview .item-poster { font-size: 140px; }
 .modal-preview-zoom { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--plate-ink); transition: background .15s; }
 .modal-preview-zoom:hover { background: var(--plate-hi); }
 .modal-preview-zoom:focus-visible { outline-color: var(--plate-ink); }
@@ -295,7 +294,6 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .cart-confirm-total-amt { flex: none; font-size: 30px; font-weight: 700; letter-spacing: -.025em; }
 .buy-confirm-item { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 16px; margin: 20px 0 12px; }
 .buy-confirm-item .plate, .cart-thumb { border-radius: var(--r-md); }
-.buy-confirm-item .item-poster, .cart-thumb .item-poster { font-size: 24px; }
 .buy-confirm-name { font-size: 17px; font-weight: 650; line-height: 1.3; }
 .buy-confirm-tradeurl { display: grid; gap: 8px; margin: 0 0 12px; padding: 16px; border-radius: var(--r-md); background: var(--bg-2); }
 .buy-confirm-tradeurl-label { font-weight: 650; }
