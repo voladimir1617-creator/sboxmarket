@@ -23,6 +23,9 @@ const STATUS_LABEL = {
 
 const num = (v) => parseFloat(v || 0) || 0;
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const TEST_MODE = ' Test mode: payouts are recorded, no real money moves.';
+// Takes up the room of `text` without showing it or reading it out.
+const hold = (text) => h('span', { style: { visibility: 'hidden' } }, text);
 const plural = (c, one, many) => c + ' ' + (c === 1 ? one : many);
 
 // Next payout, in one sentence. Order: money already moving, then money the
@@ -61,7 +64,8 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
   }
 
   // While the figures load, the card is drawn at its loaded size with blank
-  // amounts, so the stall below it does not jump down when they arrive.
+  // amounts, so the stall below it does not jump down when they arrive. The
+  // usual sentences hold their lines unseen: on a phone they wrap to two.
   const loading = data === undefined;
   const p = loading ? {} : data;
   const available = num(p.available);
@@ -121,14 +125,14 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
       },
         h('div', { className: 'wallet-activity-label' }, t.label),
         h('div', { className: 'wallet-activity-amt' }, loading ? '\u2014' : money(t.amt)),
-        h('div', { className: 'wallet-activity-sub' }, loading ? '\u00a0' : t.sub)
+        h('div', { className: 'wallet-activity-sub' }, loading ? hold(t.sub) : t.sub)
       ))
     ),
     h('div', { className: 'seller-payouts-next', 'data-testid': 'seller-payouts-next' },
       h('strong', null, 'Next payout: '),
-      loading ? 'Loading\u2026' : next.text,
+      loading ? hold('You can request a payout now.') : next.text,
       !loading && next.date ? h('span', null, ' ', h('strong', null, day(next.date)), '.') : null,
-      !loading && !p.live && h('span', null, ' Test mode: payouts are recorded, no real money moves.')
+      !p.live && (loading ? hold(TEST_MODE) : h('span', null, TEST_MODE))
     ),
     history.length > 0 && h('div', { className: 'seller-payouts-history' },
       h('div', { className: 'wallet-activity-label' }, 'Payout history'),
