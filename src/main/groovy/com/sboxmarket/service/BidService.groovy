@@ -1567,12 +1567,16 @@ class BidService {
             log.warn("settle deferred — listing ${listing.id}: its skin is not in the bot")
             return
         }
-        wallet.balance = wallet.balance - listing.currentBid
-        walletRepository.save(wallet)
+        // Listing before wallet, as in PurchaseService.buy and placeBid: the
+        // opposite order deadlocks on PostgreSQL when the leader raises his
+        // bid while the auction settles.
         listing.status = 'SOLD'
         listing.soldAt = System.currentTimeMillis()
         listing.buyerUserId = winnerId
         listingRepository.save(listing)
+        listingRepository.flush()
+        wallet.balance = wallet.balance - listing.currentBid
+        walletRepository.save(wallet)
 
         // Record the winning bid as the day's closing price so the item's
         // sparkline picks up real auction outcomes — otherwise only BUY_NOW

@@ -150,6 +150,10 @@ class SavedSearchService {
         boolean affordableOnly = Boolean.TRUE.equals(payload.affordableOnly)
         String listingType = sanitiseEnum(payload.listingType as String, ALLOWED_LISTING_TYPES, 'ALL')
 
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote. Catching the unique-index error below is not enough,
+        // because that error has already doomed the transaction (a 500).
+        steamUserRepository?.findByIdForUpdate(userId)
         def existing = repository.findByUserAndName(userId, name)
         if (existing != null) {
             existing.q               = q.take(80)

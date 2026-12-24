@@ -288,9 +288,37 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(bidBody)
         }
+        // Auction Buy Now and offer accept lose this race to a bid, a price
+        // edit or the buyer's own other purchase far more often than to a
+        // sale, and the listing is then still up.
+        if ((req?.requestURI ?: '') ==~ /^\/api\/(bids\/listing\/\d+\/buy-now|offers\/\d+\/accept)\/?$/) {
+            def changedBody = new ErrorResponse(
+                code         : 'LISTING_CHANGED',
+                message      : 'This listing changed at the same moment. Nothing was charged. Refresh and try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            )
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(changedBody)
+        }
         def body = new ErrorResponse(
             code         : 'LISTING_NOT_AVAILABLE',
             message      : 'This listing is no longer available — someone else bought it first',
+            path         : verboseErrors ? req.requestURI : null,
+            correlationId: MDC.get("cid")
+        )
+        ResponseEntity.status(HttpStatus.CONFLICT).body(body)
+    }
+
+    /** The database gave up on this request because another one held the same
+     *  rows (deadlock or lock timeout). Everything was rolled back, so the
+     *  right answer is "try again", not a 500. */
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException)
+    ResponseEntity<ErrorResponse> handleLockConflict(org.springframework.dao.PessimisticLockingFailureException ex,
+                                                     HttpServletRequest req) {
+        log.warn("Lock conflict at ${req.method} ${req.requestURI}: ${ex.message}")
+        def body = new ErrorResponse(
+            code         : 'TRY_AGAIN',
+            message      : 'Something else changed at the same moment. Nothing was saved. Refresh and try again.',
             path         : verboseErrors ? req.requestURI : null,
             correlationId: MDC.get("cid")
         )

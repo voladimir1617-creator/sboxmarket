@@ -33,6 +33,7 @@ class WatchlistService {
 
     @Autowired WatchlistItemRepository repository
     @Autowired BanGuard banGuard
+    @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
     /** Catalogue repo — used by list() to drop dangling references (starred
      *  ids whose Item no longer exists). Optional so unit specs that don't
      *  exercise the filter can leave it unset (null → no filtering). */
@@ -58,6 +59,10 @@ class WatchlistService {
         // email pings forever). A banned account must not be able to plant
         // new alerts; mirrors LoadoutService.create / SavedSearchService.upsert.
         banGuard.assertNotBanned(userId)
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote. Catching the unique-index error below is not enough,
+        // because that error has already doomed the transaction (a 500).
+        steamUserRepository?.findByIdForUpdate(userId)
         if (repository.existsByUserAndItem(userId, itemId)) return false
         // Cap check happens AFTER the existence probe so re-saving an
         // already-starred id never trips the limit (idempotent semantics).

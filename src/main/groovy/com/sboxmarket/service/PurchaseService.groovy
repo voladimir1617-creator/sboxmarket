@@ -256,14 +256,10 @@ class PurchaseService {
             }
         }
 
-        // Debit buyer
-        buyerWallet.balance = buyerWallet.balance - listing.price
-        walletRepository.save(buyerWallet)
-
         // Mark listing sold + transfer ownership.
         //
         // saveAndFlush (NOT plain save) is load-bearing for concurrency
-        // correctness. The wallet debit above and this listing update are
+        // correctness. The wallet debit below and this listing update are
         // both versioned (@Version on Wallet + Listing). With a plain
         // save() the UPDATEs stay buffered in the persistence context and
         // are only pushed to the DB at the first auto-flush point — which,
@@ -283,6 +279,15 @@ class PurchaseService {
         listing.soldAt = System.currentTimeMillis()
         listing.buyerUserId = buyerUserId
         listingRepository.saveAndFlush(listing)
+
+        // Debit buyer. After the listing, never before it: accepting an offer
+        // and settling an auction write the listing first too, and two sales
+        // that lock the same listing and wallet in opposite order deadlock on
+        // PostgreSQL (one of them failed with a 500 after a second). Flushed
+        // here for the same reason as the listing above.
+        buyerWallet.balance = buyerWallet.balance - listing.price
+        walletRepository.save(buyerWallet)
+        walletRepository.flush()
 
         // Record the sale price in the item's price-history table so the
         // item-detail sparkline reflects real buyer-paid prices, not just

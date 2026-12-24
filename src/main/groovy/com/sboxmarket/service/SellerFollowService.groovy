@@ -101,6 +101,10 @@ class SellerFollowService {
                 // mirrors the fanout-side fail-open behavior.
             }
         }
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote. Catching the unique-index error below is not enough,
+        // because that error has already doomed the transaction (a 500).
+        steamUserRepository.findByIdForUpdate(followerUserId)
         def existing = repo.findByFollowerUserIdAndSellerUserId(followerUserId, sellerUserId)
         if (existing.isPresent()) return existing.get()
 

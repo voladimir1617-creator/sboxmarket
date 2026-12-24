@@ -478,6 +478,32 @@ class OfferService {
         }
     }
 
+    /** Null when the service is built with `new` in a unit test. */
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager
+
+    /** Runs in the caller's transaction, or in one of its own if there is none. */
+    private boolean inTx(Closure<Boolean> work) {
+        if (transactionManager == null) return work()
+        new TransactionTemplate(transactionManager).execute { work() } as boolean
+    }
+
+    /** The offer, held until this transaction ends. */
+    private Offer lockOffer(Long offerId) {
+        offerRepository.findByIdForUpdate(offerId) ?:
+            offerRepository.findById(offerId).orElseThrow { new NotFoundException("Offer", offerId) }
+    }
+
+    /** The status as it is in the database right now, held until this
+     *  transaction ends. The offer read earlier may be out of date. */
+    private String lockedStatus(Offer offer) {
+        def live = offerRepository.findByIdForUpdate(offer.id)
+        if (live != null && entityManager != null && entityManager.contains(live)) {
+            entityManager.refresh(live)
+            return live.status
+        }
+        offer.status
+    }
+
     /**
      * Run {@code work} in a fresh REQUIRES_NEW transaction when a
      * PlatformTransactionManager is wired (production), otherwise run it
@@ -529,8 +555,7 @@ class OfferService {
             def trimmed = textSanitizer.clean(message, MESSAGE_MAX_LEN)
             if (trimmed) cleanMessage = trimmed
         }
-        def original = offerRepository.findById(originalOfferId)
-                .orElseThrow { new NotFoundException("Offer", originalOfferId) }
+        def original = lockOffer(originalOfferId)
         if (original.buyerUserId != buyerUserId) {
             throw new ForbiddenException("You can only raise your own offers")
         }
@@ -675,8 +700,7 @@ class OfferService {
             def trimmed = textSanitizer.clean(message, MESSAGE_MAX_LEN)
             if (trimmed) cleanMessage = trimmed
         }
-        def original = offerRepository.findById(originalOfferId)
-                .orElseThrow { new NotFoundException("Offer", originalOfferId) }
+        def original = lockOffer(originalOfferId)
         // Explicitly reject counter-offers on system listings (no
         // sellerUserId on the original). The old guard was
         // `original.sellerUserId != null && original.sellerUserId != caller`,
@@ -1083,6 +1107,15 @@ class OfferService {
             throw e
         }
 
+        // The buyer may have withdrawn the offer (or the seller countered or
+        // declined it) while the purchase ran. That answer stands: throwing
+        // here undoes the purchase. Asked only now, after the listing and the
+        // wallet are written, so locks are always taken in the order listing,
+        // wallet, offer.
+        String nowStatus = lockedStatus(offer)
+        if (nowStatus != 'PENDING') {
+            throw new OfferNotPendingException(offerId, nowStatus)
+        }
         offer.status = 'ACCEPTED'
         offer.updatedAt = System.currentTimeMillis()
         offerRepository.save(offer)
@@ -1193,8 +1226,7 @@ class OfferService {
 
     @Transactional
     Offer rejectOffer(Long sellerUserId, Long offerId, String reply = null) {
-        def offer = offerRepository.findById(offerId)
-                .orElseThrow { new NotFoundException("Offer", offerId) }
+        def offer = lockOffer(offerId)
         // Same shape as counterOffer — the old check let random users
         // reject offers on system listings (null sellerUserId) and grief
         // real buyers out of their pending offers.
@@ -1285,8 +1317,7 @@ class OfferService {
 
     @Transactional
     Offer cancelOffer(Long buyerUserId, Long offerId) {
-        def offer = offerRepository.findById(offerId)
-                .orElseThrow { new NotFoundException("Offer", offerId) }
+        def offer = lockOffer(offerId)
         if (offer.buyerUserId != buyerUserId) {
             throw new ForbiddenException("You can only cancel your own offers")
         }
@@ -1393,14 +1424,23 @@ class OfferService {
         def now = System.currentTimeMillis()
         pending.each { o ->
             try {
-                o.status = 'CANCELLED'
-                o.updatedAt = now
-                offerRepository.save(o)
+                // Re-read under the row lock: the seller may have accepted
+                // this offer since the list was loaded, and saving the stale
+                // copy turned an accepted, paid offer back into CANCELLED.
+                boolean withdrawn = inTx {
+                    def live = offerRepository.findByIdForUpdate(o.id) ?: o
+                    if (live.status != 'PENDING') return false
+                    live.status = 'CANCELLED'
+                    live.updatedAt = now
+                    offerRepository.save(live)
+                    // Declining a seller counter must also close the buyer's
+                    // COUNTERED original, as cancelOffer does, or the buyer is
+                    // locked out of offering on that listing again.
+                    closeCounteredParent(live)
+                    true
+                }
+                if (!withdrawn) return
                 n++
-                // Declining a seller counter must also close the buyer's
-                // COUNTERED original, as cancelOffer does, or the buyer is
-                // locked out of offering on that listing again.
-                closeCounteredParent(o)
                 // Quiet per-row push to the seller — best-effort, a
                 // failure here doesn't undo the cancel.
                 if (o.sellerUserId != null && notificationService != null) {

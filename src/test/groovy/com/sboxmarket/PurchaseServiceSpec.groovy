@@ -1308,11 +1308,11 @@ class PurchaseServiceSpec extends Specification {
         when:
         service.buy(1L, 999L, 5L)
 
-        then: "strict call order — debit, then SOLD flush, then PURCHASE tx, then escrow open"
-        1 * walletRepo.save({ Wallet w -> w.balance == new BigDecimal("100.00") })
+        then: "strict call order — SOLD flush, then debit, then PURCHASE tx, then escrow open (listing before wallet: the reverse deadlocks on PostgreSQL against an offer accept)"
+        1 * listingRepo.saveAndFlush({ Listing l -> l.status == 'SOLD' })
 
         then:
-        1 * listingRepo.saveAndFlush({ Listing l -> l.status == 'SOLD' })
+        1 * walletRepo.save({ Wallet w -> w.balance == new BigDecimal("100.00") })
 
         then:
         1 * txRepo.save({ Transaction t -> t.type == 'PURCHASE' })

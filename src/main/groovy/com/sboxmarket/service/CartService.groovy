@@ -38,6 +38,7 @@ class CartService {
      *  passing — the own-listing guard becomes a no-op in that mode and
      *  the buy-path's OWN_LISTING check remains the backstop. */
     @Autowired(required = false) ListingRepository listingRepository
+    @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
 
     // noRollbackFor — same rollback-only leak class as waves 136
     // (UserBlockService.block), 137 (SellerFollowService.follow), 138
@@ -53,6 +54,10 @@ class CartService {
     @Transactional(noRollbackFor = [org.springframework.dao.DataIntegrityViolationException])
     boolean add(Long userId, Long listingId) {
         if (userId == null || listingId == null) return false
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote. Catching the unique-index error below is not enough,
+        // because that error has already doomed the transaction (a 500).
+        steamUserRepository?.findByIdForUpdate(userId)
         if (repository.existsByUserAndListing(userId, listingId)) return false
         // Hidden-listing guard. PurchaseService.buy and OfferService.makeOffer
         // both reject hidden rows (Boolean.TRUE.equals(listing.hidden) ->
