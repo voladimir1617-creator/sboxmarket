@@ -30,6 +30,16 @@ class PublicDemoSpec extends Specification {
         env
     }
 
+    /** A 60% heap was killed for memory in a 512 MB container under load. */
+    def "render.yaml keeps the JVM inside the free plan's 512 MB"() {
+        given:
+        def yaml = new File('render.yaml').text
+
+        expect:
+        (yaml =~ /-XX:MaxRAMPercentage=([0-9.]+)/)[0][1].toDouble() <= 40.0d
+        yaml =~ /key: MALLOC_ARENA_MAX\s+value: "2"/
+    }
+
     @Unroll
     def "demo blocks #path"() {
         expect:
