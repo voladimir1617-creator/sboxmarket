@@ -964,6 +964,7 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
   return h('div', {
     ref: wrapRef,
     className: 'nav-cart-wrap',
+    style: { position: 'relative', display: 'inline-block' },
     onMouseEnter: () => { cancelClose(); setOpen(true); },
     onMouseLeave: scheduleClose,
     // Focus opens the preview, so focus leaving must close it: a keyboard
@@ -1000,7 +1001,17 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
       role: 'dialog',
       'aria-label': 'Cart preview',
       onMouseEnter: cancelClose,
-      onMouseLeave: scheduleClose
+      onMouseLeave: scheduleClose,
+      // The 127-rule .csfloat-cart-popover-container chrome in design.css
+      // controls bg, border, br=12, pad=20, w=370, max-h=680 via !important —
+      // these inline styles only handle positioning (which the design CSS
+      // intentionally leaves to the consumer because csfloat uses an Angular
+      // CDK overlay pane). Anchored to the icon's right edge so the panel
+      // hugs the viewport edge cleanly at standard nav widths.
+      style: {
+        position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 1200,
+        display: 'flex', flexDirection: 'column'
+      }
     },
       cartCount === 0
         ? h('div', { className: 'csfloat-cart-empty' },
@@ -1010,22 +1021,34 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
             h('div', { className: 'csfloat-cart-empty-msg' }, 'Your cart is empty'),
             h('div', { className: 'csfloat-cart-empty-sub' }, 'Browse the marketplace to add listings.'),
             h('button', {
-              className: 'btn btn-accent csfloat-cart-empty-cta',
+              className: 'csfloat-cart-empty-cta',
               onClick: () => { setOpen(false); navigate(paths.market()); }
             }, 'Browse marketplace')
           )
         : h(React.Fragment, null,
             h('div', {
-              className: 'content'
+              className: 'content',
+              style: { flex: 1, overflowY: 'auto', minHeight: 0, marginBottom: 12 }
             },
               cart.slice(0, 6).map(it => h('div', { className: 'item', key: it.id },
                 h('div', { className: 'main-row' },
-                  h(React.Fragment, null,
-                    h('div', { className: 'plate' }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
-                    h('span', { className: 'mini-cart-name' }, it.name || 'Listing')
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 } },
+                    h('div', {
+                      style: {
+                        width: 32, height: 32, flexShrink: 0, borderRadius: 4, overflow: 'hidden',
+                        background: 'rgba(255,255,255,0.04)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center'
+                      }
+                    }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
+                    h('span', {
+                      style: {
+                        fontSize: 13, fontWeight: 500, color: '#fff',
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                      }
+                    }, it.name || 'Listing')
                   ),
-                  h(React.Fragment, null,
-                    h('span', { className: 'mini-cart-price' }, fmtMoney(it.price)),
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                    h('span', { style: { fontSize: 13, fontWeight: 600, color: '#fff' } }, fmtMoney(it.price)),
                     h('button', {
                       className: 'remove',
                       onClick: (e) => {
@@ -1046,24 +1069,34 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
                         });
                       },
                       title: 'Remove from cart',
-                      'aria-label': `Remove ${it.name || 'item'} from cart`
+                      'aria-label': `Remove ${it.name || 'item'} from cart`,
+                      style: {
+                        background: 'transparent', border: 0, color: 'rgba(255,255,255,0.55)',
+                        cursor: 'pointer', padding: 2, fontSize: 14, lineHeight: 1
+                      }
                     }, '✕')
                   )
                 )
               )),
-              cart.length > 6 && h('div', { className: 'item-sub' }, `+${cart.length - 6} more`)
+              cart.length > 6 && h('div', {
+                style: { fontSize: 11, color: 'rgba(255,255,255,0.55)', padding: '6px 0 0', textAlign: 'center' }
+              }, `+${cart.length - 6} more`)
             ),
             h('div', { className: 'footer' },
-              h('div', { className: 'mini-cart-total' },
-                h('span', null, 'Subtotal'),
+              h('div', {
+                style: {
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  fontSize: 13, color: '#fff', marginBottom: 4
+                }
+              },
+                h('span', { style: { color: 'rgba(255,255,255,0.65)' } }, 'Subtotal'),
                 h('strong', null, fmtMoney(total))
               ),
               h('button', {
-                className: 'btn btn-accent primary',
+                className: 'primary',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'Checkout'),
               h('button', {
-                className: 'btn btn-ghost',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'View cart')
             )
@@ -11685,8 +11718,18 @@ export function App() {
       // /item/:id is a full-page route — render the not-found state as an
       // in-page block, not a modal-backdrop popup over a dimmed page (a
       // direct share-link to a missing id is the common case here).
-      h('div', { className: 'item-missing' },
+      h('div', {
+        style: {
+          minHeight: '60vh', display: 'flex',
+          alignItems: 'center', justifyContent: 'center', padding: '40px 20px'
+        }
+      },
         h('div', {
+          style: {
+            maxWidth: 420, textAlign: 'center', padding: '32px 24px',
+            background: 'var(--bg-secondary)', border: '1px solid var(--border)',
+            borderRadius: 10
+          },
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
@@ -11698,19 +11741,20 @@ export function App() {
           // "removed or never existed" claim. Previously both rendered the
           // not-found copy, so an outage told every buyer their item was
           // gone — a claim the app had no evidence for, with no way back.
-          h('div', { 'aria-hidden': 'true' },
+          h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' }, 'aria-hidden': 'true' },
             h(MaterialIcon, {
               name: itemLoadError ? 'cloud_off' : 'search_off',
               size: 40, color: 'var(--text-muted)' })),
           h('h1', {
             id: 'item-not-found-title',
-            'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found'
+            'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found',
+            style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' }
           }, itemLoadError ? "Couldn't load this item" : 'Item not found'),
-          h('p', { role: itemLoadError ? 'alert' : undefined },
+          h('div', { role: itemLoadError ? 'alert' : undefined, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 } },
             itemLoadError
               ? "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary — try again in a moment."
               : 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
-          h('div', { className: 'cart-empty-actions' },
+          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
             itemLoadError && h('button', {
               className: 'btn btn-accent',
               'data-item-retry': '',
@@ -11718,6 +11762,7 @@ export function App() {
             }, 'Retry'),
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
+              style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
               href: '/market',
               'data-nf-return': 'market'
             }, 'Back to marketplace'))

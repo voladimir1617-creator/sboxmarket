@@ -72,13 +72,13 @@ function statusLine(status, coverageAmount) {
   const cover = fmt(coverageAmount != null ? coverageAmount : 0);
   switch (status) {
     case 'ACTIVE':
-      return { text: `Covered for ${cover}`, color: 'var(--up)' };
+      return { text: `Covered for ${cover}`, color: 'var(--green)' };
     case 'CLAIMED':
-      return { text: 'Protection paid out', color: 'var(--ink-2)' };
+      return { text: 'Protection paid out', color: 'var(--accent)' };
     case 'EXPIRED':
-      return { text: 'Cover completed', color: 'var(--ink-3)' };
+      return { text: 'Cover completed', color: 'var(--text-muted)' };
     default:
-      return { text: `Covered for ${cover}`, color: 'var(--up)' };
+      return { text: `Covered for ${cover}`, color: 'var(--green)' };
   }
 }
 
@@ -93,13 +93,37 @@ function ProtectedBadge({ protection }) {
   const reason = (protection && protection.claimReason) || '';
   const reversed = status === 'EXPIRED' && reason.startsWith('Claim reversed');
   const line = reversed
-    ? { text: reason, color: 'var(--ink-3)' }
+    ? { text: reason, color: 'var(--text-muted)' }
     : statusLine(status, protection && protection.coverageAmount);
-  return h('div', { className: 'trade-protection-badge' + (reversed ? '' : ' is-on') },
-    h('span', { 'aria-hidden': true }, h(MaterialIcon, { name: 'verified_user', size: 18, fill: !reversed, color: reversed ? 'var(--ink-3)' : 'var(--up)' })),
-    h('div', null,
-      h('strong', null, reversed ? 'Trade Protection reversed' : 'Trade Protected'),
-      h('div', { className: 'item-sub' }, line.text)
+  return h('div', {
+    className: 'trade-protection-badge',
+    style: {
+      gridColumn: '1 / -1',
+      marginTop: 8,
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      padding: '8px 12px',
+      borderRadius: 6,
+      background: reversed ? 'var(--bg-elevated)' : 'rgba(34,197,94,0.08)',
+      border: reversed ? '1px solid var(--border)' : '1px solid rgba(34,197,94,0.28)'
+    }
+  },
+    h('span', {
+      'aria-hidden': true,
+      style: {
+        width: 30, height: 30, flex: '0 0 30px',
+        borderRadius: 6, background: reversed ? 'var(--bg-elevated)' : 'rgba(34,197,94,0.14)',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
+      }
+    }, h(MaterialIcon, { name: 'verified_user', size: 18, fill: !reversed, color: reversed ? 'var(--text-muted)' : 'var(--green)' })),
+    h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0 } },
+      h('div', {
+        style: { fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }
+      }, reversed ? 'Trade Protection reversed' : 'Trade Protected'),
+      h('div', {
+        style: { fontSize: 11, color: line.color, fontWeight: 600 }
+      }, line.text)
     )
   );
 }
@@ -110,11 +134,30 @@ function ProtectedBadge({ protection }) {
 // enable button.
 function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
   const coverage = fmt(parseFloat(trade.price) || 0);
-  return h('div', { className: 'trade-protection-panel' },
-    h('div', { className: 'tp-head' },
-      h('span', { 'aria-hidden': true }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--ink-2)' })),
-      h('div', null,
-        h('strong', null, 'Add Trade Protection'),
+  return h('div', {
+    className: 'trade-protection-panel',
+    style: {
+      gridColumn: '1 / -1',
+      marginTop: 8,
+      padding: '10px 12px',
+      borderRadius: 6,
+      background: 'var(--bg-elevated)',
+      border: '1px solid var(--accent-border)'
+    }
+  },
+    h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 10 } },
+      h('span', {
+        'aria-hidden': true,
+        style: {
+          width: 30, height: 30, flex: '0 0 30px',
+          borderRadius: 6, background: 'rgba(30,165,255,0.1)',
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
+        }
+      }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--accent)' })),
+      h('div', { style: { flex: 1, minWidth: 0 } },
+        h('div', {
+          style: { fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 2 }
+        }, 'Add Trade Protection'),
         // What protection actually changes, and what it does not. The old line
         // ("if this trade fails through no fault of yours, get $X refunded
         // automatically") implied an unprotected buyer is NOT refunded when a
@@ -124,12 +167,33 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
         // (TradeProtectionService.autoClaim), immediately instead of after
         // staff review. Selling it by implying the escrow does not protect
         // you undermines the thing every trade relies on.
-        h('div', { className: 'trade-protection-copy' }, `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open.`)
+        h('div', {
+          className: 'trade-protection-copy',
+          style: { fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.5 }
+        }, `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open.`)
       )
     ),
     // Inline error — friendly mapped copy from a failed enable POST.
-    error && h('div', { className: 'item-note is-bad' }, error),
-    h('div', { className: 'tp-actions' },
+    error && h('div', {
+      style: {
+        marginTop: 8,
+        padding: '7px 10px',
+        borderRadius: 5,
+        fontSize: 11,
+        background: 'var(--red-dim)',
+        border: '1px solid rgba(248,113,113,0.3)',
+        color: 'var(--red)'
+      }
+    }, error),
+    h('div', {
+      style: {
+        marginTop: 8,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        flexWrap: 'wrap'
+      }
+    },
       h('button', {
         className: 'buy-btn',
         disabled: busy || loadingFee,
@@ -142,7 +206,9 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
         : loadingFee
           ? 'Enable Protection'
           : `Enable Protection · ${fmt(fee)}`),
-      h('span', { className: 'item-sub' },
+      h('span', {
+        style: { fontSize: 10, color: 'var(--text-muted)' }
+      },
         // On cheap trades the 2% cut rounds below the $0.25 floor, so the
         // floor is what's actually billed — labelling that "2% of trade
         // price" misstated the fee (e.g. $0.25 shown next to a $0.60 item,
@@ -293,8 +359,19 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
 
   // Buyer on a terminal unprotected trade — a subtle, unobtrusive note.
   if (isBuyer && !PROTECTABLE_STATES.includes(trade.state)) {
-    return h('div', { className: 'trade-protection-none' },
-      h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--ink-3)' }),
+    return h('div', {
+      className: 'trade-protection-none',
+      style: {
+        gridColumn: '1 / -1',
+        marginTop: 6,
+        fontSize: 11,
+        color: 'var(--text-muted)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6
+      }
+    },
+      h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--text-muted)' }),
       h('span', null, 'This trade was not protected.')
     );
   }
