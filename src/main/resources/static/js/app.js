@@ -1099,7 +1099,7 @@ function NavOffersBadge() {
     title: count > 0 ? `${count} offer${count === 1 ? '' : 's'} awaiting` : 'Offers',
     'aria-label': count > 0 ? `Offers (${count} pending)` : 'Offers'
   },
-    h(MaterialIcon, { name: 'price_check', size: 18 }),
+    h(MaterialIcon, { name: 'forum', size: 20, fill: count > 0 }),
     count > 0 && h('div', { className: 'nav-icon-badge' }, count > 99 ? '99+' : count)
   );
 }
@@ -7393,9 +7393,9 @@ export function App() {
                 : 'Open wallet · Ctrl-click to toggle privacy',
             style: { position: 'relative' }
           },
-            h('div', { className: 'wallet-btn-icon' }, low ? '!' : currencySymbol()),
+            h('div', { className: 'wallet-btn-icon', 'aria-hidden': 'true' }, low ? '+' : currencySymbol()),
             h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.1 } },
-              h('span', { className: 'wallet-btn-label' }, low ? 'Top up' : 'Balance'),
+              h('span', { className: 'wallet-btn-label' }, 'Balance'),
               h('span', { className: 'wallet-btn-amt' }, privacy ? '$•••••' : fmt(wallet.balance))
             ),
             pendingDot && h('span', {
@@ -7502,15 +7502,7 @@ export function App() {
                 // caps to '99+'. Absolute-positioned on the avatar so it
                 // survives the chip-layout without shoving the name.
                 pendingActions && pendingActions.total > 0 && h('span', {
-                  className: 'pending-actions-badge',
-                  style: {
-                    position: 'absolute', top: -4, right: -4,
-                    minWidth: 16, height: 16, padding: '0 4px',
-                    borderRadius: 8, background: 'var(--red)', color: '#0b0f1a',
-                    fontSize: 10, fontWeight: 900, lineHeight: '16px',
-                    textAlign: 'center', border: '2px solid var(--bg-primary)',
-                    boxShadow: '0 1px 4px rgba(248,113,113,0.5)'
-                  }
+                  className: 'pending-actions-badge'
                 }, pendingActions.total > 99 ? '99+' : pendingActions.total)
               ),
               h('span', { className: 'user-chip-name', title: chipName }, chipName),
@@ -7546,8 +7538,7 @@ export function App() {
                   pendingActions && ((pendingActions.sellerTrades || 0) + (pendingActions.buyerTrades || 0) + (pendingActions.disputedTrades || 0) + (pendingActions.unreadChat || 0) + (pendingActions.pendingReviews || 0)) > 0 &&
                     h('span', {
                       className: 'filter-count',
-                      style: { marginLeft: 'auto', background: 'var(--red)', color: '#0b0f1a', fontWeight: 800 },
-                      title: [
+                                            title: [
                         (pendingActions.unreadChat || 0) > 0 ? `${pendingActions.unreadChat} unread chat` : null,
                         (pendingActions.pendingReviews || 0) > 0 ? `${pendingActions.pendingReviews} trade${pendingActions.pendingReviews === 1 ? '' : 's'} to review` : null
                       ].filter(Boolean).join(' · ') || null
@@ -7563,8 +7554,7 @@ export function App() {
                   // their own outgoing offers are waiting on the other party.
                   pendingActions && ((pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0)) > 0 &&
                     h('span', {
-                      className: 'filter-count',
-                      style: { marginLeft: 'auto', background: 'var(--red)', color: '#0b0f1a', fontWeight: 800 }
+                      className: 'filter-count'
                     }, (pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0))
                 ),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.buyorders(),     onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'bolt', size: 18, fill: true, color: 'var(--ink-2)' }), 'Buy Orders'),
@@ -10159,7 +10149,7 @@ export function App() {
     );
     })(),
     routeName === 'help'          && h(HelpModal,       { onClose: () => navigate(paths.market()) }),
-    routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart', onClose: () => navigate(paths.market()) },
+    routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart · ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart', onClose: () => navigate(paths.market()) },
       cartCount === 0
         ? h('div', null,
             h('div', { className: 'empty-inline cart-empty' },
@@ -11044,7 +11034,7 @@ export function App() {
         { key: 'market',    href: paths.market(),   icon: 'storefront',      label: 'Market' },
         { key: 'database',  href: paths.database(),  icon: 'database',        label: 'Database' },
         { key: 'sell',      href: paths.sell(),      icon: 'sell',            label: 'Sell', fab: true },
-        { key: 'watchlist', href: paths.watchlist(), icon: 'bookmark_border', label: 'Watchlist', badge: watchlist.length },
+        { key: 'watchlist', href: paths.watchlist(), icon: 'favorite', label: 'Watchlist', badge: watchlist.length },
         { key: 'profile',   href: paths.profile(),   icon: 'person',          label: 'Profile' }
       ];
       // Map sub-routes onto their parent bottom-nav tab so the visible

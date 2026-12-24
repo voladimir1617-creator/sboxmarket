@@ -60,7 +60,7 @@
 .info-gone { min-height: 36vh; }
 .info-gone .info-note { margin-bottom: var(--s-8); }
 .info-lead + .btn { margin-top: var(--s-20); }
-.empty-inline.empty-authgate { max-width: 460px; padding: var(--s-8) 0 var(--s-56); color: var(--ink-2); }
+.empty-inline.empty-authgate { max-width: 460px; padding: 0 0 var(--s-56); font-size: 15px; color: var(--ink-2); }
 .empty-authgate .btn { margin-top: var(--s-18); }
 .empty-authgate .info-note { margin-top: var(--s-14); }
 

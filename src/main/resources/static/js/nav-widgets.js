@@ -715,7 +715,7 @@ export function NotificationBell({ me }) {
         items[e.key === 'ArrowDown' || e.key === 'Home' ? 0 : items.length - 1].focus();
       }
     },
-      h(MaterialIcon, { name: 'notifications', size: 20, fill: unread > 0, color: unread > 0 ? '#fbbf24' : null }),
+      h(MaterialIcon, { name: 'notifications', size: 20, fill: unread > 0 }),
       // Cap the visible badge at `99+` — `.nav-icon-badge` is a fixed
       // 16px pill, so a raw 3-4 digit count overflows and distorts it.
       // Matches NavOffersBadge (app.js) and the document.title prefix,

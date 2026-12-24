@@ -11,6 +11,10 @@ import { h, useState, useEffect, useRef, fmt, timeAgo } from './utils.js';
  * subset proves to lack it rather than swapping every call site.
  */
 const MI_SVG_FALLBACK = {
+  // Not in the shipped icon font subset.
+  favorite: (s, col) => h('svg',
+    { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: col, strokeWidth: 1.9, strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+    h('path', { d: 'M12 20.2C7 16.4 3.2 13 3.2 8.9A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 8.8 2.4c0 4.1-3.8 7.5-8.8 11.3Z' })),
   error_outline: (s, col) => h('svg',
     { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: col, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
     h('circle', { cx: 12, cy: 12, r: 9 }),

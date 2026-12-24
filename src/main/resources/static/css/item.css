@@ -88,7 +88,7 @@
 .seller-trust-presence.is-online { color: var(--up); }
 .seller-trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-5); }
 .seller-trust-presence.is-online .seller-trust-dot { background: var(--up); }
-.seller-trust-stats { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 14px; }
+.seller-trust-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px 20px; margin-top: 14px; }
 .seller-trust-stat { display: flex; flex-direction: column; }
 .seller-trust-val { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 650; }
 .seller-trust-label { color: var(--ink-3); font-size: 12px; }
@@ -110,7 +110,7 @@
 .money-field .wallet-amount-input { padding-left: 27px; }
 
 /* ── Item page: everything under the plate ──────────────────────────── */
-.item-facts { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--ink-3); font-size: 13px; }
+.item-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; color: var(--ink-3); font-size: 13px; }
 .item-facts:empty { display: none; }
 .item-facts-top { margin-top: 18px; }
 .modal-demand-chip { color: inherit; }
@@ -157,7 +157,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .listing-offer-btn:hover, .listing-offer-btn.is-open { background: var(--bg-2); color: var(--ink); }
 .buy-btn { min-width: 74px; background: var(--bg-3); }
 .buy-btn:hover:not(:disabled) { background: var(--blue); color: #fff; }
-.buy-btn:disabled { opacity: .5; }
+.buy-btn:disabled { background: var(--bg-3); color: var(--ink-4); }
 .buy-btn.is-own { background: transparent; border: 1px solid var(--line-2); }
 .listing-report-btn { display: grid; place-items: center; width: 32px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-4); }
 .listing-report-btn:hover { background: var(--bg-2); color: var(--ink); }
