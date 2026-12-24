@@ -12,7 +12,7 @@ async function previewTop(page) {
   return box.y;
 }
 
-test('the picture is up before the item page code arrives, and is fetched once', async ({ page }) => {
+test('the picture is up before the item page code arrives, from one address throughout', async ({ page }) => {
   const asked = [];
   await page.route(/economy\/image\//, (route) => {
     if (/\/1024x768$/.test(route.request().url())) asked.push(route.request().url());
@@ -35,7 +35,10 @@ test('the picture is up before the item page code arrives, and is fetched once',
   await expect(real).toHaveAttribute('src', src || '');
   await expect(real).toHaveClass(/loaded/);
   expect(Math.abs(await previewTop(page) - top)).toBeLessThanOrEqual(3);
-  expect(asked.length).toBe(1);
+  // Preload, loading frame and page all name one address, so a browser reuses
+  // the first download. Not a count of requests: intercepting them can switch
+  // the browser's cache off, and then every redraw asks again.
+  expect([...new Set(asked)]).toHaveLength(1);
 });
 
 test('a loading frame for another item never borrows the first page\'s picture', async ({ page }) => {
