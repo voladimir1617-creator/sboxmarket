@@ -101,10 +101,11 @@ class PlatformLedgerService {
     /** The Trade Protection premium the buyer pays at opt-in. */
     static final String TYPE_PROTECTION_FEE    = 'PROTECTION_FEE'
     /**
-     * Recovery of a Trade Protection claim. No longer posted: claims are paid
-     * from the trade's escrow, so there is no treasury cost to undo. Kept, and
-     * kept in {@link #REVENUE_TYPES}, so rows written before that change still
-     * add up to the treasury balance.
+     * Recovery of a Trade Protection claim that staff later reversed —
+     * credited back to the treasury because the platform got the money back.
+     * A separate type rather than a negative {@link #TYPE_PROTECTION_PAYOUT}
+     * so every row's `amount` stays positive and the direction stays readable
+     * from the type alone, the way DEPOSIT and WITHDRAW already work.
      */
     static final String TYPE_PROTECTION_REVERSAL = 'PROTECTION_REVERSAL'
     /**
@@ -127,8 +128,7 @@ class PlatformLedgerService {
     // Cost (debit treasury):
     /** Payment-processor cut on a deposit or payout — money the platform never receives. */
     static final String TYPE_PROCESSING_COST   = 'PROCESSING_COST'
-    /** Trade Protection cover the platform lost: paid to a buyer, then not
-     *  recoverable when staff released the trade to the seller. */
+    /** A Trade Protection claim paid out to a buyer — the cover being consumed. */
     static final String TYPE_PROTECTION_PAYOUT = 'PROTECTION_PAYOUT'
     /**
      * The processor's fixed charge for handling a card dispute — Stripe's
@@ -430,18 +430,30 @@ class PlatformLedgerService {
         result
     }
 
+    /** Escrow the platform keeps when a trade is cancelled after its
+     *  protection claim already paid the buyer: it replaces that payout. */
+    Transaction postProtectionEscrowKept(BigDecimal price, Long tradeId, Long listingId) {
+        credit(TYPE_PROTECTION_REVERSAL, price, 'trade_protection',
+            "Escrow kept on trade #${tradeId}: the buyer was already paid by Trade Protection".toString(), listingId)
+    }
+
+    /** Book a Trade Protection claim paid to a buyer as a cost. */
+    Transaction postProtectionPayout(BigDecimal amount, Long tradeId, Long listingId) {
+        debit(TYPE_PROTECTION_PAYOUT, amount, 'trade_protection',
+            "Trade Protection claim paid on trade #${tradeId}".toString(), listingId)
+    }
+
     /**
-     * Book Trade Protection money the platform could not get back.
-     *
-     * A claim is paid from the disputed trade's own escrow, so paying it costs
-     * the platform nothing and is not posted. If staff cancel the trade the
-     * escrow is simply spent. If they release it, the seller is owed the price
-     * again and the cover is taken back from the buyer; {@code shortfall} is
-     * the part the buyer's wallet no longer held, and is the only real loss.
+     * Un-book a protection payout that staff reversed — credits the treasury
+     * with the amount ACTUALLY recovered, which is not always the full cover:
+     * the clawback is clamped at the buyer's available balance, so a buyer who
+     * already spent the payout leaves a shortfall the platform really did eat.
+     * Passing the recovered figure (not {@code coverageAmount}) keeps the
+     * margin honest about that shortfall instead of quietly erasing it.
      */
-    Transaction postProtectionShortfall(BigDecimal shortfall, Long tradeId, Long listingId) {
-        debit(TYPE_PROTECTION_PAYOUT, shortfall, 'trade_protection',
-            "Trade Protection cover not recovered on trade #${tradeId}".toString(), listingId)
+    Transaction postProtectionReversal(BigDecimal recovered, Long tradeId, Long listingId) {
+        credit(TYPE_PROTECTION_REVERSAL, recovered, 'trade_protection_reversal',
+            "Trade Protection claim reversed on trade #${tradeId}".toString(), listingId)
     }
 
     /**

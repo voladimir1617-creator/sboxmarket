@@ -196,10 +196,10 @@ So both legs are booked, as a pair:
 |---|---|---|
 | `FEE` | credit | `TradeService.release` — the 2% on a VERIFIED trade |
 | `PROTECTION_FEE` | credit | `TradeProtectionService.purchase` — the premium |
-| `PROTECTION_REVERSAL` | credit | older rows only: claims are now paid from the trade's escrow, so there is nothing to reverse |
+| `PROTECTION_REVERSAL` | credit | a reversed claim, for the amount actually recovered |
 | **`PROCESSING_RECOVERY`** | **credit** | **the processor fee reimbursed by the user** |
 | `PROCESSING_COST` | debit | the processor's cut on a deposit **or a payout** |
-| `PROTECTION_PAYOUT` | debit | protection cover the buyer could not return after staff released the trade |
+| `PROTECTION_PAYOUT` | debit | a protection claim paid to a buyer |
 
 `PROCESSING_RECOVERY` is **not profit** and must never be read as such. It is
 the offsetting leg of `PROCESSING_COST`. The pair nets to ~zero by design, and

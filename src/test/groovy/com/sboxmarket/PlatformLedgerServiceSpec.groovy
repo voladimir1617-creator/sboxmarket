@@ -91,14 +91,25 @@ class PlatformLedgerServiceSpec extends Specification {
         written.last().amount == new BigDecimal('3.20')
     }
 
-    def "protection cover that could not be recovered DEBITS the treasury"() {
+    def "a protection payout DEBITS the treasury"() {
         when:
-        service.postProtectionShortfall(new BigDecimal('25.00'), 9L, 44L)
+        service.postProtectionPayout(new BigDecimal('40.00'), 9L, 44L)
 
         then:
-        treasury.balance == new BigDecimal('-25.00')
+        treasury.balance == new BigDecimal('-40.00')
         written.last().type == PlatformLedgerService.TYPE_PROTECTION_PAYOUT
-        written.last().amount == new BigDecimal('25.00')
+    }
+
+    def "a reversed protection claim books only what was actually RECOVERED"() {
+        given: "a 40.00 claim was paid, but the clawback only recovered 15.00"
+        service.postProtectionPayout(new BigDecimal('40.00'), 9L, 44L)
+
+        when:
+        service.postProtectionReversal(new BigDecimal('15.00'), 9L, 44L)
+
+        then: "the 25.00 the buyer already spent stays on the books as a real loss"
+        treasury.balance == new BigDecimal('-25.00')
+        written.last().type == PlatformLedgerService.TYPE_PROTECTION_REVERSAL
     }
 
     def "revenue and cost net against each other in one account"() {
