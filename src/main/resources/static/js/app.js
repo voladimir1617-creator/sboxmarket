@@ -9990,7 +9990,7 @@ export function App() {
                     className: 'stall-steam',
                     title: 'View this seller\'s Steam community profile — check account age, friends, badges, trade history',
                     onClick: (e) => e.stopPropagation()
-                  }, 'Steam profile', h('span', { 'aria-hidden': 'true' }, ' ↗'))
+                  }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
                 ),
                 // S2 Boss-QA — decoration row was a free-form chain of
                 // chips ("1 last 30d / Active recently / Last sold 9d ago")

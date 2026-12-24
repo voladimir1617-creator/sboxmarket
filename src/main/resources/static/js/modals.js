@@ -19151,7 +19151,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                           }
                         }, r.target != null
                           ? `Alert ≤ ${fmt(r.target)}`
-                          : r.restock ? 'Restock alert' : 'Set price alert')
+                          : r.restock ? '↻ Restock alert' : 'Set price alert')
                   )
                 )))
         )
