@@ -9,6 +9,12 @@
 import { React, h, useState, useEffect, useRef, signInWithSteam } from './utils.js';
 import { followInternalLink } from './router.js';
 
+// "Watchlist · 7 items": the name is the title, the count a quiet note after it.
+function titleParts(title) {
+  const m = typeof title === 'string' && title.match(/^(.+?) · (\d.*)$/);
+  return m ? [m[1], h('span', { key: 'n', className: 'title-note' }, h('span', { className: 'visually-hidden' }, ' · '), m[2])] : [title];
+}
+
 export function InfoModal({ title, onClose, children, wide }) {
   // Batch 821 — a11y: proper focus management + Escape-to-close.
   // Previous InfoModal shipped without `role=dialog` / `aria-modal=true`,
@@ -171,7 +177,7 @@ export function InfoModal({ title, onClose, children, wide }) {
         onClick: onClose,
         'aria-label': 'Close'
       }, '✕'),
-      h('h1', { className: 'info-modal-header', id: headerId || undefined }, title),
+      h('h1', { className: 'info-modal-header', id: headerId || undefined }, ...titleParts(title)),
       h('div', { className: 'info-modal-body' }, children)
     )
   );

@@ -98,6 +98,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
   // price number + USD chips so a no-listing card reads "Not listed"
   // instead (same copy as the item-detail Listing-price stat). A real
   // market listing always has price > 0, so this never changes /market.
+  const steamKnown = item.steamPrice != null || item.steamReference != null || (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null);
   const hasPrice = (isAuction && listing.currentBid) || (parseFloat(listing.price) > 0);
   const inCart = cartHas ? cartHas(listing.id) : false;
   // Auction participation chip — only shown when the viewer is signed in
@@ -337,7 +338,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
           // Read with its scale, as on the market table: not "black star 4.5".
           role: 'img',
           'aria-label': `Rated ${listing.sellerRating.toFixed(1)} out of 5 from ${listing.sellerReviewCount} review${listing.sellerReviewCount === 1 ? '' : 's'}`
-        }, ' · ★ ', listing.sellerRating.toFixed(1))
+        }, ' · ★ ', listing.sellerRating.toFixed(1)),
+        listingCount > 1 && h('span', { className: 'grid-supply' }, ' · ' + listingCount + ' listings')
       ),
       // Buy-Now ceiling chip on auction cards — small chip above price row.
       isAuction && listing.buyNowPrice && parseFloat(listing.buyNowPrice) > 0 &&
@@ -359,7 +361,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
             hasPrice
               ? h(Money, { value: isAuction && listing.currentBid ? listing.currentBid : listing.price })
               : h('span', { className: 'grid-price-unlisted', title: 'No active listings right now — this item isn\'t for sale at the moment' }, 'Not listed'),
-            h(SteamMarketLink, { item, compact: true }),
+            // Without a Steam price there is nothing to compare: no link, no lone icon.
+            steamKnown && h(SteamMarketLink, { item, compact: true }),
             // Boss QA cycle 2 N4 — bumped the discount-chip threshold
             // from 5% to 10%. With seed data sitting at 7-8% under
             // Steam, EVERY card was carrying the same green chip and
@@ -384,14 +387,11 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
                 // age, or not on the Steam Market. "No price yet" says
                 // nothing a shopper can use, so the card stays silent; the
                 // item page has it.
-                const known = item.steamPrice != null || item.steamReference != null
-                  || (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null) || item.steamStatus === 'NOT_LISTED';
-                if (!known || !hasPrice) return null;
+                if (!(steamKnown || item.steamStatus === 'NOT_LISTED') || !hasPrice) return null;
                 const note = steamPriceNote(item);
                 return h('div', { className: 'grid-steam-price', title: note }, note);
               })()
         ),
-        listingCount > 1 && h('div', { className: 'grid-supply' }, listingCount + ' listings'),
         // Card footer: seller presence (real `sellerLastSeenAt` within 15
         // minutes, honestly Offline when there is none), the verified mark
         // at 5+ reviews, and on the right the listing's age or the auction's

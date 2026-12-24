@@ -21,8 +21,8 @@
   /* text */
   --ink: #f5f6f7;
   --ink-2: #c6cad0;
-  --ink-3: #9aa0a9;
-  --ink-4: #828994;
+  --ink-3: #a4aab3;
+  --ink-4: #8e959f;
   --ink-5: #5a6069;
 
   /* the studio plate items sit on */
@@ -163,6 +163,7 @@ code, kbd, pre { font: 500 .92em/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, m
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; transform: none; }
 .btn-accent, .btn-primary { background: var(--blue); color: #fff; }
 .btn-accent:hover, .btn-primary:hover { background: var(--blue-d); }
+.btn-accent:disabled, .btn-accent[aria-disabled="true"], .btn-primary:disabled { opacity: 1; background: var(--bg-3); color: var(--ink-4); }
 .btn-ghost { background: transparent; border-color: var(--line-2); color: var(--ink-2); }
 .btn-ghost:hover { background: var(--bg-2); color: var(--ink); }
 .btn-danger { background: transparent; border-color: rgba(255, 122, 112, .5); color: var(--down); }
@@ -201,14 +202,15 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .rarity-Limited::before { background: var(--limited-color); }
 .rarity-Off-Market::before { background: var(--offmarket-color); }
 .filter-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 72px 24px; text-align: center; color: var(--ink-3); }
+/* nothing here yet: it starts where the content would, under the title */
+.empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 40px 0 56px; color: var(--ink-3); }
 .empty-state-icon { color: var(--ink-5); margin-bottom: 6px; }
 /* a failed load must not look like an empty shelf */
 .empty-state:has([data-testid$="load-error"]) .empty-state-icon { color: var(--down); }
-.empty-state-title { font-size: 20px; font-weight: 650; color: var(--ink); }
-.empty-state-sub { max-width: 46ch; }
+.empty-state-title { max-width: 34ch; font-size: 22px; font-weight: 680; line-height: 1.25; letter-spacing: -.016em; color: var(--ink); text-wrap: balance; }
+.empty-state-sub { max-width: 56ch; font-size: 15px; }
 .empty-state > .btn { margin-top: 14px; }
-.empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
+.empty-state-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .empty-inline { padding: 28px 0; color: var(--ink-3); }
 .empty-icon { display: inline-block; margin-bottom: 10px; color: var(--ink-5); }
 .section-title-dot { display: none; }
@@ -324,7 +326,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .nav-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .nav-icon-btn { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-2); transition: background .15s, color .15s; }
 .nav-icon-btn:hover { background: var(--bg-2); color: var(--ink); }
-.nav-icon-badge { position: absolute; top: 3px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.nav-icon-badge { position: absolute; top: 0; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 
 .steam-btn { display: inline-flex; align-items: center; gap: 10px; height: 40px; margin-left: 8px; padding: 0 18px 0 14px; border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 650; white-space: nowrap; transition: background .15s; }
 .steam-btn:hover { background: #fff; }
@@ -353,6 +355,8 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .nav-picker-soon { margin-left: auto; color: var(--ink-4); font-size: 12px; }
 .user-menu-item.danger:hover { color: var(--down); }
 .pending-actions-badge { min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.user-menu-item > .filter-count { min-width: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.user-chip-avatar > .pending-actions-badge { position: absolute; top: -6px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; line-height: 17px; box-shadow: 0 0 0 2px var(--bg); }
 
 /* bell */
 .notif-dropdown { width: 380px; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -405,7 +409,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .wallet-btn { display: flex; align-items: center; gap: 10px; height: 44px; margin-left: 4px; padding: 0 14px 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); }
 .wallet-btn:hover { background: var(--bg-2); }
 .wallet-btn-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--up-soft); color: var(--up); font-weight: 700; }
-.wallet-btn.low-balance .wallet-btn-icon { background: var(--warn-soft); color: var(--warn); }
+.wallet-btn.low-balance .wallet-btn-icon { background: var(--blue-soft); color: var(--blue-t); font-size: 18px; }
 .wallet-btn-label { font-size: 11px; color: var(--ink-3); }
 .wallet-btn-amt { font-size: 14px; font-weight: 650; }
 
@@ -469,6 +473,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
   padding: 6vh 20px; overflow-y: auto; background: var(--scrim); animation: fade .15s;
 }
 .modal { position: relative; width: 100%; max-width: 560px; margin: auto; padding: 28px; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); box-shadow: var(--shadow-3); }
+.title-note { margin-left: .7em; color: var(--ink-3); font-size: 16px; font-weight: 500; font-stretch: 100%; letter-spacing: 0; white-space: nowrap; }
 .modal-close { position: absolute; top: 16px; right: 16px; z-index: 2; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-ctl); color: var(--ink-3); font-size: 16px; }
 .modal-close:hover { background: var(--bg-3); color: var(--ink); }
 .info-modal-header { margin-bottom: 20px; padding-right: 48px; font-size: 22px; font-weight: 680; }
@@ -601,23 +606,28 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .grid-card-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-lg); }
 .grid-card-link:focus-visible { outline: 0; }
 .grid-card:has(.grid-card-link:focus-visible) { outline: 2px solid var(--blue-t); outline-offset: 5px; border-radius: var(--r-lg); }
-.grid-cat { order: 2; margin-top: 2px; font-size: 13px; color: var(--ink-3); }
+.grid-cat { order: 2; margin-top: 2px; overflow: hidden; font-size: 13px; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
 .grid-auction-tag::after { content: '· '; }
 .grid-rating { white-space: nowrap; }
-.grid-bin { order: 3; margin-top: 3px; color: var(--ink-3); font-size: 13px; }
+.grid-bin { order: 5; margin-top: 3px; color: var(--ink-3); font-size: 13px; }
 .grid-price-unlisted { color: var(--ink-3); font-size: 15px; font-weight: 600; }
 .grid-footer { order: 4; margin-top: 10px; }
+/* price left, bids right, on one line, so prices line up across a row */
+.grid-footer > :first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; }
+.grid-footer .grid-price, .grid-footer .grid-steam-price { flex: 1 0 auto; max-width: 100%; }
+.grid-footer .grid-steam-price { flex-basis: 100%; }
 .grid-price { display: flex; align-items: baseline; gap: 8px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
 .grid-price .steam-market-link { position: relative; z-index: 2; align-self: center; margin-left: auto; padding: 6px; color: var(--ink-5); transition: color .15s; }
 .grid-price .steam-market-link:hover { color: var(--ink); }
 .steam-market-link svg { width: 16px; height: 16px; }
 .grid-discount { padding: 3px 7px; border-radius: 6px; background: var(--up-soft); color: var(--up); font-size: 12px; font-weight: 650; letter-spacing: 0; }
-.grid-steam-price, .grid-bid-count, .grid-supply, .gc-card-meta { margin-top: 3px; font-size: 13px; color: var(--ink-3); }
+.grid-steam-price, .grid-bid-count, .gc-card-meta { margin-top: 3px; font-size: 13px; color: var(--ink-3); }
 .grid-steam-price { line-height: 1.4; }
 .gc-online-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--up); }
 .grid-auction-badge { left: 10px; bottom: 10px; background: var(--up-solid); color: #fff; }
 .grid-thumb:has(.grid-auction-badge) .grid-rarity { bottom: 42px; }
-.gc-card-meta { display: flex; align-items: center; gap: 8px; }
+.grid-footer .grid-bid-count { margin-top: 0; }
+.gc-card-meta { display: flex; align-items: center; gap: 8px; min-height: 20px; white-space: nowrap; }
 .gc-online-row { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
 .gc-online-row.is-online { color: var(--up); }
 .gc-presence-quiet:empty { display: none; }
@@ -691,7 +701,7 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .csfloat-home-preview-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 .csfloat-home-preview-tail { grid-column: 1 / -1; justify-self: center; display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 8px; height: 46px; margin-top: 22px; padding: 0 24px; border: 1px solid var(--line-2); border-radius: var(--r-md); font-weight: 600; }
 /* cards and their placeholders keep one height, so nothing below moves when listings load */
-.csfloat-home-preview-row .grid-body, .csfloat-home-preview-row .skeleton-body { min-height: 140px; }
+.csfloat-home-preview-row .grid-body, .csfloat-home-preview-row .skeleton-body { min-height: 112px; }
 .csfloat-home-preview-hold { grid-column: 1 / -1; height: 46px; margin-top: 22px; }
 .csfloat-home-preview-tail:hover { background: var(--bg-2); }
 

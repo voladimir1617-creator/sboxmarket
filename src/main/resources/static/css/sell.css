@@ -44,10 +44,9 @@ a.dk-tag:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dk-chips .active, .stall-filter-chips .active { border-color: var(--ink); color: var(--ink); }
 
 /* loading bars */
-.skeleton-line, .skeleton-thumb { background: linear-gradient(90deg, var(--bg-2) 30%, var(--bg-3) 50%, var(--bg-2) 70%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
-.skeleton-line { width: 64px; height: 11px; margin: 5px 0 5px auto; border-radius: var(--r-xs); }
-.skeleton-line.is-s { width: 80px; margin-left: 0; }
-.skeleton-line.is-l { width: 170px; margin-left: 0; }
+.db-row .skeleton-line { width: 64px; height: 11px; margin: 5px 0 5px auto; border-radius: var(--r-xs); }
+.db-row .is-s { width: 80px; margin-left: 0; }
+.db-row .is-l { width: 170px; margin-left: 0; }
 
 /* ── Sell: inventory ────────────────────────────────────────────────── */
 .sell-source-tabs .btn { margin-bottom: 6px; }
@@ -128,29 +127,23 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .sell-form-actions { display: grid; grid-template-columns: auto 1fr; gap: 12px; margin-top: 26px; }
 
 /* ── My Stall ───────────────────────────────────────────────────────── */
-.seller-payouts { margin-bottom: 28px; }
+.seller-payouts { margin: 0 0 20px; padding: 0 0 24px; border-top: 0; }
 .seller-payouts .wallet-activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .seller-payouts .wallet-activity-title { font-size: 20px; font-weight: 680; letter-spacing: -.015em; }
 .seller-payouts-cta { min-height: 42px; padding: 0 20px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-weight: 650; }
 .seller-payouts-cta:hover:enabled { background: var(--blue-d); }
 .seller-payouts-cta:disabled { background: var(--bg-3); color: var(--ink-3); }
-.seller-payouts .wallet-activity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); }
-.seller-payouts .wallet-activity-tile { padding: 18px 24px; }
-.seller-payouts .wallet-activity-tile:first-child { padding-left: 0; }
-.seller-payouts .wallet-activity-tile + .wallet-activity-tile { border-left: 1px solid var(--line); }
-.seller-payouts .wallet-activity-label, .seller-payouts .wallet-activity-sub { color: var(--ink-3); font-size: 13px; }
-.seller-payouts .wallet-activity-amt { margin: 2px 0; font-size: 28px; font-weight: 720; letter-spacing: -.022em; line-height: 1.2; }
-.seller-payouts .is-zero .wallet-activity-amt { color: var(--ink-3); }
-.seller-payouts-next { margin-top: 14px; color: var(--ink-3); }
+.seller-payouts .wallet-activity-grid { flex-wrap: nowrap; }
+.seller-payouts-next { margin-top: 18px; color: var(--ink-3); }
 .seller-payouts-next strong { color: var(--ink-2); }
 .seller-payouts-history { margin-top: 20px; }
-.seller-payouts-row { display: grid; grid-template-columns: 110px 1fr auto; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+.seller-payouts-row { display: grid; grid-template-columns: 110px 1fr auto; padding: 6px 0; color: var(--ink-3); }
 .stall-fact { display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 9px 0; color: var(--ink-3); }
 .stall-fact strong { color: var(--ink); }
 .stall-fact .dk-warn { color: var(--warn); }
 .stall-fact .dk-good { color: var(--up); }
 .stall-fact-name { min-width: 130px; color: var(--ink-2); font-weight: 600; }
-.stall-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 14px 0 34px; padding: 14px 0; border-block: 1px solid var(--line); }
+.stall-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 14px 0 26px; }
 .stall-toolbar .toggle-switch { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--up); transition: background .2s; }
 .stall-toolbar .toggle-switch::after { content: ''; position: absolute; top: 3px; left: 21px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .2s var(--ease); }
 .stall-toolbar .toggle-switch::before { content: ''; position: absolute; inset: -8px; }
@@ -192,10 +185,8 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .stall-edit-fields .is-pct { width: 84px; }
 
 /* sold and analytics */
-.stall-rollup { display: flex; flex-wrap: wrap; gap: 20px 56px; margin-bottom: 26px; }
-.stall-rollup .admin-stat-label { color: var(--ink-3); font-size: 13px; }
-.stall-rollup .admin-stat-val { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-.stall-rollup .is-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 39px; letter-spacing: -.01em; }
+.stall-rollup { margin-bottom: 26px; }
+.stall-rollup .is-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 26px; letter-spacing: -.01em; }
 .stall-rollup .green { color: var(--up); }
 .mystall-sold-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
 .mystall-sold-label { color: var(--ink); font-weight: 600; }
@@ -219,7 +210,7 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .seller-verified { color: var(--up); }
 .stall-steam { color: var(--ink-3); }
 .stall-steam:hover { color: var(--ink); }
-.stall-stat-grid { display: flex; flex-wrap: wrap; gap: 14px 34px; margin-top: 18px; }
+.stall-stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 16px; margin-top: 18px; }
 .stall-stat-label { color: var(--ink-3); font-size: 13px; }
 .stall-stat-val { font-size: 16px; font-weight: 650; }
 .stall-stat-val[data-online] { color: var(--up); }
@@ -342,7 +333,11 @@ tbody .db-row:hover { background: var(--bg-1); }
 .wl-bar .sort-select { margin-bottom: 6px; }
 .wl-bar .btn { margin-bottom: 6px; }
 .wl-cell { min-width: 0; }
-.wl-bar { gap: 8px 14px; margin-top: 22px; }
+/* the tabs lead, the category filter narrows what they show */
+.wl-page { display: flex; flex-direction: column; }
+.wl-page > .wl-alerts { order: -2; }
+.wl-bar { order: -1; gap: 8px 14px; }
+.wl-page > .dk-chips { margin-bottom: 24px; }
 .watchlist-delta { margin: 8px 2px 0; color: var(--ink-3); font-size: 13px; }
 .watchlist-delta.drop, .watchlist-alert-hit { color: var(--up); font-weight: 600; }
 .watchlist-delta.rise { color: var(--down); }
@@ -364,9 +359,11 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-create { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 640px; margin-bottom: 28px; }
 .loadout-create .price-input { flex: 1 1 200px; width: auto; }
 .price-input.loadout-search { display: block; max-width: 380px; margin-bottom: 28px; }
-.loadout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 40px 28px; }
+.loadout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 40px 28px; }
 .loadout-card { position: relative; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
-.loadout-card-preview { display: grid; order: -1; grid-template-columns: repeat(4, 1fr); align-content: center; aspect-ratio: 2; margin-bottom: 14px; padding: 10px; overflow: hidden; border-radius: var(--r-lg); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
+.loadout-card-preview { display: grid; order: -1; grid-template-columns: repeat(2, 1fr); align-content: center; gap: 4%; aspect-ratio: 1; margin-bottom: 14px; padding: 6%; overflow: hidden; border-radius: var(--r-lg); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
+/* one outfit reads at a glance: hat, jacket, shirt, trousers. The rest is on its page. */
+.loadout-card-preview-tile:nth-child(n + 5) { display: none; }
 .loadout-card-preview-tile { display: grid; place-items: center; min-width: 0; height: 100%; }
 .loadout-card-preview-img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 .loadout-card-preview-emoji { color: var(--plate-lo); font-size: 24px; }
@@ -376,7 +373,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-card-owner { margin-top: 2px; color: var(--ink-3); font-size: 13px; }
 .loadout-card-share { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-3); }
 .loadout-card-share:hover { background: var(--bg-2); color: var(--ink); }
-.loadout-card:not(:has(.loadout-card-preview))::before { content: ''; order: -1; aspect-ratio: 2; margin-bottom: 14px; border: 1px dashed var(--line-2); border-radius: var(--r-lg); }
+.loadout-card:not(:has(.loadout-card-preview))::before { content: 'Empty'; display: grid; order: -1; place-items: center; aspect-ratio: 1; color: var(--ink-4); margin-bottom: 14px; border: 1px dashed var(--line-2); border-radius: var(--r-lg); }
 .loadout-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 22px; }
 .loadout-action-spacer { flex: 1; }
 .loadout-by { margin-right: 10px; color: var(--ink-3); }
@@ -385,7 +382,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-tools .is-budget { width: 190px; }
 .loadout-total { margin-left: auto; color: var(--ink-3); }
 .loadout-total strong { margin-left: 6px; color: var(--ink); font-size: 26px; font-weight: 720; letter-spacing: -.02em; }
-.loadout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 32px 20px; align-items: start; }
+.loadout-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px 24px; align-items: start; }
 .loadout-slot { min-width: 0; }
 .loadout-slot-label { margin-bottom: 8px; color: var(--ink-3); font-weight: 600; }
 .loadout-slot-filled { position: relative; }
@@ -431,13 +428,17 @@ tbody .db-row:hover { background: var(--bg-1); }
   .sell-filter-bar .sell-filter-search { flex-basis: 100%; }
   .sell-summary { gap: 4px 20px; }
   .btn-sm, .dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .price-suggest-row .price-suggest-chip, .dk-chips .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful { min-height: 40px; }
-  .seller-payouts .wallet-activity-tile { padding: 14px 12px; }
-  .seller-payouts .wallet-activity-amt { font-size: 20px; }
+  .seller-payouts .wallet-activity-tile { flex-basis: 0; padding: 0 12px; }
+  .seller-payouts .wallet-activity-tile + .wallet-activity-tile { border-left: 1px solid var(--line); }
+  .seller-payouts .wallet-activity-tile:first-child { padding-left: 0; }
+  .seller-payouts .wallet-activity-amt { font-size: 19px; }
   .stall-fact-name { width: 100%; }
   .stall-row { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
   .stall-row .item-thumb { width: 64px; }
   .stall-row-actions { grid-column: 1 / -1; justify-content: flex-start; gap: 2px; }
   .stall-row .price-val { min-width: 0; margin: 0 auto 0 0; text-align: left; }
+  .stall-row .item-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  .stall-row-note { margin-left: 0; }
   .stall-edit-fields .dk-grow { flex-basis: 100%; }
   .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 76px; gap: 12px; }
   .stall-recent-sales .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 70px; }
@@ -448,26 +449,26 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-rollup .admin-stat { min-width: 0; }
   .stall-hero { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; }
   .stall-avatar { width: 64px; height: 64px; border-radius: var(--r-lg); }
-  .stall-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
-  .stall-stat-grid .stall-stat { padding: 0; border: 0; }
+  .stall-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stall-filter-row .stall-search { width: 100%; }
   .wl-alert-row { padding: 10px 0; }
   .wl-alert-name { flex-basis: 100%; }
   .wl-alert-gap { flex: 1; min-width: 0; text-align: left; }
-  .loadout-tabset { gap: 16px; }
+  .loadout-tabs { gap: 8px 6px; justify-content: space-between; }
+  .loadout-tabset { gap: 13px; }
   .loadout-tabs .btn { min-height: 40px; padding: 0 12px; }
   .db-controls .db-price { flex: 1; }
   .seller-payouts-cta, .dk-seg .offer-tab { min-height: 42px; }
-  .loadout-list { grid-template-columns: minmax(0, 1fr); }
+  .loadout-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-total { width: 100%; margin: 0; }
 
   /* the table reads as a list: picture, name, floor, star */
   .db-table, .db-table tbody { display: block; }
   .db-table thead { display: none; }
-  .db-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; border-bottom: 1px solid var(--line); }
-  .db-row > * { padding: 10px 0; border: 0; }
-  .db-row > :nth-child(1), .db-row > :nth-child(n + 3):nth-child(-n + 7) { display: none; }
+  .db-row:has(.db-row-star-cell) { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; border-bottom: 1px solid var(--line); }
+  .db-row:has(.db-row-star-cell) > * { padding: 10px 0; border: 0; }
+  .db-row:has(.db-row-star-cell) > :nth-child(1), .db-row:has(.db-row-star-cell) > :nth-child(n + 3):nth-child(-n + 7) { display: none; }
   .db-row-star-cell { width: 44px; }
   .db-phone-sub { display: block; color: var(--ink-3); font-size: 13px; }
 }

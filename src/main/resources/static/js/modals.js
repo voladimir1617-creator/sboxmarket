@@ -6852,7 +6852,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
   visibleTx.length === 0
     ? h('div', { className: 'empty-inline acct-empty', style: { marginTop: 8 } },
         h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-secondary)' } }, 'No transactions match this filter.'))
-    : h('table', { className: 'db-table db-table--list' },
+    : h('table', { className: 'db-table db-table--list is-money' },
       h('thead', null, h('tr', null,
         h('th', null, 'ID'),
         h('th', null, 'Type'),
@@ -7179,11 +7179,11 @@ function ProfileBuyOrdersTab() {
           h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, `No ${filter.toLowerCase()} buy orders.`))
       : h('div', { className: 'buyorder-list' },
           filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
-            h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { className: 'buyorder-main' },
               h('div', { className: 'buyorder-title' }, o.itemName || ((o.category || 'Any') + ' · ' + (o.rarity || 'any rarity'))),
               h('div', { className: 'buyorder-sub' }, 'Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity, ' · ', timeAgo(o.createdAt))
             ),
-            h('div', { style: { textAlign: 'right' } },
+            h('div', { className: 'buyorder-price' },
               h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
               // Floor gap — how close is this order to matching?
               // Negative (order ≥ floor) is green ("should match"),
@@ -14855,10 +14855,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   });
 
   return h(InfoModal, { title: (
-    tab === 'sold'      ? `Sold · My Stall` :
-    tab === 'analytics' ? `Analytics · My Stall` :
-                          // Hidden (away-mode) rows are off the market, as Profile > Listings counts them.
-                          `My Stall · ${stall.filter(l => !l?.hidden).length} active` + (stall.some(l => l?.hidden) ? ` · ${stall.filter(l => l?.hidden).length} hidden` : '')
+    // Hidden (away-mode) rows are off the market, as Profile > Listings counts them.
+    `My Stall · ${stall.filter(l => !l?.hidden).length} active` + (stall.some(l => l?.hidden) ? ` · ${stall.filter(l => l?.hidden).length} hidden` : '')
   ), onClose },
     // Batch 818 — bulk-adjust drawer. Replaces the window.prompt flow
     // triggered by the "⚖ Bulk price adjust" button. Quick-chip picker
@@ -15265,7 +15263,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           ' listing', matchReady === 1 ? '' : 's',
           ' match a buyer\'s standing order right now — sell-through is automatic. '),
         nearMatch > 0 && h('span', null,
-          matchReady > 0 ? '+ ' : '—',
+          matchReady > 0 ? '+ ' : '',
           h('strong', null, nearMatch),
           ' listing', nearMatch === 1 ? ' has' : 's have',
           ' buyer demand below your ask. Use the ',
@@ -16578,7 +16576,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
           ].join(' ').toLowerCase();
           return hay.includes(q);
         });
-  return h(AccountPage, { title: tab === 'outgoing' ? 'Outgoing · Offers' : 'Incoming · Offers', onClose, active: 'offers' },
+  return h(AccountPage, { title: 'Offers', onClose, active: 'offers' },
     // Batch 937 — tablist semantics on the full Offers modal too.
     h('div', { className: 'offer-tabs', role: 'tablist', 'aria-label': 'Offer direction' },
       (() => {
@@ -17202,7 +17200,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
     return order;
   })();
 
-  return h(InfoModal, { title: `Watchlist · ${watchlist.length} item${watchlist.length === 1 ? '' : 's'}`, onClose, wide: true },
+  return h(InfoModal, { title: watchlist.length === 0 ? 'Watchlist' : `Watchlist · ${watchlist.length} item${watchlist.length === 1 ? '' : 's'}`, onClose, wide: true },
     // Batch 695 — CSV export pill. Only rendered once the user has
     // actually starred something — otherwise it's noise on the empty
     // state. Placed at the top-right via margin-left: auto so it sits
@@ -17458,7 +17456,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             );
           })()
         )
-      : h('div', null,
+      : h('div', { className: 'wl-page' },
           lookupNote,
           // Server-side alerts summary — appears above the filter row when
           // the user has any persistent alerts. ACTIVE + FIRED counts plus
@@ -17794,7 +17792,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
   useEffect(() => {
     let alive = true;
     if (!me) return;
-    fetchWalletActivity().then(s => { if (alive) setActivity(s); });
+    fetchWalletActivity().then(s => { if (alive) setActivity(s || false); });
     return () => { alive = false; };
   }, [me, wallet?.balance]);
   // If the app redirected from the cart low-balance warning with a
@@ -18211,6 +18209,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       // out (purchases, withdrawals) for the chosen window. Hidden only for
       // a wallet that has never moved, where four zero tiles would crowd
       // the balance for no information.
+      // null = still loading: hold its place, so the tabs and the amount field do not drop when it lands.
+      me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
         const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds']

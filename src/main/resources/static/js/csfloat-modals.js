@@ -549,7 +549,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                 h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
                 h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
                 h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
-                h('td', { className: 'center' }, h('div', { className: 'skeleton-line' }))
+                h('td', { className: 'center db-row-star-cell' }, h('div', { className: 'skeleton-line' }))
               ))
             )
           )
@@ -726,7 +726,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                     title: label,
                     'aria-label': label,
                     onClick: (e) => toggleStar(item, e)
-                  }, isStarred ? '★' : '☆')
+                  }, isStarred ? '♥' : '♡')
                 );
               })()
             ))
@@ -918,7 +918,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   // it fills Buy Now listings only, at the listing's price, and charges
   // the wallet at fill time.
   if (!me) return h(InfoModal, { title: 'Buy Orders', onClose },
-    h('p', { className: 'buy-orders-explainer', style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 14px', textAlign: 'center' } },
+    h('p', { className: 'buy-orders-explainer' },
       'Set a standing "pay up to $X" on any item and SkinBox buys the next matching Buy Now listing from your wallet. No money is held while it waits.'),
     h(SignInNeededEmptyState, { what: 'and manage your buy orders' }));
 
@@ -1338,7 +1338,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }
             return h('div', { className: 'buyorder-list' },
               filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
-              h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { className: 'buyorder-main' },
                 h('div', { className: 'buyorder-title' },
                   o.itemName || ('Any ' + (o.category || 'item'))
                 ),
@@ -1347,7 +1347,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   ' · Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity
                 )
               ),
-              h('div', { style: { textAlign: 'right', marginRight: 14 } },
+              h('div', { className: 'buyorder-price' },
                 h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
                 h('div', { className: `buyorder-status ${o.status}` },
                   o.status === 'ACTIVE'    ? 'Active'
@@ -1363,7 +1363,6 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               ),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
                 className: 'btn btn-ghost btn-sm',
-                style: { marginRight: 6 },
                 onClick: () => togglePause(o),
                 // Every row's buttons otherwise read the same to a screen reader.
                 'aria-label': `${o.status === 'PAUSED' ? 'Resume' : 'Pause'} buy order for ${o.itemName || 'item'}`,
@@ -3606,8 +3605,7 @@ export function NotificationsModal({ onClose, me }) {
               // flips to show what the click will DO, not the current
               // state: 📥 for mark-unread.
               n.read && h('button', {
-                className: 'btn btn-ghost',
-                style: { opacity: 0.45, marginLeft: 4 },
+                className: 'btn btn-ghost notif-feed-act',
                 title: 'Mark as unread',
                 // Name the row: every row's buttons otherwise read the same.
                 // ...and its body, like the row's open control: two rows
@@ -3642,8 +3640,7 @@ export function NotificationsModal({ onClose, me }) {
               // tiny ✕ with generous padding. stopPropagation so the
               // outer row's open() doesn't fire.
               h('button', {
-                className: 'btn btn-ghost',
-                style: { opacity: 0.45, marginLeft: 4 },
+                className: 'btn btn-ghost notif-feed-act',
                 title: 'Delete this notification',
                 'aria-label': `Delete this notification: ${n.title || 'notification'}${n.body ? '. ' + n.body : ''}`,
                 onClick: async (e) => {
