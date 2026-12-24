@@ -71,10 +71,10 @@ itself.
   `SPRING_PROFILES_ACTIVE=demo`.
 - `application-demo.yml` is the demo profile: Postgres through Flyway, port
   from `$PORT`, public URL from `RENDER_EXTERNAL_URL`, demo seed on, no
-  Stripe, Steam price polling off, Steam delivery and escrow off.
+  Stripe, Steam price following on, Steam delivery and escrow off.
 - `PublicDemoFilter` answers 404 for deposits, withdrawals, payout
-  onboarding, the Stripe webhook, admin, CSR, `/api/database`, dev-login,
-  the H2 console and actuator.
+  onboarding, the Stripe webhook, admin, CSR, dev-login, the H2 console
+  and actuator.
 - `PublicDemoGuard` stops boot if `prod` is also active, a non-test Stripe
   key is set, or `SBOX_DEV_LOGIN_ENABLED`, `SBOX_DEV_CREDIT_ENABLED`,
   `SBOX_MONEY_RESET_ENABLED` or `SBOX_AGENTATION` is set.
