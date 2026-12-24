@@ -401,3 +401,25 @@ a.trade-party:hover { color: var(--ink); }
   .trade-actions, .trade-protection-none { padding-left: 0; }
   .trade-side { display: flex; align-items: baseline; gap: 14px; text-align: left; }
 }
+
+@media (max-width: 860px) {
+  .acct-nav { padding-right: 44px; mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 44px), transparent); }
+  .wallet-7d-row > :nth-child(odd) { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 760px) {
+  .acct-main .price-input, .acct-main .sell-filter-search { font-size: 16px; }
+  .acct-main .btn-sm, .acct-main .buy-btn, .trade-protection-panel .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip { min-height: 44px; }
+  .acct-link, .profile-tab { min-width: 44px; }
+  .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }
+  .trade-copy-id { min-height: 44px; }
+  .profile-meta { gap: 0 18px; margin-block: 0 -10px; }
+  .profile-link { display: inline-block; padding-block: 11px; }
+  .trade-side { align-items: center; margin-block: -8px; }
+  .trade-counterparty-url { gap: 0 6px; }
+  .trade-counterparty-label { flex: 1 0 100%; }
+  .offer-row .item-sub > span { display: inline-block; white-space: nowrap; }
+  /* the step that is yours fills the row, the rest share the next one */
+  .trade-actions > .buy-btn { flex: 1 0 100%; min-height: 48px; }
+  .trade-actions > .btn { flex: 1 1 auto; }
+  .acct-tabset { margin-right: calc(var(--gutter) * -1); padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+}

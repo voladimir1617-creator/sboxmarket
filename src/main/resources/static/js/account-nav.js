@@ -33,7 +33,7 @@ export function AccountNav({ active, children }) {
     const cur = strip && strip.querySelector('[aria-selected="true"], [aria-current="page"]');
     if (!cur || strip.scrollWidth <= strip.clientWidth) return;
     const left = cur.offsetLeft - strip.offsetLeft - 16;
-    if (left < strip.scrollLeft || left + cur.offsetWidth + 32 > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left;
+    if (left < strip.scrollLeft || left + cur.offsetWidth + 56 > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left;
   });
   const link = (id, label, href) => h('a', {
     key: id, href, className: `acct-link ${active === id ? 'active' : ''}`,

@@ -6630,7 +6630,7 @@ function ProfileListingsTab({ me }) {
       'No active listings'),
     h('div', { className: 'empty-state-sub' },
       'List an item from your inventory and it’ll show up here and on your public stall.'),
-    h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+    h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' } },
       h('a', { className: 'btn btn-accent', href: '/sell' }, '+ List an item'),
       h('a', { className: 'btn btn-ghost',
         href: '/me/stall' }, 'Open your stall')
@@ -6724,7 +6724,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
         'No transactions yet'),
       h('div', { className: 'empty-state-sub' },
         'Deposits, purchases, sales, refunds, and withdrawals all land here with a running ledger. Top up to start, or list an item you own.'),
-      h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
+      h('div', { style: { display: 'flex', gap: 8, justifyContent: 'flex-start', flexWrap: 'wrap' } },
         h('a', { className: 'btn btn-accent btn-sm', href: '/wallet' },
           '＋ Deposit funds'),
         h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' },
@@ -7564,7 +7564,7 @@ function ProfileAutoBidsTab() {
         // Batch 915 — concrete CTA so a fresh bidder has one click to
         // the auctions they can bid on right now. Matches the empty-
         // state pattern from batches 914 / 901 / 900.
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' } },
           h('a', {
             className: 'btn btn-accent',
             href: '/market?type=AUCTION'
@@ -7725,7 +7725,7 @@ function ProfileAutoBidsTab() {
       }),
       h('a', {
         className: 'btn btn-ghost btn-sm',
-        style: { margin: '0 8px' },
+        style: { margin: 0 },
         href: appendDateRange('/api/profile/bids.csv', bidsDateFrom, bidsDateTo),
         title: 'Download every bid you have ever placed (WINNING + OUTBID + WON + LOST + CANCELLED) as CSV. Honours the date filter when set.'
       }, '⇣ CSV'),
@@ -8947,7 +8947,7 @@ function ProfileTradesTab({ me, privacy }) {
                     return h('span', {
                       style: { marginLeft: 10, fontSize: 13, fontWeight: 650, color: urgent ? 'var(--red)' : 'var(--text-muted)' },
                       title: tip
-                    }, ' · ⏱ ', label);
+                    }, ' ⏱ ', label);
                   })()
                 ),
                 // Labeled phase stepper — four checkpoints with descriptive
@@ -10521,7 +10521,7 @@ function ProfileOffersTab() {
             tab === 'incoming'
               ? 'Any time a buyer bargains on your listings, the offer shows up here with accept / counter / reject controls.'
               : 'Use "Make Offer" from any item detail to bargain with a seller. The seller has 7 days to respond before the offer auto-expires.'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' } },
             tab === 'incoming'
               ? h('a', { className: 'btn btn-accent', href: '/me/stall' }, 'Open My Stall →')
               : h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace →')
@@ -11001,7 +11001,7 @@ function ProfileReviewsTab({ me }) {
              reviews-themed star-in-quote SVG. Cycle 11 prompt: every empty-
              state should feel custom-illustrated, not just a stock icon. */
           h('div', { className: 'empty-icon empty-icon-lg', 'aria-hidden': true,
-            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 auto 12px', background: 'color-mix(in oklab, var(--ink) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--ink) 18%, var(--line))', color: 'color-mix(in oklab, var(--ink) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
+            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 0 12px', background: 'color-mix(in oklab, var(--ink) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--ink) 18%, var(--line))', color: 'color-mix(in oklab, var(--ink) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
             h('svg', { width: 32, height: 32, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
               h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
               h('path', { d: 'M12 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9L12 14l-2.6 1.4.5-2.9-2.1-2 2.9-.4z', fill: 'currentColor', stroke: 'none' })
@@ -11010,7 +11010,7 @@ function ProfileReviewsTab({ me }) {
           rows.length === 0 && mode === 'received' && h('div', null,
             h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               'No reviews yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 4px' } },
+            h('div', { className: 'empty-state-sub' },
               'Every VERIFIED trade lets the buyer rate you 1–5 stars. Settle a few trades and the rating starts building here.')
           ),
           rows.length === 0 && mode === 'given' && h('div', null,
@@ -16462,7 +16462,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             return h('span', {
               style: { marginLeft: 10, fontSize: 13, fontWeight: 650, color: urgent ? 'var(--red)' : 'var(--text-muted)' },
               title: `Auto-declines at ${new Date(offer.expiresAt).toLocaleString()} if neither side responds`
-            }, ' · ⏱ ', label, ' left');
+            }, ' ⏱ ', label, ' left');
           })()
         ),
         // Counterparty reputation chips (batch 847, extended in 851).
@@ -16811,7 +16811,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             "Couldn't load your offers"),
           h('div', { className: 'empty-state-sub' },
             'Something went wrong fetching your offers. Check your connection and try again.'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' } },
             // The panel gives way to the rows; land on the selected tab, not <body>.
             h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.offer-tab[role="tab"][aria-selected="true"]'); load(); } }, 'Retry')))
       : list === null
@@ -16847,7 +16847,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   : tab === 'incoming'
                     ? "They'll show up here when buyers make offers on your listings."
                     : 'Click "Make Offer" on any listing to bargain. Sellers have 7 days to respond before the offer auto-expires.'),
-            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' } },
               q
                 ? h('button', {
                     className: 'btn btn-accent',
@@ -17790,8 +17790,10 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                       : catFilter !== 'All'
                         ? `No watched items in "${catFilter}".`
                         : showDropsOnly
-                          ? 'No price drops yet. We remember what each item cost when you starred it and show the diff here.'
+                          ? 'No price drops yet'
                           : 'No watched items to show.'),
+                catFilter === 'All' && stateFilter === 'ALL' && showDropsOnly && h('div', { className: 'empty-state-sub' },
+                  'We remember what each item cost when you starred it and show the difference here.'),
                 (catFilter !== 'All' || showDropsOnly || stateFilter !== 'ALL') && h('button', {
                   className: 'btn btn-ghost btn-sm',
                   // This button goes once rows show; land on the selected filter tab, not <body>.

@@ -456,7 +456,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-edit-fields .dk-grow { flex-basis: 100%; }
   .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 76px; gap: 12px; }
   .stall-recent-sales .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 70px; }
-  .recent-sales-type { display: none; }
+  .stall-recent-sales .recent-sales-type { display: none; }
   .an-row { grid-template-columns: minmax(0, 1fr) 74px 62px; }
   .an-row > :nth-child(n + 4) { display: none; }
   .stall-rollup .is-text { max-width: 100%; }
@@ -486,3 +486,46 @@ tbody .db-row:hover { background: var(--bg-1); }
   .db-row-star-cell { width: 44px; }
   .db-phone-sub { display: block; color: var(--ink-3); font-size: 13px; }
 }
+
+@media (max-width: 760px) {
+  .btn-sm, .dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .price-suggest-row .price-suggest-chip, .dk-chips .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful, .stall-share-btn, .loadout-tabs .btn, .seller-payouts-cta, .dk-seg .offer-tab, .db-controls .price-input, .stall-edit-fields .price-input, .stall-filter-row .stall-search { min-height: 44px; }
+  .stall-filter-row .sort-select, .stall-reviews-filter .sort-select, .wl-bar .sort-select, .db-controls .sort-select { min-height: 44px; }
+  .stall-steam { padding-block: 12px; margin-block: -12px; }
+  .stall-actions > .stall-share-btn { flex: 1 1 auto; padding: 0 10px; }
+  /* chips on one line that scrolls, name and sort side by side under it */
+  .stall-filter-chips { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .stall-filter-chips > *, .dk-chips > * { flex: none; }
+  .stall-filter-chips, .stall-export + .dk-chips { padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .stall-filter-row .stall-search { flex: 1 1 120px; width: auto; min-width: 0; }
+  .stall-filter-row .sort-select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
+  .stall-export + .dk-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .stall-export { margin-left: 10px; }
+  /* My Stall tools: the switch, what the shelf is worth, then the actions */
+  .stall-toolbar .toggle-switch::before { inset: -9px; }
+  .stall-away-text { flex: 1 1 165px; margin: 0; }
+  .stall-toolbar > .dk-grow { flex-basis: 100%; }
+  .stall-toolbar > .dk-grow ~ .btn { flex: 1; }
+  .stall-toolbar > .dk-tag { margin-left: 0; }
+  .stall-filter-chips + .sort-select { max-width: none; }
+  .dk-dialog .price-suggest-chip { justify-content: center; }
+  .stall-row-actions .btn { min-width: 44px; }
+  /* tabs first, tools on the line under them */
+  .sell-source-tabs, .wl-bar { gap: 8px 14px; border-bottom: 0; }
+  .sell-source-tabs > .dk-grow, .wl-bar > .dk-grow { flex-basis: 100%; }
+  .sell-source-tabs > .sell-fresh { margin-right: auto; }
+  .wl-bar > .sort-select { flex: 0 1 172px; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
+  .wl-bar > .btn { flex: 1; padding: 0 8px; }
+  /* who made it, on its own line; the buttons share the next */
+  .loadout-action-row > .loadout-by { order: -1; flex: 1 0 100%; }
+  .loadout-action-spacer { display: none; }
+  .loadout-action-row > .btn { flex: 1 1 auto; }
+  .dk-dialog { max-width: none; max-height: 90dvh; padding: 24px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
+  .dk-dialog-back { place-items: end stretch; padding: 0; }
+}
+@media (max-width: 1100px) {
+  /* demand tags wrap under the name instead of being cut to "…" */
+  .stall-row .item-name { display: flex; flex-wrap: wrap; gap: 0 10px; white-space: normal; }
+  .stall-row .item-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  .stall-row .dk-tag { margin-left: 0; }
+}
+@media (min-width: 761px) and (max-width: 860px) { .seller-payouts .wallet-activity-tile { flex-basis: 0; } .seller-payouts .wallet-activity-tile + .wallet-activity-tile { padding-left: 20px; border-left: 1px solid var(--line); } }
