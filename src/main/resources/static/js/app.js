@@ -1,7 +1,7 @@
 // Top-level App component + ErrorBoundary.
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -72,16 +72,12 @@ function itemPageSkeleton() {
       'data-testid': 'item-skeleton',
       style: { minHeight: '100vh' }
     },
-      h('div', { className: 'modal-header' },
-        h('div', { className: 'modal-preview' },
-          h('div', { className: 'skeleton-thumb', style: { width: '100%', height: '100%', minHeight: 280 } })),
-        h('div', null,
-          h('div', { className: 'skeleton-line skeleton-line-sm', style: { width: '40%' } }),
-          h('div', { className: 'skeleton-line skeleton-line-xl', style: { width: '70%', marginTop: 14 } }),
-          h('div', { className: 'skeleton-line skeleton-line-xl', style: { width: '30%', marginTop: 18 } }),
-          h('div', { className: 'skeleton-line', style: { width: '100%', height: 40, marginTop: 18 } }),
-          h('div', { className: 'skeleton-line skeleton-line-md', style: { width: '85%', marginTop: 18 } }),
-          h('div', { className: 'skeleton-line skeleton-line-md', style: { width: '60%' } })))));
+      h('div', { className: 'item-skel item-skel-crumb' }),
+      h('div', { className: 'item-layout' },
+        h('div', { className: 'plate modal-preview' }),
+        h('div', { className: 'item-panel', 'aria-hidden': true },
+          ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
+            h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
 }
 const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton);
 const WalletModal = lazyRouteModal('WalletModal');
@@ -968,7 +964,6 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
   return h('div', {
     ref: wrapRef,
     className: 'nav-cart-wrap',
-    style: { position: 'relative', display: 'inline-block' },
     onMouseEnter: () => { cancelClose(); setOpen(true); },
     onMouseLeave: scheduleClose,
     // Focus opens the preview, so focus leaving must close it: a keyboard
@@ -1005,17 +1000,7 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
       role: 'dialog',
       'aria-label': 'Cart preview',
       onMouseEnter: cancelClose,
-      onMouseLeave: scheduleClose,
-      // The 127-rule .csfloat-cart-popover-container chrome in design.css
-      // controls bg, border, br=12, pad=20, w=370, max-h=680 via !important —
-      // these inline styles only handle positioning (which the design CSS
-      // intentionally leaves to the consumer because csfloat uses an Angular
-      // CDK overlay pane). Anchored to the icon's right edge so the panel
-      // hugs the viewport edge cleanly at standard nav widths.
-      style: {
-        position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 1200,
-        display: 'flex', flexDirection: 'column'
-      }
+      onMouseLeave: scheduleClose
     },
       cartCount === 0
         ? h('div', { className: 'csfloat-cart-empty' },
@@ -1025,34 +1010,22 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
             h('div', { className: 'csfloat-cart-empty-msg' }, 'Your cart is empty'),
             h('div', { className: 'csfloat-cart-empty-sub' }, 'Browse the marketplace to add listings.'),
             h('button', {
-              className: 'csfloat-cart-empty-cta',
+              className: 'btn btn-accent csfloat-cart-empty-cta',
               onClick: () => { setOpen(false); navigate(paths.market()); }
             }, 'Browse marketplace')
           )
         : h(React.Fragment, null,
             h('div', {
-              className: 'content',
-              style: { flex: 1, overflowY: 'auto', minHeight: 0, marginBottom: 12 }
+              className: 'content'
             },
               cart.slice(0, 6).map(it => h('div', { className: 'item', key: it.id },
                 h('div', { className: 'main-row' },
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 } },
-                    h('div', {
-                      style: {
-                        width: 32, height: 32, flexShrink: 0, borderRadius: 4, overflow: 'hidden',
-                        background: 'rgba(255,255,255,0.04)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }
-                    }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
-                    h('span', {
-                      style: {
-                        fontSize: 13, fontWeight: 500, color: '#fff',
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                      }
-                    }, it.name || 'Listing')
+                  h(React.Fragment, null,
+                    h('div', { className: 'plate' }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
+                    h('span', { className: 'mini-cart-name' }, it.name || 'Listing')
                   ),
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                    h('span', { style: { fontSize: 13, fontWeight: 600, color: '#fff' } }, fmtMoney(it.price)),
+                  h(React.Fragment, null,
+                    h('span', { className: 'mini-cart-price' }, fmtMoney(it.price)),
                     h('button', {
                       className: 'remove',
                       onClick: (e) => {
@@ -1073,34 +1046,24 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
                         });
                       },
                       title: 'Remove from cart',
-                      'aria-label': `Remove ${it.name || 'item'} from cart`,
-                      style: {
-                        background: 'transparent', border: 0, color: 'rgba(255,255,255,0.55)',
-                        cursor: 'pointer', padding: 2, fontSize: 14, lineHeight: 1
-                      }
+                      'aria-label': `Remove ${it.name || 'item'} from cart`
                     }, '✕')
                   )
                 )
               )),
-              cart.length > 6 && h('div', {
-                style: { fontSize: 11, color: 'rgba(255,255,255,0.55)', padding: '6px 0 0', textAlign: 'center' }
-              }, `+${cart.length - 6} more`)
+              cart.length > 6 && h('div', { className: 'item-sub' }, `+${cart.length - 6} more`)
             ),
             h('div', { className: 'footer' },
-              h('div', {
-                style: {
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  fontSize: 13, color: '#fff', marginBottom: 4
-                }
-              },
-                h('span', { style: { color: 'rgba(255,255,255,0.65)' } }, 'Subtotal'),
+              h('div', { className: 'mini-cart-total' },
+                h('span', null, 'Subtotal'),
                 h('strong', null, fmtMoney(total))
               ),
               h('button', {
-                className: 'primary',
+                className: 'btn btn-accent primary',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'Checkout'),
               h('button', {
+                className: 'btn btn-ghost',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'View cart')
             )
@@ -3125,7 +3088,7 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice, steamPrice: item.steamPrice,
+          lowestPrice: item.lowestPrice,
           viewedAt: c.viewedAt || Date.now()   // preserve original viewedAt for sort stability
         };
       }).filter(Boolean);
@@ -3223,7 +3186,7 @@ function RecentlyViewedPills({ kind, privacy }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice, steamPrice: item.steamPrice,
+          lowestPrice: item.lowestPrice,
           viewedAt: c.viewedAt || Date.now()
         };
       }).filter(Boolean);
@@ -3238,20 +3201,10 @@ function RecentlyViewedPills({ kind, privacy }) {
   // not "anticlockwise gapped circle arrow Try one of these instead".
   const heading = kind === 'recovery'
     ? [h('span', { key: 'g', 'aria-hidden': 'true' }, '⟲ '), 'Try one of these instead']
-    : '⟲ Recently viewed';
-  const wrapStyle = kind === 'recovery'
-    ? { marginTop: 30, position: 'relative', zIndex: 1 }
-    : { marginTop: 28 };
-  return h('div', { style: wrapStyle },
-    h('h2', {
-      style: {
-        fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase',
-        letterSpacing: 0.5, fontWeight: 700, margin: '0 0 10px', textAlign: 'center'
-      }
-    }, heading),
-    h('div', {
-      style: { display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }
-    },
+    : 'Recently viewed';
+  return h('div', { className: 'recent-pills' },
+    h('h2', null, heading),
+    h('div', { className: 'recent-pills-row' },
       rows.map(it => {
         // Unlisted items have lowestPrice 0 (not null); treat as no-price so the
         // pill omits it rather than rendering "$0.00" (reads as free).
@@ -3260,25 +3213,17 @@ function RecentlyViewedPills({ kind, privacy }) {
           key: 'rv-pill-' + it.id,
           href: '/item/' + it.id,
           'data-nf-return': kind === 'recovery' ? 'item-' + String(it.id).replace(/[^0-9]/g, '') : undefined,
-          style: {
-            display: 'flex', alignItems: 'center', gap: 8,
-            padding: '6px 12px', borderRadius: 999,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border)',
-            textDecoration: 'none', color: 'var(--text-primary)',
-            fontSize: 12, fontWeight: 600
-          },
+          className: 'recent-pill',
           title: it.name + (priceVal != null ? ' · ' + (privacy ? '$•••••' : fmt(priceVal)) : '')
         },
           it.imageUrl && h('img', {
             src: it.imageUrl, alt: '',
             // Steam's CDN refuses hotlinks with a referrer; a dead image goes, the name follows.
             referrerPolicy: 'no-referrer',
-            onError: (e) => { e.currentTarget.style.display = 'none'; },
-            style: { width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }
+            onError: (e) => { e.currentTarget.style.display = 'none'; }
           }),
-          h('span', { style: { maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, it.name),
-          priceVal != null && h('span', { style: { color: 'var(--accent)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, privacy ? '$•••••' : fmt(priceVal))
+          h('span', { className: 'recent-pill-name' }, it.name),
+          priceVal != null && h('span', { className: 'recent-pill-price' }, privacy ? '$•••••' : fmt(priceVal))
         );
       })
     )
@@ -5504,7 +5449,6 @@ export function App() {
           itemId:     l.item?.id ?? it.itemId,
           name:       l.item?.name ?? it.name,
           price:      l.price ?? it.price,
-          steamPrice: l.item?.steamPrice ?? it.steamPrice,
           thumb:      l.item?.imageUrl ?? l.item?.thumb ?? it.thumb,
           sellerName:   l.sellerName   ?? it.sellerName,
           // null is a real answer (a SkinBox listing); `??` dropped it.
@@ -5566,7 +5510,6 @@ export function App() {
         // "saved $X vs Steam" without re-fetching the catalogue on
         // every render. Falls back to null when the catalogue has no
         // Steam Market data yet (new item, pre-sync).
-        steamPrice: listing.item?.steamPrice ?? null,
         thumb:      listing.item?.imageUrl || null,
         // Seller snapshot so the cart row can link to their stall
         // without a round-trip. sellerUserId is null for system
@@ -5607,15 +5550,26 @@ export function App() {
       })();
     }
   };
-  // Total Steam-reference price for every cart row that has a
-  // steamPrice snapshot. Saves = max(0, steamTotal - cartTotal).
-  const cartSteamTotal = useMemo(() => cart.reduce((s, it) => {
-    const sp = parseFloat(it.steamPrice);
-    return s + (isFinite(sp) && sp > 0 ? sp : parseFloat(it.price) || 0);
-  }, 0), [cart]);
-  // Same fresh-price total as the Subtotal row, so a seller's mid-session
-  // price edit can't leave "Savings" quoting the old, cheaper price.
-  const cartSavings = Math.max(0, Math.round((cartSteamTotal - cartTotal) * 100) / 100);
+  // Steam prices for the cart are looked up on /cart, never kept in the saved
+  // row: a price remembered from the day the item was added went stale there
+  // and still counted as a saving. No live Steam price, no saving claimed.
+  const [cartItems, setCartItems] = useState({});
+  const cartItemIds = cart.map(it => it.itemId).filter(Boolean).join(',');
+  useEffect(() => {
+    if (routeName !== 'cart' || !cartItemIds) { setCartItems({}); return; }
+    let alive = true;
+    fetchItemsByIds(cartItemIds.split(',')).then(items => {
+      if (!alive || !Array.isArray(items)) return;
+      setCartItems(Object.fromEntries(items.filter(x => x && x.id != null).map(x => [String(x.id), x])));
+    }).catch(() => { /* no Steam line, no saving */ });
+    return () => { alive = false; };
+  }, [routeName, cartItemIds]);
+  const cartSavings = useMemo(() => Math.max(0, cart.reduce((sum, it) => {
+    const steam = parseFloat(cartItems[String(it.itemId)]?.steamPrice);
+    const fresh = cartFreshness?.[it.id];
+    const price = parseFloat(fresh && fresh.active && fresh.price != null ? fresh.price : it.price);
+    return steam > 0 && Number.isFinite(price) ? sum + Math.round(steam * 100) - Math.round(price * 100) : sum;
+  }, 0) / 100), [cart, cartItems, cartFreshness]);
   const removeFromCart = (id) => {
     setCart(c => c.filter(x => x.id !== id));
     if (me) {
@@ -5935,7 +5889,6 @@ export function App() {
             itemId:     null,
             name:       'Loading…',
             price:      null,
-            steamPrice: null,
             thumb:      null
           });
         });
@@ -6865,7 +6818,7 @@ export function App() {
             const minimal = { id: item.id, name: item.name, category: item.category,
               rarity: item.rarity, imageUrl: item.imageUrl, iconEmoji: item.iconEmoji,
               accentColor: item.accentColor, lowestPrice: item.lowestPrice,
-              steamPrice: item.steamPrice, viewedAt: Date.now() };
+              viewedAt: Date.now() };
             const deduped = [minimal, ...prev.filter(x => x.id !== item.id)].slice(0, 12);
             localStorage.setItem('sb_recently_viewed', JSON.stringify(deduped));
           } catch (_) {}
@@ -11088,19 +11041,16 @@ export function App() {
     routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart', onClose: () => navigate(paths.market()) },
       cartCount === 0
         ? h('div', null,
-            h('div', { className: 'empty-inline' },
+            h('div', { className: 'empty-inline cart-empty' },
               h('div', { className: 'empty-icon' }, h(Icon, { name: 'cart', size: 32 })),
-              h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
-                "You don't have any items in your cart!"),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
-                'Browse the marketplace, tap the + on any listing card to queue it up, then come back here to check out.'),
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace →'),
+              h('h2', null, 'Nothing in your cart yet'),
+              h('p', null, 'Add a few listings from the market, then pay for them all at once here.'),
+              h('div', { className: 'cart-empty-actions' },
+                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
                 h('a', {
                   className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)' },
                   href: '/market?sort=discount'
-                }, '% Top deals')
+                }, 'Top deals')
               )
             ),
             // Recently-viewed nudge (batch 427). When the cart is empty,
@@ -11133,7 +11083,7 @@ export function App() {
                   className: 'csfloat-empty-cart-rail-link',
                   href: '/market',
                   onClick: followInternalLink
-                }, 'Browse all →')
+                }, 'Browse all')
               ),
               h('div', { className: 'csfloat-empty-cart-rail-grid' },
                 listings.slice(0, 6).map(l => l && l.item && h(GridCard, {
@@ -11157,44 +11107,25 @@ export function App() {
             // on anon is handled earlier; this is authenticated-but-
             // no-URL case).
             me && cartTradeUrlMissing && h('div', {
-              className: 'cart-notice',
-              style: {
-                padding: 10, marginBottom: 12, borderRadius: 8,
-                background: 'rgba(250,204,21,0.1)',
-                border: '1px solid rgba(250,204,21,0.4)',
-                color: '#fde68a',
-                display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 600
-              }
+              className: 'cart-notice item-note is-warn'
             },
-              h('span', { style: { fontSize: 14 } }, '⚠'),
-              h('div', { style: { flex: 1 } },
-                h('strong', null, 'Steam trade URL required · '),
-                "sellers can't ship without it. Add yours in Profile before checking out."),
+              h('span', null,
+                h('strong', null, 'Steam trade URL required. '),
+                "Sellers can't ship without it. Add yours in Profile before checking out."),
               h('a', {
                 href: '/profile',
-                className: 'btn btn-accent',
-                style: { padding: '5px 12px', fontSize: 11, textDecoration: 'none' }
+                className: 'btn btn-sm'
               }, 'Open Profile')
             ),
             // Unavailable-rows banner — fires when the bulk freshness
             // probe came back with at least one listing that is no
             // longer ACTIVE. Offers a one-click cleanup so the buyer
             // doesn't have to hunt the ✕ on each stale row.
-            cartHasStale && h('div', {
-              style: {
-                padding: 10, marginBottom: 12, borderRadius: 8,
-                background: 'rgba(248,113,113,0.12)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: 'var(--red)',
-                display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 700
-              }
-            },
-              h('span', { style: { fontSize: 14 } }, '⚠'),
-              h('div', { style: { flex: 1 } },
+            cartHasStale && h('div', { className: 'item-note is-bad' },
+              h('span', null,
                 'Some rows in your cart are no longer available. Checkout is paused until you remove them.'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '6px 12px', fontSize: 11 },
+                className: 'btn btn-sm',
                 onClick: removeStaleCartRows
               }, 'Remove unavailable')
             ),
@@ -11209,12 +11140,11 @@ export function App() {
                   Math.abs(newPrice - parseFloat(it.price)) > 0.005;
                 return h('div', {
                     key: it.id,
-                    className: 'cart-row',
+                    className: 'cart-row' + (stale ? ' is-gone' : ''),
                     role: 'link',
                     tabIndex: 0,
                     title: `Open ${it.name}`,
                     'aria-label': `Open ${it.name} item page`,
-                    style: { cursor: 'pointer', ...(stale ? { opacity: 0.55 } : {}) },
                     // Click anywhere on the row navigates to the item
                     // detail page. Seller-name link + X-remove button
                     // stop propagation so they keep their own behavior.
@@ -11226,26 +11156,9 @@ export function App() {
                   },
                   // ItemImage draws the item glyph for a missing or broken image; a bare
                   // img showed the broken-image box with its alt text clipped.
-                  h('div', { className: 'cart-thumb' }, h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
+                  h('div', { className: 'plate cart-thumb' }, h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'thumb' })),
                   h('div', { className: 'cart-info' },
-                    h('div', { className: 'cart-name' }, it.name,
-                      stale && h('span', {
-                        style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: 'var(--red)', background: 'rgba(248,113,113,0.15)', padding: '2px 6px', borderRadius: 4 }
-                      }, 'NO LONGER AVAILABLE'),
-                      priceMoved && h('span', {
-                        style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#fbbf24', background: 'rgba(251,191,36,0.15)', padding: '2px 6px', borderRadius: 4 },
-                        title: `Seller changed the price from ${privacy ? '$•••••' : fmt(it.price)} to ${privacy ? '$•••••' : fmt(newPrice)}`
-                      }, `PRICE NOW ${privacy ? '$•••••' : fmt(newPrice)}`)
-                    ),
-                    // Batch 804 — seller attribution on cart rows. Before
-                    // this the row just said "Listing #N" with no hint of
-                    // which seller the buyer is about to transact with.
-                    // A shopper might have 5 cart items from 3 different
-                    // sellers and want to confirm the stall pages before
-                    // checkout. Links to /stall/:id when it's a real
-                    // user; plain text for system listings (no stall
-                    // page). Null seller snapshot (pre-batch-804 cart
-                    // rows cached in localStorage) silently falls back.
+                    h('div', { className: 'cart-name' }, it.name),
                     h('div', { className: 'cart-id' },
                       'Listing #' + it.id,
                       it.sellerName && h('span', null,
@@ -11253,13 +11166,18 @@ export function App() {
                         it.sellerUserId
                           ? h('a', {
                               href: paths.stall(it.sellerUserId),
-                              style: { color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 },
                               onClick: (e) => e.stopPropagation(),
                               title: `View ${it.sellerName}'s stall`
                             }, it.sellerName)
-                          : h('span', { style: { color: 'var(--text-secondary)', fontWeight: 600 } }, it.sellerName)
+                          : h('span', null, it.sellerName)
                       )
                     ),
+                    stale
+                      ? h('div', { className: 'cart-flag is-down' }, 'No longer available')
+                      : priceMoved
+                        ? h('div', { className: 'cart-flag is-warn' },
+                            `Price changed from ${privacy ? '$•••••' : fmt(it.price)}`)
+                        : cartItems[String(it.itemId)] && h('div', { className: 'cart-id' }, steamPriceNote(cartItems[String(it.itemId)]))
                   ),
                   h('div', { className: 'cart-price' },
                     privacy ? '$•••••' : fmt(newPrice != null ? newPrice : it.price)
@@ -11272,8 +11190,7 @@ export function App() {
                   // below; users with a mixed cart (some to-buy, some
                   // to-watch) can now prune without clearing everything.
                   it.itemId && !watchlist.includes(it.itemId) && h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', color: 'var(--text-muted)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm cart-save',
                     title: 'Move to watchlist — keep tracking the price without holding it in your cart',
                     onClick: (e) => {
                       // toggleStar handles both anon (localStorage)
@@ -11287,10 +11204,9 @@ export function App() {
                       keep();
                       showToast('Moved to watchlist', 'ok');
                     }
-                  }, '♡ Save'),
+                  }, 'Save'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },
+                    className: 'cart-remove',
                     // Batch 779 — describe the target item so a screen
                     // reader user scanning a cart of ✕ buttons hears
                     // "Remove Black Modern Watch from cart" on focus,
@@ -11320,11 +11236,11 @@ export function App() {
               ),
               h('div', { className: 'cart-summary-row' },
                 h('span', null, 'Trade escrow'),
-                h('span', { style: { color: 'var(--ink-3)' } }, 'held until the trade completes')
+                h('span', null, 'held until the trade completes')
               ),
               cartSavings > 0 && h('div', { className: 'cart-summary-row cart-summary-savings' },
                 h('span', null, 'Savings vs Steam'),
-                h('span', { className: 'mono' }, privacy ? '$•••••' : ('↓ ' + fmt(cartSavings)))
+                h('span', { className: 'mono' }, privacy ? '$•••••' : (fmt(cartSavings)))
               ),
               // Buyer fee — csfloat parity. csfloat's cart summary
               // prominently states the buyer pays no fee; the wallet is
@@ -11334,7 +11250,7 @@ export function App() {
               // same canonical positive-green (the design.css rule keys on
               // that row class) with a neutral grey label. No fee math is
               // touched — buyer genuinely pays 0.
-              h('div', { className: 'cart-summary-row cart-summary-savings' },
+              h('div', { className: 'cart-summary-row' },
                 h('span', null, 'Buyer fee'),
                 h('span', { className: 'mono' }, 'Free')
               ),
@@ -11347,7 +11263,7 @@ export function App() {
               ),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
-                h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.empty-inline a.btn[href="/market"]'); clearCart(); } }, 'Clear'),
+                h('button', { className: 'btn btn-ghost', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.empty-inline a.btn[href="/market"]'); clearCart(); } }, 'Clear'),
                 // Preserve buyer intent on a pricing-shift — instead of
                 // forcing them to re-find each item after clearing the
                 // cart, move every cart row to the watchlist in one click.
@@ -11359,7 +11275,6 @@ export function App() {
                   if (movable.length === 0) return null;
                   return h('button', {
                     className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)' },
                     onClick: async () => {
                       // Optimistic local merge — instant UI feedback.
                       setWatchlist(w => Array.from(new Set([...w, ...movable])));
@@ -11384,7 +11299,7 @@ export function App() {
                       } catch (_) { /* keep optimistic state; next reload reconciles */ }
                     },
                     title: 'Move every cart row to your watchlist and clear the cart'
-                  }, '♡ Move to watchlist');
+                  }, 'Move to watchlist');
                 })(),
                 // Anon viewers with a local cart get redirected straight
                 // to Steam OpenID — the cart persists across the sign-in
@@ -11397,12 +11312,12 @@ export function App() {
                   const grand = parseFloat(cartTotal) || 0;
                   return !me
                     ? h('button', {
-                        className: 'btn btn-accent',
+                        className: 'btn btn-accent btn-lg cart-pay',
                         onClick: () => { signInWithSteam(); },
                         title: 'Sign in with Steam before checking out'
                       }, 'Sign in to checkout · ' + (privacy ? '$•••••' : fmt(grand)))
                     : h('button', {
-                        className: 'btn btn-accent',
+                        className: 'btn btn-accent btn-lg cart-pay',
                         disabled: cartHasStale,
                         onClick: () => setCartConfirmOpen(true),
                         title: cartHasStale ? 'Remove unavailable rows before checkout' : undefined
@@ -11420,14 +11335,12 @@ export function App() {
     // target is the stall owner.
     reportSellerOpen && stallData?.seller && h('div', {
       className: 'cart-confirm-backdrop',
-      onClick: () => !reportSellerBusy && setReportSellerOpen(false),
-      style: { zIndex: 100 }
+      onClick: () => !reportSellerBusy && setReportSellerOpen(false)
     },
       h('div', {
         className: 'cart-confirm-panel',
         ref: reportSellerPanelRef,
         tabIndex: -1,
-        style: { maxWidth: 460 },
         onClick: e => e.stopPropagation(),
         role: 'dialog',
         'aria-modal': 'true',
@@ -11435,31 +11348,28 @@ export function App() {
       },
         h('div', { className: 'cart-confirm-title', id: 'report-seller-title' },
           'Report seller'),
-        h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+        h('div', { className: 'cart-confirm-sub' },
           'Reporting ',
           h('strong', null, stallData.seller.displayName || `#${stallData.seller.id}`),
           ". This opens a FRAUD-category support ticket and staff will review. For trade-specific issues use the Dispute button on your trade row instead."),
         // Inset like ReportListingDrawer: the panel itself has no padding.
-        h('div', { style: { padding: '0 24px 20px' } },
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+        h('div', { className: 'report-form' },
+        h('div', { className: 'report-label' }, 'Reason'),
         h('select', {
           className: 'price-input',
           'aria-label': 'Report reason',
-          style: { width: '100%', marginBottom: 12 },
           value: reportSellerReason,
           onChange: e => setReportSellerReason(e.target.value),
           disabled: reportSellerBusy
         }, ['Scam attempt','Suspicious pricing','Harassment in chat','Impersonation','Other']
           .map(r => h('option', { key: r, value: r }, r))),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } },
+        h('div', { className: 'report-label' },
           'Context — what happened? ',
-          h('span', { style: { textTransform: 'none', color: 'var(--text-muted)', fontWeight: 400 } },
+          h('span', null,
             `(${reportSellerContext.length}/1000)`)),
         h('textarea', {
           className: 'price-input',
           'aria-label': 'Describe the incident — context for the staff review',
-          style: { width: '100%', minHeight: 90, marginBottom: 12, resize: 'vertical',
-                   fontFamily: 'inherit', fontSize: 13 },
           placeholder: 'Include timestamps, chat snippets, screenshot links — anything that helps staff triage.',
           value: reportSellerContext,
           maxLength: 1000,
@@ -11469,11 +11379,10 @@ export function App() {
           },
           disabled: reportSellerBusy
         }),
-        reportSellerErr && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, reportSellerErr),
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+        reportSellerErr && h('div', { className: 'wallet-error', role: 'alert' }, reportSellerErr),
+        h('div', { className: 'report-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             disabled: reportSellerBusy,
             onClick: () => setReportSellerOpen(false)
           }, 'Cancel'),
@@ -11511,9 +11420,7 @@ export function App() {
               const sellers = new Set();
               cart.forEach(it => { if (it.sellerUserId != null) sellers.add(it.sellerUserId); });
               if (sellers.size <= 1) return null;
-              return h('div', {
-                style: { marginTop: 4, fontSize: 11, color: 'var(--accent)', fontWeight: 600 }
-              }, ` · ${sellers.size} sellers — expect ${sellers.size} separate trade offers`);
+              return h('span', null, ` ${sellers.size} sellers, so expect ${sellers.size} separate trade offers.`);
             })())
         ),
         // WHAT "DELIVERED" MEANS, AT THE MOMENT THE MONEY MOVES.
@@ -11538,16 +11445,10 @@ export function App() {
           // a row never filled in (undefined) may well be a person's.
           const anySeller = cart.some(it => it.sellerUserId !== null);
           return h('div', {
-            className: 'cart-confirm-sub',
-            'data-testid': anySeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform',
-            style: {
-              display: 'flex', gap: 8, alignItems: 'flex-start',
-              margin: '2px 0 12px', padding: '9px 12px', borderRadius: 8,
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              textAlign: 'left'
-            }
+            className: 'delivery-expectation compact',
+            'data-testid': anySeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform'
           },
-            h(MaterialIcon, { name: anySeller ? 'schedule' : 'bolt', size: 16 }),
+            h(MaterialIcon, { name: anySeller ? 'schedule' : 'bolt', size: 20 }),
             h('span', null, anySeller
               ? h('span', null,
                   h('strong', null, 'Delivery is not instant. '),
@@ -11578,17 +11479,15 @@ export function App() {
               Math.abs(parseFloat(fresh.price) - parseFloat(it.price)) > 0.005;
             return h('div', { key: it.id, className: 'cart-confirm-row' },
               // title: a long name (and seller) is cut with an ellipsis.
-              h('div', { title: it.name + (it.sellerName ? ' · ' + it.sellerName : ''), style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              h('div', { title: it.name + (it.sellerName ? ' · ' + it.sellerName : '') },
                 it.name,
                 // Batch 804 — seller attribution (confirm-modal variant).
                 // Matches the cart-list row styling so the buyer can
                 // eyeball which seller(s) they're about to commit to
                 // before the wallet is charged.
-                it.sellerName && h('span', {
-                  style: { color: 'var(--text-muted)', fontSize: 11, marginLeft: 6, fontWeight: 500 }
-                }, ' · ', it.sellerName),
+                it.sellerName && h('span', { className: 'cart-confirm-seller' }, it.sellerName),
                 priceMoved && h('span', {
-                  style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#fbbf24' },
+                  className: 'is-warn',
                   title: `Price changed since added to cart (was ${fmt(it.price)})`
                 }, 'price updated')
               ),
@@ -11630,11 +11529,9 @@ export function App() {
               const bal = parseFloat(wallet?.balance || 0);
               const after = bal - cartTotal;
               if (privacy || !(bal > 0) || after < 0) return null;
-              return h('div', {
-                style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }
-              },
+              return h('div', { className: 'cart-confirm-total-hint' },
                 'Balance after: ',
-                h('span', { style: { color: 'var(--text-primary)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+                h('strong', null,
                   fmt(after))
               );
             })()
@@ -11647,24 +11544,13 @@ export function App() {
         // a user cart-checks-out, every row succeeds money-side but the
         // seller can't fulfil — they'd have to cancel. Surface the
         // missing URL before the button click rather than after.
-        me && cartTradeUrlMissing && h('div', {
-          style: {
-            margin: '0 0 14px', padding: '10px 14px',
-            background: 'rgba(250,204,21,0.1)',
-            border: '1px solid rgba(250,204,21,0.4)',
-            borderRadius: 8, color: '#fde68a',
-            fontSize: 12, lineHeight: 1.5,
-            display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'
-          }
-        },
-          h('span', { style: { fontSize: 16 } }, '⚠'),
-          h('div', { style: { flex: 1 } },
-            h('strong', null, 'Steam trade URL required · '),
-            "sellers can't send your items without it. Add yours in Profile before checking out."),
+        me && cartTradeUrlMissing && h('div', { className: 'item-note is-warn' },
+          h('span', null,
+            h('strong', null, 'Steam trade URL required. '),
+            "Sellers can't send your items without it. Add yours in Profile before checking out."),
           h('a', {
             href: '/profile',
-            className: 'btn btn-accent',
-            style: { padding: '6px 12px', fontSize: 11, textDecoration: 'none' },
+            className: 'btn btn-sm',
             onClick: () => setCartConfirmOpen(false)
           }, 'Open Profile')
         ),
@@ -11680,14 +11566,13 @@ export function App() {
           const bal = parseFloat(wallet?.balance || 0);
           const gap = cartTotal - bal;
           if (!(gap > 0)) return null;
-          return h('div', { className: 'cart-confirm-low-balance' },
-            h('div', null,
+          return h('div', { className: 'cart-confirm-low-balance item-note is-bad' },
+            h('span', null,
               h('strong', null, 'Not enough balance. '),
-              `You have ${fmt(bal)} — add ${fmt(gap)} to complete this checkout.`
+              `You have ${fmt(bal)}. Add ${fmt(gap)} to complete this checkout.`
             ),
             h('button', {
-              className: 'btn btn-accent',
-              style: { padding: '6px 14px', fontSize: 12 },
+              className: 'btn btn-sm',
               onClick: (e) => {
                 e.preventDefault();
                 setWalletInitialTab('deposit');
@@ -11695,13 +11580,12 @@ export function App() {
                 setCartConfirmOpen(false);
                 navigate(paths.wallet());
               }
-            }, 'Deposit →')
+            }, 'Deposit')
           );
         })(),
         h('div', { className: 'cart-confirm-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             // Cancel is ALWAYS available, even mid-checkout (customer-readiness
             // BLOCKER fix). Disabling it on cartBusy trapped the user in a
             // non-dismissable "Placing order…" dialog when a request hung. The
@@ -11801,18 +11685,8 @@ export function App() {
       // /item/:id is a full-page route — render the not-found state as an
       // in-page block, not a modal-backdrop popup over a dimmed page (a
       // direct share-link to a missing id is the common case here).
-      h('div', {
-        style: {
-          minHeight: '60vh', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', padding: '40px 20px'
-        }
-      },
+      h('div', { className: 'item-missing' },
         h('div', {
-          style: {
-            maxWidth: 420, textAlign: 'center', padding: '32px 24px',
-            background: 'var(--bg-secondary)', border: '1px solid var(--border)',
-            borderRadius: 10
-          },
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
@@ -11824,20 +11698,19 @@ export function App() {
           // "removed or never existed" claim. Previously both rendered the
           // not-found copy, so an outage told every buyer their item was
           // gone — a claim the app had no evidence for, with no way back.
-          h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' }, 'aria-hidden': 'true' },
+          h('div', { 'aria-hidden': 'true' },
             h(MaterialIcon, {
               name: itemLoadError ? 'cloud_off' : 'search_off',
               size: 40, color: 'var(--text-muted)' })),
           h('h1', {
             id: 'item-not-found-title',
-            'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found',
-            style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' }
+            'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found'
           }, itemLoadError ? "Couldn't load this item" : 'Item not found'),
-          h('div', { role: itemLoadError ? 'alert' : undefined, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 } },
+          h('p', { role: itemLoadError ? 'alert' : undefined },
             itemLoadError
               ? "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary — try again in a moment."
               : 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'cart-empty-actions' },
             itemLoadError && h('button', {
               className: 'btn btn-accent',
               'data-item-retry': '',
@@ -11845,7 +11718,6 @@ export function App() {
             }, 'Retry'),
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
-              style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
               href: '/market',
               'data-nf-return': 'market'
             }, 'Back to marketplace'))
