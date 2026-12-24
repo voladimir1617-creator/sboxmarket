@@ -325,15 +325,6 @@ a.trade-party:hover { color: var(--ink); }
 .support-msg-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ── Affiliate programme ────────────────────────────────────────────── */
-.affiliate { color: var(--ink-2); font-size: 15px; }
-.affiliate-lead { max-width: 62ch; color: var(--ink); font-size: 20px; line-height: 1.5; }
-.affiliate-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 72px; margin-top: 48px; }
-.affiliate-h { margin-bottom: 8px; color: var(--ink); font-size: 20px; }
-p + .affiliate-h { margin-top: 36px; }
-.affiliate-reqs { margin-top: 18px; }
-.affiliate-req { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
-.affiliate-req strong { color: var(--ink); }
-.affiliate-apply { display: flex; gap: 10px; max-width: 420px; margin-top: 18px; }
 
 .api-key-new { margin: 18px 0; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .api-key-token { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
@@ -359,7 +350,7 @@ p + .affiliate-h { margin-top: 36px; }
 .trade-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 @media (max-width: 860px) {
-  .wallet-form, .affiliate-cols { grid-template-columns: minmax(0, 1fr); }
+  .wallet-form { grid-template-columns: minmax(0, 1fr); }
   .profile-stat, .wallet-activity-tile, .admin-stat { flex-basis: 40%; }
   .profile-stat:nth-child(odd), .wallet-activity-tile:nth-child(odd), .admin-stat:nth-child(odd) { padding-left: 0; border-left: 0; }
   .settings-row { flex-wrap: wrap; }

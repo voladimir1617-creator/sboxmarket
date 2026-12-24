@@ -451,20 +451,16 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   };
   return h('div', { className: 'stall-review', role: 'listitem', ref: rowRef },
     // Wraps on a phone: a long reviewer name ran under the date.
-    h('div', { className: 'stall-review-head', style: { flexWrap: 'wrap' } },
+    h('div', { className: 'stall-review-head' },
       h('span', { className: 'stall-review-stars', role: 'img', 'aria-label': `${review.rating} out of 5 stars` }, '★'.repeat(review.rating) + '☆'.repeat(5 - review.rating)),
-      h('span', { className: 'stall-review-from', style: { minWidth: 0, overflowWrap: 'anywhere' } }, fromName),
+      h('span', { className: 'stall-review-from' }, fromName),
       // Every review is anchored to a VERIFIED trade (ReviewService
       // enforces `trade.state == 'VERIFIED'`), so every row on the stall
       // page can advertise the badge. Mirrors Amazon's "Verified
       // Purchase" — tells future buyers the feedback comes from a real
       // transaction, not a sockpuppet. Tooltip explains the guarantee.
       h('span', {
-        style: {
-          fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-          background: 'rgba(34,197,94,0.12)', color: '#22c55e',
-          border: '1px solid rgba(34,197,94,0.35)', letterSpacing: 0.3
-        },
+        className: 'stall-review-verified',
         title: `Every review on ${BRAND.name} is tied to a completed trade — this person actually bought from this seller.`
       }, 'Verified buyer'),
       h('span', { className: 'stall-review-time' },
@@ -474,7 +470,6 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         // to know a review was rewritten (a 5★ that started as 1★
         // carries very different signal than a 5★ fresh-take).
         review.editedAt && h('span', {
-          style: { marginLeft: 6, fontSize: 10, fontStyle: 'italic', color: 'var(--text-muted)' },
           title: 'Last edited ' + new Date(review.editedAt).toLocaleString()
         }, ' · edited')
       ),
@@ -491,13 +486,6 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         disabled: !canVote,
         'aria-pressed': canVote ? hasVoted : undefined,
         'aria-disabled': voteBusy || undefined,
-        style: {
-          marginLeft: 8, padding: '2px 8px', fontSize: 12, fontWeight: 700,
-          borderRadius: 8, border: '1px solid var(--border)',
-          background: hasVoted ? 'rgba(35,123,255,0.15)' : 'transparent',
-          color: hasVoted ? 'var(--accent)' : 'var(--text-muted)',
-          cursor: canVote ? (voteBusy ? 'wait' : 'pointer') : 'default'
-        },
         title: !me
           ? 'Sign in to mark reviews as helpful'
           : isAuthor
@@ -509,18 +497,17 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         'aria-label': `Helpful · ${helpfulCount} · review by ${fromName}`
       }, hasVoted ? 'Helpful · ' : 'Helpful · ', helpfulCount)
     ),
-    review.itemName && h('div', { className: 'stall-review-item', style: { overflowWrap: 'anywhere' } }, '↳ ' + review.itemName),
+    review.itemName && h('div', { className: 'stall-review-item' }, '↳ ' + review.itemName),
     review.comment && h('div', { className: 'stall-review-body', dir: 'auto' }, review.comment),
     review.sellerReply && !editing && h('div', { className: 'stall-review-reply' },
       h('span', { className: 'stall-review-reply-label' }, 'Seller response'),
-      h('div', { className: 'stall-review-reply-body', dir: 'auto', style: { overflowWrap: 'anywhere' } }, review.sellerReply)
+      h('div', { className: 'stall-review-reply-body', dir: 'auto'}, review.sellerReply)
     ),
     // The server refuses reply edits 72h after the review (ReviewService
     // REPLY_EDIT_WINDOW_MS); past that the buttons only led to an error.
-    isOwner && !editing && replyWindowOpen && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
+    isOwner && !editing && replyWindowOpen && h('div', { className: 'stall-review-actions' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         ref: replyBtnRef,
         // Every row's button otherwise read the same "Reply".
         'aria-label': `${review.sellerReply ? 'Edit reply' : 'Reply'} to ${fromName}'s review`,
@@ -528,16 +515,14 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         onClick: () => { setDraft(review.sellerReply || ''); setErr(''); setEditing(true); }
       }, review.sellerReply ? '✎ Edit reply' : '↩ Reply'),
       review.sellerReply && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-danger btn-sm',
         'aria-label': `Remove reply to ${fromName}'s review`,
         onClick: () => submit(true)
       }, 'Remove reply')
     ),
-    isAuthor && !editing && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
+    isAuthor && !editing && h('div', { className: 'stall-review-actions' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-danger btn-sm',
         'aria-disabled': busy || undefined,
         onClick: onDelete,
         title: 'Permanently delete your review'
@@ -549,15 +534,10 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     // that bypasses the self-only check + pings the buyer with the
     // staff-supplied reason.
     me && me.role === 'ADMIN' && !isAuthor && !isOwner && !editing && h('div', {
-      style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }
-    },
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+      className: 'stall-review-actions' },
+      h('div', null,
         h('button', {
-          className: 'btn btn-ghost',
-          style: {
-            border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24',
-            padding: '4px 10px', fontSize: 11
-          },
+          className: 'btn btn-ghost btn-sm',
           disabled: busy,
           'aria-haspopup': 'dialog',
           'aria-expanded': adminRemoveDraft !== null,
@@ -600,15 +580,10 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     // endpoint with a pre-filled body so staff sees the review id +
     // excerpt inline.
     me && !isAuthor && !isOwner && !editing && h('div', {
-      style: { marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }
-    },
-      h('div', { style: { display: 'flex', gap: 6 } },
+      className: 'stall-review-actions' },
+      h('div', null,
         h('button', {
-          className: 'btn btn-ghost',
-          style: {
-            border: '1px solid rgba(248,113,113,0.25)', color: 'var(--text-muted)',
-            padding: '3px 10px', fontSize: 11
-          },
+          className: 'btn btn-ghost btn-sm stall-review-report',
           'aria-haspopup': 'dialog',
           'aria-expanded': reportDraft !== null,
           'aria-controls': `review-report-drawer-${review.id}`,
@@ -661,7 +636,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     ),
     // Shown to everyone who can act on the row: a failed admin remove or
     // reply removal used to set this and show nothing.
-    !editing && err && h('div', { className: 'wallet-error', role: 'alert', style: { marginTop: 6 } }, err),
+    !editing && err && h('div', { className: 'wallet-error', role: 'alert'}, err),
     // Escape from Cancel or Post reply closes the editor too; the box handles its own.
     isOwner && editing && h('div', { className: 'stall-review-reply-edit', onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } } } },
       h('textarea', {
@@ -676,8 +651,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         autoFocus: true,
         onKeyDown: e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }
       }),
-      h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
-        h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
+      h('div', { className: 'dk-actions' },
+        h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
         // Empty: disabled, so it looks off; busy: aria-disabled, so a refusal keeps focus here.
         h('button', { className: 'btn btn-accent', disabled: !draft.trim(), 'aria-disabled': busy || undefined, onClick: () => { if (draft.trim()) submit(false); } }, busy ? 'Saving…' : 'Post reply')
       ),
@@ -1438,7 +1413,6 @@ function TopSellersRail() {
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'top-sellers-rail', 'aria-label': 'Top sellers this week' },
     h('h2', { className: 'top-sellers-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Top sellers · this week'),
       h('span', { className: 'top-sellers-count' }, `${rows.length} active`)
     ),
@@ -1731,7 +1705,6 @@ function MostWatchedRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'just-listed-rail' },
     h('h2', { className: 'just-listed-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Most watched right now'),
       h('span', { className: 'just-listed-count' }, `${rows.length} popular`)
     ),
@@ -1837,7 +1810,6 @@ function PopularNowRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas,
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'just-listed-rail', 'aria-label': 'Popular right now', 'data-testid': 'market-empty-popular' },
     h('h2', { className: 'just-listed-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Popular right now')
     ),
     h('div', { className: 'just-listed-track' },
@@ -1955,11 +1927,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     return h('div', {
       // Escape from Cancel or Save closes the editor too; the box handles its own.
       onKeyDown: (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) cancel(); } },
-      style: {
-        margin: '12px 0 4px', padding: 12, borderRadius: 8,
-        background: 'var(--bg-elevated)', border: '1px solid var(--border)'
-      }
-    },
+      className: 'stall-bio is-edit' },
       h('textarea', {
         value: draft,
         maxLength: CAP,
@@ -1988,27 +1956,18 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
             cancel();
           }
         },
-        placeholder: 'Tell buyers how you trade — response times, preferred payment flow, anything that helps set expectations. Plain text, 500 chars. Ctrl+Enter to save.',
-        style: {
-          width: '100%', minHeight: 80, padding: '8px 10px',
-          background: 'var(--bg-input)', color: 'var(--text-primary)',
-          border: '1px solid var(--border)', borderRadius: 8,
-          fontFamily: 'inherit', fontSize: 13, resize: 'vertical'
-        }
-      }),
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' } },
-        h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+        placeholder: 'Tell buyers how you trade — response times, preferred payment flow, anything that helps set expectations. Plain text, 500 chars. Ctrl+Enter to save.' }),
+      h('div', { className: 'dk-actions' },
+        h('span', { className: 'dk-sub' },
           `${draft.length} / ${CAP}`),
-        err && h('span', { id: 'stall-bio-err', role: 'alert', style: { fontSize: 10, color: 'var(--red)', fontWeight: 700 } }, err),
-        h('div', { style: { flex: 1 } }),
+        err && h('span', { id: 'stall-bio-err', role: 'alert', className: 'dk-bad' }, err),
+        h('div', { className: 'dk-grow' }),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 12 },
+          className: 'btn btn-ghost btn-sm',
           disabled: busy, onClick: cancel
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '6px 14px', fontSize: 12 },
+          className: 'btn btn-accent btn-sm',
           // aria-disabled keeps focus on a failed save; save() ignores in-flight clicks and an unchanged bio.
           'aria-disabled': (busy || bioUnchanged) || undefined, onClick: save
         }, busy ? 'Saving…' : 'Save')
@@ -2017,11 +1976,9 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   }
   if (!bio && canEdit) {
     return h('div', {
-      style: { margin: '10px 0 0', fontSize: 12, color: 'var(--text-muted)' }
-    },
+      className: 'stall-bio-add' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px dashed var(--border)', padding: '6px 12px', fontSize: 11, opacity: 0.7 },
+        className: 'btn btn-ghost btn-sm',
         ref: editBtnRef,
         onClick: startEdit,
         title: 'Add a short bio for buyers visiting your stall'
@@ -2029,20 +1986,12 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     );
   }
   return h('div', {
-    style: {
-      margin: '12px 0 4px', padding: 12, borderRadius: 8,
-      background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-      fontSize: 13, color: 'var(--text-secondary)',
-      whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-      display: 'flex', gap: 10, alignItems: 'flex-start'
-    }
-  },
+    className: 'stall-bio' },
     // Auto-linkify URLs in the bio (batch 442) — sellers often paste a
     // Discord/Twitter/Steam-group contact link.
-    h('div', { dir: 'auto', style: { flex: 1 } }, linkifyText(bio, 'biolnk', true)),
+    h('div', { dir: 'auto', className: 'dk-grow' }, linkifyText(bio, 'biolnk', true)),
     canEdit && h('button', {
-      className: 'btn btn-ghost',
-      style: { flexShrink: 0, padding: '4px 10px', fontSize: 11, border: '1px solid var(--border)' },
+      className: 'btn btn-ghost btn-sm',
       ref: editBtnRef,
       onClick: startEdit,
       title: 'Edit your stall bio'
@@ -2567,11 +2516,8 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
   };
   if (blocked === null) return null; // render nothing until we know
   return h('button', {
-    className: 'stall-share-btn',
+    className: 'stall-share-btn' + (blocked ? ' is-blocked' : ' is-quiet'),
     'data-block-seller': '',
-    style: blocked
-      ? { border: '1px solid var(--red)', color: 'var(--red)', opacity: 0.9 }
-      : { border: '1px solid var(--border)', opacity: 0.7 },
     // aria-disabled keeps keyboard focus on the button while it saves; the latch ignores clicks.
     'aria-disabled': busy || undefined,
     onClick: toggle,
@@ -2659,21 +2605,17 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
       onClick: () => { setStatus(null); setReloadKey(k => k + 1); }
     }, 'Retry follow status');
   }
-  const cls = status.following ? 'stall-share-btn' : 'stall-share-btn';
-  const style = status.following
-    ? { border: '1px solid var(--border)', opacity: 0.75 }
-    : { border: '1px solid var(--accent-border)', color: 'var(--accent)' };
+  const cls = 'stall-share-btn' + (status.following ? ' is-following' : ' is-primary');
   return h('button', {
     // aria-disabled keeps keyboard focus on the button while it saves; the latch ignores clicks.
-    className: cls, style, 'aria-disabled': busy || undefined, onClick: toggle,
+    className: cls, 'aria-disabled': busy || undefined, onClick: toggle,
     title: status.following ? 'Click to unfollow' : 'Get notified when this seller lists something new'
   },
     h('span', { className: 'stall-share-icon' }, status.following ? '✓' : '+'),
     status.following ? 'Following' : 'Follow',
     // The number alone read as "Follow · 3"; say what it counts.
     status.followerCount > 0 && h('span', {
-      style: { marginLeft: 6, fontSize: 10, opacity: 0.7 }
-    }, ` · ${Number(status.followerCount).toLocaleString()}`,
+      className: 'dk-sub' }, ` · ${Number(status.followerCount).toLocaleString()}`,
       h('span', { className: 'visually-hidden' }, status.followerCount === 1 ? ' follower' : ' followers'))
   );
 }
@@ -2781,18 +2723,12 @@ function ContactSellerButton({ seller }) {
       role: 'dialog',
       'aria-modal': 'false',
       'aria-labelledby': 'contact-seller-drawer-title',
-      style: {
-        width: '100%', marginTop: 10, padding: 14,
-        background: 'var(--bg-elevated, #1a1c20)',
-        border: '1px solid var(--border)', borderRadius: 8
-      }
-    },
+      className: 'stall-contact' },
       h('div', {
         id: 'contact-seller-drawer-title',
         // A long unbroken seller name wraps instead of running out of the drawer.
-        style: { fontSize: 13, fontWeight: 700, marginBottom: 6, overflowWrap: 'anywhere' }
-      }, sellerShownName(seller.displayName) ? 'Contact @' + seller.displayName : 'Contact this seller'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 } },
+        className: 'dk-note-title' }, sellerShownName(seller.displayName) ? 'Contact @' + seller.displayName : 'Contact this seller'),
+      h('div', { className: 'dk-hint' },
         'Goes through our support team — we don\'t share your email with the seller. They\'ll reply through /support.'),
       h('textarea', {
         ref: textareaRef,
@@ -2804,29 +2740,19 @@ function ContactSellerButton({ seller }) {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         },
         rows: 5,
-        'aria-label': 'Message to support about this seller',
-        style: {
-          width: '100%', padding: '8px 10px', fontSize: 13,
-          background: 'var(--bg, #0f1115)', color: 'var(--text)',
-          border: '1px solid var(--border)', borderRadius: 4,
-          resize: 'vertical', fontFamily: 'inherit'
-        }
-      }),
+        'aria-label': 'Message to support about this seller' }),
       h('div', {
-        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }
-      },
-        h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+        className: 'dk-actions' },
+        h('span', { className: 'dk-sub' },
           `${body.trim().length}/${maxBody} · Ctrl+Enter to send`),
-        h('div', { style: { display: 'flex', gap: 6 } },
+        h('div', { className: 'dk-row' },
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 14px', fontSize: 12 },
+            className: 'btn btn-ghost btn-sm',
             onClick: () => { close(); setBody(''); },
             disabled: busy
           }, 'Cancel'),
           h('button', {
-            className: 'btn btn-primary',
-            style: { padding: '6px 14px', fontSize: 12 },
+            className: 'btn btn-primary btn-sm',
             // aria-disabled keeps focus on Send when the ticket fails; submit ignores empty or in-flight sends.
             'aria-disabled': (busy || !body.trim()) || undefined,
             onClick: submit
@@ -2981,7 +2907,6 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
   if (visible.length < 4) return null;
   return h('section', { className: 'recently-viewed', 'aria-label': 'Recently viewed items' },
     h('h2', { className: 'recently-viewed-head' },
-      h('span', { className: 'section-title-dot' }),
       'Recently viewed',
       h('button', {
         className: 'recently-viewed-clear',
@@ -9200,28 +9125,28 @@ export function App() {
       stallData === null
         ? h('div', { className: 'spinner' })
         : stallData.__notFound
-          ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'storefront', size: 26 })),
+          ? h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'storefront', size: 38 })),
               // The page title above already says it as the heading, so not a second heading.
-              h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Stall not found'),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+              h('div', { className: 'empty-state-title' }, 'Stall not found'),
+              h('div', { className: 'empty-state-sub' },
                 "This seller doesn't exist or has deactivated their account."),
-              h('a', { className: 'btn btn-accent', href: '/market', style: { display: 'inline-flex', minWidth: '220px', maxWidth: '280px', margin: '0 auto', padding: '10px 22px' } }, 'Back to marketplace')
+              h('a', { className: 'btn btn-accent', href: '/market'}, 'Back to marketplace')
             )
         : stallData.__error
           // Distinct from __notFound: a genuine fetch error (500/network) must NOT
           // tell a visitor a real seller "doesn't exist" — show a recoverable error
           // with Retry instead of the dead-end not-found copy.
-          ? h('div', { className: 'empty-inline', role: 'alert', style: { padding: '32px 16px' } },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-              h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, "Couldn't load this stall"),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+          ? h('div', { className: 'empty-inline empty-state', role: 'alert'},
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
+              h('h2', { className: 'empty-state-title' }, "Couldn't load this stall"),
+              h('div', { className: 'empty-state-sub' },
                 'Something went wrong fetching this seller — it may be a temporary connection issue.'),
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+              h('div', { className: 'empty-state-actions' },
                 // Only the second click of a double-click is dropped while a retry is out: a
                 // separate press (Enter once the panel answered) must still ask again.
-                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
-                h('a', { className: 'btn btn-ghost', href: '/market', style: { minWidth: '150px', padding: '10px 22px' } }, 'Back to marketplace'))
+                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }}, 'Retry'),
+                h('a', { className: 'btn btn-ghost', href: '/market'}, 'Back to marketplace'))
             )
         : h('div', null,
             // Suspended-account banner (batch 364) — when the seller is
@@ -9230,24 +9155,11 @@ export function App() {
             // Rendered before the block banner so "account suspended"
             // takes priority over "you've blocked this seller."
             stallData.seller?.banned && h('div', {
-              style: {
-                padding: '12px 16px',
-                marginBottom: 16,
-                borderRadius: 10,
-                background: 'rgba(248,113,113,0.10)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: '#fca5a5',
-                fontSize: 13,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'center'
-              }
-            },
-              h('span', { style: { fontSize: 18 } }, '⛔'),
-              h('div', { style: { flex: 1 } },
-                h('div', { style: { fontWeight: 700, marginBottom: 2 } },
+              className: 'dk-note is-bad' },
+              h('div', { className: 'dk-grow' },
+                h('div', { className: 'dk-note-title' },
                   'This account has been suspended'),
-                h('div', { style: { opacity: 0.85, fontSize: 12 } },
+                h('div', null,
                   'Active listings were removed and the seller cannot post new ones. Reviews and past sales are preserved for record-keeping.')
               )
             ),
@@ -9258,29 +9170,15 @@ export function App() {
             // page. Self-visits never trigger this because the backend
             // forces blockedByViewer=false for viewer==sellerId.
             stallData.blockedByViewer && h('div', {
-              style: {
-                padding: '12px 16px',
-                marginBottom: 16,
-                borderRadius: 10,
-                background: 'rgba(248,113,113,0.10)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: '#fca5a5',
-                fontSize: 13,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'center',
-                flexWrap: 'wrap'
-              }
-            },
-              h('div', { style: { flex: 1, minWidth: 180 } },
-                h('div', { style: { fontWeight: 700, marginBottom: 2 } },
+              className: 'dk-note is-bad' },
+              h('div', { className: 'dk-grow' },
+                h('div', { className: 'dk-note-title' },
                   "You've blocked this seller"),
-                h('div', { style: { opacity: 0.85, fontSize: 12 } },
+                h('div', null,
                   "Their listings are hidden from your marketplace and rails. You can still view them here.")
               ),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(248,113,113,0.4)', color: 'inherit' },
+                className: 'btn btn-ghost btn-danger btn-sm',
                 onClick: async (e) => {
                   // Double-click latch: the banner stays up until the
                   // refetch lands, so a second click sent a second DELETE.
@@ -9324,11 +9222,9 @@ export function App() {
                   src: stallData.seller.avatarUrl,
                   name: sellerShownName(stallData.seller.displayName) || 'Player',
                   alt: sellerShownName(stallData.seller.displayName) || 'Player',
-                  style: { width: '100%', height: '100%', borderRadius: 'inherit',
-                           background: 'transparent', border: 'none', fontSize: 22 }
-                })
+                  style: { width: '100%', height: '100%', borderRadius: 'inherit', border: 0, fontSize: 30 } })
               ),
-              h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { className: 'stall-id' },
                 // Named without its "↗ Steam" link, like the item page's rails.
                 h('h2', { className: 'stall-name', 'aria-label': (sellerShownName(stallData.seller.displayName) || 'Player') + (stallData.seller.verified ? ', Verified' : '') },
                   sellerShownName(stallData.seller.displayName) || 'Player',
@@ -9350,11 +9246,7 @@ export function App() {
                     href: stallData.seller.profileUrl,
                     target: '_blank',
                     rel: 'nofollow noopener noreferrer',
-                    style: { marginLeft: 10, fontSize: 11, color: 'var(--ink-4)',
-                             textDecoration: 'none', fontWeight: 500,
-                             fontFamily: 'var(--mono)', letterSpacing: '0.08em',
-                             textTransform: 'uppercase', verticalAlign: 'middle',
-                             whiteSpace: 'nowrap' },
+                    className: 'stall-steam',
                     title: 'View this seller\'s Steam community profile — check account age, friends, badges, trade history',
                     onClick: (e) => e.stopPropagation()
                   }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
@@ -9391,7 +9283,7 @@ export function App() {
                       h('div', { className: 'stall-stat-label' }, 'Last seen'),
                       h('div', {
                         className: 'stall-stat-val',
-                        style: online ? { color: 'var(--green)' } : null,
+                        'data-online': online || undefined,
                         title: `Last active on ${BRAND.name} ` + new Date(stallData.seller.lastSeenAt).toLocaleString()
                       }, online ? 'Online now' : timeAgo(stallData.seller.lastSeenAt)));
                   })(),
@@ -9450,7 +9342,7 @@ export function App() {
                       : { n: n30, label: 'Last 30d',  title: `${n30} sale${n30 === 1 ? '' : 's'} in the last 30 days` };
                     return h('div', { className: 'stall-stat', title: tightest.title },
                       h('div', { className: 'stall-stat-label' }, tightest.label),
-                      h('div', { className: 'stall-stat-val', style: { color: 'var(--green)' } },
+                      h('div', { className: 'stall-stat-val dk-good' },
                         tightest.n.toLocaleString(),
                         h('span', { className: 'stall-stat-unit' },
                           ' sale', tightest.n === 1 ? '' : 's')));
@@ -9467,8 +9359,7 @@ export function App() {
                   stallData.seller.lastSoldAt && (Date.now() - stallData.seller.lastSoldAt) < 60 * 24 * 3600_000 && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Last sale'),
                     h('div', {
-                      className: 'stall-stat-val',
-                      style: { color: 'var(--green)' },
+                      className: 'stall-stat-val dk-good',
                       title: 'Most recent sale closed by this seller: ' + new Date(stallData.seller.lastSoldAt).toLocaleString()
                     }, timeAgo(stallData.seller.lastSoldAt))
                   ),
@@ -9526,7 +9417,7 @@ export function App() {
                     // bare "4.0" gave no scale.
                     h('span', { className: 'stall-rating-stars', role: 'img', 'aria-label': `${avg.toFixed(1)} out of 5 stars` }, '★'.repeat(Math.round(avg)) + '☆'.repeat(5 - Math.round(avg))),
                     h('span', { className: 'stall-rating-avg', 'aria-hidden': 'true' }, avg.toFixed(1)),
-                    h('span', { className: 'stall-rating-count', style: { fontWeight: 600, color: 'var(--text-secondary)', marginLeft: 6 } }, verdict),
+                    h('span', { className: 'stall-rating-count is-verdict' }, verdict),
                     h('span', { className: 'stall-rating-count' },
                       ` · ${stallData.rating.count} review${stallData.rating.count === 1 ? '' : 's'}`
                     )
@@ -9541,6 +9432,7 @@ export function App() {
               // the seller's id so CSR can triage a buyer's question about
               // a specific seller. Only shown to signed-in viewers on
               // someone else's stall (can't contact yourself).
+              h('div', { className: 'stall-actions' },
               me && me.id !== stallData.seller.id &&
                 h(ContactSellerButton, { seller: stallData.seller }),
               // Share button copies the canonical stall URL to the clipboard.
@@ -9556,14 +9448,8 @@ export function App() {
               // a one-click jump to the edit-pricing / bulk-adjust / hide
               // surface.
               me && me.id === stallData.seller.id && h('a', {
-                className: 'stall-share-btn',
+                className: 'stall-share-btn is-primary',
                 href: paths.mystall(),
-                style: {
-                  background: 'var(--accent)',
-                  color: '#051018',
-                  fontWeight: 700,
-                  textDecoration: 'none'
-                },
                 title: 'This is your own stall — jump to MyStall to edit prices, cancel listings, or toggle away-mode.'
               },
                 h('span', { className: 'stall-share-icon', 'aria-hidden': 'true' }, '⚙'),
@@ -9600,14 +9486,13 @@ export function App() {
               // (can't report yourself). Opens quietly via prompt so we don't
               // need a full modal for the rare path.
               me && me.id !== stallData.seller.id && h('button', {
-                className: 'stall-share-btn',
-                style: { opacity: 0.6, border: '1px solid var(--border)' },
+                className: 'stall-share-btn is-quiet',
                 // Batch 835 — opens the inline Report-Seller drawer
                 // instead of chaining two window.prompt dialogs.
                 onClick: openReportSeller,
                 title: 'Report this user to support'
               },
-                'Report')
+                'Report'))
             ),
             stallData.away && (() => {
               // The seller looking at their own stall read "Seller is away …
@@ -9653,10 +9538,10 @@ export function App() {
               }
             }),
             (stallData.count === 0 || stallData.anonymousShop)
-              ? h('div', { className: 'empty-inline', 'data-testid': stallData.anonymousShop ? 'stall-anonymous' : undefined },
-                  h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inventory_2', size: 26 })),
+              ? h('div', { className: 'empty-inline empty-state', 'data-testid': stallData.anonymousShop ? 'stall-anonymous' : undefined },
+                  h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inventory_2', size: 38 })),
                   // A heading, like the stall's "No listings match" line.
-                  h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 } },
+                  h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                     stallData.anonymousShop
                       ? 'This seller lists anonymously: their listings are on the marketplace under “Anonymous seller”, not on this page.'
                       // Nothing of theirs is on show to watchlist, and a return
@@ -9673,16 +9558,13 @@ export function App() {
                   // as a restock-alert target (via /database), or jump
                   // to the general marketplace.
                   h('div', {
-                    style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }
-                  },
+                    className: 'empty-state-actions' },
                     h('a', {
                       className: 'btn btn-accent',
-                      style: { padding: '8px 16px', fontSize: 12, textDecoration: 'none' },
                       href: paths.market()
                     }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
                     h('a', {
                       className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)', padding: '8px 16px', fontSize: 12, textDecoration: 'none' },
                       href: paths.database()
                     }, 'Browse item catalogue')
                   ))
@@ -9745,13 +9627,12 @@ export function App() {
                       // Name search — only surfaces when the stall is big
                       // enough that eyeballing the grid isn't fast.
                       stallData.listings.length > 10 && h('input', {
-                        className: 'price-input',
+                        className: 'price-input stall-search',
                         type: 'search',
                         placeholder: 'Filter by name…',
                         ref: stallSearchRef,
                         value: stallSearch,
                         onChange: e => setStallSearch(e.target.value),
-                        style: { minWidth: 160, maxWidth: 220 },
                         'aria-label': 'Filter stall by item name or category'
                       }),
                       h('select', {
@@ -9771,7 +9652,7 @@ export function App() {
                     ),
                     rows.length === 0
                       ? h('div', { className: 'empty-inline' },
-                          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: search ? 8 : 0, overflowWrap: 'anywhere' } },
+                          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                             // Under a rarity chip the search only looked at that
                             // rarity, so "in this stall" was not true.
                             search
@@ -9780,8 +9661,7 @@ export function App() {
                                   : `No listings match "${stallSearch}" in this stall.`)
                               : 'No listings match this filter.'),
                           search && h('button', {
-                            className: 'btn btn-ghost',
-                            style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+                            className: 'btn btn-ghost btn-sm',
                             // The button goes away with the no-match state; keep focus in the search box.
                             onClick: () => { setStallSearch(''); stallSearchRef.current?.focus(); }
                           }, 'Clear search'))
@@ -9828,30 +9708,22 @@ export function App() {
               // Integer-cents accumulation — see the 24h-vol chip; float reduce
               // drifts vs the server's exact BigDecimal revenue. (audit)
               const revenue = recent.reduce((sum, s) => sum + Math.round((parseFloat(s.price) || 0) * 100), 0) / 100;
-              return h('div', { className: 'stall-recent-sales', style: { marginBottom: 14 } },
-                h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2, style: { marginBottom: 8 } },
-                  h('span', { className: 'section-title-dot' }),
+              return h('div', { className: 'stall-recent-sales' },
+                h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2},
                   `Sales · last 30 days`,
-                  h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 } },
+                  h('span', { className: 'stall-head-note' },
                     capped
                       ? `${total.toLocaleString()} sales · ${fmt(revenue)} gross on the latest ${sampled}`
                       : `${total} sale${total === 1 ? '' : 's'} · ${fmt(revenue)} gross`)
                 ),
                 h('div', {
-                  style: { display: 'flex', alignItems: 'flex-end', gap: 2, height: 46,
-                           padding: '4px 2px', background: 'rgba(148,163,184,0.04)',
-                           border: '1px solid var(--border)', borderRadius: 8 },
+                  className: 'stall-spark',
                   title: 'Daily sale count, oldest (30d ago) on the left, today on the right'
                 },
                   days.map((n, i) => h('div', {
                     key: i,
-                    style: {
-                      flex: 1,
-                      height: maxCount === 0 ? '1px' : (Math.max(1, Math.round((n / maxCount) * 38)) + 'px'),
-                      background: n === 0 ? 'rgba(148,163,184,0.12)' : 'var(--accent)',
-                      opacity: n === 0 ? 0.35 : Math.max(0.55, n / maxCount),
-                      borderRadius: 1
-                    },
+                    className: n === 0 ? 'is-zero' : undefined,
+                    style: { height: maxCount === 0 ? '1px' : (Math.max(2, Math.round((n / maxCount) * 56)) + 'px') },
                     title: n === 0 ? 'no sales' : (n + ' sale' + (n === 1 ? '' : 's'))
                   }))
                 )
@@ -9863,7 +9735,6 @@ export function App() {
             // moves inventory.
             stallSold.length > 0 && h('div', { className: 'stall-recent-sales' },
               h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 },
-                h('span', { className: 'section-title-dot' }),
                 stallSoldExpanded
                   ? `Recent sales (${stallSold.length})`
                   : `Recent sales (${Math.min(stallSold.length, 10)})`
@@ -9886,14 +9757,10 @@ export function App() {
                     s.item?.id
                       ? h('a', {
                           href: '/item/' + s.item.id,
-                          style: {
-                            fontSize: 12, color: 'var(--text-secondary)',
-                            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                            textDecoration: 'none'
-                          },
+                          className: 'recent-sales-name',
                           title: 'View ' + (s.item?.name || 'item') + ' detail'
                         }, s.item?.name || 'Item')
-                      : h('span', { style: { fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+                      : h('span', { className: 'recent-sales-name' },
                           s.item?.name || 'Item'),
                     h('span', { className: 'recent-sales-price' }, fmt(s.price)),
                     h('span', { className: 'recent-sales-time' }, timeAgo(s.soldAt))
@@ -9901,11 +9768,7 @@ export function App() {
               ),
               // Batch 752 — show-all expander for the sold list.
               stallSold.length > 10 && h('button', {
-                className: 'btn btn-ghost',
-                style: {
-                  width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-                  border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-                },
+                className: 'btn btn-ghost btn-sm',
                 'aria-expanded': stallSoldExpanded,
                 onClick: () => setStallSoldExpanded(v => !v)
               }, h('span', { 'aria-hidden': 'true' }, stallSoldExpanded ? '↑ ' : '↓ '), stallSoldExpanded
@@ -9918,7 +9781,6 @@ export function App() {
             // nothing more to check here.
             eligibleTrades.length > 0 && h('div', { className: 'stall-review-cta' },
               h('div', { className: 'stall-review-cta-head', role: 'heading', 'aria-level': 2 },
-                h('span', { className: 'section-title-dot' }),
                 // Name the trade: with several trades from one seller, the open form
                 // (often reached from a bell link) did not say which item it rates.
                 (() => {
@@ -9931,7 +9793,7 @@ export function App() {
                 // for its review is not hidden behind six already reviewed.
                 [...eligibleTrades.filter(t => !t.reviewed), ...eligibleTrades.filter(t => t.reviewed)]
                   .slice(0, 6).map(t => h('div', { key: t.tradeId, className: 'stall-review-cta-row', 'data-trade-id': t.tradeId },
-                  h('div', { style: { flex: 1, minWidth: 0 } },
+                  h('div', { className: 'dk-grow' },
                     h('div', { className: 'stall-review-cta-item' }, t.itemName || 'Trade'),
                     h('div', { className: 'stall-review-cta-sub' },
                       fmt(t.price || 0),
@@ -9940,7 +9802,7 @@ export function App() {
                   t.reviewed
                     ? h('span', { className: 'stall-review-done' }, 'Reviewed')
                     : h('button', {
-                        className: 'btn btn-primary-outline',
+                        className: 'btn btn-ghost btn-sm',
                         onClick: () => { setReviewTradeId(t.tradeId); setReviewStars(5); setReviewText(''); }
                       }, 'Write review')
                 ))
@@ -10013,16 +9875,13 @@ export function App() {
               });
               return h('div', { className: 'stall-reviews' },
                 h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   `Recent reviews (${stallReviews.length})`
                 ),
                 // Star filter chips + sort dropdown. Hidden when there's
                 // nothing to filter (just one review makes the filter noise).
                 stallReviews.length >= 3 && h('div', {
-                  className: 'stall-reviews-filter',
-                  style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
-                },
-                  h('div', { role: 'group', 'aria-label': 'Filter by stars', style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                  className: 'stall-reviews-filter' },
+                  h('div', { role: 'group', 'aria-label': 'Filter by stars', className: 'dk-chips' },
                     [0, 5, 4, 3, 2, 1].map(n => h('button', {
                       key: n,
                       className: `wallet-tx-filter-chip ${stallStarFilter === n ? 'active' : ''}`,
@@ -10031,12 +9890,11 @@ export function App() {
                       onClick: () => setStallStarFilter(n)
                     }, n === 0 ? 'All' : `${n}★`))
                   ),
-                  h('div', { style: { flex: 1 } }),
+                  h('div', { className: 'dk-grow' }),
                   h('select', {
                     className: 'sort-select',
                     value: stallReviewSort,
                     onChange: e => setStallReviewSortPersist(e.target.value),
-                    style: { fontSize: 12, minWidth: 160 },
                     'aria-label': 'Sort reviews',
                     title: 'Choose how to order the review list'
                   },
@@ -10050,7 +9908,7 @@ export function App() {
                   displayReviews.length === 0
                     ? h('div', { className: 'empty-inline' },
                         // A heading, like the stall's other no-match lines.
-                        h('div', { role: 'heading', 'aria-level': 3, style: { fontSize: 13, color: 'var(--text-muted)' } },
+                        h('div', { role: 'heading', 'aria-level': 3, className: 'empty-state-title' },
                           `No ${stallStarFilter}★ reviews yet.`))
                     : (stallReviewsExpanded ? displayReviews : displayReviews.slice(0, 10))
                         .map(r => h(StallReviewRow, {
@@ -10088,11 +9946,7 @@ export function App() {
                 // Batch 751 — "Show all N" / "Collapse" expander when
                 // the filtered list exceeds the default 10-row strip.
                 displayReviews.length > 10 && h('button', {
-                  className: 'btn btn-ghost',
-                  style: {
-                    width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-                    border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-                  },
+                  className: 'btn btn-ghost btn-sm',
                   'aria-expanded': stallReviewsExpanded,
                   onClick: (e) => {
                     const btn = e.currentTarget;
@@ -10110,8 +9964,7 @@ export function App() {
             // A failed reviews load (null once the stall is in) used to drop the
             // whole section silently under a "· 12 reviews" header.
             stallReviews === null && stallData && !stallData.__notFound && !stallData.__error && h('div', {
-              className: 'wallet-error', role: 'alert', style: { margin: '14px 0' }
-            }, "Couldn't load this seller's reviews. ",
+              className: 'wallet-error dk-note is-bad', role: 'alert'}, "Couldn't load this seller's reviews. ",
               h('button', {
                 className: 'btn btn-sm',
                 // aria-disabled keeps focus here while it asks; the latch ignores repeat presses.
@@ -10146,7 +9999,6 @@ export function App() {
               // copy + key trust stats from the seller record.
               h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Trust signals'),
                 h('ul', { className: 'stall-trust-list' },
                   h('li', null,
@@ -10196,12 +10048,11 @@ export function App() {
               // used to read "No reviews yet" beside "4.8 · 12 reviews".
               Array.isArray(stallReviews) && stallReviews.length === 0 && h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Reviews'),
                 h('div', { className: 'stall-trust-empty' },
-                  h('div', { role: 'heading', 'aria-level': 3, style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 } },
+                  h('div', { role: 'heading', 'aria-level': 3, className: 'empty-state-title' },
                     'No reviews yet'),
-                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 } },
+                  h('div', { className: 'dk-hint' },
                     me && me.id !== stallData.seller.id && eligibleTrades.length > 0
                       ? "You've traded with this seller — leave the first review above to help future buyers."
                       // The seller on their own stall has no purchase to wait for.
@@ -10214,22 +10065,18 @@ export function App() {
               // bottoms out on a sparse stall has somewhere to go next.
               h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Keep browsing'),
-                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                h('div', { className: 'stall-links' },
                   h('a', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center' },
                     href: paths.market()
                   }, 'Browse all listings', h('span', { 'aria-hidden': 'true' }, ' →')),
                   h('a', {
                     className: 'btn btn-ghost',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center', border: '1px solid var(--border)' },
                     href: paths.database()
                   }, 'Open the catalogue'),
                   h('a', {
                     className: 'btn btn-ghost',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center', border: '1px solid var(--border)' },
                     href: paths.help() + '#trust'
                   }, 'How escrow works')
                 )
