@@ -300,6 +300,17 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(changedBody)
         }
+        // Cancelling an auto-bid as a bid lands on the same auction: nothing
+        // was cancelled, and the user must know the cap still stands.
+        if ((req?.requestURI ?: '') ==~ /^\/api\/bids\/auto\/.*/) {
+            def capBody = new ErrorResponse(
+                code         : 'BID_CONFLICT',
+                message      : 'A bid landed at the same moment, so your auto-bid was not cancelled. Try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            )
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(capBody)
+        }
         def body = new ErrorResponse(
             code         : 'LISTING_NOT_AVAILABLE',
             message      : 'This listing is no longer available — someone else bought it first',

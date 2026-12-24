@@ -2556,10 +2556,12 @@ class StripeService {
         if (cardHoldDays != null && cardHoldDays > 0L) {
             long ms = cardHoldDays * dayMs
             // updatedAt is when the deposit completed, but a dispute closing in
-            // the user's favour moves it too. A Checkout Session lives at most a
-            // day, so the money can't have arrived later than that.
+            // the user's favour moves it too. A once-disputed deposit is dated
+            // by its checkout, which lives at most a day. Only those: a bank
+            // payment can arrive days after checkout and must wait in full.
             Closure<Long> freeAt = { Transaction t ->
-                Math.min(t.updatedAt, t.createdAt != null ? t.createdAt + dayMs : t.updatedAt) + ms
+                boolean disputed = (t.description ?: '').toLowerCase(Locale.ENGLISH).contains('dispute')
+                (disputed && t.createdAt != null ? Math.min(t.updatedAt, t.createdAt + dayMs) : t.updatedAt) + ms
             }
             def cards = (transactionRepository.findCompletedDepositsUpdatedSince(walletId, now - ms) ?: [])
                 .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null && freeAt(it) > now }

@@ -1090,12 +1090,17 @@ class BidService {
     /** A rival's bid landing while a cap is cancelled read the old cap and
      *  raised with it, bringing back a cap the user was told is gone. Bids
      *  always change the listing, so changing it here too makes the second of
-     *  the two fail and be retried. */
+     *  the two fail. JPA's own exception is turned into Spring's: thrown from a
+     *  service it is not translated, and reached the user as a 500. */
     private void claimAuction(Long listingId) {
         if (entityManager == null || listingId == null) return
         def listing = entityManager.find(Listing, listingId)
         if (listing != null && listing.status == 'ACTIVE') {
-            entityManager.lock(listing, jakarta.persistence.LockModeType.PESSIMISTIC_FORCE_INCREMENT)
+            try {
+                entityManager.lock(listing, jakarta.persistence.LockModeType.PESSIMISTIC_FORCE_INCREMENT)
+            } catch (jakarta.persistence.OptimisticLockException e) {
+                throw new org.springframework.orm.ObjectOptimisticLockingFailureException(Listing, (Object) listingId, e)
+            }
         }
     }
 
