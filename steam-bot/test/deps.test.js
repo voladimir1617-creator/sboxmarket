@@ -8,9 +8,12 @@ let installed = true;
 try { require.resolve('steamcommunity'); } catch { installed = false; }
 const opts = { skip: installed ? false : 'run npm install first' };
 
-test('cheerio selectors and .css() run on the nth-check / lodash.pick shims', opts, () => {
+test('cheerio selectors and .css() run on the css-select / lodash.pick shims', opts, () => {
   const $ = require('cheerio').load('<ul><li>a</li><li>b</li><li>c</li></ul><p style="color:red;width:1px">x</p>');
   assert.strictEqual($('li:nth-child(2n+1)').map((i, e) => $(e).text()).get().join(''), 'ac');
+  assert.strictEqual($('ul > li').eq(1).next().text(), 'c');
+  assert.strictEqual($('li:contains(b)').closest('ul').find('li').length, 3);
+  assert.strictEqual($('p[style]').first().text(), 'x');
   assert.deepStrictEqual($('p').css(['color']), { color: 'red' });
 });
 

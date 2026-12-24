@@ -157,10 +157,10 @@ rejects a code it waits for the next 30 s window instead of re-sending it. It ne
 on the console for a code; an email-code request or repeated rejections stop the login with
 the reason in `/health` `lastError`.
 
-Requires **Node.js 20.6 or newer** (`--env-file` first appeared in 20.6; current LTS is fine).
+Requires **Node.js 20.19 or newer** (current LTS is fine).
 ```bash
 npm install
-node --env-file=.env index.js   # Node 20.6+; plain `npm start` does NOT read .env
+node --env-file=.env index.js   # Node 20.19+; plain `npm start` does NOT read .env
 # -> [bot] Logging in as <user> ...
 # -> [bot] Logged on. SteamID=...
 # -> [bot] Trade manager ready (cookies set).
@@ -196,7 +196,7 @@ When `STEAM_BOT_BASE_URL` is **unset**, the backend's `SteamTradeBotService` run
 
 This sidecar reads only `process.env` and does **not** auto-load `.env` (to avoid a
 dependency). Use one of:
-- `node --env-file=.env index.js` (Node 20.6+), or
+- `node --env-file=.env index.js` (Node 20.19+), or
 - a process manager that injects env (systemd `EnvironmentFile=`, Docker `--env-file`,
   pm2 ecosystem file), or
 - `export $(grep -v '^#' .env | xargs)` before `npm start` (POSIX shells).
@@ -299,16 +299,18 @@ first, then Steam's numeric `eresult`, then the message text.
 - Rotate `BOT_API_TOKEN` and the Steam secrets if you suspect compromise (rotating the
   mobile authenticator re-triggers the trade-hold period).
 
-### npm advisories (checked 2026-10-16: `npm audit` reports 0)
+### npm advisories (checked 2026-12-24: `npm audit` reports 0)
 `package.json` pins patched versions of the Steam libraries' sub-dependencies through
-`overrides` (protobufjs, adm-zip, qs, proxy-addr, ip-address). Four old packages inside
+`overrides` (protobufjs, adm-zip, qs, proxy-addr, ip-address, domutils). Four old packages inside
 `steamcommunity` have no patched release that keeps their API, so they are replaced:
 - `request` -> `@cypress/request` 4, the maintained drop-in fork (redirect SSRF fixed, no
   `uuid` 3, current `form-data` and `tough-cookie`).
-- `lodash.pick`, `nth-check`, `image-size` -> tiny wrappers in `shims/` that keep the call
-  shape `cheerio` 0.22 / `css-select` 1 / `steamcommunity` expect and forward to patched
-  `lodash` 4.18, `nth-check` 2 and `image-size` 2. They are root dependencies so the
-  `"$name"` overrides can point at them; keep the `shims/` folder next to `package.json`.
+- `lodash.pick`, `css-select`, `image-size` -> tiny wrappers in `shims/` that keep the call
+  shape `cheerio` 0.22 / `steamcommunity` expect and forward to patched `lodash` 4.18,
+  `css-select` 7 and `image-size` 2. They are root dependencies so the `"$name"` overrides can
+  point at them; keep the `shims/` folder next to `package.json`.
+
+`css-select` 7 and `domutils` 4 are ES modules loaded with `require`, so Node 20.19 or newer is needed.
 
 Re-run `npm audit` before going live and whenever a Steam library releases.
 

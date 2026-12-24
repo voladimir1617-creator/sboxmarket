@@ -1,0 +1,9 @@
+{
+  "name": "css-select",
+  "version": "1.2.0-sbox.1",
+  "private": true,
+  "description": "Keeps cheerio 0.22's call shape (require('css-select')(query, elems, options)) on patched css-select 7, domutils 4 and css-what 8 (GHSA-42h4-gpjh-8xhf, GHSA-2xp8-p559-r942).",
+  "main": "index.js",
+  "engines": { "node": ">=20.19" },
+  "dependencies": { "css-select-v7": "npm:css-select@^7.0.0" }
+}

@@ -104,7 +104,7 @@ test.describe('pass231b · Loadout Lab editor (real jar, writes stubbed)', () =>
     const filter = page.getByRole('textbox', { name: 'Filter Hats items' });
     const first = page.locator('.loadout-picker-item').first();
     await expect(first).toBeVisible({ timeout: 15_000 });
-    const itemName = (await first.locator('span').nth(1).innerText()).trim();
+    const itemName = (await first.locator('.loadout-picker-name').innerText()).trim();
     await filter.fill(itemName + '​');
     await expect(page.locator('.loadout-picker-item', { hasText: itemName }).first()).toBeVisible();
     await expect(page.getByText('No items match.')).toHaveCount(0);

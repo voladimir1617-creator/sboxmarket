@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 215: saved searches whose save or delete fails late, the
 // account menu across a sign-out and sign-in in another tab, and Loadout Lab
@@ -15,7 +16,6 @@ const boom = () => json({ code: 'INTERNAL_ERROR', message: 'Something went wrong
 // Real jar for reads; every write is stubbed, so no server data changes.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {
@@ -60,7 +60,9 @@ test.describe('pass215 · saved searches that fail late (real jar, writes stubbe
       return json({ ok: true });
     });
     await pick.selectOption('del:11');
+    await answer(page, 'Delete search');
     await pick.selectOption('del:12');
+    await answer(page, 'Delete search');
     await expect(page.locator('.sale-toast').first()).toContainText('Could not delete saved search "Cheap hats"', { timeout: 8000 });
     await expect.poll(() => presetNames(pick)).toEqual(['Cheap hats']);
   });
@@ -76,6 +78,7 @@ test.describe('pass215 · saved searches that fail late (real jar, writes stubbe
     await name.fill('My gloves');
     await name.press('Enter');
     await pick.selectOption('del:11');
+    await answer(page, 'Delete search');
     await expect(page.locator('.sale-toast').first()).toContainText('Could not save search "My gloves"', { timeout: 8000 });
     await expect.poll(() => presetNames(pick)).toEqual(['Gloves']);
   });
