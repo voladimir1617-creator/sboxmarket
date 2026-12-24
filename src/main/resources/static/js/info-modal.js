@@ -201,53 +201,25 @@ export function SignInNeededEmptyState({ what, mailto }) {
   const mailHref = mailto && mailto.to
     ? `mailto:${mailto.to}` + (mailto.subject ? `?subject=${encodeURIComponent(mailto.subject)}` : '')
     : null;
-  // `empty-authgate` marks THIS as the sign-in gate (vs a tab "no data"
-  // empty state) so CSS can vertically-center it on a full-page route —
-  // otherwise the short gate card strands at the top of a 2K viewport with
-  // a large void below (design review #2).
+  // `empty-authgate` marks this as the sign-in gate, not a tab's "no data" state.
   return h('div', {
     className: 'empty-inline empty-authgate',
     'aria-hidden': authKnown ? undefined : 'true',
     style: authKnown ? undefined : { visibility: 'hidden' }
   },
-    h('div', {
-      className: 'empty-icon',
-      // G10 Boss QA — sign-in lock icon was 26px and read as a tiny
-      // afterthought on /watchlist anon. Bumped to 64px in an accent-
-      // tinted chip so the empty state has visual weight. Inline SVG
-      // (not MaterialIcon) so the glyph is reliable even when the
-      // Material Symbols font hasn't finished loading — e.g. during
-      // headless screenshots where fonts.googleapis.com may time out.
-      style: {
-        width: 72, height: 72, borderRadius: 18,
-        margin: '0 auto 14px',
-        background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))',
-        border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))',
-        color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))',
-        display: 'grid', placeItems: 'center'
-      }
-    },
-      h('svg', {
-        width: 36, height: 36, viewBox: '0 0 24 24', fill: 'none',
-        stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round',
-        strokeLinejoin: 'round', 'aria-hidden': true
-      },
-        h('rect', { x: 3, y: 11, width: 18, height: 11, rx: 2 }),
-        h('path', { d: 'M7 11V7a5 5 0 0 1 10 0v4' })
-      )),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'info-none-title' },
       'Sign in required'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+    h('div', null,
       `Sign in with your Steam account to see ${what}.`),
     h('button', {
       className: 'btn btn-accent',
       onClick: () => { signInWithSteam(); }
     }, 'Sign in with Steam'),
-    mailHref && h('div', { style: { marginTop: 14, fontSize: 12, color: 'var(--text-secondary)' } },
+    mailHref && h('div', { className: 'info-note' },
       h('span', null, 'No Steam account? '),
       h('a', {
-        href: mailHref,
-        style: { color: 'var(--cta)', textDecoration: 'none', fontWeight: 600 }
+        className: 'info-link',
+        href: mailHref
       }, mailto.label || `Email ${mailto.to}`)
     )
   );

@@ -5,57 +5,48 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Terms of Service — SkinBox</title>
   <link rel="canonical" href="https://skinbox.market/legal/terms.html">
-  <meta name="theme-color" content="#1ea5ff">
+  <meta name="theme-color" content="#0e0f11">
   <meta name="color-scheme" content="dark">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="icon" type="image/png" href="/img/favicon-32.png">
   <link rel="stylesheet" href="/css/fonts.css">
   <link rel="stylesheet" href="/css/design.css">
-  <style>
-    .legal-doc {
-      max-width: 820px;
-      margin: 40px auto 80px;
-      padding: 0 24px;
-      color: var(--text-primary);
-      line-height: 1.7;
-      font-size: 15px;
-    }
-    .legal-doc h1 { font-size: 32px; margin-bottom: 8px; }
-    .legal-doc .legal-meta { color: var(--text-muted); font-size: 13px; margin-bottom: 32px; }
-    .legal-doc h2 { font-size: 20px; margin: 32px 0 12px; color: var(--text-primary); }
-    .legal-doc h3 { font-size: 16px; margin: 24px 0 8px; color: var(--accent); }
-    .legal-doc p, .legal-doc li { color: var(--text-secondary); }
-    .legal-doc ul, .legal-doc ol { padding-left: 24px; margin-bottom: 16px; }
-    .legal-doc li { margin-bottom: 6px; }
-    .legal-doc strong { color: var(--text-primary); }
-    .legal-doc a { color: var(--accent); }
-    /* Body-text links carry an underline so they're distinguishable
-       without relying on color alone (WCAG 2.1 SC 1.4.1). The .legal-back
-       chip is a direct child of <main> — not inside a <p>/<li> — so it
-       stays un-underlined, matching the changelog page treatment. */
-    .legal-doc p a, .legal-doc li a { text-decoration: underline; text-underline-offset: 3px; }
-    .legal-doc .callout {
-      background: rgba(251, 191, 36, 0.08);
-      border: 1px solid rgba(251, 191, 36, 0.35);
-      color: #fde68a;
-      padding: 16px 20px;
-      border-radius: 8px;
-      margin: 24px 0;
-      font-size: 14px;
-    }
-    .legal-doc .callout strong { color: #fbbf24; }
-    .legal-back {
-      display: inline-block;
-      margin-bottom: 24px;
-      color: var(--accent);
-      text-decoration: none;
-      font-size: 13px;
-    }
-    .legal-back:hover { text-decoration: underline; }
-  </style>
+  <link rel="stylesheet" href="/css/info.css">
 </head>
 <body>
-  <main class="legal-doc">
+  <a href="#main" class="skip-link">Skip to main content</a>
+  <!-- The app's nav and footer, written out: these pages load no app code. -->
+  <nav class="nav" aria-label="Primary">
+    <div class="nav-inner">
+      <a class="nav-logo" href="/" aria-label="SkinBox home">
+        <img class="nav-logo-icon" src="/img/logo.svg" alt="" width="30" height="30">
+        <span class="nav-logo-text">SkinBox</span>
+      </a>
+      <div class="nav-links">
+        <a class="nav-link" href="/market">Market</a>
+        <a class="nav-link" href="/database">Database</a>
+        <a class="nav-link" href="/loadout">Loadout Lab</a>
+        <a class="nav-link" href="/watchlist">Watchlist</a>
+        <a class="nav-link" href="/help">Help</a>
+      </div>
+      <div class="nav-right">
+        <a class="btn btn-ghost" href="/" aria-label="Back to app"><span aria-hidden="true">←</span> Back to app</a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="doc">
+  <nav class="doc-rail" aria-label="Legal documents">
+    <a href="/legal/terms.html" aria-current="page">Terms of Service</a>
+    <a href="/legal/privacy.html">Privacy Policy</a>
+    <a href="/legal/refunds.html">Refund Policy</a>
+    <a href="/legal/trade-safety.html">Trade Safety</a>
+    <a href="/legal/disclaimer.html">Risk Disclaimer</a>
+    <a href="/legal/acceptable-use.html">Acceptable Use</a>
+    <a href="/legal/cookies.html">Cookies</a>
+    <a href="/legal/responsible-disclosure.html">Responsible Disclosure</a>
+  </nav>
+  <main id="main" tabindex="-1" class="legal-doc">
     <a class="legal-back" href="/">← Back to SkinBox</a>
     <h1>Terms of Service</h1>
     <div class="legal-meta">Last updated: 14 April 2026 · Effective immediately on creation of a SkinBox account.</div>
@@ -264,5 +255,59 @@
       what you put on SkinBox, do not put it on SkinBox.
     </div>
   </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-brand">
+        <div class="site-footer-logo">
+          <img class="nav-logo-icon" src="/img/logo.svg" alt="" width="30" height="30">
+          <span class="nav-logo-text">SkinBox</span>
+        </div>
+        <p class="site-footer-tag">The s&amp;box skin marketplace. Real-time prices, verified sellers, and escrowed trades — built for the Workshop community.</p>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Marketplace</div>
+        <a href="/market">Browse Market</a>
+        <a href="/database">Item Database</a>
+        <a href="/buy-orders">Buy Orders</a>
+        <a href="/sell">Sell Items</a>
+        <a href="/loadout">Loadout Lab</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Account</div>
+        <a href="/profile">Profile</a>
+        <a href="/wallet">Wallet</a>
+        <a href="/offers">Offers</a>
+        <a href="/watchlist">Watchlist</a>
+        <a href="/notifications">Notifications</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Resources</div>
+        <a href="/help">Help Center</a>
+        <a href="/faq">FAQ</a>
+        <a href="/support">Support</a>
+        <a href="/faq?q=platform%20fee">Fees &amp; Pricing</a>
+        <a href="/status.html">System Status</a>
+        <a href="/changelog.html">Changelog</a>
+        <a href="/api-reference.html">API Reference</a>
+        <a href="/affiliate">Affiliate Program</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Legal</div>
+        <a href="/legal/terms.html" aria-current="page">Terms of Service</a>
+        <a href="/legal/privacy.html">Privacy Policy</a>
+        <a href="/legal/refunds.html">Refund Policy</a>
+        <a href="/legal/trade-safety.html">Trade Safety</a>
+        <a href="/legal/disclaimer.html">Risk Disclaimer</a>
+        <a href="/legal/acceptable-use.html">Acceptable Use</a>
+        <a href="/legal/cookies.html">Cookies</a>
+        <a href="/legal/responsible-disclosure.html">Responsible Disclosure</a>
+      </div>
+    </div>
+    <div class="site-footer-bottom">
+      <div>© 2026 SkinBox · Not affiliated with Facepunch Studios. s&amp;box is a trademark of Facepunch Ltd.</div>
+    </div>
+  </footer>
 </body>
 </html>

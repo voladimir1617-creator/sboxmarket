@@ -4056,129 +4056,57 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
 // page for content creators who want to refer buyers/sellers. Pure
 // presentation — no backend until a real affiliate program launches.
 export function AffiliateModal({ onClose }) {
-  /* N3 cycle 9 — boss QA restated: chip row reads compact, promote to
-     full .stall-stat-grid pattern (icon top, bold value middle,
-     tracked-out caps label below). Same grid CSS as /stall/<n> hero,
-     just inverted vertical order so the value dominates. */
   const REQUIREMENTS = [
-    { platform: 'YouTube',   icon: 'smart_display',  value: '5,000', unit: 'subscribers' },
-    { platform: 'X',         icon: 'tag',            value: '5,000', unit: 'followers' },
-    { platform: 'TikTok',    icon: 'music_note',     value: '5,000', unit: 'followers' },
-    { platform: 'Instagram', icon: 'photo_camera',   value: '5,000', unit: 'followers' },
-    { platform: 'Website',   icon: 'language',       value: '5,000', unit: 'monthly users' }
+    { platform: 'YouTube',   value: '5,000', unit: 'subscribers' },
+    { platform: 'X',         value: '5,000', unit: 'followers' },
+    { platform: 'TikTok',    value: '5,000', unit: 'followers' },
+    { platform: 'Instagram', value: '5,000', unit: 'followers' },
+    { platform: 'Website',   value: '5,000', unit: 'monthly users' }
   ];
   return h(InfoModal, { title: 'Affiliate Program', onClose },
-    // Flat editorial hero — mono-primary eyebrow + Fraunces display.
-    h('div', {
-      style: {
-        marginBottom: 22,
-        padding: '32px 24px',
-        borderRadius: 10,
-        background: 'var(--bg-1)',
-        border: '1px solid var(--line-2)',
-        textAlign: 'center'
-      }
-    },
-      h('div', { style: { fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 500, color: 'var(--ink-4)', letterSpacing: '0.16em', textTransform: 'uppercase', marginBottom: 8 } }, BRAND.name),
-      // The InfoModal h1 is hidden on this page (design.css), so this title is the page heading.
-      h('div', { role: 'heading', 'aria-level': 1, style: { fontFamily: 'var(--serif)', fontSize: 34, fontWeight: 360, letterSpacing: '-0.02em', color: 'var(--ink)', fontVariationSettings: '"opsz" 144' } }, 'Affiliate Program')
-    ),
-    h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 14, marginBottom: 24 } },
+    h('p', { className: 'info-lead' },
       `The ${BRAND.name} Affiliate Program pays you a share of the platform fees from every user you refer. Earnings are credited to your ${BRAND.name} wallet and can be cashed out to Stripe like any other sale proceeds.`),
 
-    /* W1 cycle 9 — fixed 1fr 1fr on mobile pushed Requirements card off
-       the viewport (393px / 2 = 187px is too narrow once the 140px-min
-       stat-tile grid kicks in). Switch to auto-fit with a 360px floor
-       so the two cards stack on phones and sit side-by-side from
-       tablet up. */
-    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 14, marginBottom: 22 } },
-      h('div', { style: { padding: 16, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10 } },
-        // Section titles are headings under the page's h1, so the outline lists them.
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'About Us'),
-        h('div', { style: { fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 } },
-          `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
-      ),
-      h('div', { style: { padding: 16, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10 } },
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'Requirements'),
-        h('div', { style: { fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.5 } },
+    h('section', { className: 'info-section' },
+      h('h2', { className: 'help-section-title' }, 'Requirements'),
+      h('div', null,
+        h('p', { className: 'info-text' },
           'We require our affiliate partners to focus primarily on s&box content and meet at least one of the platform thresholds below.'),
-        /* N3 cycle 9 — stall-stat-grid promotion. Each platform is a
-           tile: Material icon centered top, bold mono value (≥5,000)
-           in the middle, tracked-out caps platform label at the
-           bottom. Reuses .stall-stat shell (auto-fill grid w/ 140px
-           min) so spacing matches /stall/<n>. */
         // A list, so a screen reader says there are five thresholds and reads
         // each one as an item instead of one run of text.
-        h('div', { className: 'stall-stat-grid affiliate-req-grid', role: 'list', 'aria-label': 'Platform thresholds' },
-          REQUIREMENTS.map(r => h('div', {
-            key: r.platform,
-            role: 'listitem',
-            className: 'stall-stat affiliate-req-stat',
-            style: { alignItems: 'center', textAlign: 'center', padding: '14px 12px' }
-          },
-            h('div', { style: {
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: 36, height: 36, borderRadius: 8,
-              background: 'var(--bg-1)', border: '1px solid var(--line)',
-              marginBottom: 4
-            } },
-              h(MaterialIcon, { name: r.icon, size: 20 })
-            ),
-            h('div', {
-              className: 'stall-stat-val',
-              style: { fontSize: 16, letterSpacing: '-0.01em' }
-            },
-              h('span', { style: { color: 'var(--ink-3)', fontWeight: 500, fontSize: 13, marginRight: 3 } }, '≥'),
-              r.value
-            ),
-            h('div', {
-              className: 'stall-stat-label',
-              style: { marginTop: 2 }
-            }, r.platform),
-            h('div', {
-              style: {
-                fontSize: 10.5, color: 'var(--ink-4)', marginTop: 2,
-                letterSpacing: 0, textTransform: 'none', fontFamily: 'inherit',
-                fontWeight: 400
-              }
-            }, r.unit)
+        h('div', { className: 'info-facts', role: 'list', 'aria-label': 'Platform thresholds' },
+          REQUIREMENTS.map(r => h('div', { key: r.platform, role: 'listitem', className: 'info-fact' },
+            h('span', null, r.platform),
+            h('span', null, h('strong', null, '≥', r.value), ' ', r.unit)
           ))
         )
       )
     ),
 
-    h('div', {
-      style: {
-        padding: '18px 20px',
-        borderRadius: 10,
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 12
-      }
-    },
+    h('section', { className: 'info-section' },
+      h('h2', { className: 'help-section-title' }, 'About Us'),
+      h('p', { className: 'info-text' },
+        `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
+    ),
+
+    h('section', { className: 'info-section' },
+      h('h2', { className: 'help-section-title' }, 'Ready to apply?'),
       h('div', null,
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', fontSize: 14 } }, 'Ready to apply?'),
-        h('div', { style: { fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 } },
-          "Email us with your platform(s), audience size, and a link or two. We review every application within a week.")
-      ),
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-        h('input', {
-          readOnly: true,
-          value: 'affiliate@skinbox.market',
-          className: 'price-input',
-          'aria-label': 'Affiliate program contact email — click to select',
-          style: { width: 220, fontSize: 12.5, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" },
-          onClick: e => e.target.select()
-        }),
-        h('a', {
-          className: 'btn btn-accent',
-          href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`,
-          style: { padding: '10px 18px', fontWeight: 700 }
-        }, 'Apply')
+        h('p', { className: 'info-text' },
+          "Email us with your platform(s), audience size, and a link or two. We review every application within a week."),
+        h('div', { className: 'info-actions' },
+          h('input', {
+            readOnly: true,
+            value: 'affiliate@skinbox.market',
+            className: 'price-input info-email',
+            'aria-label': 'Affiliate program contact email — click to select',
+            onClick: e => e.target.select()
+          }),
+          h('a', {
+            className: 'btn btn-accent',
+            href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`
+          }, 'Apply')
+        )
       )
     )
   );
@@ -4295,10 +4223,8 @@ export function FaqModal({ onClose }) {
   const t = foldQuotes(q.replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase());
   const filtered = t ? entries.filter(([qq, aa]) => foldQuotes(qq + ' ' + aa).toLowerCase().includes(t)) : entries;
   return h(InfoModal, { title: 'FAQ', onClose },
-    // Boss QA F1 — slim 48px-tall single-line banner so the FAQ
-    // questions sit above the fold. The previous block was a wrapping
-    // multi-line ad with the support link buried mid-sentence; the
-    // shipped copy now reads as a one-liner with the CTA chained on.
+    h('div', { className: 'info-section info-section-first' },
+    h('div', { className: 'info-aside' },
     h('div', { className: 'faq-support-banner' },
       h('span', null, "Can't find an answer?"),
       h('a', {
@@ -4308,8 +4234,7 @@ export function FaqModal({ onClose }) {
       }, 'Open a support ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
     ENTRIES.length > 4 && h('input', {
-      className: 'price-input',
-      style: { width: '100%', fontSize: 13, marginBottom: 18 },
+      className: 'price-input info-search',
       placeholder: 'Search FAQs…',
       value: q,
       ref: searchRef,
@@ -4321,7 +4246,8 @@ export function FaqModal({ onClose }) {
     // The match count, read out as the list narrows (as on the Help Center).
     ENTRIES.length > 4 && h('div', { className: 'visually-hidden', role: 'status', 'aria-atomic': 'true' },
       t ? (filtered.length === 0 ? 'No matching questions'
-        : `${filtered.length} matching question${filtered.length === 1 ? '' : 's'}`) : ''),
+        : `${filtered.length} matching question${filtered.length === 1 ? '' : 's'}`) : '')),
+    h('div', null,
     // What we charge, as tiles (the home "2% Platform fee" style) instead
     // of a search result. Shown on the plain FAQ and on any fee search,
     // which is where the footer "Fees & Pricing" link lands. Rates are the
@@ -4331,16 +4257,16 @@ export function FaqModal({ onClose }) {
     (!t || /fee|charge|pric|cost/.test(t)) && h('div', {
       'aria-label': 'Fees',
       'data-testid': 'faq-fee-tiles',
-      style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 20 }
+      className: 'info-fees'
     },
       [
         { num: '2%', label: 'Selling fee', sub: 'Paid by the seller, taken from the sale once delivery is confirmed.' },
         { num: '0%', label: 'Buying fee', sub: 'Buyers pay the listed price, nothing added at checkout.' },
         { num: 'At cost', label: 'Wallet deposits & withdrawals', sub: "Stripe's processing fee, passed on and shown before you confirm." }
-      ].map(f => h('div', { key: f.label, className: 'csfloat-home-metric' },
-        h('div', { className: 'csfloat-home-metric-num' }, f.num),
-        h('div', { className: 'csfloat-home-metric-label' }, f.label),
-        h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45, marginTop: 4 } }, f.sub)
+      ].map(f => h('div', { key: f.label, className: 'info-fee' },
+        h('div', { className: 'info-fee-num' }, f.num),
+        h('div', { className: 'info-fee-label' }, f.label),
+        h('div', { className: 'info-note' }, f.sub)
       ))
     ),
     // The selling fee as a sum a seller can check (Waxpeer: "Sell for $100,
@@ -4348,23 +4274,20 @@ export function FaqModal({ onClose }) {
     // answer, worked by the same sellerPayout() mirror of TradeService.FEE_RATE.
     (!t || /fee|charge|pric|cost/.test(t)) && h('div', {
       'data-testid': 'faq-fee-example',
-      style: { fontSize: 13, color: 'var(--text-secondary)', margin: '-8px 0 20px', textAlign: 'center' }
+      className: 'info-fee-example'
     }, 'Sell for ', fmt(100), ', get ', fmt(sellerPayout(100)), '.'),
     filtered.length === 0
       ? h('div', {
-          // Batch 928 — richer zero-match state with Clear + Open-ticket
-          // CTAs, matching the Help Center modal's upgrade in the same
-          // batch. Users no longer dead-end on a search box.
-          style: { fontSize: 13, color: 'var(--text-secondary)', padding: '20px 10px', textAlign: 'center' }
+          // No match: clear the search, or open a ticket.
+          className: 'info-none'
         },
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, overflowWrap: 'anywhere' } },
-            'No FAQs match "', h('strong', { style: { color: 'var(--accent)' } }, q.trim()), '"'),
-          h('div', { style: { maxWidth: 420, margin: '0 auto 14px', lineHeight: 1.55 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'info-none-title' },
+            'No FAQs match "', h('strong', null, q.trim()), '"'),
+          h('div', null,
             'Try a broader keyword, or open a ticket and staff will answer as soon as they can (trade, payment and refund issues first).'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'info-actions' },
             h('button', {
               className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 12 },
               // The button goes away with the no-match state; keep focus in the search box.
               onClick: () => { setQ(''); searchRef.current?.focus(); }
             }, 'Clear search'),
@@ -4372,34 +4295,29 @@ export function FaqModal({ onClose }) {
               href: '/support',
               ref: ticketRef,
               className: 'btn btn-accent',
-              style: { padding: '8px 14px', fontSize: 12 },
               onClick: (e) => markReturn(e, 'ticket')
             }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
           )
         )
-      : filtered.map(([question, answer]) => h('div', { key: question, style: { marginBottom: 20, textAlign: 'left' } },
-          // h3 (not <div>) so screen-reader heading-list lets users skim
-          // questions without reading every answer. Visual styling matches
-          // the previous div: bold ink-primary, 14px, 6px bottom margin.
+      : filtered.map(([question, answer]) => h('div', { key: question, className: 'info-qa' },
           // h2: the page title is the h1, so a question is the next level down.
-          h('h2', { style: { fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px', fontSize: 14 } }, highlightMatch(question, t)),
-          h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 13 } }, highlightMatch(answer, t))
+          h('h2', null, highlightMatch(question, t)),
+          h('p', null, highlightMatch(answer, t))
         )),
     // A way out at the end of the list, so a reader who scrolled every
     // answer is not left at a dead end. Same support route as the banner.
     filtered.length > 0 && h('div', {
       'data-testid': 'faq-still-stuck',
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap', paddingTop: 16, borderTop: '1px solid var(--border)' }
+      className: 'info-stuck'
     },
-      h('span', { style: { fontSize: 13, color: 'var(--text-secondary)' } }, 'Still stuck?'),
+      h('span', null, 'Still stuck?'),
       h('a', {
         href: '/support',
         ref: stuckRef,
         className: 'btn btn-accent',
-        style: { padding: '8px 14px', fontSize: 12 },
         onClick: (e) => markReturn(e, 'stuck')
       }, 'Open a ticket', h('span', { 'aria-hidden': 'true' }, ' →'))
-    )
+    )))
   );
 }
 

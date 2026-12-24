@@ -811,6 +811,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
   const canSubmit = trimmed.length > 0 && trimmed.length <= maxLen && !busy;
   return h('div', {
     ref: panelRef,
+    className: 'reason-drawer',
     // ReasonDrawer renders inline within its host row (review reply,
     // moderation note) rather than as a top-level overlay, so the
     // dialog has its own focus trap but does NOT claim aria-modal —
@@ -820,20 +821,13 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
     // proper announced identity.
     role: 'dialog',
     'aria-modal': 'false',
-    'aria-labelledby': titleId,
-    style: {
-      width: '100%', padding: 12,
-      background: 'var(--bg-elevated, #1a1c20)',
-      border: '1px solid var(--border)', borderRadius: 6
-    }
+    'aria-labelledby': titleId
   },
     h('div', {
       id: titleId,
-      style: { fontSize: 12, fontWeight: 700, marginBottom: 4 }
+      className: 'reason-drawer-title'
     }, title),
-    hint && h('div', {
-      style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 }
-    }, hint),
+    hint && h('div', { className: 'reason-drawer-hint' }, hint),
     h('textarea', {
       ref: textareaRef,
       value: text,
@@ -845,29 +839,19 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
           e.preventDefault(); guardedSubmit(trimmed);
         }
       },
-      'aria-label': title,
-      style: {
-        width: '100%', padding: '6px 8px', fontSize: 12,
-        background: 'var(--bg, #0f1115)', color: 'var(--text)',
-        border: '1px solid var(--border)', borderRadius: 8,
-        resize: 'vertical', fontFamily: 'inherit'
-      }
+      'aria-label': title
     }),
-    h('div', {
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }
-    },
-      h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+    h('div', { className: 'reason-drawer-foot' },
+      h('span', { className: 'reason-drawer-hint' },
         `${trimmed.length}/${maxLen} · Ctrl+Enter to send`),
-      h('div', { style: { display: 'flex', gap: 6 } },
+      h('div', { className: 'reason-drawer-actions' },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '5px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: onCancel,
           disabled: busy
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-primary',
-          style: { padding: '5px 12px', fontSize: 11 },
+          className: 'btn btn-primary btn-sm',
           disabled: !canSubmit,
           onClick: () => guardedSubmit(trimmed)
         }, busy ? 'Sending…' : cta)

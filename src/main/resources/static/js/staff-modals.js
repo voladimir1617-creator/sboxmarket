@@ -29,6 +29,16 @@ function usdAmount(v) {
   return '$' + (Number(v) || 0).toFixed(2) + ' USD';
 }
 
+// On narrow screens the tabs are a row that scrolls: keep the open one in view.
+function showTab(id) {
+  const el = document.getElementById(id);
+  const strip = el?.parentElement;
+  if (strip) strip.scrollLeft += el.getBoundingClientRect().left - strip.getBoundingClientRect().left - 16;
+}
+
+// PENDING_SELLER_SEND -> "Pending seller send", for filter buttons.
+const sentence = (code) => code.charAt(0) + code.slice(1).replace(/_/g, ' ').toLowerCase();
+
 const ADMIN_TAB_IDS = ['dashboard', 'withdrawals', 'trades', 'users', 'tickets', 'refunds', 'catalogue',
   'simulator', 'fraud', 'disputes', 'reported', 'deletions', 'announce', 'health', 'audit'];
 export function AdminModal({ onClose, me }) {
@@ -43,6 +53,7 @@ export function AdminModal({ onClose, me }) {
     } catch { return 'dashboard'; }
   })();
   const [tab, setTab] = useState(initialTab);
+  useEffect(() => { showTab('admin-tab-' + tab); }, [tab]);
   // Dashboard tiles switch tabs too; mirror them into the URL like a tab click.
   // A target may carry a queue filter ('trades:PENDING_SELLER_SEND') so a
   // dashboard tile opens the rows it counted, not the tab's default view.
@@ -116,9 +127,10 @@ export function AdminModal({ onClose, me }) {
     { id: 'audit',       label: 'Audit Log' },
   ];
   return h(InfoModal, { title: 'Admin Panel', onClose },
+    h('div', { className: 'staff' },
     h('div', { className: 'staff-banner admin' },
-      h('strong', null, 'ADMIN MODE'),
-      ' — every action here is logged with your Steam ID and is reversible only by another admin. Use with care.'
+      h('strong', null, 'Admin mode.'),
+      ' Every action here is logged with your Steam ID and is reversible only by another admin. Use with care.'
     ),
     // Batch 938 — tablist semantics on the admin tab strip (matches the
     // profile + wallet + offers tablist work in batches 936/937).
@@ -132,12 +144,12 @@ export function AdminModal({ onClose, me }) {
         'aria-controls': 'admin-tabpanel',
         tabIndex: tab === t.id ? 0 : -1,
         onKeyDown: (e) => {
-          if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+          if (!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
           e.preventDefault();
           const idx = TABS.findIndex(x => x.id === tab);
           let n = idx;
-          if (e.key === 'ArrowRight') n = (idx + 1) % TABS.length;
-          else if (e.key === 'ArrowLeft') n = (idx - 1 + TABS.length) % TABS.length;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') n = (idx + 1) % TABS.length;
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') n = (idx - 1 + TABS.length) % TABS.length;
           else if (e.key === 'Home') n = 0;
           else if (e.key === 'End') n = TABS.length - 1;
           const nextId = TABS[n].id;
@@ -170,21 +182,14 @@ export function AdminModal({ onClose, me }) {
         // count next to tabs that carry outstanding work. Capped at
         // 99+ so a giant queue doesn't blow out the tab bar.
         typeof t.badge === 'number' && t.badge > 0 && h('span', {
-          className: 'filter-count',
-          style: {
-            marginLeft: 6, background: 'var(--red)', color: '#0b0f1a',
-            fontWeight: 800, padding: '1px 6px', borderRadius: 10,
-            fontSize: 10, minWidth: 16, textAlign: 'center',
-            // The tab's 32px line-height made the pill a tall oval.
-            lineHeight: '16px'
-          }
+          className: 'staff-count'
         }, t.badge > 99 ? '99+' : t.badge)
       ))
     ),
     // Single tabpanel host for the active tab's content — `aria-labelledby`
     // tracks the active tab button so screen readers announce the right
     // section name. One stable id is fine since only one tab renders at a time.
-    h('div', { role: 'tabpanel', id: 'admin-tabpanel', 'aria-labelledby': `admin-tab-${tab}` },
+    h('div', { className: 'staff-panel', role: 'tabpanel', id: 'admin-tabpanel', 'aria-labelledby': `admin-tab-${tab}` },
       tab === 'dashboard'   && h(AdminDashboardTab, { onNavTab: selectTab }),
       tab === 'withdrawals' && h(AdminWithdrawalsTab, null),
       tab === 'trades'      && h(AdminTradesTab, null),
@@ -200,7 +205,7 @@ export function AdminModal({ onClose, me }) {
       tab === 'announce'    && h(AdminAnnouncementsTab, null),
       tab === 'health'      && h(AdminHealthTab, null),
       tab === 'audit'       && h(AdminAuditTab, null),
-    ),
+    )),
   );
 }
 
@@ -254,7 +259,7 @@ function AdminHealthTab() {
   );
 
   return h('div', { className: 'admin-tab-content' },
-    err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 12 } },
+    err && h('div', { className: 'wallet-error', role: 'alert' },
       "Couldn't refresh server health (", err, '). Showing the last reading; retrying every 5 seconds.'),
     h('div', { className: 'health-grid' },
       card('Uptime', `${uptimeH}h ${uptimeM}m`,
@@ -290,8 +295,8 @@ function AdminHealthTab() {
           if (dropped) parts.push(`${dropped} failed permanently`);
           return h('div', { className: 'health-card' },
             h('div', { className: 'health-card-label' }, 'Stripe webhook'),
-            h('div', { className: 'health-card-value', style: { color: 'var(--red)' } }, 'FAILING'),
-            h('div', { className: 'health-card-hint', style: { color: 'var(--red)' } }, `${parts.join(' · ')} in the last ${mins} min`));
+            h('div', { className: 'health-card-value is-bad' }, 'FAILING'),
+            h('div', { className: 'health-card-hint is-bad' }, `${parts.join(' · ')} in the last ${mins} min`));
         }
         if (!at) return card('Stripe webhook', 'No events yet',
           'Awaiting first event since boot');
@@ -330,8 +335,8 @@ function AdminHealthTab() {
           : age < 1440 ? Math.round(age / 60) + 'h ago'
           : Math.round(age / 1440) + 'd ago';
         const tone = b.state === 'ok' ? null
-          : b.state === 'failed' ? 'var(--red)'
-          : 'var(--warn)';
+          : b.state === 'failed' ? 'is-bad'
+          : 'is-warn';
         const value = b.state === 'ok' ? 'Verified'
           : b.state === 'failed' ? 'FAILED'
           : b.state === 'ok-no-offsite' ? 'ONE COPY'
@@ -350,8 +355,8 @@ function AdminHealthTab() {
             (b.state === 'stale' && b.ranFailed ? ' · last run also FAILED' : '');
         return h('div', { className: 'health-card' },
           h('div', { className: 'health-card-label' }, 'H2 backup'),
-          h('div', { className: 'health-card-value', style: tone ? { color: tone } : null }, value),
-          h('div', { className: 'health-card-hint', style: tone ? { color: tone } : null }, why)
+          h('div', { className: `health-card-value ${tone || ''}` }, value),
+          h('div', { className: `health-card-hint ${tone || ''}` }, why)
         );
       })()
     ),
@@ -377,24 +382,19 @@ function ForcePriceSyncRow({ priceSync }) {
       if (res && (res.error || res.code)) {
         setRes({ ok: false, msg: res.error || res.message || 'Failed to start sync' });
       } else {
-        setRes({ ok: true, msg: 'Sync running in the background — prices + trends will update over the next few minutes. Check server logs for per-item progress.' });
+        setRes({ ok: true, msg: 'Every listed item is due again. Prices update one at a time at the normal pace, so a full round takes a while.' });
       }
     } catch (e) {
       setRes({ ok: false, msg: String(e) });
     } finally { busyRef.current = false; setBusy(false); }
   };
   return h('div', {
-    style: {
-      marginTop: 12, padding: 14,
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--border)',
-      borderRadius: 8
-    }
+    className: 'staff-section'
   },
-    h('div', { style: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-muted)', marginBottom: 8 } },
-      '💹 Force Steam price sync'),
-    h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.5 } },
-      "Kicks off an on-demand sync against Steam Community Market's priceoverview endpoint. The scheduled job already runs every 30 min; use this after a catalogue import or when prices look stale. Full run takes ~11 min (80 items × 8s throttle)."),
+    h('div', { className: 'staff-h' },
+      'Steam prices'),
+    h('div', { className: 'staff-note' },
+      "Prices follow the Steam Community Market one item at a time, most overdue first: busy items come round every 30 to 60 minutes, quiet ones a few times a day. A price Steam has not confirmed for 12 hours counts as out of date. Run this to move every listed item to the front of the queue, for example after a catalogue import. It keeps the normal pace of one item every 10 to 14 seconds."),
     // Last-run telemetry (batch 396). Shows freshness + outcome + next
     // scheduled run so ops don't have to tail logs. Silent until the
     // first sync completes (finishedAt stays 0 until then).
@@ -413,38 +413,23 @@ function ForcePriceSyncRow({ priceSync }) {
         ? (priceSync.durationMs / 60_000).toFixed(1)
         : null;
       return h('div', {
-        style: {
-          marginBottom: 10, padding: 8, borderRadius: 6,
-          background: 'var(--bg-page-2, #0d1320)',
-          border: '1px solid var(--border)',
-          fontSize: 11, color: 'var(--text-secondary)',
-          display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center'
-        }
+        className: 'staff-facts'
       },
         h('span', null,
-          h('strong', { style: { color: 'var(--text-primary)' } }, 'Last run'),
+          h('strong', null, 'Last Steam answer'),
           ' · ', fmtAgo),
         h('span', null,
-          'updated ',
-          h('strong', { style: { color: 'var(--green)' } }, priceSync.updated),
-          '/', priceSync.total,
-          priceSync.failed > 0 && h('span', { style: { marginLeft: 6, color: 'var(--red)' } }, ' · ' + priceSync.failed + ' failed'),
-          priceSync.skipped > 0 && h('span', { style: { marginLeft: 6, color: 'var(--text-muted)' } }, ' · ' + priceSync.skipped + ' skipped'),
-          // Aborted-by-circuit-breaker badge (batch 460). When Steam
-          // 429s us 5 times in a row, the sync aborts before
-          // processing every item — surface that here so ops don't
-          // misread "updated 7/80" as a degraded item catalog.
+          h('strong', null, priceSync.updated), ' updated since restart · ', priceSync.total, ' items',
+          priceSync.failed > 0 && h('span', { className: 'is-bad' }, ' · ' + priceSync.failed + ' failed'),
+          priceSync.skipped > 0 && h('span', { className: 'is-muted' }, ' · ' + priceSync.skipped + ' not on Steam'),
+          // Steam answered 429: asking is paused for a while (PAUSED).
           priceSync.aborted && h('span', {
-            style: {
-              marginLeft: 6, padding: '1px 6px', borderRadius: 3,
-              background: 'rgba(251,191,36,0.15)', color: '#fbbf24',
-              fontSize: 10, fontWeight: 800, letterSpacing: 0.4
-            },
-            title: 'The last sync hit the 5-consecutive-429 circuit breaker and aborted early. Steam was rate-limiting us. The next scheduled run will pick up where this one left off.'
-          }, '⚠ ABORTED')
+            className: 'tag tag-warn',
+            title: 'Steam asked us to slow down. The queue carries on where it stopped once the pause is over.'
+          }, 'PAUSED')
         ),
         durationMin && h('span', null, 'took ', durationMin, 'min'),
-        h('span', { style: { marginLeft: 'auto', color: 'var(--text-muted)' } },
+        h('span', { className: 'is-muted staff-end' },
           'Next ', nextLabel)
       );
     })(),
@@ -456,13 +441,7 @@ function ForcePriceSyncRow({ priceSync }) {
     }, busy ? 'Starting…' : 'Run sync now'),
     result && h('div', {
       role: result.ok ? 'status' : 'alert',
-      style: {
-        marginTop: 10, padding: 8, borderRadius: 6,
-        background: result.ok ? 'rgba(34,197,94,0.1)' : 'var(--red-dim)',
-        border: '1px solid ' + (result.ok ? 'rgba(34,197,94,0.4)' : 'var(--red)'),
-        color: result.ok ? '#22c55e' : 'var(--red)',
-        fontSize: 12, lineHeight: 1.5
-      }
+      className: 'staff-result ' + (result.ok ? 'is-ok' : 'is-bad')
     }, result.msg)
   );
 }
@@ -496,21 +475,15 @@ function SmtpTestRow() {
     } finally { busyRef.current = false; setBusy(false); }
   };
   return h('div', {
-    style: {
-      marginTop: 20, padding: 14,
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--border)',
-      borderRadius: 8
-    }
+    className: 'staff-section'
   },
-    h('div', { style: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-muted)', marginBottom: 8 } },
-      '📧 SMTP test'),
-    h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.5 } },
+    h('div', { className: 'staff-h' },
+      'SMTP test'),
+    h('div', { className: 'staff-note' },
       'Fires one email through the live pipeline — useful after changing SMTP_HOST / credentials. In log-sink mode (no SMTP configured) the message lands in the server log, not the inbox.'),
-    h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+    h('div', { className: 'staff-bar' },
       h('input', {
-        className: 'price-input',
-        style: { flex: 1, minWidth: 240 },
+        className: 'price-input staff-grow',
         type: 'email',
         'aria-label': 'SMTP test email address',
         placeholder: 'ops@example.com',
@@ -527,13 +500,7 @@ function SmtpTestRow() {
     ),
     result && h('div', {
       role: result.ok ? 'status' : 'alert',
-      style: {
-        marginTop: 10, padding: 8, borderRadius: 6,
-        background: result.ok ? 'rgba(34,197,94,0.1)' : 'var(--red-dim)',
-        border: '1px solid ' + (result.ok ? 'rgba(34,197,94,0.4)' : 'var(--red)'),
-        color: result.ok ? '#22c55e' : 'var(--red)',
-        fontSize: 12
-      }
+      className: 'staff-result ' + (result.ok ? 'is-ok' : 'is-bad')
     }, result.msg)
   );
 }
@@ -585,10 +552,10 @@ function AdminDeletionsTab() {
   if (rows.length === 0) return h('div', { className: 'profile-panel' },
     h('div', { className: 'empty-inline' },
       h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'delete', size: 26 })),
-      h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } },
+      h('div', null,
         'No pending deletion requests.')));
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 } },
+    h('div', { className: 'staff-note' },
       `${rows.length} user${rows.length === 1 ? '' : 's'} have requested account deletion (GDPR/DSAR). Check the "open" columns before finalising — pending withdrawals and open trades must be resolved first.`),
     h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
@@ -606,19 +573,13 @@ function AdminDeletionsTab() {
             h('div', { className: 'db-name' }, r.displayName || 'Player'),
             h('div', { className: 'db-sub' }, '#' + r.id + ' · ' + (r.email || 'no email'))
           ),
-          h('td', { style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(r.deletionRequestedAt)),
+          h('td', { className: 'cell-sub' }, timeAgo(r.deletionRequestedAt)),
           h('td', { className: 'right db-mono' }, fmt(r.walletBalance || 0)),
-          h('td', { className: 'right', style: { color: r.pendingWithdrawals > 0 ? 'var(--red)' : 'var(--text-muted)' } }, r.pendingWithdrawals),
-          h('td', { className: 'right', style: { color: r.openTrades > 0 ? 'var(--red)' : 'var(--text-muted)' } }, r.openTrades),
+          h('td', { className: r.pendingWithdrawals > 0 ? 'right is-bad' : 'right is-muted' }, r.pendingWithdrawals),
+          h('td', { className: r.openTrades > 0 ? 'right is-bad' : 'right is-muted' }, r.openTrades),
           h('td', { className: 'right' },
             h('button', {
-              className: 'btn btn-ghost',
-              style: {
-                padding: '5px 10px', fontSize: 11,
-                border: '1px solid rgba(248,113,113,0.3)',
-                color: blocked ? 'var(--text-muted)' : 'var(--red)',
-                opacity: blocked ? 0.5 : 1
-              },
+              className: 'btn btn-danger btn-sm',
               disabled: busy || blocked,
               title: blocked ? 'Resolve pending withdrawals + open trades first' : 'Scrub PII + ban account',
               onClick: () => finalise(r)
@@ -671,11 +632,11 @@ function AdminReportedTab() {
     return h('div', { className: 'profile-panel' },
       h('div', { className: 'empty-inline' },
         h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'flag', size: 26 })),
-        h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'No user-reported listings. Good signal — the marketplace is clean right now.'))
+        h('div', null, 'No user-reported listings. Good signal — the marketplace is clean right now.'))
     );
   }
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 } },
+    h('div', { className: 'staff-note' },
       // The server returns at most 200 rows, so a full page is the top 200, not the total.
       (rows.length >= 200
         ? 'The 200 most-reported listings with active user reports (more are queued behind them).'
@@ -693,7 +654,6 @@ function AdminReportedTab() {
       h('tbody', null, rows.map(r => [
         h('tr', { key: r.id, className: 'db-row',
           onClick: () => setExpanded(s => ({ ...s, [r.id]: !s[r.id] })),
-          style: { cursor: 'pointer' },
           role: 'button',
           tabIndex: 0,
           'aria-expanded': !!expanded[r.id],
@@ -711,34 +671,28 @@ function AdminReportedTab() {
             h('div', { className: 'db-name' }, r.itemName || '—'),
             h('div', { className: 'db-sub' }, '#' + r.id)
           ),
-          h('td', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, r.sellerName || '#' + (r.sellerUserId || '?')),
+          h('td', { className: 'db-mono cell-name' }, r.sellerName || '#' + (r.sellerUserId || '?')),
           h('td', { className: 'right db-mono accent' }, fmt(r.price)),
           h('td', { className: 'right' },
             h('span', {
-              style: {
-                padding: '3px 10px', borderRadius: 12, fontSize: 12, fontWeight: 800, whiteSpace: 'nowrap',
-                background: r.reportCount >= 3 ? 'rgba(248,113,113,0.15)' : 'rgba(251,191,36,0.15)',
-                color:      r.reportCount >= 3 ? 'var(--red)'               : '#fbbf24'
-              }
-            }, '🚩 ' + r.reportCount + (r.distinctReporters > 1 ? ` · ${r.distinctReporters}👤` : ''))
+              className: r.reportCount >= 3 ? 'tag tag-bad' : 'tag tag-warn'
+            }, r.reportCount + (r.distinctReporters > 1 ? ` from ${r.distinctReporters} users` : ''))
           ),
-          h('td', { style: { fontSize: 11, color: 'var(--text-secondary)' } },
+          h('td', { className: 'cell-sub' },
             // Two reporters picking the same reason read as "SCAM · SCAM".
             [...new Set(r.topReasons || [])].slice(0, 2).join(' · ')
           ),
-          h('td', { className: 'right', style: { fontSize: 11, color: 'var(--text-muted)' } },
+          h('td', { className: 'right cell-sub' },
             r.lastReportedAt ? timeAgo(r.lastReportedAt) : '—'
           ),
           h('td', { className: 'right' },
-            h('div', { style: { display: 'flex', gap: 4, justifyContent: 'flex-end' }, onClick: e => e.stopPropagation() },
+            h('div', { className: 'row-actions', onClick: e => e.stopPropagation() },
               h('a', {
-                className: 'btn btn-ghost',
-                style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 href: `/item/${r.itemId}`, target: '_blank', rel: 'noopener noreferrer'
               }, 'View ↗'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 disabled: busy,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': !!(actionDraft && actionDraft.kind === 'dismiss' && actionDraft.row.id === r.id),
@@ -751,8 +705,7 @@ function AdminReportedTab() {
                 title: 'Mark reviewed — keep the listing, clear the reports'
               }, 'Dismiss'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '5px 10px', fontSize: 11, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+                className: 'btn btn-danger btn-sm',
                 disabled: busy,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': !!(actionDraft && actionDraft.kind === 'remove' && actionDraft.row.id === r.id),
@@ -766,21 +719,21 @@ function AdminReportedTab() {
           )
         ),
         expanded[r.id] && (r.recentNotes || []).length > 0 && h('tr', { key: r.id + '-notes' },
-          h('td', { colSpan: 7, style: { padding: 10, background: 'var(--bg-elevated)' } },
+          h('td', { colSpan: 7, className: 'expand-cell' },
             // Pinned to the visible part of the sideways-scrolling table on a
             // phone, like the staff trade chat, so long notes wrap in view.
-            h('div', { style: { position: 'sticky', left: 0, maxWidth: 'calc(100vw - 80px)' } },
-            h('div', { style: { fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 } }, 'Recent reports'),
-            (r.recentNotes || []).map((n, i) => h('div', { key: i, style: { fontSize: 12, padding: '6px 0', borderBottom: '1px solid var(--border)', overflowWrap: 'anywhere' } },
-              h('strong', { style: { color: 'var(--text-primary)' } }, n.reason),
-              n.note && h('span', { style: { color: 'var(--text-secondary)', marginLeft: 8 } }, '— ', h('span', { dir: 'auto' }, n.note)),
-              h('span', { style: { color: 'var(--text-muted)', marginLeft: 8, fontSize: 11 } }, '· ' + timeAgo(n.at))
+            h('div', { className: 'expand-body' },
+            h('div', { className: 'staff-h' }, 'Recent reports'),
+            (r.recentNotes || []).map((n, i) => h('div', { key: i, className: 'staff-row' },
+              h('strong', null, n.reason),
+              n.note && h('span', { className: 'is-muted' }, '— ', h('span', { dir: 'auto' }, n.note)),
+              h('span', { className: 'is-muted' }, '· ' + timeAgo(n.at))
             )))
           )
         )
       ]).flat())
     ),
-    actionDraft && h('div', { style: { marginTop: 14 } },
+    actionDraft && h('div', { className: 'staff-block' },
       h(ReasonDrawer, {
         // Key on kind + row so switching the drawer to a different
         // listing (clicking another row's Remove/Dismiss while the
@@ -933,23 +886,21 @@ function AdminAnnouncementsTab() {
   };
   const live = (rows || []).filter(r => r.active && (!r.expiresAt || r.expiresAt > Date.now()));
   return h('div', { className: 'admin-tab-content' },
-    h('div', { style: { padding: 16, background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10, marginBottom: 18 } },
-      h('div', { style: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 10 } }, 'Post sitewide banner'),
+    h('div', { className: 'staff-section' },
+      h('div', { className: 'staff-h' }, 'Post sitewide banner'),
       h('textarea', {
         ref: messageRef,
         value: message,
         onChange: e => setMessage(e.target.value),
         maxLength: 500,
         'aria-label': 'Banner message',
-        placeholder: 'Message (3–500 chars). HTML tags are stripped server-side.',
-        style: { width: '100%', minHeight: 72, padding: 10, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: 13, resize: 'vertical' }
+        placeholder: 'Message (3–500 chars). HTML tags are stripped server-side.'
       }),
-      h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+      h('div', { className: 'staff-bar' },
         h('select', {
           value: severity,
           'aria-label': 'Banner severity',
-          onChange: e => setSeverity(e.target.value),
-          style: { padding: '6px 10px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)' }
+          onChange: e => setSeverity(e.target.value)
         },
           h('option', { value: 'INFO' }, 'INFO — blue'),
           h('option', { value: 'WARN' }, 'WARN — amber'),
@@ -963,7 +914,7 @@ function AdminAnnouncementsTab() {
           placeholder: 'Auto-expire in Nh (blank = manual)',
           value: hours,
           onChange: e => setHours(e.target.value),
-          style: { padding: '6px 10px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', width: 180 }
+          className: 'staff-narrow'
         }),
         h('button', {
           className: 'btn btn-accent',
@@ -980,13 +931,12 @@ function AdminAnnouncementsTab() {
     // strip) — use this for things users should SEE when they next
     // open the site (new feature launch, policy update) instead of
     // passively scrolling past.
-    h('div', { style: { padding: 16, background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10, marginBottom: 18 } },
-      h('div', { style: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 4 } }, '📢 Broadcast notification'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 } },
+    h('div', { className: 'staff-section' },
+      h('div', { className: 'staff-h' }, 'Broadcast notification'),
+      h('div', { className: 'staff-note' },
         'Pushes one bell-icon notification to every non-banned user. Use for feature launches or TOS updates — for transient ops notices use the banner above instead.'),
       h('input', {
         className: 'price-input',
-        style: { width: '100%', marginBottom: 8 },
         'aria-label': 'Broadcast title',
         placeholder: 'Title (required, max 120 chars)',
         value: bcTitle,
@@ -998,19 +948,17 @@ function AdminAnnouncementsTab() {
         onChange: e => setBcBody(e.target.value),
         maxLength: 500,
         'aria-label': 'Broadcast body',
-        placeholder: 'Body (optional, max 500 chars) — shown under the title in the bell dropdown.',
-        style: { width: '100%', minHeight: 60, padding: 10, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: 12, resize: 'vertical', marginBottom: 8 }
+        placeholder: 'Body (optional, max 500 chars) — shown under the title in the bell dropdown.'
       }),
       h('input', {
         className: 'price-input',
-        style: { width: '100%', marginBottom: 10 },
         'aria-label': 'Deep-link path',
         placeholder: 'Deep-link path (optional, must start with /, e.g. /help)',
         value: bcPath,
         maxLength: 200,
         onChange: e => setBcPath(e.target.value)
       }),
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+      h('div', { className: 'staff-bar' },
         h('button', {
           className: 'btn btn-accent',
           // aria-disabled keeps focus on the button while it sends and once
@@ -1031,19 +979,19 @@ function AdminAnnouncementsTab() {
               setBcTitle(''); setBcBody(''); setBcPath('');
             } finally { setBcBusy(false); }
           }
-        }, bcBusy ? 'Broadcasting…' : '📢 Send broadcast'),
+        }, bcBusy ? 'Broadcasting…' : 'Send broadcast'),
         bcMsg && h('span', {
           role: bcMsg.startsWith('✓') ? 'status' : 'alert',
-          style: { fontSize: 11, color: bcMsg.startsWith('✓') ? 'var(--green)' : 'var(--red)' }
+          className: bcMsg.startsWith('✓') ? 'is-ok' : 'is-bad'
         }, bcMsg)
       )
     ),
-    live.length > 0 && h('div', { ref: liveListRef, style: { padding: 12, background: 'var(--bg-card)', border: '1px solid var(--accent-border)', borderRadius: 8, marginBottom: 16 } },
-      h('div', { style: { fontSize: 11, color: 'var(--accent)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 } }, 'LIVE NOW'),
-      live.map(r => h('div', { key: r.id, style: { display: 'flex', gap: 12, padding: 6, alignItems: 'center' } },
+    live.length > 0 && h('div', { ref: liveListRef, className: 'staff-section staff-live' },
+      h('div', { className: 'staff-h' }, 'Live now'),
+      live.map(r => h('div', { key: r.id, className: 'staff-row' },
         h(SeverityChip, { severity: r.severity }),
-        h('span', { style: { flex: 1 } }, r.message),
-        r.expiresAt && h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } }, (() => {
+        h('span', { className: 'staff-grow' }, r.message),
+        r.expiresAt && h('span', { className: 'cell-sub' }, (() => {
           // timeAgo() is PAST-only — feeding it a future expiry rendered every
           // live banner as "ends Just now". Forward-relative instead. (audit P3)
           const d = Number(r.expiresAt) - Date.now();
@@ -1051,28 +999,24 @@ function AdminAnnouncementsTab() {
           const hh = Math.floor(d / 3600000), mm = Math.floor((d % 3600000) / 60000);
           return hh > 0 ? `ends in ${hh}h ${mm}m` : `ends in ${mm}m`;
         })()),
-        h('button', { className: 'btn btn-ghost', style: { padding: '4px 10px', fontSize: 11, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' }, 'aria-label': `Stop banner: ${r.message}`, onClick: () => deactivate(r.id) }, 'Stop')
+        h('button', { className: 'btn btn-danger btn-sm', 'aria-label': `Stop banner: ${r.message}`, onClick: () => deactivate(r.id) }, 'Stop')
       ))
     ),
-    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', margin: '10px 0 6px' } }, 'History'),
+    h('div', { className: 'staff-h staff-block' }, 'History'),
     loadErr
       ? h('div', { className: 'wallet-error', role: 'alert' }, 'Couldn’t load announcements. ',
           h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : rows === null
       ? h('div', { className: 'spinner' })
       : rows.length === 0
-      ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)', padding: 20, textAlign: 'center' } }, 'No announcements yet.')
+      ? h('div', { className: 'staff-note' }, 'No announcements yet.')
       : rows.map(r => h('div', {
           key: r.id,
-          style: {
-            display: 'flex', gap: 10, padding: 10, alignItems: 'center',
-            borderBottom: '1px solid var(--border)',
-            opacity: r.active && (!r.expiresAt || r.expiresAt > Date.now()) ? 1 : 0.55
-          }
+          className: 'staff-row' + (r.active && (!r.expiresAt || r.expiresAt > Date.now()) ? '' : ' is-past')
         },
           h(SeverityChip, { severity: r.severity }),
-          h('span', { style: { flex: 1, fontSize: 13 } }, r.message),
-          h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(r.createdAt))
+          h('span', { className: 'staff-grow' }, r.message),
+          h('span', { className: 'cell-sub' }, timeAgo(r.createdAt))
         ))
   );
 }
@@ -1084,20 +1028,13 @@ function SeverityChip({ severity }) {
   // WARN-severity banner gets the amber chip — previously the only key
   // was `WARNING`, so every WARN row fell through to the grey default.
   // `WARNING` kept as an alias in case any legacy row stored the long form.
-  const amber = { bg: 'rgba(251,191,36,0.15)', fg: '#fbbf24', label: 'WARN' };
   const cfg = {
-    INFO:    { bg: 'rgba(96,165,250,0.15)', fg: '#60a5fa', label: 'INFO' },
-    WARN:    amber,
-    WARNING: amber,
-    CRITICAL:{ bg: 'rgba(248,113,113,0.15)', fg: '#f87171', label: 'CRIT' }
-  }[s] || { bg: 'var(--bg-elevated)', fg: 'var(--text-muted)', label: s };
-  return h('span', {
-    style: {
-      fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 4,
-      background: cfg.bg, color: cfg.fg, letterSpacing: 0.5,
-      fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", minWidth: 40, textAlign: 'center'
-    }
-  }, cfg.label);
+    INFO:    { tone: 'tag tag-info', label: 'INFO' },
+    WARN:    { tone: 'tag tag-warn', label: 'WARN' },
+    WARNING: { tone: 'tag tag-warn', label: 'WARN' },
+    CRITICAL:{ tone: 'tag tag-bad',  label: 'CRIT' }
+  }[s] || { tone: 'tag', label: s };
+  return h('span', { className: cfg.tone }, cfg.label);
 }
 
 // Fraud-signals triage — read-only rollup of the last 24h of audit rows.
@@ -1124,16 +1061,15 @@ function ApiKeyLookupPanel() {
       setSearched(true);
     } finally { setBusy(false); }
   };
-  return h('div', { className: 'admin-card', style: { marginBottom: 16 } },
+  return h('div', { className: 'admin-card' },
     h('div', { className: 'admin-card-title' }, 'API key lookup'),
     h('div', { className: 'admin-card-note' },
       'Paste a prefix fragment from a log line (e.g. ',
       h('code', null, 'sbx_live_abc12'),
       ') to identify the owner. Supports prefix matching — a truncated log line still resolves.'),
-    h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+    h('div', { className: 'staff-bar' },
       h('input', {
-        className: 'price-input',
-        style: { flex: 1, minWidth: 240, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontSize: 12 },
+        className: 'price-input staff-grow',
         placeholder: 'sbx_live_…',
         'aria-label': 'API key prefix',
         value: q,
@@ -1141,21 +1077,20 @@ function ApiKeyLookupPanel() {
         onKeyDown: e => { if (e.key === 'Enter') doLookup(); }
       }),
       h('button', {
-        className: 'btn btn-accent',
-        style: { padding: '6px 14px' },
+        className: 'btn btn-accent btn-sm',
         // aria-disabled keeps focus on the button while it searches; the click is ignored while busy.
         onClick: () => { if (!busy) doLookup(); },
         'aria-disabled': busy || undefined,
         disabled: (q || '').trim().length < 3
       }, busy ? 'Searching…' : 'Lookup')
     ),
-    searched && lookupErr && h('div', { className: 'wallet-error', role: 'alert', style: { marginTop: 10 } },
+    searched && lookupErr && h('div', { className: 'wallet-error', role: 'alert' },
       "Lookup failed, so we can't say whether a key matches. ",
       h('button', { className: 'btn btn-sm', 'aria-disabled': busy || undefined, onClick: () => { if (!busy) doLookup(); } }, 'Retry')),
     searched && !lookupErr && rows.length === 0 && h('div', {
-      style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }
+      className: 'staff-note'
     }, 'No matching API keys. Check the prefix — search requires ≥ 3 chars.'),
-    rows.length > 0 && h('table', { className: 'db-table', style: { marginTop: 10 } },
+    rows.length > 0 && h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'ID'),
         h('th', null, 'Owner'),
@@ -1191,25 +1126,18 @@ function ApiKeyLookupPanel() {
               window.prompt('Copy this user id:', String(k.userId));
             }
           },
-          style: {
-            background: 'transparent', border: 0, padding: 0,
-            color: 'var(--accent)', cursor: 'pointer', fontFamily: 'inherit'
-          },
+          className: 'staff-link',
           title: 'Copy user id ' + k.userId + ' to clipboard'
         }, 'user #' + k.userId)),
         h('td', null, k.label || '—'),
         h('td', null, h('span', {
-          style: {
-            fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 4,
-            background: k.scope === 'RO' ? 'rgba(34,197,94,0.15)' : 'rgba(250,204,21,0.15)',
-            color:      k.scope === 'RO' ? 'var(--green, #22c55e)' : 'var(--yellow, #facc15)'
-          }
+          className: k.scope === 'RO' ? 'tag' : 'tag tag-warn'
         }, k.scope || 'RW')),
         h('td', { className: 'db-mono' }, k.publicPrefix + '…'),
         h('td', null, k.revoked
-          ? h('span', { style: { fontSize: 10, color: 'var(--red)', fontWeight: 700 } }, 'REVOKED')
-          : h('span', { style: { fontSize: 10, color: 'var(--green)', fontWeight: 700 } }, 'ACTIVE')),
-        h('td', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+          ? h('span', { className: 'tag tag-bad' }, 'REVOKED')
+          : h('span', { className: 'is-ok' }, 'ACTIVE')),
+        h('td', { className: 'cell-sub' },
           k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never')
       )))
     )
@@ -1304,10 +1232,9 @@ function AdminFraudTab() {
         "Rolled up from the audit log. These are patterns worth investigating — " +
         "not guaranteed fraud. Mark a row reviewed to hide it from your queue; " +
         "other admins keep seeing it until they review too."),
-      h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' } },
+      h('div', { className: 'staff-bar' },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '6px 14px' },
+          className: 'btn btn-ghost btn-sm',
           // aria-disabled keeps focus on the button while it reloads; the click is ignored meanwhile.
           onClick: () => { if (!loading) load(); }, 'aria-disabled': loading || undefined
         }, loading ? 'Loading…' : 'Refresh'),
@@ -1315,22 +1242,20 @@ function AdminFraudTab() {
         // Same as the withdrawals/trades/tickets CSVs pattern. Signals
         // are computed on-demand so the CSV is a point-in-time snapshot.
         h('a', {
-          className: 'btn btn-ghost',
-          style: { padding: '6px 14px', border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/admin/fraud.csv',
           title: 'Export the current fraud-signal rollup as CSV'
-        }, '⇣ CSV'),
+        }, 'CSV'),
         h('label', {
-          style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer' },
+          className: 'staff-check',
           title: 'Auto-refresh the rollup every 60 seconds while this tab is visible'
         },
           h('input', {
             type: 'checkbox',
             checked: autoRefresh,
-            onChange: e => setAutoRefresh(e.target.checked),
-            style: { accentColor: 'var(--accent)' }
+            onChange: e => setAutoRefresh(e.target.checked)
           }),
-          autoRefresh ? '● Auto-refreshing' : 'Auto-refresh'
+          autoRefresh ? 'Auto-refreshing' : 'Auto-refresh'
         ),
         hiddenCount > 0 && h('button', {
           className: `wallet-tx-filter-chip ${showReviewed ? 'active' : ''}`,
@@ -1340,9 +1265,9 @@ function AdminFraudTab() {
       ),
       error && h('div', { className: 'admin-error', role: 'alert' }, error),
       !loading && !error && rows.length === 0 && h('div', { className: 'empty-inline' },
-        '✨ No suspicious patterns detected in the last 24 hours.'),
+        'No suspicious patterns detected in the last 24 hours.'),
       !loading && rows.length > 0 && visible.length === 0 && h('div', { className: 'empty-inline' },
-        '✓ You\'ve reviewed every signal in the current window.'),
+        'You\'ve reviewed every signal in the current window.'),
       visible.length > 0 && h('div', { className: 'fraud-list' },
         visible.map((r, i) => {
           const key = rowKey(r);
@@ -1367,7 +1292,7 @@ function AdminFraudTab() {
                 // same batch) and pre-fills the filter.
                 h('a', {
                   href: `/admin?tab=audit&subject=${r.userId}`,
-                  style: { color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer' },
+                  className: 'staff-link',
                   title: 'Open the audit-log tail for this user'
                 }, r.userName || `#${r.userId}`)
               ),
@@ -1375,8 +1300,7 @@ function AdminFraudTab() {
             h('div', { className: 'fraud-time' },
               r.createdAt ? timeAgo(r.createdAt) : '',
               h('button', {
-                className: 'btn btn-ghost',
-                style: { marginTop: 6, padding: '4px 10px', fontSize: 10, border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 onClick: (e) => {
                   // Marking hides the row (and its button); move focus to the next
                   // row's button, or to the "Show N reviewed" chip when none is left.
@@ -1390,7 +1314,7 @@ function AdminFraudTab() {
                   });
                 },
                 title: isReviewed ? 'Move back to queue' : 'Mark reviewed (hides from your queue)'
-              }, isReviewed ? '↺ Reopen' : '✓ Reviewed')
+              }, isReviewed ? 'Reopen' : 'Reviewed')
             )
           );
         })
@@ -1439,7 +1363,7 @@ function AdminDisputesTab() {
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
         toast(res.noChange
           ? 'Already frozen.'
-          : `🔒 Wallet frozen for ${row.userDisplayName || ('#' + row.userId)}`);
+          : `Wallet frozen for ${row.userDisplayName || ('#' + row.userId)}`);
       }
       setActionDraft(null);
       load();
@@ -1454,25 +1378,24 @@ function AdminDisputesTab() {
         "Investigate the user, decide if you need to ban + clawback the " +
         "credit (Users tab → Credit), and let the Stripe dispute resolve in " +
         "the dashboard."),
-      h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
+      h('div', { className: 'staff-bar' },
         h('button', {
-          className: 'btn btn-ghost', style: { padding: '6px 14px' },
+          className: 'btn btn-ghost btn-sm', 
           // aria-disabled keeps focus on the button while it reloads; clicks are ignored meanwhile.
           onClick: () => { if (!loading) load(); }, 'aria-disabled': loading || undefined
         }, loading ? 'Loading…' : 'Refresh'),
         // Batch 578 — CSV export of the dispute queue for quarterly
         // reconciliation against Stripe dashboard exports.
         h('a', {
-          className: 'btn btn-ghost',
-          style: { padding: '6px 14px', border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/admin/disputes.csv',
           title: 'Export the active-disputes queue as CSV'
-        }, '⇣ CSV')
+        }, 'CSV')
       ),
       err && h('div', { className: 'admin-error', role: 'alert' }, err),
       !loading && !err && rows.length === 0 && h('div', { className: 'empty-inline' },
-        '✓ No active chargebacks. The webhook will populate this list when one fires.'),
-      rows.length > 0 && h('table', { className: 'db-table', style: { marginTop: 14 } },
+        'No active chargebacks. The webhook will populate this list when one fires.'),
+      rows.length > 0 && h('table', { className: 'db-table staff-block' },
         h('thead', null, h('tr', null,
           h('th', null, 'Tx'),
           h('th', null, 'User'),
@@ -1488,14 +1411,14 @@ function AdminDisputesTab() {
             h('td', null,
               r.userDisplayName || ('user_' + r.userId),
               r.userBanned && h('span', {
-                style: { marginLeft: 6, fontSize: 9, padding: '1px 5px', borderRadius: 3, background: 'var(--red-dim)', color: 'var(--red)', fontWeight: 800 }
+                className: 'tag tag-bad'
               }, 'BANNED')
             ),
             h('td', { className: 'right db-mono accent' }, fmt(r.amount)),
             // Fraud-signal chips on disputes (batch 515). Same visual
             // pattern as the withdrawal queue — helps staff spot
             // repeat chargeback-offenders + fresh-account abuse.
-            h('td', { style: { fontSize: 11, whiteSpace: 'nowrap' } }, (() => {
+            h('td', { className: 'cell-tags' }, (() => {
               const chips = [];
               if (r.userCreatedAt) {
                 const ageDays = Math.floor((Date.now() - r.userCreatedAt) / 86400000);
@@ -1503,52 +1426,34 @@ function AdminDisputesTab() {
                 chips.push(h('span', {
                   key: 'age',
                   title: 'Account age',
-                  style: {
-                    padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                    background: young ? 'rgba(251,191,36,0.15)' : 'var(--bg-elevated)',
-                    color: young ? '#fbbf24' : 'var(--text-muted)',
-                    border: '1px solid ' + (young ? 'rgba(251,191,36,0.3)' : 'var(--border)'),
-                    fontWeight: young ? 700 : 500
-                  }
-                }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                  className: young ? 'tag tag-warn' : 'tag'
+                }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
               }
               if ((r.lifetimeDisputes || 0) > 1) {
                 chips.push(h('span', {
                   key: 'cb',
                   title: `${r.lifetimeDisputes} lifetime chargebacks — repeat offender`,
-                  style: {
-                    padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                    background: 'rgba(248,113,113,0.18)', color: '#fca5a5',
-                    border: '1px solid rgba(248,113,113,0.4)', fontWeight: 800
-                  }
-                }, '⚠ ' + r.lifetimeDisputes + 'x'));
+                  className: 'tag tag-bad'
+                }, r.lifetimeDisputes + (r.lifetimeDisputes === 1 ? ' chargeback' : ' chargebacks')));
               }
               if (r.walletFrozen) {
                 chips.push(h('span', {
                   key: 'frozen', title: 'Wallet frozen',
-                  style: {
-                    padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                    background: 'rgba(96,165,250,0.15)', color: '#60a5fa',
-                    border: '1px solid rgba(96,165,250,0.3)', fontWeight: 700
-                  }
-                }, '🔒'));
+                  className: 'tag tag-info'
+                }, 'Frozen'));
               }
               if (r.userEmailVerified === false) {
                 chips.push(h('span', {
                   key: 'noemail', title: 'Email NOT verified',
-                  style: {
-                    padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                    background: 'rgba(248,113,113,0.1)', color: '#fca5a5',
-                    border: '1px solid rgba(248,113,113,0.3)', fontWeight: 700
-                  }
-                }, '✉✕'));
+                  className: 'tag tag-bad'
+                }, 'Email unverified'));
               }
               return chips.length === 0
-                ? h('span', { style: { color: 'var(--text-muted)' } }, '—')
+                ? h('span', { className: 'is-muted' }, '—')
                 : chips;
             })()),
             h('td', null, r.createdAt ? timeAgo(r.createdAt) : ''),
-            h('td', { style: { fontSize: 11, color: 'var(--text-muted)' } }, r.description || '—'),
+            h('td', { className: 'cell-sub' }, r.description || '—'),
             h('td', null,
               // Clear-dispute (batch 467). Flips the row back to
               // COMPLETED so the user's withdrawal hold lifts. Used
@@ -1556,8 +1461,7 @@ function AdminDisputesTab() {
               // via Stripe. Confirms before firing — destructive in
               // the sense that it un-blocks money movement.
               h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '4px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 title: 'Mark this dispute resolved — lifts the withdrawal hold for the user',
                 'aria-haspopup': 'dialog',
                 'aria-expanded': !!(actionDraft && actionDraft.kind === 'clear' && actionDraft.row.id === r.id),
@@ -1565,15 +1469,14 @@ function AdminDisputesTab() {
                   actionDraft && actionDraft.kind === 'clear' && actionDraft.row.id === r.id
                     ? null
                     : { kind: 'clear', row: r })
-              }, '✓ Clear'),
+              }, 'Clear'),
               // Inline Freeze (batch 515). Lets staff freeze the wallet
               // directly from the dispute queue — one click instead of
               // bouncing to the Users tab + opening the detail drawer.
               // Disabled when already frozen or when we don't have the
               // owner user id (shouldn't happen but belt-and-braces).
               r.userId && !r.walletFrozen && h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '4px 10px', fontSize: 11, marginLeft: 6, border: '1px solid rgba(96,165,250,0.35)', color: '#60a5fa' },
+                className: 'btn btn-ghost btn-sm',
                 title: 'Freeze this wallet — refuses deposit/withdraw/purchase. Softer than a ban.',
                 'aria-haspopup': 'dialog',
                 'aria-expanded': !!(actionDraft && actionDraft.kind === 'freeze' && actionDraft.row.id === r.id),
@@ -1581,12 +1484,12 @@ function AdminDisputesTab() {
                   actionDraft && actionDraft.kind === 'freeze' && actionDraft.row.id === r.id
                     ? null
                     : { kind: 'freeze', row: r })
-              }, '🔒 Freeze')
+              }, 'Freeze')
             )
           ))
         )
       ),
-      actionDraft && h('div', { style: { marginTop: 14 } },
+      actionDraft && h('div', { className: 'staff-block' },
         h(ReasonDrawer, {
           // Remount when the drawer's target row/kind changes — see the
           // AdminReportedTab note. Without a key, the clear/freeze reason
@@ -1673,19 +1576,15 @@ function AdminSimulatorTab() {
             `${count} simulated listing${count === 1 ? '' : 's'} currently live. Real listings are never touched.`
           ),
       h('div', { className: 'admin-card-body' },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
-          h('label', { style: { fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 } }, 'Count:'),
+        h('div', { className: 'staff-bar' },
+          h('label', { className: 'cell-sub' }, 'Count:'),
           h('input', {
             type: 'number', min: 1, max: 100, step: 1,
             'aria-label': 'Count',
             value: spawnInput,
             onChange: e => setSpawnN(e.target.value === '' ? '' : Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 20))),
             onBlur: () => { if (spawnInput === '') setSpawnN(20); },
-            style: {
-              width: 80, padding: '8px 12px', fontSize: 13, fontWeight: 700,
-              background: 'var(--bg-input)', border: '1px solid var(--border)',
-              color: 'var(--text-primary)', borderRadius: 6, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace"
-            }
+            className: 'staff-narrow'
           }),
           h('button', {
             className: 'btn btn-accent',
@@ -1693,30 +1592,22 @@ function AdminSimulatorTab() {
             onClick: runSpawn
           }, busy ? 'Working…' : `Spawn ${spawnN} listing${spawnN === 1 ? '' : 's'}`),
           h('button', {
-            className: 'btn btn-ghost',
+            className: 'btn btn-danger',
             disabled: busy || countErr || count === 0,
-            style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
             onClick: runClear
           }, countErr ? 'Clear simulated' : `Clear ${count} simulated`),
           h('button', {
             className: 'btn btn-ghost',
             disabled: busy,
-            style: { border: '1px solid var(--border)' },
             onClick: runSync
-          }, '↻ Re-sync SCMM catalogue')
+          }, 'Re-sync SCMM catalogue')
         ),
         toast && h('div', {
           role: toast.startsWith('Error') ? 'alert' : 'status',
-          style: {
-            marginTop: 14, padding: '10px 14px',
-            background: toast.startsWith('Error') ? 'var(--red-dim)' : 'var(--accent-dim)',
-            border: `1px solid ${toast.startsWith('Error') ? 'rgba(248,113,113,0.3)' : 'var(--accent-border)'}`,
-            color: toast.startsWith('Error') ? 'var(--red)' : 'var(--accent)',
-            borderRadius: 6, fontSize: 12, fontWeight: 600
-          }
+          className: 'staff-result ' + (toast.startsWith('Error') ? 'is-bad' : 'is-ok')
         }, toast),
         h('div', {
-          style: { marginTop: 16, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.6 }
+          className: 'staff-note'
         },
           '• Each simulated listing picks a real catalogue item and applies a random price jitter so the grid looks lived-in.',
           h('br'), '• ~1 in 5 picks also spawns a 24h auction so you can smoke-test the bid flow.',
@@ -1812,14 +1703,14 @@ function AdminTradesTab() {
   const display = rows === false ? false : rows ? (oldestFirst ? [...rows].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0)) : rows) : null;
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' } },
+    h('div', { className: 'staff-bar' },
       STATES.map(s => h('button', {
         key: s,
         className: `offer-tab ${filter === s ? 'active' : ''}`,
         'aria-pressed': filter === s,
         onClick: () => setFilter(s)
-      }, s.replace(/_/g, ' ').toLowerCase())),
-      h('div', { style: { flex: 1 } }),
+      }, sentence(s))),
+      h('div', { className: 'staff-end' }),
       h('button', {
         className: `wallet-tx-filter-chip ${oldestFirst ? 'active' : ''}`,
         'aria-pressed': oldestFirst,
@@ -1830,11 +1721,10 @@ function AdminTradesTab() {
       // download matches the visible queue. Server hard-caps at 5000
       // rows; a fuller history needs a tighter filter + re-download.
       h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         href: `/api/admin/trades.csv?state=${encodeURIComponent(filter)}`,
         title: `Export the ${filter.toLowerCase()} trades queue as a CSV`
-      }, '⇣ CSV')
+      }, 'CSV')
     ),
     display === null
       ? h('div', { className: 'spinner' })
@@ -1844,7 +1734,7 @@ function AdminTradesTab() {
       : display.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'swap_horiz', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, `No ${filter.toLowerCase()} trades.`))
+            h('div', null, `No ${filter.toLowerCase()} trades.`))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'),
@@ -1862,47 +1752,47 @@ function AdminTradesTab() {
                 // but was never shown, so staff resolved disputes without
                 // seeing what was claimed.
                 h('td', null, r.itemName || '—',
-                  r.note && h('div', { dir: 'auto', style: { fontSize: 10, marginTop: 2, color: 'var(--text-muted)', maxWidth: 260, whiteSpace: 'normal', wordBreak: 'break-word' } }, r.note)),
+                  r.note && h('div', { dir: 'auto', className: 'cell-note' }, r.note)),
                 // Buyer + seller cells (batch 526). Now show name and
                 // inline risk chips — chargeback count (red), fresh
                 // account (amber), banned (red). Clicking a name row
                 // still drops into the chat thread via the existing
                 // row-click handler below.
                 h('td', null,
-                  h('div', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, r.buyerName || ('#' + (r.buyerUserId || '?'))),
-                  h('div', { style: { fontSize: 10, marginTop: 2, whiteSpace: 'nowrap' } },
+                  h('div', { className: 'db-mono cell-name' }, r.buyerName || ('#' + (r.buyerUserId || '?'))),
+                  h('div', { className: 'cell-tags' },
                     (() => {
                       const chips = [];
                       if (r.buyerCreatedAt) {
                         const ageDays = Math.floor((Date.now() - r.buyerCreatedAt) / 86400000);
-                        if (ageDays < 7) chips.push(h('span', { key: 'a', style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(251,191,36,0.15)', color: '#fbbf24', border: '1px solid rgba(251,191,36,0.3)', fontWeight: 700 } }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                        if (ageDays < 7) chips.push(h('span', { key: 'a', className: 'tag tag-warn' }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
                       }
-                      if ((r.buyerLifetimeDisputes || 0) > 0) chips.push(h('span', { key: 'cb', title: `${r.buyerLifetimeDisputes} lifetime chargebacks`, style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(248,113,113,0.18)', color: '#fca5a5', border: '1px solid rgba(248,113,113,0.4)', fontWeight: 800 } }, '⚠ ' + r.buyerLifetimeDisputes + 'x'));
-                      if (r.buyerBanned) chips.push(h('span', { key: 'b', style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(248,113,113,0.2)', color: '#fca5a5', border: '1px solid rgba(248,113,113,0.45)', fontWeight: 800 } }, 'BAN'));
+                      if ((r.buyerLifetimeDisputes || 0) > 0) chips.push(h('span', { key: 'cb', title: `${r.buyerLifetimeDisputes} lifetime chargebacks`, className: 'tag tag-bad' }, r.buyerLifetimeDisputes + (r.buyerLifetimeDisputes === 1 ? ' chargeback' : ' chargebacks')));
+                      if (r.buyerBanned) chips.push(h('span', { key: 'b', className: 'tag tag-bad' }, 'BAN'));
                       return chips;
                     })()
                   )
                 ),
                 h('td', null,
-                  h('div', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, r.sellerName || (r.sellerUserId ? '#' + r.sellerUserId : 'system')),
-                  h('div', { style: { fontSize: 10, marginTop: 2, whiteSpace: 'nowrap' } },
+                  h('div', { className: 'db-mono cell-name' }, r.sellerName || (r.sellerUserId ? '#' + r.sellerUserId : 'system')),
+                  h('div', { className: 'cell-tags' },
                     (() => {
                       const chips = [];
                       if (r.sellerCreatedAt) {
                         const ageDays = Math.floor((Date.now() - r.sellerCreatedAt) / 86400000);
-                        if (ageDays < 7) chips.push(h('span', { key: 'a', style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(251,191,36,0.15)', color: '#fbbf24', border: '1px solid rgba(251,191,36,0.3)', fontWeight: 700 } }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                        if (ageDays < 7) chips.push(h('span', { key: 'a', className: 'tag tag-warn' }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
                       }
-                      if ((r.sellerLifetimeDisputes || 0) > 0) chips.push(h('span', { key: 'cb', title: `${r.sellerLifetimeDisputes} lifetime chargebacks`, style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(248,113,113,0.18)', color: '#fca5a5', border: '1px solid rgba(248,113,113,0.4)', fontWeight: 800 } }, '⚠ ' + r.sellerLifetimeDisputes + 'x'));
-                      if (r.sellerBanned) chips.push(h('span', { key: 'b', style: { padding: '1px 5px', borderRadius: 3, marginRight: 3, background: 'rgba(248,113,113,0.2)', color: '#fca5a5', border: '1px solid rgba(248,113,113,0.45)', fontWeight: 800 } }, 'BAN'));
+                      if ((r.sellerLifetimeDisputes || 0) > 0) chips.push(h('span', { key: 'cb', title: `${r.sellerLifetimeDisputes} lifetime chargebacks`, className: 'tag tag-bad' }, r.sellerLifetimeDisputes + (r.sellerLifetimeDisputes === 1 ? ' chargeback' : ' chargebacks')));
+                      if (r.sellerBanned) chips.push(h('span', { key: 'b', className: 'tag tag-bad' }, 'BAN'));
                       return chips;
                     })()
                   )
                 ),
-                h('td', { style: { fontSize: 10, fontWeight: 700 } }, (r.state || '').replace(/_/g, ' ')),
+                h('td', { className: 'cell-state' }, (r.state || '').replace(/_/g, ' ')),
                 h('td', { className: 'right db-mono accent' }, fmt(r.price)),
-                h('td', { className: 'right', style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(r.updatedAt)),
+                h('td', { className: 'right cell-sub' }, timeAgo(r.updatedAt)),
                 h('td', { className: 'right' },
-                  h('div', { style: { display: 'flex', gap: 4, justifyContent: 'flex-end' } },
+                  h('div', { className: 'row-actions' },
                     // Batch 781 — staff-side deep link to the Steam
                     // trade-offer URL when the seller captured one at
                     // Mark-Sent (batch 773). Dispute triage + refund
@@ -1913,18 +1803,16 @@ function AdminTradesTab() {
                       href: r.tradeOfferUrl,
                       target: '_blank',
                       rel: 'noopener noreferrer',
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--accent-border)', color: 'var(--accent)', padding: '5px 10px', fontSize: 11, textDecoration: 'none' },
+                      className: 'btn btn-ghost btn-sm',
                       title: 'Open the seller-captured Steam offer in a new tab — useful for dispute triage'
-                    }, '↗ Steam offer'),
+                    }, 'Steam offer'),
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+                      className: 'btn btn-ghost btn-sm',
                       onClick: () => toggleChat(r.id),
                       title: 'Read (and moderate) the counterparty chat'
-                    }, openChat === r.id ? '✕ Chat' : '💬 Chat'),
+                    }, openChat === r.id ? 'Hide chat' : 'Chat'),
                     !['VERIFIED','CANCELLED'].includes(r.state) && h('button', {
-                      className: 'buy-btn',
+                      className: 'btn btn-accent btn-sm',
                       disabled: busy,
                       'aria-haspopup': 'dialog',
                       'aria-expanded': !!(actionDraft && actionDraft.kind === 'release' && actionDraft.row.id === r.id),
@@ -1935,8 +1823,7 @@ function AdminTradesTab() {
                       title: 'Force-release funds to seller'
                     }, 'Release'),
                     !['VERIFIED','CANCELLED'].includes(r.state) && h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 10px', fontSize: 11 },
+                      className: 'btn btn-danger btn-sm',
                       disabled: busy,
                       'aria-haspopup': 'dialog',
                       'aria-expanded': !!(actionDraft && actionDraft.kind === 'cancel' && actionDraft.row.id === r.id),
@@ -1950,11 +1837,11 @@ function AdminTradesTab() {
                 )
               ),
               openChat === r.id && h('tr', { key: r.id + '-chat' },
-                h('td', { colSpan: 8, style: { padding: 12, background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)' } },
+                h('td', { colSpan: 8, className: 'expand-cell' },
                   // On a phone the table scrolls sideways and this cell spans all
                   // of it, so the chat sat off-screen (centred in ~830px). Keep
                   // it pinned to the visible part of the table.
-                  h('div', { style: { position: 'sticky', left: 0, maxWidth: 'calc(100vw - 84px)' } },
+                  h('div', { className: 'expand-body' },
                   // `undefined` = fetch still in flight; `[]` = loaded-empty.
                   // Distinguishing the two stops the panel flashing "No
                   // messages in this trade." before the request resolves.
@@ -1964,23 +1851,16 @@ function AdminTradesTab() {
                     ? h('div', { className: 'wallet-error', role: 'alert' }, "Couldn't load this chat. ",
                         h('button', { className: 'btn btn-sm', onClick: () => loadChat(r.id) }, 'Retry'))
                     : (chatThreads[r.id] || []).length === 0
-                    ? h('div', { style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 8 } },
+                    ? h('div', { className: 'staff-note' },
                         'No messages in this trade.')
-                    : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' } },
+                    : h('div', { className: 'staff-scroll' },
                         chatThreads[r.id].map(m => h('div', {
                           key: m.id,
-                          style: {
-                            display: 'flex', gap: 8, alignItems: 'flex-start',
-                            padding: '6px 10px',
-                            background: 'var(--bg-card)',
-                            border: '1px solid var(--border)',
-                            borderRadius: 6,
-                            fontSize: 12
-                          }
+                          className: 'staff-row'
                         },
                           // Name the side, not just the id: staff reading a
                           // dispute thread had to map "#3" to buyer/seller.
-                          h('div', { style: { minWidth: 70, fontSize: 10, color: 'var(--text-muted)' } },
+                          h('div', { className: 'cell-sub staff-who' },
                             (m.senderUserId === r.buyerUserId ? 'Buyer ' : m.senderUserId === r.sellerUserId ? 'Seller ' : '') + '#' + m.senderUserId),
                           // Redacted rows show the placeholder to staff too —
                           // the original text is gone post-redaction (body column
@@ -1988,21 +1868,15 @@ function AdminTradesTab() {
                           // audit context they check the audit log entry.
                           m.redactedAt
                             ? h('div', {
-                                style: {
-                                  flex: 1,
-                                  color: 'var(--text-muted)',
-                                  fontStyle: 'italic',
-                                  fontSize: 11
-                                },
+                                className: 'staff-grow is-muted',
                                 title: 'Redacted ' + new Date(m.redactedAt).toLocaleString()
-                              }, '🛡 Message removed by moderators')
-                            : h('div', { dir: 'auto', style: { flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: 'var(--text-primary)' } }, m.body),
-                          h('div', { style: { fontSize: 10, color: 'var(--text-muted)' } }, timeAgo(m.createdAt)),
+                              }, 'Message removed by moderators')
+                            : h('div', { dir: 'auto', className: 'staff-grow staff-text' }, m.body),
+                          h('div', { className: 'cell-sub' }, timeAgo(m.createdAt)),
                           // Redact button hidden once the message is already
                           // redacted — no point offering the action twice.
                           !m.redactedAt && h('button', {
-                            className: 'btn btn-ghost',
-                            style: { padding: '2px 8px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+                            className: 'btn btn-danger btn-sm',
                             onClick: () => redactMessage(r.id, m.id),
                             title: 'Soft-redact this message (body cleared, row stays, audit logged)'
                           }, 'Redact')
@@ -2013,7 +1887,7 @@ function AdminTradesTab() {
               )
             ]).flat())
           ),
-    actionDraft && h('div', { style: { marginTop: 14 } },
+    actionDraft && h('div', { className: 'staff-block' },
       h(ReasonDrawer, {
         // Remount on target/kind change — clicking Release/Cancel on a
         // different trade row while the drawer is open would otherwise
@@ -2124,17 +1998,17 @@ function AdminAuditTab() {
   })();
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' } },
-      h('select', { className: 'sort-select', style: { maxWidth: '100%' }, 'aria-label': 'Filter by audit event', value: filter.event, onChange: e => setFilter(f => ({ ...f, event: e.target.value })) },
+    h('div', { className: 'staff-bar' },
+      h('select', { className: 'sort-select', 'aria-label': 'Filter by audit event', value: filter.event, onChange: e => setFilter(f => ({ ...f, event: e.target.value })) },
         EVENTS.map(ev => h('option', { key: ev || 'all', value: ev }, ev || 'All events'))
       ),
-      h('input', { className: 'price-input', style: { width: 130 }, placeholder: 'Actor user #id', 'aria-label': 'Actor user #id', value: filter.actor, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, actor: e.target.value.replace(/\D/g, '') })) }),
-      h('input', { className: 'price-input', style: { width: 130 }, placeholder: 'Subject user #id', 'aria-label': 'Subject user #id', value: filter.subject, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, subject: e.target.value.replace(/\D/g, '') })) }),
+      h('input', { className: 'price-input staff-narrow', placeholder: 'Actor user #id', 'aria-label': 'Actor user #id', value: filter.actor, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, actor: e.target.value.replace(/\D/g, '') })) }),
+      h('input', { className: 'price-input staff-narrow', placeholder: 'Subject user #id', 'aria-label': 'Subject user #id', value: filter.subject, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, subject: e.target.value.replace(/\D/g, '') })) }),
       // Batch 556 — date-horizon chips. Each chip stores its hours-ago
       // value; the load() callback translates to a wall-clock floor at
       // fetch time. "All time" clears the bound so the server returns
       // the full 500-row recent window.
-      h('div', { style: { display: 'flex', gap: 4 } },
+      h('div', { className: 'staff-dates' },
         [{ id: '',     label: 'All time' },
          { id: '24',   label: '24h' },
          { id: '168',  label: '7d' },
@@ -2146,8 +2020,8 @@ function AdminAuditTab() {
           title: opt.id ? `Only events in the last ${opt.label}` : 'Full 500-row recent window'
         }, opt.label))
       ),
-      h('input', { className: 'price-input', style: { flex: 1, minWidth: 140 }, placeholder: '🔎 Search summary / names…', 'aria-label': 'Search summary / names', value: textSearch, onChange: e => setTextSearch(e.target.value) }),
-      h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 }, onClick: load }, 'Refresh'),
+      h('input', { className: 'price-input staff-grow', placeholder: 'Search summary / names…', 'aria-label': 'Search summary / names', value: textSearch, onChange: e => setTextSearch(e.target.value) }),
+      h('button', { className: 'btn btn-ghost btn-sm', onClick: load }, 'Refresh'),
       // CSV export — honors the current filter selection so the download
       // matches what the admin is looking at.
       (() => {
@@ -2165,11 +2039,10 @@ function AdminAuditTab() {
           qs.set('since', sinceMs);
         }
         return h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/admin/audit.csv' + (qs.toString() ? '?' + qs.toString() : ''),
           title: 'Export the current audit view as CSV'
-        }, '⇣ CSV');
+        }, 'CSV');
       })()
     ),
     displayRows === null
@@ -2179,7 +2052,7 @@ function AdminAuditTab() {
             h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : displayRows.length === 0
         ? h('div', { className: 'empty-inline' }, h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'receipt_long', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } },
+            h('div', null,
               textSearch.trim() ? 'No audit entries match "' + textSearch.trim() + '".' : 'No audit entries match those filters.'))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
@@ -2192,17 +2065,17 @@ function AdminAuditTab() {
             )),
             h('tbody', null, displayRows.slice(0, 200).map(r => h('tr', { key: r.id, className: 'db-row' },
               h('td', { className: 'db-rank' }, timeAgo(r.createdAt)),
-              h('td', { style: { fontSize: 10, fontWeight: 700, color: 'var(--accent)' } }, r.eventType),
-              h('td', { className: 'db-mono', style: { fontSize: 11 } }, r.actorName || (r.actorUserId ? '#' + r.actorUserId : 'system')),
-              h('td', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, r.subjectName || (r.subjectUserId ? '#' + r.subjectUserId : '—')),
-              h('td', { style: { fontSize: 11, color: 'var(--text-secondary)', maxWidth: 380, overflow: 'hidden', textOverflow: 'ellipsis' } }, r.summary || '—'),
-              h('td', { className: 'db-mono', style: { fontSize: 10, color: 'var(--text-muted)' } }, r.ipAddress || '—')
+              h('td', { className: 'cell-state' }, r.eventType),
+              h('td', { className: 'db-mono' }, r.actorName || (r.actorUserId ? '#' + r.actorUserId : 'system')),
+              h('td', { className: 'db-mono cell-name' }, r.subjectName || (r.subjectUserId ? '#' + r.subjectUserId : '—')),
+              h('td', { className: 'cell-sub cell-clip' }, r.summary || '—'),
+              h('td', { className: 'db-mono cell-sub' }, r.ipAddress || '—')
             )))
           ),
     // The table renders 200 of the up-to-500 rows loaded; say so instead of
     // ending as if row 200 were the oldest entry in the window.
     Array.isArray(displayRows) && displayRows.length > 200 && h('div', {
-      style: { marginTop: 10, fontSize: 12, color: 'var(--text-muted)' }
+      className: 'staff-note'
     }, `Showing the newest 200 of ${displayRows.length} entries. Narrow by event, user, date or search to see older ones, or export CSV.`)
   );
 }
@@ -2294,61 +2167,60 @@ function AdminDashboardTab({ onNavTab }) {
       },
         dlt.direction === 'up' ? '▲ ' : '▼ ',
         dlt.pct == null ? dlt.label : `${dlt.pct >= 0 ? '+' : ''}${dlt.pct.toFixed(0)}%`,
-        ' vs yesterday'
+        dlt.pct == null ? '' : ' vs yesterday'
       )
     );
   const depositDelta = delta(stats.deposits24h, stats.depositsPrior24h);
   const zeroSearches = Array.isArray(stats.zeroResultSearches) ? stats.zeroResultSearches : [];
   const salesDelta   = delta(stats.sales24h,    stats.salesPrior24h);
+  const group = (title, ...cells) => h('section', { className: 'staff-group' },
+    h('h2', { className: 'staff-h' }, title),
+    h('div', { className: 'admin-stats-grid' }, ...cells));
   return h('div', { className: 'profile-panel' },
-    h('div', { className: 'admin-stats-grid' },
-      Stat('Registered Users',     Number(stats.users || 0).toLocaleString(),
-           null, stats.newUsers24h > 0 ? { pct: null, direction: 'up', label: `+${stats.newUsers24h} in 24h` } : null,
-           'users'),
-      Stat('Catalogue Items',      Number(stats.items || 0).toLocaleString(), null, null, 'catalogue'),
-      Stat('Active Listings',      Number(stats.activeListings || 0).toLocaleString()),
-      Stat('Total wallet balances', fmt(stats.totalEscrow || 0), 'accent'),
-      Stat('Deposits 24h',         fmt(stats.deposits24h || 0), 'green', depositDelta),
-      Stat('Sales 24h',            fmt(stats.sales24h || 0), 'green', salesDelta, 'trades:ALL'),
-      Stat('Platform fees 24h',    fmt(stats.fees24h || 0), 'accent'),
-      Stat('Platform fees 7d',     fmt(stats.fees7d || 0), 'accent'),
-      Stat('Platform fees 30d',    fmt(stats.fees30d || 0), 'accent'),
-      Stat('Pending Withdrawals',  `${stats.pendingWithdrawals || 0} · ${fmt(stats.pendingWithdrawalsAmount || 0)}`, 'yellow',
-           null, 'withdrawals'),
+    // What somebody has to act on. Each figure opens its tab.
+    group('Needs attention',
+      Stat('Pending Withdrawals',  `${stats.pendingWithdrawals || 0} · ${fmt(stats.pendingWithdrawalsAmount || 0)}`,
+           stats.pendingWithdrawals > 0 ? 'yellow' : '', null, 'withdrawals'),
       Stat('Open Tickets',         Number(stats.openTickets || 0), null, null, 'tickets'),
-      Stat('Banned Users',         Number(stats.bannedUsers || 0), stats.bannedUsers > 0 ? 'red' : '', null, 'users'),
-      // Trade-state probes — urgency-ranked by colour. Disputes get red
-      // (urgent CSR intervention), pending-buyer-confirm amber (auto-
-      // sweeper handles it but staff may want to force-release early),
-      // seller-side pendings stay neutral.
       Stat('Open Disputes',        Number(stats.disputedTrades || 0),
            stats.disputedTrades > 0 ? 'red' : '', null, 'trades:DISPUTED'),
+      // Money at risk: each one holds a user's withdrawals.
+      Stat('Active Chargebacks',   Number(stats.activeChargebacks || 0),
+           stats.activeChargebacks > 0 ? 'red' : '', null, 'disputes')),
+    group('Trades in escrow',
       Stat('Escrow · awaiting seller accept', Number(stats.pendingSellerAccept || 0),
            null, null, 'trades:PENDING_SELLER_ACCEPT'),
       Stat('Escrow · awaiting seller send',   Number(stats.pendingSellerSend || 0),
            null, null, 'trades:PENDING_SELLER_SEND'),
       Stat('Escrow · awaiting buyer confirm', Number(stats.pendingBuyerConfirm || 0),
-           stats.pendingBuyerConfirm > 0 ? 'yellow' : '', null, 'trades:PENDING_BUYER_CONFIRM'),
-      // Active chargebacks (batch 486) — money-at-risk; each row drives
-      // a user's withdrawal hold. Click jumps to the Disputes tab.
-      Stat('Active Chargebacks',   Number(stats.activeChargebacks || 0),
-           stats.activeChargebacks > 0 ? 'red' : '', null, 'disputes'),
-      // 30-day chargeback trend (batch 685) — count of DISPUTED deposits
-      // opened in the last 30 days, regardless of whether staff cleared
-      // them. A spike here is a card-fraud surge even when the active
-      // count stays low. Click jumps to Disputes for drill-down.
+           stats.pendingBuyerConfirm > 0 ? 'yellow' : '', null, 'trades:PENDING_BUYER_CONFIRM')),
+    group('Money',
+      Stat('Sales 24h',            fmt(stats.sales24h || 0), null, salesDelta, 'trades:ALL'),
+      Stat('Deposits 24h',         fmt(stats.deposits24h || 0), null, depositDelta),
+      Stat('Platform fees 24h',    fmt(stats.fees24h || 0)),
+      Stat('Platform fees 7d',     fmt(stats.fees7d || 0)),
+      Stat('Platform fees 30d',    fmt(stats.fees30d || 0)),
+      Stat('Total wallet balances', fmt(stats.totalEscrow || 0))),
+    group('Marketplace',
+      Stat('Registered Users',     Number(stats.users || 0).toLocaleString(),
+           null, stats.newUsers24h > 0 ? { pct: null, direction: 'up', label: `+${stats.newUsers24h} in 24h` } : null,
+           'users'),
+      Stat('Banned Users',         Number(stats.bannedUsers || 0), null, null, 'users'),
+      Stat('Catalogue Items',      Number(stats.items || 0).toLocaleString(), null, null, 'catalogue'),
+      Stat('Active Listings',      Number(stats.activeListings || 0).toLocaleString()),
+      // DISPUTED deposits opened in the last 30 days, cleared or not: a jump
+      // here is a card-fraud surge even while the active count stays low.
       Stat('Chargebacks · 30d',    Number(stats.chargebacks30d || 0),
            stats.chargebacks30d > 5 ? 'yellow' : '', null, 'disputes'),
-      // Supply concentration: the top 5 sellers' share of completed sale
-      // volume over 30 days. A dash until anything has sold.
+      // The top 5 sellers' share of completed sale volume over 30 days.
+      // A dash until anything has sold.
       Stat('Top 5 sellers · 30d share', stats.top5Share30d == null ? '—' : `${stats.top5Share30d}%`,
-           stats.top5Share30d >= 80 ? 'yellow' : '', null, 'trades:ALL')
-    ),
+           stats.top5Share30d >= 80 ? 'yellow' : '', null, 'trades:ALL')),
     // Searches that found nothing since the last restart — items buyers
     // want that nobody lists. In memory only; no user is recorded.
-    zeroSearches.length > 0 && h('div', { className: 'admin-activity', style: { marginTop: 20 } },
+    zeroSearches.length > 0 && h('div', { className: 'admin-activity staff-block' },
       h('div', { className: 'admin-activity-head' },
-        h('span', { className: 'section-title-dot', style: { marginBottom: 0 } }, 'Searches with no results'),
+        h('span', { className: 'section-title-dot' }, 'Searches with no results'),
         h('span', { className: 'admin-activity-hint' }, 'since last restart · top 10')
       ),
       h('div', { className: 'admin-activity-list' },
@@ -2362,9 +2234,9 @@ function AdminDashboardTab({ onNavTab }) {
     // with event type, actor, subject, and relative time. Clicking a
     // row is a no-op by design — this is a glance surface, not a
     // navigation target. Links to the Audit Log tab for drill-down.
-    recent.length > 0 && h('div', { className: 'admin-activity', style: { marginTop: 20 } },
+    recent.length > 0 && h('div', { className: 'admin-activity staff-block' },
       h('div', { className: 'admin-activity-head' },
-        h('span', { className: 'section-title-dot', style: { marginBottom: 0 } }, 'Recent activity'),
+        h('span', { className: 'section-title-dot' }, 'Recent activity'),
         h('span', { className: 'admin-activity-hint' }, 'live · last 10 events')
       ),
       h('div', { className: 'admin-activity-list' },
@@ -2372,7 +2244,7 @@ function AdminDashboardTab({ onNavTab }) {
           h('span', { className: 'admin-activity-event' }, r.eventType),
           h('span', { className: 'admin-activity-summary' },
             (r.summary || '—'),
-            r.actorUserId && h('span', { style: { color: 'var(--text-muted)', marginLeft: 6 } },
+            r.actorUserId && h('span', { className: 'is-muted' },
               `· actor #${r.actorUserId}`)
           ),
           h('span', { className: 'admin-activity-time' }, timeAgo(r.createdAt))
@@ -2435,28 +2307,27 @@ function AdminWithdrawalsTab() {
   };
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' } },
+    h('div', { className: 'staff-bar' },
       ['PENDING','COMPLETED','FAILED'].map(f =>
-        h('button', { key: f, className: `offer-tab ${filter === f ? 'active' : ''}`, onClick: () => setFilter(f) }, f)
+        h('button', { key: f, className: `offer-tab ${filter === f ? 'active' : ''}`, onClick: () => setFilter(f) }, sentence(f))
       ),
-      h('div', { style: { flex: 1 } }),
+      h('div', { className: 'staff-grow' }),
       // Batch 577 — CSV export with the current status filter. Matches
       // the pattern used by trades.csv / tickets.csv / audit.csv so
       // ops can download + diff in Excel.
       h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         href: `/api/admin/withdrawals.csv?status=${encodeURIComponent(filter)}`,
         title: `Export the ${filter.toLowerCase()} withdrawals as a CSV`
-      }, '⇣ CSV'),
-      h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 }, onClick: load }, 'Refresh')
+      }, 'CSV'),
+      h('button', { className: 'btn btn-ghost btn-sm', onClick: load }, 'Refresh')
     ),
     rows === null
       ? h('div', { className: 'spinner' })
       : rows.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'payments', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, `No ${filter.toLowerCase()} withdrawals.`))
+            h('div', null, `No ${filter.toLowerCase()} withdrawals.`))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'),
@@ -2469,14 +2340,14 @@ function AdminWithdrawalsTab() {
             h('tbody', null, rows.map(r => h('tr', { key: r.id, className: 'db-row' },
               h('td', { className: 'db-rank' }, '#' + r.id),
               h('td', { className: 'db-mono' }, r.walletUsername || ('wallet ' + r.walletId)),
-              h('td', { style: { fontSize: 11, color: 'var(--text-muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' } }, r.destination || '—'),
+              h('td', { className: 'cell-sub cell-clip' }, r.destination || '—'),
               h('td', { className: 'right db-mono accent' }, fmt(r.amount)),
               // Fraud-signal cell (batch 514). Chips compress the three
               // key review signals — account age, active + lifetime
               // chargebacks, wallet-frozen state, email-verified state —
               // into one glance per row so finance can triage without
               // opening the user detail drawer.
-              h('td', { style: { fontSize: 11, whiteSpace: 'nowrap' } }, (() => {
+              h('td', { className: 'cell-tags' }, (() => {
                 const chips = [];
                 if (r.ownerCreatedAt) {
                   const ageDays = Math.floor((Date.now() - r.ownerCreatedAt) / 86400000);
@@ -2484,67 +2355,46 @@ function AdminWithdrawalsTab() {
                   chips.push(h('span', {
                     key: 'age',
                     title: 'Account age',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: young ? 'rgba(251,191,36,0.15)' : 'var(--bg-elevated)',
-                      color: young ? '#fbbf24' : 'var(--text-muted)',
-                      border: '1px solid ' + (young ? 'rgba(251,191,36,0.3)' : 'var(--border)'),
-                      fontWeight: young ? 700 : 500
-                    }
-                  }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                    className: young ? 'tag tag-warn' : 'tag'
+                  }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
                 }
                 if ((r.activeDisputes || 0) > 0 || (r.lifetimeDisputes || 0) > 0) {
                   const active = r.activeDisputes || 0;
                   chips.push(h('span', {
                     key: 'cb',
                     title: `${active} active + ${r.lifetimeDisputes || 0} lifetime chargebacks`,
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: active > 0 ? 'rgba(248,113,113,0.15)' : 'rgba(251,191,36,0.10)',
-                      color: active > 0 ? '#fca5a5' : '#fbbf24',
-                      border: '1px solid ' + (active > 0 ? 'rgba(248,113,113,0.35)' : 'rgba(251,191,36,0.3)'),
-                      fontWeight: 700
-                    }
-                  }, '⚠ ' + (active > 0 ? active + ' active' : (r.lifetimeDisputes + ' prior'))));
+                    className: active > 0 ? 'tag tag-bad' : 'tag tag-warn'
+                  }, (active > 0 ? active + ' active chargeback' + (active === 1 ? '' : 's') : r.lifetimeDisputes + ' past chargeback' + (r.lifetimeDisputes === 1 ? '' : 's'))));
                 }
                 if (r.walletFrozen) {
                   chips.push(h('span', {
                     key: 'frozen', title: 'Wallet frozen',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(96,165,250,0.15)', color: '#60a5fa',
-                      border: '1px solid rgba(96,165,250,0.3)', fontWeight: 700
-                    }
-                  }, '🔒'));
+                    className: 'tag tag-info'
+                  }, 'Frozen'));
                 }
                 if (r.ownerEmailVerified === false) {
                   chips.push(h('span', {
                     key: 'noemail', title: 'Email NOT verified',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(248,113,113,0.1)', color: '#fca5a5',
-                      border: '1px solid rgba(248,113,113,0.3)', fontWeight: 700
-                    }
-                  }, '✉✕'));
+                    className: 'tag tag-bad'
+                  }, 'Email unverified'));
                 }
                 return chips.length === 0
-                  ? h('span', { style: { color: 'var(--text-muted)' } }, '—')
+                  ? h('span', { className: 'is-muted' }, '—')
                   : chips;
               })()),
-              h('td', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+              h('td', { className: 'cell-sub' },
                 timeAgo(r.createdAt),
                 // Urgency badge — surface any PENDING withdrawal that's
                 // been waiting more than 24 hours. Keeps finance team
                 // focused on the old tail of the queue before SLA blows.
                 filter === 'PENDING' && (Date.now() - (r.createdAt || 0)) > 24 * 3600_000 &&
-                  h('span', { className: 'withdraw-urgent', title: 'Waiting more than 24 hours' }, '● SLA')
+                  h('span', { className: 'withdraw-urgent', title: 'Waiting more than 24 hours' }, 'over 24h')
               ),
               h('td', { className: 'right' },
-                filter === 'PENDING' && h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
-                  h('button', { className: 'buy-btn', disabled: busy, onClick: () => approve(r) }, 'Approve'),
+                filter === 'PENDING' && h('div', { className: 'row-actions' },
+                  h('button', { className: 'btn btn-accent btn-sm', disabled: busy, onClick: () => approve(r) }, 'Approve'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 10px', fontSize: 11 },
+                    className: 'btn btn-danger btn-sm',
                     disabled: busy,
                     'aria-haspopup': 'dialog',
                     'aria-expanded': rejectRow && rejectRow.id === r.id,
@@ -2554,7 +2404,7 @@ function AdminWithdrawalsTab() {
               )
             )))
           ),
-    rejectRow && h('div', { style: { marginTop: 14 } },
+    rejectRow && h('div', { className: 'staff-block' },
       h(ReasonDrawer, {
         // Remount when the targeted withdrawal changes — clicking Reject
         // on a different row while the drawer is open would otherwise
@@ -2666,23 +2516,22 @@ function AdminCatalogueTab() {
     } finally { setBusy(false); }
   };
   return h('div', { className: 'admin-tab-content' },
-    h('div', { style: { display: 'flex', gap: 8, marginBottom: 12 } },
+    h('div', { className: 'staff-bar' },
       h('input', {
-        className: 'price-input',
+        className: 'price-input staff-grow',
         placeholder: 'Search items by name…',
         'aria-label': 'Search items by name',
         value: q,
-        onChange: e => setQ(e.target.value),
-        style: { flex: 1 }
+        onChange: e => setQ(e.target.value)
       })
     ),
-    q.trim().length < 2 && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', padding: 16 } },
+    q.trim().length < 2 && h('div', { className: 'staff-note' },
       'Type at least 2 letters to search the catalogue. Edit steamPrice / rarity / imageUrl / accentColor inline; updates apply without waiting for the next SCMM sync.'),
     q.trim().length >= 2 && searchErr && h('div', { className: 'wallet-error', role: 'alert' }, 'Couldn’t search the catalogue. ',
       h('button', { className: 'btn btn-sm', onClick: () => setSearchRetry(n => n + 1) }, 'Retry')),
     q.trim().length >= 2 && !searchErr && results.length === 0 && h('div', { className: 'empty-inline' },
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'No items match.')),
-    results.length > 0 && h('table', { className: 'db-table', style: { marginTop: 8 } },
+      h('div', { className: 'cell-sub' }, 'No items match.')),
+    results.length > 0 && h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'ID'),
         h('th', null, 'Name'),
@@ -2693,35 +2542,34 @@ function AdminCatalogueTab() {
       h('tbody', null, results.map(it => h('tr', { key: it.id, className: 'db-row' },
         h('td', { className: 'db-rank' }, '#' + it.id),
         h('td', null,
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+          h('div', { className: 'db-item-cell' },
             it.imageUrl
-              ? h('img', { src: it.imageUrl, alt: '', style: { width: 28, height: 28, borderRadius: 4, background: 'var(--bg-elevated)' } })
-              : h('span', { style: { fontSize: 16 } }, ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—'),
+              ? h('img', { src: it.imageUrl, alt: '' })
+              : h('span', null, ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—'),
             h('span', null, it.name)
           )
         ),
-        h('td', { style: { fontSize: 11, color: 'var(--text-muted)' } }, it.rarity || 'Standard'),
+        h('td', { className: 'cell-sub' }, it.rarity || 'Standard'),
         h('td', { className: 'right db-mono accent' }, it.lowestPrice != null ? fmt(it.lowestPrice) : '—'),
         h('td', { className: 'right db-mono' }, it.steamPrice != null ? fmt(it.steamPrice) : '—'),
         h('td', { className: 'right' },
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             onClick: () => edit(it)
-          }, '✎ Edit')
+          }, 'Edit')
         )
       )))
     ),
     // Edit drawer — partial PUT, validates on the server.
     editing && h('div', { className: 'cart-confirm-backdrop', onClick: () => !busy && setEditing(null) },
-      h('div', { className: 'cart-confirm-panel', style: { maxWidth: 520 }, onClick: e => e.stopPropagation(),
+      h('div', { className: 'cart-confirm-panel', onClick: e => e.stopPropagation(),
         role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'catalogue-edit-title' },
-        h('div', { className: 'cart-confirm-title', id: 'catalogue-edit-title' }, '✎ Edit ' + editing.name),
+        h('div', { className: 'cart-confirm-title', id: 'catalogue-edit-title' }, 'Edit ' + editing.name),
         h('div', { className: 'cart-confirm-sub' },
           `ID #${editing.id} — partial edits apply immediately. Clear a field to restore the SCMM default on the next sync.`),
         // Inset like ReportListingDrawer: the panel itself has no padding.
-        h('div', { style: { padding: '0 24px 20px' } },
-        h('div', { style: { marginTop: 14, display: 'grid', gap: 10 } },
+        h('div', null,
+        h('div', { className: 'staff-form' },
           h('div', null,
             h('div', { className: 'settings-label' }, 'Steam price'),
             h('input', {
@@ -2771,7 +2619,6 @@ function AdminCatalogueTab() {
         h('div', { className: 'cart-confirm-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             onClick: () => setEditing(null),
             disabled: busy
           }, 'Cancel'),
@@ -2801,7 +2648,6 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
   },
     h('div', {
       className: 'cart-confirm-panel',
-      style: { maxWidth: 560 },
       onClick: e => e.stopPropagation(),
       role: 'dialog',
       'aria-labelledby': 'ban-reason-title'
@@ -2811,8 +2657,8 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
       h('div', { className: 'cart-confirm-sub' },
         'The reason is recorded in the audit log and shown to the user in their banned state. Pick a template or type your own.'),
       // Inset like ReportListingDrawer: the panel itself has no padding.
-      h('div', { style: { padding: '0 24px' } },
-      h('div', { className: 'wallet-tx-filter-row', style: { marginTop: 14, marginBottom: 8 } },
+      h('div', null,
+      h('div', { className: 'wallet-tx-filter-row' },
         templates.map(t => h('button', {
           key: t.id,
           className: `wallet-tx-filter-chip ${picked === t.id ? 'active' : ''}`,
@@ -2825,19 +2671,16 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
         value: reason,
         onChange: e => { setReason(e.target.value); setPicked(''); },
         maxLength: 500,
-        placeholder: 'Ban reason (3–500 chars)',
-        style: { width: '100%', minHeight: 90, padding: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: 13, resize: 'vertical' }
+        placeholder: 'Ban reason (3–500 chars)'
       })),
       h('div', { className: 'cart-confirm-actions' },
         h('button', {
           className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)' },
           disabled: busy,
           onClick: onCancel
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-accent',
-          style: { background: 'var(--red)', color: '#fff' },
+          className: 'btn btn-danger',
           disabled: busy || !reason.trim() || reason.trim().length < 3,
           onClick: () => onSubmit(reason)
         }, busy ? 'Banning…' : 'Ban user')
@@ -3069,9 +2912,9 @@ function AdminUsersTab({ me }) {
   };
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14 } },
+    h('div', { className: 'staff-bar' },
       h('input', {
-        className: 'price-input', style: { flex: 1 },
+        className: 'price-input staff-grow', 
         placeholder: 'Search by name, Steam ID…',
         'aria-label': 'Search by name, Steam ID',
         value: search,
@@ -3083,7 +2926,6 @@ function AdminUsersTab({ me }) {
       // (honors the `search` filter) via the server-rendered endpoint.
       h('a', {
         className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 11 },
         // Carry the role / banned chip too: "Banned" used to export everyone.
         href: (() => {
           const p = new URLSearchParams();
@@ -3094,14 +2936,14 @@ function AdminUsersTab({ me }) {
           return '/api/admin/users.csv' + (qs ? '?' + qs : '');
         })(),
         title: 'Export the current user list as a CSV'
-      }, '⇣ CSV')
+      }, 'CSV')
     ),
     // Role / status chip filter — applied below the search. The filter
     // runs server-side, so the loaded rows only describe the active chip:
     // only that chip carries a count, and the row stays up on an empty
     // result so "All" is always there to go back to.
     Array.isArray(rows) && (() => {
-      return h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 } },
+      return h('div', { className: 'staff-bar' },
         [
           { id: 'ALL',    label: 'All' },
           { id: 'USER',   label: 'Users' },
@@ -3143,7 +2985,7 @@ function AdminUsersTab({ me }) {
       : visibleRows.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'group', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } },
+            h('div', null,
               rows.length === 0 ? 'No matching users.' : `No users match filter "${roleFilter.toLowerCase()}".`))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
@@ -3157,59 +2999,54 @@ function AdminUsersTab({ me }) {
                 h('div', { className: 'db-item-cell' },
                   u.avatarUrl
                     // Decorative: the name is shown beside it (as on the user detail).
-                    ? h('img', { src: u.avatarUrl, alt: '', style: { width: 32, height: 32, borderRadius: 6 } })
-                    : h('div', { className: 'db-thumb', 'aria-hidden': 'true', style: { width: 32, height: 32, fontSize: 14 } }, (u.displayName || 'U').substring(0,2).toUpperCase()),
+                    ? h('img', { src: u.avatarUrl, alt: '' })
+                    : h('div', { className: 'db-thumb', 'aria-hidden': 'true' }, (u.displayName || 'U').substring(0,2).toUpperCase()),
                   h('div', null,
                     h('div', { className: 'db-name' }, u.displayName || 'Player'),
                     h('div', { className: 'db-sub' }, '#' + u.id)
                   )
                 )
               ),
-              h('td', { className: 'db-mono', style: { fontSize: 11 } }, u.steamId64),
+              h('td', { className: 'db-mono' }, u.steamId64),
               h('td', null,
-                h('span', { style: { fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 4,
-                  background: u.role === 'ADMIN' ? 'rgba(248,113,113,0.15)' : u.role === 'CSR' ? 'rgba(96,165,250,0.15)' : 'var(--bg-elevated)',
-                  color:      u.role === 'ADMIN' ? 'var(--red)' : u.role === 'CSR' ? '#60a5fa' : 'var(--text-muted)'
-                } }, u.role || 'USER')
+                h('span', { className: u.role === 'ADMIN' ? 'tag tag-bad' : u.role === 'CSR' ? 'tag tag-info' : 'tag' }, u.role || 'USER')
               ),
               h('td', null,
                 u.banned
-                  ? h('span', { style: { fontSize: 10, fontWeight: 700, color: 'var(--red)' } }, '🚫 BANNED')
-                  : h('span', { style: { fontSize: 10, color: 'var(--green)' } }, '✓ active')
+                  ? h('span', { className: 'tag tag-bad' }, 'BANNED')
+                  : h('span', { className: 'is-ok' }, 'active')
               ),
               h('td', { className: 'right' },
-                h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' } },
+                h('div', { className: 'row-actions' },
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                    className: 'btn btn-ghost btn-sm',
                     onClick: () => setDetailUser(u),
                     title: 'View user detail',
                     'aria-label': `View user detail for ${u.displayName || ('user #' + u.id)}`
-                  }, '🔎'),
-                  h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, disabled: busy, onClick: () => doCredit(u), 'aria-label': `Adjust wallet for ${u.displayName || ('user #' + u.id)}` }, '$'),
+                  }, 'View'),
+                  h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doCredit(u), 'aria-label': `Adjust wallet for ${u.displayName || ('user #' + u.id)}` }, 'Wallet'),
                   u.role === 'USER'
-                    ? h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, disabled: busy, onClick: () => doGrantCsr(u), title: 'Grant CSR role', 'aria-label': `Grant CSR role to ${u.displayName || ('user #' + u.id)}` }, '+CSR')
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrantCsr(u), title: 'Grant CSR role', 'aria-label': `Grant CSR role to ${u.displayName || ('user #' + u.id)}` }, '+CSR')
                     : u.role === 'CSR'
-                      ? h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, disabled: busy, onClick: () => doRevokeCsr(u), title: 'Revoke CSR role', 'aria-label': `Revoke CSR role from ${u.displayName || ('user #' + u.id)}` }, '−CSR')
+                      ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevokeCsr(u), title: 'Revoke CSR role', 'aria-label': `Revoke CSR role from ${u.displayName || ('user #' + u.id)}` }, '−CSR')
                       : null,
                   u.role !== 'ADMIN'
-                    ? h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, disabled: busy, onClick: () => doGrant(u), 'aria-label': `Grant admin role to ${u.displayName || ('user #' + u.id)}` }, '+Admin')
-                    : (me?.id !== u.id && h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, disabled: busy, onClick: () => doRevoke(u), 'aria-label': `Revoke admin role from ${u.displayName || ('user #' + u.id)}` }, '−Admin')),
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrant(u), 'aria-label': `Grant admin role to ${u.displayName || ('user #' + u.id)}` }, '+Admin')
+                    : (me?.id !== u.id && h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevoke(u), 'aria-label': `Revoke admin role from ${u.displayName || ('user #' + u.id)}` }, '−Admin')),
                   u.banned
-                    ? h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid rgba(74,222,128,0.3)', color: 'var(--green)' }, disabled: busy, onClick: () => doUnban(u), 'aria-label': `Unban ${u.displayName || ('user #' + u.id)}` }, 'Unban')
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doUnban(u), 'aria-label': `Unban ${u.displayName || ('user #' + u.id)}` }, 'Unban')
                     // Hide Ban on self — banning your own admin account
                     // locks you out of the panel and bumps your session
                     // epoch. The Force-logout button below already guards
                     // self; Ban (a strict superset of force-logout) was
                     // missing the same check.
-                    : (me?.id !== u.id && h('button', { className: 'btn btn-ghost', style: { padding: '5px 10px', fontSize: 11, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' }, disabled: busy, onClick: () => doBan(u), 'aria-label': `Ban ${u.displayName || ('user #' + u.id)}` }, 'Ban')),
+                    : (me?.id !== u.id && h('button', { className: 'btn btn-danger btn-sm', disabled: busy, onClick: () => doBan(u), 'aria-label': `Ban ${u.displayName || ('user #' + u.id)}` }, 'Ban')),
                   // Force-logout — revoke every live session without banning.
                   // Hidden on self (the admin has logout-all on their own
                   // profile) and on already-banned users (ban already
                   // bumps sessionEpoch).
                   me?.id !== u.id && !u.banned && h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' },
+                    className: 'btn btn-ghost btn-sm',
                     disabled: busy, onClick: () => doForceLogout(u),
                     title: 'Revoke every live session (does not ban)',
                     // Every row's buttons otherwise read the same to a screen reader.
@@ -3239,42 +3076,38 @@ function AdminUsersTab({ me }) {
       onClick: () => setDetailUser(null)
     },
       h('div', {
-        className: 'cart-confirm-panel',
-        style: { maxWidth: 640 },
+        className: 'cart-confirm-panel staff-wide',
         onClick: e => e.stopPropagation(),
         // A modal over the Users table: name it after the user and take focus.
         role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'admin-user-detail-title',
         tabIndex: -1
       },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12, flexWrap: 'wrap' } },
+        h('div', { className: 'staff-person' },
           detailUser.avatarUrl
-            ? h('img', { src: detailUser.avatarUrl, alt: '', style: { width: 56, height: 56, borderRadius: '50%' } })
-            : h('div', { className: 'db-thumb', 'aria-hidden': 'true', style: { width: 56, height: 56, fontSize: 18 } }, (detailUser.displayName || 'U').substring(0, 2).toUpperCase()),
-          h('div', { style: { flex: '1 1 260px', minWidth: 0 } },
-            h('div', { className: 'cart-confirm-title', id: 'admin-user-detail-title', style: { overflowWrap: 'anywhere' } }, detailUser.displayName || 'Player'),
+            ? h('img', { src: detailUser.avatarUrl, alt: '', className: 'staff-avatar' })
+            : h('div', { className: 'db-thumb staff-avatar', 'aria-hidden': 'true' }, (detailUser.displayName || 'U').substring(0, 2).toUpperCase()),
+          h('div', { className: 'staff-person-main' },
+            h('div', { className: 'cart-confirm-title', id: 'admin-user-detail-title' }, detailUser.displayName || 'Player'),
             h('div', { className: 'cart-confirm-sub' },
               `Steam ID ${detailUser.steamId64} · #${detailUser.id} · role ${detailUser.role || 'USER'}`)
           ),
           h('a', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             href: `/stall/${detailUser.id}`, target: '_blank', rel: 'noopener noreferrer'
           }, 'Open stall ↗'),
           // Batch 589 — listings CSV drill-down. Shown unconditionally
           // (a brand-new user with zero listings gets an empty CSV,
           // which is more useful than hiding the button).
           h('a', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             href: `/api/admin/users/${detailUser.id}/listings.csv`,
             title: 'Full listing history (ACTIVE / SOLD / CANCELLED) as CSV'
-          }, '⇣ Listings CSV'),
+          }, 'Listings CSV'),
           // Quick-jump to the audit log filtered on this user as the
           // subject. Same page the admin would land on if they typed
           // the id into the audit filter — just one click instead.
           h('a', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             // The Audit Log tab reads ?subject= on mount (the Fraud tab links it the same way).
             href: `/admin?tab=audit&subject=${detailUser.id}`,
             onClick: (e) => {
@@ -3284,15 +3117,14 @@ function AdminUsersTab({ me }) {
               navigate(to);
               requestAnimationFrame(() => document.getElementById('admin-tab-audit')?.focus());
             }
-          }, '📜 Audit'),
+          }, 'Audit'),
           // Batch 580 — direct message. One-off heads-up ("your email
           // is still unverified and you're about to miss out on
           // withdrawal") that pushes a bell notification to just this
           // user. Goes through ADMIN_MESSAGE kind; server rejects
           // banned targets so buttons stay safe.
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(96,165,250,0.35)', color: '#60a5fa' },
+            className: 'btn btn-ghost btn-sm',
             title: 'Send this user a direct bell notification',
             onClick: async () => {
               const title = window.prompt(
@@ -3307,13 +3139,12 @@ function AdminUsersTab({ me }) {
               }
               toast('✓ Message sent to user\'s bell.', 'ok');
             }
-          }, '✉ Message'),
+          }, 'Message'),
           // Reset 2FA — support flow for users who have lost access to
           // their TOTP authenticator. Admin-gated action (not CSR). The
           // target gets a notification + must re-enrol next session.
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(251,191,36,0.3)', color: '#fbbf24' },
+            className: 'btn btn-ghost btn-sm',
             title: 'Reset the user\'s two-factor authentication',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
@@ -3340,15 +3171,14 @@ function AdminUsersTab({ me }) {
               // reset just landed when bulk-supporting multiple accounts.
               toast(`✓ 2FA reset for ${label} — they'll re-enrol on next sign-in.`, 'ok');
             }
-          }, '⚿ Reset 2FA'),
+          }, 'Reset 2FA'),
           // Wallet freeze (batch 509). Softer than ban — halts money-in/out
           // on this wallet without nuking listings / offers / trades. Two
           // buttons because we don't have the wallet's current frozen
           // state in the detail drawer; both paths are idempotent so a
           // wrong click is a no-op.
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(96,165,250,0.35)', color: '#60a5fa' },
+            className: 'btn btn-ghost btn-sm',
             title: 'Freeze this wallet — refuses deposit / withdraw / purchase. Softer than a ban.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
@@ -3372,13 +3202,12 @@ function AdminUsersTab({ me }) {
               // "Wallet frozen." reading made bulk triaging harder.
               toast(res.noChange
                 ? `${label}'s wallet already frozen — no-op.`
-                : `🔒 ${label}'s wallet frozen — deposit/withdraw/purchase blocked, user sees the reason banner.`,
+                : `${label}'s wallet frozen — deposit/withdraw/purchase blocked, user sees the reason banner.`,
                 'ok');
             }
-          }, '🔒 Freeze'),
+          }, 'Freeze'),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(74,222,128,0.35)', color: 'var(--green)' },
+            className: 'btn btn-ghost btn-sm',
             title: 'Unfreeze this wallet — restores deposit / withdraw / purchase.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
@@ -3398,12 +3227,12 @@ function AdminUsersTab({ me }) {
                 : `✓ ${label}'s wallet unfrozen — money-in/out restored.`,
                 'ok');
             }
-          }, '✓ Unfreeze')
+          }, 'Unfreeze')
         ),
         detailData === null
           ? h('div', { className: 'spinner' })
           : h('div', null,
-              h('div', { className: 'health-grid', style: { marginBottom: 16 } },
+              h('div', { className: 'health-grid' },
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Active listings'),
                   h('div', { className: 'health-card-value' }, (detailData.stall?.count ?? 0).toString()),
@@ -3428,30 +3257,21 @@ function AdminUsersTab({ me }) {
               // dispute + account-security signals at a glance so staff
               // don't have to cross-reference the Withdrawals / Disputes
               // tabs to answer "is this user safe to act on right now?"
-              detailData.summary && h('div', { className: 'health-grid', style: { marginBottom: 16 } },
+              detailData.summary && h('div', { className: 'health-grid' },
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Wallet balance'),
                   h('div', { className: 'health-card-value' },
                     detailData.summary.walletBalance != null
                       ? fmt(detailData.summary.walletBalance)
                       : '—'),
-                  h('div', { className: 'health-card-hint',
-                    // 2026-05-20 — was `var(--err)`, an undefined CSS var, so
-                    // the FROZEN hint never got its red emphasis. `--red` is
-                    // the app-wide danger token (used everywhere else here).
-                    style: detailData.summary.walletFrozen ? { color: 'var(--red)', fontWeight: 600 } : null },
+                  h('div', { className: `health-card-hint ${detailData.summary.walletFrozen ? 'is-bad' : ''}` },
                     detailData.summary.walletFrozen
-                      ? '❄ FROZEN' + (detailData.summary.walletFrozenReason ? ' · ' + detailData.summary.walletFrozenReason : '')
+                      ? 'FROZEN' + (detailData.summary.walletFrozenReason ? ' · ' + detailData.summary.walletFrozenReason : '')
                       : 'Active')
                 ),
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Disputes'),
-                  h('div', { className: 'health-card-value',
-                    // 2026-05-20 — was `var(--warn)`, an undefined CSS var, so
-                    // a non-zero active-dispute count never got its amber
-                    // emphasis. Use the #fbbf24 literal the rest of this
-                    // file already uses for every other amber accent.
-                    style: (detailData.summary.activeDisputes || 0) > 0 ? { color: '#fbbf24' } : null },
+                  h('div', { className: `health-card-value ${(detailData.summary.activeDisputes || 0) > 0 ? 'is-warn' : ''}` },
                     (detailData.summary.activeDisputes ?? 0).toString()),
                   h('div', { className: 'health-card-hint' },
                     `active · ${detailData.summary.lifetimeDisputes ?? 0} lifetime`)
@@ -3468,10 +3288,11 @@ function AdminUsersTab({ me }) {
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Security'),
                   h('div', { className: 'health-card-value' },
-                    (detailData.summary.twoFactorEnabled ? '🔐 2FA' : '○ 2FA') + ' · ' +
-                    (detailData.summary.emailVerified ? '✓ email' : '○ email')),
+                    (detailData.summary.twoFactorEnabled ? '2FA on' : '2FA off')),
                   h('div', { className: 'health-card-hint' },
-                    detailData.summary.email || 'No email on file')
+                    detailData.summary.email
+                      ? detailData.summary.email + (detailData.summary.emailVerified ? '' : ' (unverified)')
+                      : 'No email on file')
                 ),
                 // Batch 552 — ship-time card. Same 90-day median metric
                 // the public stall surfaces, but with the sample count
@@ -3489,7 +3310,7 @@ function AdminUsersTab({ me }) {
                     else if (ms < 24 * 3_600_000) value = Math.max(1, Math.round(ms / 3_600_000)) + 'h';
                     else                          value = Math.max(1, Math.round(ms / (24 * 3_600_000))) + 'd';
                     hint = `based on ${samples} trade${samples === 1 ? '' : 's'} · 90d window`;
-                    color = ms < 4 * 3_600_000 ? 'var(--green)' : ms < 24 * 3_600_000 ? '#fbbf24' : 'var(--red)';
+                    color = ms < 4 * 3_600_000 ? 'is-ok' : ms < 24 * 3_600_000 ? 'is-warn' : 'is-bad';
                   } else {
                     value = '—';
                     hint = samples > 0
@@ -3498,7 +3319,7 @@ function AdminUsersTab({ me }) {
                   }
                   return h('div', { className: 'health-card' },
                     h('div', { className: 'health-card-label' }, 'Typical ship'),
-                    h('div', { className: 'health-card-value', style: color ? { color } : null }, value),
+                    h('div', { className: `health-card-value ${color || ''}` }, value),
                     h('div', { className: 'health-card-hint' }, hint)
                   );
                 })(),
@@ -3512,14 +3333,14 @@ function AdminUsersTab({ me }) {
                 (() => {
                   const n = detailData.summary.distinctSignInIps30d || 0;
                   if (n === 0) return null;
-                  const color = n >= 10 ? 'var(--red)'
-                    : n >= 5 ? '#fbbf24'
-                    : 'var(--text-primary)';
+                  const color = n >= 10 ? 'is-bad'
+                    : n >= 5 ? 'is-warn'
+                    : '';
                   return h('div', { className: 'health-card' },
                     h('div', { className: 'health-card-label' }, 'Distinct IPs · 30d'),
-                    h('div', { className: 'health-card-value', style: { color } }, n.toString()),
+                    h('div', { className: `health-card-value ${color}` }, n.toString()),
                     h('div', { className: 'health-card-hint' },
-                      n >= 10 ? '⚠ many · shared or proxied?'
+                      n >= 10 ? 'many · shared or proxied?'
                         : n >= 5 ? 'heightened · worth a look'
                         : 'normal range')
                   );
@@ -3531,14 +3352,14 @@ function AdminUsersTab({ me }) {
                 (() => {
                   const n = detailData.summary.activeApiKeys || 0;
                   if (n === 0) return null;
-                  const color = n >= 10 ? 'var(--red)'
-                    : n >= 5 ? '#fbbf24'
-                    : 'var(--text-primary)';
+                  const color = n >= 10 ? 'is-bad'
+                    : n >= 5 ? 'is-warn'
+                    : '';
                   return h('div', { className: 'health-card' },
                     h('div', { className: 'health-card-label' }, 'Active API keys'),
-                    h('div', { className: 'health-card-value', style: { color } }, n.toString()),
+                    h('div', { className: `health-card-value ${color}` }, n.toString()),
                     h('div', { className: 'health-card-hint' },
-                      n >= 10 ? '⚠ many · compromise risk'
+                      n >= 10 ? 'many · compromise risk'
                         : n >= 5 ? 'heightened · bot fleet?'
                         : 'normal range')
                   );
@@ -3548,21 +3369,19 @@ function AdminUsersTab({ me }) {
               // @JsonIgnore'd on the entity so regular user-facing
               // endpoints never surface them. Cap mirrors the 4000-char
               // server cap.
-              h('div', { style: { marginTop: 14, marginBottom: 12 } },
-                h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text-muted)', marginBottom: 6 } }, '🔒 Staff notes (not visible to user)'),
+              h('div', { className: 'staff-block' },
+                h('div', { className: 'staff-h' }, 'Staff notes (not visible to user)'),
                 h('textarea', {
                   className: 'price-input',
-                  style: { width: '100%', minHeight: 70, resize: 'vertical', fontFamily: 'inherit', fontSize: 12 },
                   placeholder: 'Internal context — ops observations, prior incidents, handoff notes between CSRs.',
                   'aria-label': 'Staff notes (not visible to user)',
                   value: notesDraft,
                   maxLength: 4000,
                   onChange: e => setNotesDraft(e.target.value)
                 }),
-                h('div', { style: { display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' } },
+                h('div', { className: 'staff-bar' },
                   h('button', {
-                    className: 'btn btn-accent',
-                    style: { padding: '5px 14px', fontSize: 11 },
+                    className: 'btn btn-accent btn-sm',
                     // aria-disabled keeps focus on the button while it saves; repeat clicks are ignored meanwhile.
                     'aria-disabled': notesSaving || undefined,
                     onClick: async () => {
@@ -3580,19 +3399,19 @@ function AdminUsersTab({ me }) {
                       } finally { setNotesSaving(false); }
                     }
                   }, notesSaving ? 'Saving…' : 'Save notes'),
-                  h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+                  h('span', { className: 'cell-sub' },
                     `${notesDraft.length}/4000`)
                 )
               ),
               detailData.reviews.length > 0 && h('div', null,
-                h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', margin: '10px 0 8px' } }, 'Most recent reviews'),
-                detailData.reviews.slice(0, 6).map(r => h('div', { key: r.id, style: { padding: '8px 12px', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 6, marginBottom: 6 } },
-                  h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+                h('div', { className: 'staff-h' }, 'Most recent reviews'),
+                detailData.reviews.slice(0, 6).map(r => h('div', { key: r.id, className: 'staff-row staff-review' },
+                  h('div', { className: 'cell-sub' },
                     h('span', { role: 'img', 'aria-label': `${r.rating} out of 5 stars` }, '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)),
                     ' · ', r.fromDisplayName || 'Anonymous',
                     ' · ', new Date(r.createdAt).toLocaleDateString()
                   ),
-                  r.comment && h('div', { dir: 'auto', style: { fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 } }, r.comment)
+                  r.comment && h('div', { dir: 'auto', className: 'staff-text' }, r.comment)
                 ))
               ),
               // Batch 568 — inline wallet-transaction history for fraud
@@ -3601,21 +3420,20 @@ function AdminUsersTab({ me }) {
               // Shows raw stripeReference so ops can cross-reference a
               // specific Stripe session id when a chargeback lands.
               detailData.transactions && detailData.transactions.length > 0 && h('div', null,
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, margin: '14px 0 6px' } },
-                  h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', flex: 1 } },
+                h('div', { className: 'staff-bar' },
+                  h('div', { className: 'staff-h' },
                     `Wallet history · ${detailData.transactions.length} txn${detailData.transactions.length === 1 ? '' : 's'}`),
                   // Batch 586 — CSV download mirroring the inline table
                   // so ops can open the full per-user tx list in Excel
                   // when cross-referencing a Stripe chargeback.
                   h('a', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '3px 8px', fontSize: 10, border: '1px solid var(--border)' },
+                    className: 'btn btn-ghost btn-sm',
                     href: `/api/admin/users/${detailUser.id}/transactions.csv`,
                     title: 'Download this user\'s recent transactions as CSV'
-                  }, '⇣ CSV')
+                  }, 'CSV')
                 ),
-                h('div', { style: { maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 } },
-                  h('table', { className: 'db-table', style: { fontSize: 11 } },
+                h('div', { className: 'staff-scroll' },
+                  h('table', { className: 'db-table' },
                     h('thead', null, h('tr', null,
                       h('th', null, 'When'),
                       h('th', null, 'Type'),
@@ -3626,13 +3444,13 @@ function AdminUsersTab({ me }) {
                     h('tbody', null, detailData.transactions.map(tx => {
                       const inbound = tx.type === 'DEPOSIT' || tx.type === 'SALE' || tx.type === 'REFUND' || tx.type === 'ADJUSTMENT_CREDIT';
                       return h('tr', { key: tx.id, className: 'db-row' },
-                        h('td', { className: 'db-mono', style: { fontSize: 10, color: 'var(--text-muted)' } },
+                        h('td', { className: 'db-mono cell-sub' },
                           new Date(tx.createdAt).toLocaleString()),
-                        h('td', { style: { fontSize: 11 } }, tx.type),
-                        h('td', { className: 'right db-mono', style: { color: inbound ? 'var(--green)' : 'var(--red)' } },
+                        h('td', null, tx.type),
+                        h('td', { className: 'right db-mono ' + (inbound ? 'is-ok' : 'is-bad') },
                           (inbound ? '+' : '−') + fmt(parseFloat(tx.amount) || 0)),
-                        h('td', { className: `wallet-tx-status ${tx.status}`, style: { fontSize: 10 } }, tx.status),
-                        h('td', { style: { fontSize: 10, color: 'var(--text-secondary)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                        h('td', { className: `wallet-tx-status ${tx.status}` }, tx.status),
+                        h('td', { className: 'cell-sub cell-clip' },
                           tx.stripeReference && !/^admin(_\d+)?$/.test(tx.stripeReference)
                             ? h('span', { title: tx.stripeReference }, tx.stripeReference)
                             : (tx.description || '—'))
@@ -3648,28 +3466,23 @@ function AdminUsersTab({ me }) {
               // short summary; clicking the row deep-links into the
               // Audit tab scoped to the event.
               detailData.activity && detailData.activity.length > 0 && h('div', null,
-                h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', margin: '14px 0 6px' } },
+                h('div', { className: 'staff-h' },
                   `Activity timeline · ${detailData.activity.length} audit entr${detailData.activity.length === 1 ? 'y' : 'ies'}`),
-                h('div', { style: { maxHeight: 200, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 6 } },
+                h('div', { className: 'staff-scroll' },
                   detailData.activity.map(a => h('div', {
                     key: a.id,
-                    style: {
-                      display: 'flex', alignItems: 'center', gap: 8,
-                      padding: '6px 10px', fontSize: 11,
-                      borderBottom: '1px solid var(--border)',
-                      background: 'var(--bg-elevated)'
-                    }
+                    className: 'staff-row'
                   },
-                    h('span', { className: 'mono', style: { color: 'var(--text-muted)', minWidth: 130 } },
+                    h('span', { className: 'mono cell-sub staff-who' },
                       a.createdAt ? new Date(a.createdAt).toLocaleString() : '—'),
-                    h('span', { style: { fontWeight: 700, color: 'var(--accent)', minWidth: 140 } },
+                    h('span', { className: 'cell-state' },
                       a.eventType || 'UNKNOWN'),
                     h('span', {
-                      style: { flex: 1, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                      className: 'cell-sub cell-clip',
                       title: a.summary || ''
                     }, a.summary || ''),
                     a.actorName && a.actorUserId !== detailUser.id && h('span', {
-                      style: { fontSize: 10, color: 'var(--text-muted)' },
+                      className: 'cell-sub',
                       title: `Action by ${a.actorName}`
                     }, 'by ', a.actorName)
                   ))
@@ -3806,14 +3619,14 @@ function AdminTicketsTab() {
 
   if (viewing) {
     return h('div', { className: 'profile-panel' },
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14 } },
+      h('div', { className: 'staff-thread-head' },
         h('button', { className: 'btn btn-ghost', onClick: () => { openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
-        h('div', { style: { flex: 1 } },
-          h('div', { ref: threadHeadRef, tabIndex: -1, style: { fontSize: 14, fontWeight: 700, outline: 'none' } }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+        h('div', { className: 'staff-grow' },
+          h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
+          h('div', { className: 'cell-sub' },
             viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
         ),
-        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket, style: { border: '1px solid var(--border)' } }, 'Close Ticket')
+        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close Ticket')
       ),
       // A log: a reply that lands is read out, and the list is named.
       h('div', { className: 'support-thread', role: 'log', 'aria-label': 'Messages in ticket #' + viewing.ticket.id },
@@ -3829,11 +3642,11 @@ function AdminTicketsTab() {
       // to the open ticket view.
       viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'ticket-templates' },
         [
-          { id: 'greet',     label: '👋 Greet',     body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
-          { id: 'deposit',   label: '💳 Deposit',   body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
-          { id: 'trade',     label: '⇄ Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page. Let me know if you need me to nudge them.' },
-          { id: 'refund',    label: '↩ Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it — Stripe-side chargebacks would go through your card issuer instead.` },
-          { id: 'resolved',  label: '✓ Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
+          { id: 'greet',     label: 'Greet',     body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
+          { id: 'deposit',   label: 'Deposit',   body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
+          { id: 'trade',     label: 'Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page. Let me know if you need me to nudge them.' },
+          { id: 'refund',    label: 'Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it — Stripe-side chargebacks would go through your card issuer instead.` },
+          { id: 'resolved',  label: 'Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
         ].map(tpl => h('button', {
           key: tpl.id,
           className: 'wallet-tx-filter-chip',
@@ -3841,8 +3654,8 @@ function AdminTicketsTab() {
           title: tpl.body
         }, tpl.label))
       ),
-      viewing.ticket.status !== 'RESOLVED' && h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
-        h('input', { ref: replyInputRef, className: 'chat-input', style: { flex: 1 }, placeholder: 'Staff reply…', 'aria-label': 'Staff reply', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
+      viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-bar' },
+        h('input', { ref: replyInputRef, className: 'chat-input staff-grow', placeholder: 'Staff reply…', 'aria-label': 'Staff reply', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
         // aria-disabled keeps focus on Send while the reply posts; sendReply ignores empty or in-flight sends.
         h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !reply.trim()) || undefined, onClick: sendReply }, 'Send')
       )
@@ -3850,7 +3663,7 @@ function AdminTicketsTab() {
   }
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' } },
+    h('div', { className: 'staff-bar' },
       [['',  'All'],['WAITING_STAFF','Waiting on us'],['WAITING_USER','Waiting on user'],['RESOLVED','Resolved']].map(([v, l]) =>
         h('button', { key: v || 'all', className: `offer-tab ${filter === v ? 'active' : ''}`, 'aria-pressed': filter === v, onClick: () => setFilter(v) }, l)
       ),
@@ -3859,9 +3672,8 @@ function AdminTicketsTab() {
       // hammer the server. Server-side capped at 100 chars + 500
       // rows.
       h('input', {
-        className: 'price-input',
-        style: { flex: 1, minWidth: 160 },
-        placeholder: '🔎 Search subject / username / category…',
+        className: 'price-input staff-grow',
+        placeholder: 'Search subject / username / category…',
         'aria-label': 'Search tickets',
         value: search,
         onChange: e => setSearch(e.target.value),
@@ -3875,11 +3687,10 @@ function AdminTicketsTab() {
         if (filter) qp.set('status', filter);
         if (search) qp.set('search', search);
         return h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/admin/tickets.csv' + (qp.toString() ? '?' + qp.toString() : ''),
           title: 'Export the current tickets view as CSV'
-        }, '⇣ CSV');
+        }, 'CSV');
       })()
     ),
     list === null
@@ -3889,7 +3700,7 @@ function AdminTicketsTab() {
             h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : list.length === 0
         ? h('div', { className: 'empty-inline' }, h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'support_agent', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, search ? 'No tickets match that search.' : 'No tickets.'))
+            h('div', null, search ? 'No tickets match that search.' : 'No tickets.'))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'), h('th', null, 'Subject'),
@@ -3908,73 +3719,51 @@ function AdminTicketsTab() {
               }
             },
               h('td', { className: 'db-rank' }, '#' + t.id),
-              h('td', { dir: 'auto', style: { overflowWrap: 'anywhere', minWidth: 160 } }, t.subject),
-              h('td', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, t.username || '#' + t.userId),
+              h('td', { dir: 'auto', className: 'cell-name' }, t.subject),
+              h('td', { className: 'db-mono cell-name' }, t.username || '#' + t.userId),
               // Fraud-signal chips on tickets (batch 525). Lets support
               // spot the "3 chargebacks + fresh account + unverified email"
               // pattern at a glance instead of opening every ticket.
-              h('td', { style: { fontSize: 11, whiteSpace: 'nowrap' } }, (() => {
+              h('td', { className: 'cell-tags' }, (() => {
                 const chips = [];
                 if (t.userCreatedAt) {
                   const ageDays = Math.floor((Date.now() - t.userCreatedAt) / 86400000);
                   const young = ageDays < 7;
                   chips.push(h('span', {
                     key: 'age', title: 'Account age',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: young ? 'rgba(251,191,36,0.15)' : 'var(--bg-elevated)',
-                      color: young ? '#fbbf24' : 'var(--text-muted)',
-                      border: '1px solid ' + (young ? 'rgba(251,191,36,0.3)' : 'var(--border)'),
-                      fontWeight: young ? 700 : 500
-                    }
-                  }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                    className: young ? 'tag tag-warn' : 'tag'
+                  }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
                 }
                 if ((t.lifetimeDisputes || 0) > 0) {
                   chips.push(h('span', {
                     key: 'cb', title: `${t.lifetimeDisputes} lifetime chargeback${t.lifetimeDisputes === 1 ? '' : 's'}`,
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(248,113,113,0.15)', color: '#fca5a5',
-                      border: '1px solid rgba(248,113,113,0.35)', fontWeight: 800
-                    }
-                  }, '⚠ ' + t.lifetimeDisputes + 'x'));
+                    className: 'tag tag-bad'
+                  }, t.lifetimeDisputes + (t.lifetimeDisputes === 1 ? ' chargeback' : ' chargebacks')));
                 }
                 if (t.walletFrozen) {
                   chips.push(h('span', {
                     key: 'frozen', title: 'Wallet frozen',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(96,165,250,0.15)', color: '#60a5fa',
-                      border: '1px solid rgba(96,165,250,0.3)', fontWeight: 700
-                    }
-                  }, '🔒'));
+                    className: 'tag tag-info'
+                  }, 'Frozen'));
                 }
                 if (t.userBanned) {
                   chips.push(h('span', {
                     key: 'ban', title: 'Account banned',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(248,113,113,0.2)', color: '#fca5a5',
-                      border: '1px solid rgba(248,113,113,0.45)', fontWeight: 800
-                    }
+                    className: 'tag tag-bad'
                   }, 'BANNED'));
                 }
                 if (t.userEmailVerified === false) {
                   chips.push(h('span', {
                     key: 'noemail', title: 'Email NOT verified',
-                    style: {
-                      padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                      background: 'rgba(248,113,113,0.1)', color: '#fca5a5',
-                      border: '1px solid rgba(248,113,113,0.3)', fontWeight: 700
-                    }
-                  }, '✉✕'));
+                    className: 'tag tag-bad'
+                  }, 'Email unverified'));
                 }
                 return chips.length === 0
-                  ? h('span', { style: { color: 'var(--text-muted)' } }, '—')
+                  ? h('span', { className: 'is-muted' }, '—')
                   : chips;
               })()),
-              h('td', { style: { fontSize: 10, fontWeight: 700 } }, t.status),
-              h('td', { className: 'right', style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(t.updatedAt))
+              h('td', { className: 'cell-state' }, t.status),
+              h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
             )))
           )
   );
@@ -4016,7 +3805,7 @@ function AdminRefundsTab() {
     h('div', { className: 'staff-banner warning' },
       'Refunds hit Stripe immediately — there is no undo. Enter the deposit transaction id from the user\'s Transactions tab. Leave amount blank for a full refund.'
     ),
-    h('div', { className: 'wallet-input-label', style: { marginTop: 14 } }, 'Deposit transaction ID'),
+    h('div', { className: 'wallet-input-label staff-block' }, 'Deposit transaction ID'),
     // Editing either field clears the previous result — otherwise the
     // green "Refund complete" banner for tx #42 lingers while the admin
     // types #99, which reads as if #99 already processed.
@@ -4025,13 +3814,10 @@ function AdminRefundsTab() {
     h('input', { className: 'wallet-amount-input', inputMode: 'decimal', value: amount, onChange: e => { setAmt(e.target.value); setRes(null); }, placeholder: 'Leave blank for full refund' }),
     h('button', { className: 'btn btn-accent wallet-submit', disabled: busy || !txId, onClick: run }, busy ? 'Processing…' : 'Process Refund'),
     result && h('div', {
-      style: { marginTop: 14, padding: 14, borderRadius: 8,
-        background: result.error || result.code ? 'var(--red-dim)' : 'var(--green-dim)',
-        border: '1px solid ' + (result.error || result.code ? 'var(--red)' : 'var(--green)'),
-        fontSize: 12 } },
+      className: 'staff-result ' + (result.error || result.code ? 'is-bad' : 'is-ok') },
       (result.error || result.code)
-        ? h('span', { style: { color: 'var(--red)' } }, result.message || result.error)
-        : h('span', { style: { color: 'var(--green)' } }, `Refund complete. Stripe refund: ${result.stripeRefund || 'dev'} · New balance: $${result.newBalance}`)
+        ? h('span', { className: 'is-bad' }, result.message || result.error)
+        : h('span', { className: 'is-ok' }, `Refund complete. Stripe refund: ${result.stripeRefund || 'dev'} · New balance: $${result.newBalance}`)
     )
   );
 }
@@ -4048,6 +3834,7 @@ export function CsrModal({ onClose, me }) {
     } catch { return 'dashboard'; }
   })();
   const [tab, setTab] = useState(initialTab);
+  useEffect(() => { showTab('csr-tab-' + tab); }, [tab]);
   // A bell link to another ?tab= while the panel is already open changes
   // only the URL; follow it instead of staying on the current tab.
   const searchNow = window.location.search;
@@ -4064,9 +3851,10 @@ export function CsrModal({ onClose, me }) {
     { id: 'flag',      label: 'Flag Listing' },
   ];
   return h(InfoModal, { title: 'Customer Service', onClose },
+    h('div', { className: 'staff' },
     h('div', { className: 'staff-banner csr' },
-      h('strong', null, 'CSR MODE'),
-      ' — limited-power panel. You can answer tickets, look up users, and issue small goodwill credits. Anything bigger escalates to an admin.'
+      h('strong', null, 'Support mode.'),
+      ' You can answer tickets, look up users, and issue small goodwill credits. Anything bigger escalates to an admin.'
     ),
     // Batch 938 — CSR panel tablist semantics, matches the Admin panel
     // pattern just above.
@@ -4080,12 +3868,12 @@ export function CsrModal({ onClose, me }) {
         'aria-controls': 'csr-tabpanel',
         tabIndex: tab === t.id ? 0 : -1,
         onKeyDown: (e) => {
-          if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+          if (!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
           e.preventDefault();
           const idx = TABS.findIndex(x => x.id === tab);
           let n = idx;
-          if (e.key === 'ArrowRight') n = (idx + 1) % TABS.length;
-          else if (e.key === 'ArrowLeft') n = (idx - 1 + TABS.length) % TABS.length;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') n = (idx + 1) % TABS.length;
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') n = (idx - 1 + TABS.length) % TABS.length;
           else if (e.key === 'Home') n = 0;
           else if (e.key === 'End') n = TABS.length - 1;
           const nextId = TABS[n].id;
@@ -4111,12 +3899,12 @@ export function CsrModal({ onClose, me }) {
         }
       }, t.label))
     ),
-    h('div', { role: 'tabpanel', id: 'csr-tabpanel', 'aria-labelledby': `csr-tab-${tab}` },
+    h('div', { className: 'staff-panel', role: 'tabpanel', id: 'csr-tabpanel', 'aria-labelledby': `csr-tab-${tab}` },
       tab === 'dashboard' && h(CsrDashboardTab, null),
       tab === 'lookup'    && h(CsrLookupTab, null),
       tab === 'tickets'   && h(CsrTicketsTab, null),
       tab === 'flag'      && h(CsrFlagTab, null),
-    ),
+    )),
   );
 }
 
@@ -4158,12 +3946,11 @@ function CsrFlagTab() {
     }
   };
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 } },
+    h('div', { className: 'staff-note' },
       'Flagging a listing adds it to the admins\' Reported listings queue with your note. The seller and buyers don\'t see it. Does not remove the listing — admins take the final action.'),
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 10 } },
+    h('div', { className: 'staff-bar' },
       h('input', {
-        className: 'price-input',
-        style: { width: 140 },
+        className: 'price-input staff-narrow',
         placeholder: 'Listing ID',
         'aria-label': 'Listing ID',
         ref: idRef,
@@ -4174,9 +3961,8 @@ function CsrFlagTab() {
         onChange: e => { setId(e.target.value.replace(/[^0-9]/g, '')); setResult(null); }
       }),
       h('select', {
-        className: 'price-input',
+        className: 'price-input staff-grow',
         'aria-label': 'Flag reason',
-        style: { flex: 1 },
         value: reason,
         onChange: e => setReason(e.target.value)
       },
@@ -4186,7 +3972,6 @@ function CsrFlagTab() {
     ),
     h('textarea', {
       className: 'price-input',
-      style: { width: '100%', minHeight: 70, marginBottom: 10, resize: 'vertical' },
       placeholder: 'Additional note (optional, 80 char max)',
       'aria-label': 'Additional note',
       // Reason and note go out as one 80-character line.
@@ -4198,16 +3983,10 @@ function CsrFlagTab() {
       className: 'btn btn-accent',
       disabled: busy || !id || !(reason.trim() || note.trim()),
       onClick: submit
-    }, busy ? 'Flagging…' : '🚩 Flag listing'),
+    }, busy ? 'Flagging…' : 'Flag listing'),
     result && h('div', {
       role: result.ok ? 'status' : 'alert',
-      style: {
-        marginTop: 12, padding: 10, borderRadius: 6,
-        background: result.ok ? 'rgba(34,197,94,0.1)' : 'var(--red-dim)',
-        border: '1px solid ' + (result.ok ? 'rgba(34,197,94,0.4)' : 'var(--red)'),
-        color: result.ok ? '#22c55e' : 'var(--red)',
-        fontSize: 12
-      }
+      className: 'staff-result ' + (result.ok ? 'is-ok' : 'is-bad')
     }, result.msg)
   );
 }
@@ -4302,8 +4081,8 @@ function CsrLookupTab() {
     } finally { setBusy(false); }
   };
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14 } },
-      h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Steam ID / display name / user #id', 'aria-label': 'Look up a user by Steam ID, display name or user id', value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') search(); } }),
+    h('div', { className: 'staff-bar' },
+      h('input', { className: 'price-input staff-grow', placeholder: 'Steam ID / display name / user #id', 'aria-label': 'Look up a user by Steam ID, display name or user id', value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') search(); } }),
       // aria-disabled keeps focus on the button while it searches; the click is ignored while busy
       // or with an empty box (search() needs a query), so it looks blocked then too.
       h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !q.trim()) || undefined, onClick: () => { if (!busy) search(); } }, busy ? '…' : 'Search')
@@ -4313,32 +4092,32 @@ function CsrLookupTab() {
           h('button', { className: 'btn btn-sm', 'aria-disabled': busy || undefined, onClick: () => { if (!busy) search(); } }, 'Retry'))
       : (data.matches || []).length === 0
       ? h('div', { className: 'empty-inline' }, h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search', size: 26 })),
-          h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'No matches.'))
+          h('div', null, 'No matches.'))
       : (data.matches || []).map(u => h('div', { key: u.id, className: 'csr-user-card' },
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10, flexWrap: 'wrap' } },
+          h('div', { className: 'staff-person' },
             u.avatarUrl
               // Decorative: the name is shown beside it (as on the admin user detail).
-              ? h('img', { src: u.avatarUrl, alt: '', style: { width: 44, height: 44, borderRadius: 8 } })
-              : h('div', { className: 'db-thumb', 'aria-hidden': 'true', style: { width: 44, height: 44 } }, (u.displayName || 'U').substring(0,2).toUpperCase()),
-            h('div', { style: { flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere' } },
-              h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, u.displayName || 'Player'),
-              h('div', { style: { fontSize: 11, color: 'var(--text-muted)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, u.steamId64 + ' · ' + u.role + (u.banned ? ' · 🚫 BANNED' : '')),
+              ? h('img', { src: u.avatarUrl, alt: '', className: 'staff-avatar' })
+              : h('div', { className: 'db-thumb staff-avatar', 'aria-hidden': 'true' }, (u.displayName || 'U').substring(0,2).toUpperCase()),
+            h('div', { className: 'staff-person-main' },
+              h('div', { className: 'db-name' }, u.displayName || 'Player'),
+              h('div', { className: 'cell-sub' }, u.steamId64 + ' · ' + u.role + (u.banned ? ' · BANNED' : '')),
               // Rating chip (batch 489). Single-glance trust signal
               // alongside the banned/chargeback signals further down.
               u.rating && u.rating.count > 0 && h('div', {
-                style: { fontSize: 11, color: '#fbbf24', marginTop: 2, fontWeight: 600 },
+                className: 'cell-sub',
                 role: 'img',
                 'aria-label': `Rated ${Number(u.rating.average || 0).toFixed(2)} out of 5 from ${u.rating.count} review${u.rating.count === 1 ? '' : 's'}`
               }, '★ ', Number(u.rating.average || 0).toFixed(2), ' · ', u.rating.count, ' review', u.rating.count === 1 ? '' : 's')
             ),
-            h('div', { style: { textAlign: 'right' } },
-              h('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 } }, 'Balance'),
-              h('div', { style: { fontSize: 16, fontWeight: 800, color: 'var(--accent)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, usdAmount(u.balance || 0))
+            h('div', { className: 'right' },
+              h('div', { className: 'cell-sub' }, 'Balance'),
+              h('div', { className: 'staff-balance' }, usdAmount(u.balance || 0))
             ),
             // Every match card's button otherwise reads just "+ Goodwill".
-            h('button', { className: 'btn btn-accent', style: { marginLeft: 10, padding: '8px 14px' }, disabled: busy, onClick: () => giveCredit(u), 'aria-label': `Give goodwill credit to ${u.displayName || ('user #' + u.id)}` }, '+ Goodwill')
+            h('button', { className: 'btn btn-accent btn-sm', disabled: busy, onClick: () => giveCredit(u), 'aria-label': `Give goodwill credit to ${u.displayName || ('user #' + u.id)}` }, '+ Goodwill')
           ),
-          u.banned && h('div', { style: { fontSize: 11, padding: '8px 10px', background: 'var(--red-dim)', border: '1px solid var(--red)', borderRadius: 6, color: 'var(--red)', marginBottom: 8 } },
+          u.banned && h('div', { className: 'staff-result is-bad' },
             'Ban reason: ', u.banReason || '(none)'),
           // Chargeback context (batch 469). Only renders when there's
           // something to flag — clean accounts stay clean. ACTIVE
@@ -4346,30 +4125,24 @@ function CsrLookupTab() {
           // (amber) is a repeat-offender signal even after staff
           // cleared rows.
           ((u.activeDisputes || 0) > 0 || (u.lifetimeDisputes || 0) > 0) && h('div', {
-            style: {
-              fontSize: 11, padding: '8px 10px', borderRadius: 6, marginBottom: 8,
-              background: u.activeDisputes > 0 ? 'rgba(248,113,113,0.12)' : 'rgba(251,191,36,0.10)',
-              border: '1px solid ' + (u.activeDisputes > 0 ? 'var(--red)' : 'rgba(251,191,36,0.4)'),
-              color: u.activeDisputes > 0 ? 'var(--red)' : '#fbbf24',
-              display: 'flex', gap: 12, alignItems: 'center'
-            }
+            className: 'staff-result ' + (u.activeDisputes > 0 ? 'is-bad' : 'is-warn')
           },
-            h('span', { style: { fontSize: 14 } }, '⚠'),
-            h('div', { style: { flex: 1, lineHeight: 1.5 } },
+            
+            h('div', null,
               h('strong', null, 'Chargebacks: '),
               u.activeDisputes > 0 && h('span', null, h('b', null, u.activeDisputes), ' active (withdrawal hold) · '),
               h('span', null, h('b', null, u.lifetimeDisputes), ' lifetime')
             )
           ),
-          h('div', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700, marginBottom: 4 } }, 'Recent activity'),
+          h('div', { className: 'staff-h' }, 'Recent activity'),
           // Guard recentTx — an omitted/null array would otherwise throw
           // on `.length` and crash the whole match list render.
           (u.recentTx || []).length === 0
-            ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'No transactions.')
+            ? h('div', { className: 'cell-sub' }, 'No transactions.')
             : h('div', null, (u.recentTx || []).slice(0, 6).map(t => h('div', { key: t.id, className: 'csr-tx-row' },
-                h('span', { style: { fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', width: 110 } }, t.type),
-                h('span', { style: { flex: 1, fontSize: 11, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, t.description || '—'),
-                h('span', { className: 'db-mono', style: { fontSize: 11, fontWeight: 700 } }, fmt(t.amount))
+                h('span', { className: 'cell-sub staff-who' }, t.type),
+                h('span', { className: 'cell-sub cell-clip' }, t.description || '—'),
+                h('span', { className: 'db-mono' }, fmt(t.amount))
               )))
         )))
   );
@@ -4494,13 +4267,13 @@ function CsrTicketsTab() {
 
   if (viewing) {
     return h('div', { className: 'profile-panel' },
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14 } },
+      h('div', { className: 'staff-thread-head' },
         h('button', { className: 'btn btn-ghost', onClick: () => { openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
-        h('div', { style: { flex: 1 } },
-          h('div', { ref: threadHeadRef, tabIndex: -1, style: { fontSize: 14, fontWeight: 700, outline: 'none' } }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
+        h('div', { className: 'staff-grow' },
+          h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
+          h('div', { className: 'cell-sub' }, viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
         ),
-        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket, style: { border: '1px solid var(--border)' } }, 'Close')
+        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close')
       ),
       // A log: a reply that lands is read out, and the list is named.
       h('div', { className: 'support-thread', role: 'log', 'aria-label': 'Messages in ticket #' + viewing.ticket.id },
@@ -4513,11 +4286,11 @@ function CsrTicketsTab() {
       // drop a standard reply in one click.
       viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'ticket-templates' },
         [
-          { id: 'greet',    label: '👋 Greet',    body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
-          { id: 'deposit',  label: '💳 Deposit',  body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
-          { id: 'trade',    label: '⇄ Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page.' },
-          { id: 'refund',   label: '↩ Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it.` },
-          { id: 'resolved', label: '✓ Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
+          { id: 'greet',    label: 'Greet',    body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
+          { id: 'deposit',  label: 'Deposit',  body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
+          { id: 'trade',    label: 'Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page.' },
+          { id: 'refund',   label: 'Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it.` },
+          { id: 'resolved', label: 'Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
         ].map(tpl => h('button', {
           key: tpl.id,
           className: 'wallet-tx-filter-chip',
@@ -4525,8 +4298,8 @@ function CsrTicketsTab() {
           title: tpl.body
         }, tpl.label))
       ),
-      viewing.ticket.status !== 'RESOLVED' && h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
-        h('input', { ref: replyInputRef, className: 'chat-input', style: { flex: 1 }, placeholder: 'Reply as CSR…', 'aria-label': 'Reply as CSR', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
+      viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-bar' },
+        h('input', { ref: replyInputRef, className: 'chat-input staff-grow', placeholder: 'Reply as CSR…', 'aria-label': 'Reply as CSR', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
         // aria-disabled keeps focus on Send while the reply posts; sendReply ignores empty or in-flight sends.
         h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !reply.trim()) || undefined, onClick: sendReply }, 'Send')
       )
@@ -4534,15 +4307,14 @@ function CsrTicketsTab() {
   }
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' } },
+    h('div', { className: 'staff-bar' },
       [['WAITING_STAFF','Waiting on us'],['WAITING_USER','Waiting on user'],['','All']].map(([v, l]) =>
         h('button', { key: v || 'all', className: `offer-tab ${filter === v ? 'active' : ''}`, 'aria-pressed': filter === v, onClick: () => setFilter(v) }, l)
       ),
       // Batch 581 — free-text search mirrors the admin-tickets tab.
       h('input', {
-        className: 'price-input',
-        style: { flex: 1, minWidth: 160 },
-        placeholder: '🔎 Search subject / username / category…',
+        className: 'price-input staff-grow',
+        placeholder: 'Search subject / username / category…',
         'aria-label': 'Search tickets',
         value: search,
         onChange: e => setSearch(e.target.value),
@@ -4556,7 +4328,7 @@ function CsrTicketsTab() {
             h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : list.length === 0
         ? h('div', { className: 'empty-inline' }, h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'support_agent', size: 26 })),
-            h('div', { style: { fontSize: 14, color: 'var(--text-secondary)' } }, search ? 'No tickets match that search.' : 'Queue is clear.'))
+            h('div', null, search ? 'No tickets match that search.' : 'Queue is clear.'))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'), h('th', null, 'Subject'), h('th', null, 'User'),
@@ -4583,75 +4355,53 @@ function CsrTicketsTab() {
                 }
               },
                 h('td', { className: 'db-rank' }, '#' + t.id),
-                h('td', { dir: 'auto', style: { overflowWrap: 'anywhere', minWidth: 160 } }, t.subject),
-                h('td', { className: 'db-mono', style: { fontSize: 11, overflowWrap: 'anywhere', minWidth: 140 } }, t.username || '#' + t.userId),
+                h('td', { dir: 'auto', className: 'cell-name' }, t.subject),
+                h('td', { className: 'db-mono cell-name' }, t.username || '#' + t.userId),
                 // Fraud-signal chips on CSR tickets (batch 527). Same
                 // shape as the admin Tickets tab (batch 525).
-                h('td', { style: { fontSize: 11, whiteSpace: 'nowrap' } }, (() => {
+                h('td', { className: 'cell-tags' }, (() => {
                   const chips = [];
                   if (t.userCreatedAt) {
                     const ageDays = Math.floor((Date.now() - t.userCreatedAt) / 86400000);
                     const young = ageDays < 7;
                     chips.push(h('span', {
                       key: 'age', title: 'Account age',
-                      style: {
-                        padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                        background: young ? 'rgba(251,191,36,0.15)' : 'var(--bg-elevated)',
-                        color: young ? '#fbbf24' : 'var(--text-muted)',
-                        border: '1px solid ' + (young ? 'rgba(251,191,36,0.3)' : 'var(--border)'),
-                        fontWeight: young ? 700 : 500
-                      }
-                    }, (ageDays < 1 ? '<1d' : ageDays + 'd')));
+                      className: young ? 'tag tag-warn' : 'tag'
+                    }, (ageDays < 1 ? 'New today' : ageDays + 'd old')));
                   }
                   if ((t.lifetimeDisputes || 0) > 0) {
                     chips.push(h('span', {
                       key: 'cb', title: `${t.lifetimeDisputes} lifetime chargeback${t.lifetimeDisputes === 1 ? '' : 's'}`,
-                      style: {
-                        padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                        background: 'rgba(248,113,113,0.15)', color: '#fca5a5',
-                        border: '1px solid rgba(248,113,113,0.35)', fontWeight: 800
-                      }
-                    }, '⚠ ' + t.lifetimeDisputes + 'x'));
+                      className: 'tag tag-bad'
+                    }, t.lifetimeDisputes + (t.lifetimeDisputes === 1 ? ' chargeback' : ' chargebacks')));
                   }
                   if (t.walletFrozen) {
                     chips.push(h('span', {
                       key: 'frozen', title: 'Wallet frozen',
-                      style: {
-                        padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                        background: 'rgba(96,165,250,0.15)', color: '#60a5fa',
-                        border: '1px solid rgba(96,165,250,0.3)', fontWeight: 700
-                      }
-                    }, '🔒'));
+                      className: 'tag tag-info'
+                    }, 'Frozen'));
                   }
                   if (t.userBanned) {
                     chips.push(h('span', {
                       key: 'ban', title: 'Account banned',
-                      style: {
-                        padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                        background: 'rgba(248,113,113,0.2)', color: '#fca5a5',
-                        border: '1px solid rgba(248,113,113,0.45)', fontWeight: 800
-                      }
+                      className: 'tag tag-bad'
                     }, 'BANNED'));
                   }
                   if (t.userEmailVerified === false) {
                     chips.push(h('span', {
                       key: 'noemail', title: 'Email NOT verified',
-                      style: {
-                        padding: '2px 6px', borderRadius: 4, marginRight: 4,
-                        background: 'rgba(248,113,113,0.1)', color: '#fca5a5',
-                        border: '1px solid rgba(248,113,113,0.3)', fontWeight: 700
-                      }
-                    }, '✉✕'));
+                      className: 'tag tag-bad'
+                    }, 'Email unverified'));
                   }
                   return chips.length === 0
-                    ? h('span', { style: { color: 'var(--text-muted)' } }, '—')
+                    ? h('span', { className: 'is-muted' }, '—')
                     : chips;
                 })()),
-                h('td', { style: { fontSize: 10, fontWeight: 700 } },
+                h('td', { className: 'cell-state' },
                   t.status,
-                  urgent && h('span', { className: 'withdraw-urgent', title: 'No staff reply in over 2 hours' }, '● SLA')
+                  urgent && h('span', { className: 'withdraw-urgent', title: 'No staff reply in over 2 hours' }, 'over 24h')
                 ),
-                h('td', { className: 'right', style: { fontSize: 11, color: 'var(--text-muted)' } }, timeAgo(t.updatedAt))
+                h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
               );
             }))
           )
