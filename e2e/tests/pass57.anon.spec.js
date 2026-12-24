@@ -29,13 +29,11 @@ test.describe('defect pass 57', () => {
   test('Copy Steam ID flashes a tick instead of opening a Copy prompt', async ({ page }) => {
     await fakeClipboard(page);
     await signedIn(page);
-    const dialogs = [];
-    page.on('dialog', (d) => { dialogs.push(d.type()); d.dismiss(); });
     await page.goto('/profile');
     const btn = page.getByRole('button', { name: 'Copy Steam ID', exact: true });
     await btn.click({ timeout: 20_000 });
     await expect(btn).toHaveText('✓');
-    expect(dialogs).toEqual([]);
+    await expect(page.locator('dialog.ask')).toHaveCount(0);
   });
 
   test('a second Copy Filtered URL click mid-flash does not leave it stuck on Copied', async ({ page }) => {

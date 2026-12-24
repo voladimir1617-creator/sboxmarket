@@ -520,7 +520,7 @@ export function highlightMatch(text, query) {
 // `showToast` as a prop through all of them was not worth the churn.
 // This helper mounts a single-slot toast into #sb-toast-host, reuses the
 // same `.sale-toast` CSS, and auto-dismisses after 4.5s. Click to dismiss.
-// On any unexpected failure, falls back to window.alert so the user is
+// On any unexpected failure, falls back to the question box so the user is
 // never silently left without feedback.
 //
 // Boss QA cycle 31 ship #21 — toast stack: toasts no longer wipe their
@@ -588,7 +588,7 @@ export function toast(text, kind = 'ok') {
     closeBtn.addEventListener('click', (e) => { e.stopPropagation(); clearTimeout(timer); dismiss(); });
     el.addEventListener('click', () => { clearTimeout(timer); dismiss(); });
   } catch (_) {
-    try { window.alert(text); } catch (_) { /* nothing else to try */ }
+    import('./ask.js').then(m => m.askNotice(text)).catch(() => { /* nothing else to try */ });
   }
 }
 
@@ -610,8 +610,10 @@ export function focusPastOnUnmount(block, prefer) {
     .find(el => el.tabIndex >= 0 && !el.disabled && !block.contains(el)
       && (block.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && el.getClientRects().length > 0);
-  const until = Date.now() + 10000;
+  let until = Date.now() + 10000;
   const go = () => {
+    // Time spent on an open question (ask.js) does not count.
+    if (document.querySelector('dialog.ask')) until = Date.now() + 10000;
     if (block.isConnected) { if (Date.now() < until) requestAnimationFrame(go); return; }
     const to = (prefer && document.querySelector(prefer)) || next;
     if (to && to.isConnected && document.activeElement === document.body) to.focus();

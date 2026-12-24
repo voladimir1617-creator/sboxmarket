@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 160.
 
@@ -8,7 +9,6 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -91,13 +91,11 @@ test.describe('pass160k · Profile Developers tab', () => {
         { id: 12, label: 'trade-bot', publicPrefix: 'sbk_bb22', scope: 'RW', createdAt: now - 2 * 86_400_000, lastUsedAt: null, revoked: false }
       ]));
     });
-    const messages = [];
-    page.on('dialog', (d) => { messages.push(d.message()); d.dismiss().catch(() => {}); });
     await page.goto(`${base}/profile/developers`);
     await page.getByRole('button', { name: 'Revoke API key trade-bot', exact: true }).click({ timeout: 20_000 });
-    await expect.poll(() => messages.length).toBe(1);
-    expect(messages[0]).toMatch(/trade-bot/);
-    expect(messages[0]).not.toMatch(/price-bot/);
+    const said = await answer(page, 'Keep key');
+    expect(said).toMatch(/trade-bot/);
+    expect(said).not.toMatch(/price-bot/);
     // Dismissed: nothing was revoked and the button is still there.
     await expect(page.getByRole('button', { name: 'Revoke API key trade-bot', exact: true })).toBeVisible();
     expect(deletes).toEqual([]);

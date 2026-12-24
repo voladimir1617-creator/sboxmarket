@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 const ME = { id: 3, displayName: 'carol', role: 'USER', signedIn: true, sessionEpoch: 0, tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc' };
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 // Local runs serve the static copy under test from STATIC; in CI the server serves its own.
@@ -11,8 +12,8 @@ async function signedIn(page) {
       try { return await r.fulfill({ response: await r.fetch({ url: STATIC + u.pathname + u.search }) }); } catch (_) { return; }
     });
   }
+  await confirmAll(page);
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route('**/api/**', (r) => r.fulfill(json({})));

@@ -2,6 +2,7 @@
 // module doesn't pull in staff code paths. Both panels are tabbed, use
 // InfoModal as the shell, and call into api.js for I/O.
 import { BRAND } from './brand.js';
+import { askConfirm, askForm, askText, askCopy } from './ask.js';
 import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
@@ -525,13 +526,15 @@ function AdminDeletionsTab() {
   const load = useCallback(async () => { setRows(null); const r = await adminDeletionRequests(); setRows(Array.isArray(r) ? r : false); }, []);
   useEffect(() => { load(); }, [load]);
   const finalise = async (r) => {
-    const ok = confirm(
-      `Finalise deletion for ${r.displayName || ('#' + r.id)}?\n\n` +
-      `• Display name → "Deleted user #${r.id}"\n` +
+    const ok = await askConfirm({
+      title: `Finalise deletion for ${r.displayName || ('#' + r.id)}?`,
+      confirmLabel: 'Finalise deletion', cancelLabel: 'Not yet', danger: true,
+      body: `• Display name → "Deleted user #${r.id}"\n` +
       `• Email, avatar, trade URL, 2FA secret → cleared\n` +
       `• Account banned (user can't sign back in)\n` +
       `• Listings, trades, transactions stay for audit\n\n` +
-      `This is irreversible.`);
+      `This is irreversible.`
+    });
     if (!ok) return;
     // Batch 943 — capture the display name BEFORE finalise (after the
     // row drops off the queue it's harder to cite which user just went).
@@ -968,7 +971,10 @@ function AdminAnnouncementsTab() {
           'aria-disabled': (bcBusy || !bcTitle.trim()) || undefined,
           onClick: async () => {
             if (bcBusy || !bcTitle.trim()) return;
-            if (!confirm(`Send "${bcTitle.trim()}" to every active user? This fans out one notification per user and can't be undone.`)) return;
+            if (!await askConfirm({
+              title: `Send "${bcTitle.trim()}" to every active user?`, body: "This fans out one notification per user and can't be undone.",
+              confirmLabel: 'Send to everyone', cancelLabel: 'Keep editing', danger: true
+            })) return;
             setBcBusy(true); setBcMsg('');
             try {
               const { adminBroadcast } = await import('./api.js');
@@ -1115,17 +1121,17 @@ function ApiKeyLookupPanel() {
             // possibly-undefined navigator.clipboard, so on insecure
             // contexts / blocked permissions it threw and the catch
             // surfaced a half-useful "User #42" toast without putting
-            // anything on the clipboard. Now: prompt fallback when
+            // anything on the clipboard. Now: copy-box fallback when
             // the API is missing so admins can always copy by hand.
             try {
               if (navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(String(k.userId));
                 toast(`User #${k.userId} copied to clipboard`, 'ok');
               } else {
-                window.prompt('Copy this user id:', String(k.userId));
+                askCopy('Copy this user id', String(k.userId));
               }
             } catch (_) {
-              window.prompt('Copy this user id:', String(k.userId));
+              askCopy('Copy this user id', String(k.userId));
             }
           },
           className: 'staff-link',
@@ -1548,9 +1554,10 @@ function AdminSimulatorTab() {
     } finally { setBusy(false); }
   };
   const runClear = async () => {
-    if (!confirm(count === 1
-      ? 'Delete the 1 simulated listing? Real listings are untouched.'
-      : `Delete all ${count} simulated listings? Real listings are untouched.`)) return;
+    if (!await askConfirm({
+      title: count === 1 ? 'Delete the 1 simulated listing?' : `Delete all ${count} simulated listings?`, body: 'Real listings are untouched.',
+      confirmLabel: 'Delete simulated', cancelLabel: 'Keep them', danger: true
+    })) return;
     setBusy(true); setToast('');
     try {
       const res = await adminClearSimulated();
@@ -1656,7 +1663,10 @@ function AdminTradesTab() {
     await loadChat(tradeId);
   };
   const redactMessage = async (tradeId, msgId) => {
-    if (!confirm(`Redact message ${msgId}? Its text is removed and both parties see "Message removed by moderators" in its place. The text can't be recovered.`)) return;
+    if (!await askConfirm({
+      title: `Redact message ${msgId}?`, body: `Its text is removed and both parties see "Message removed by moderators" in its place. The text can't be recovered.`,
+      confirmLabel: 'Redact message', cancelLabel: 'Keep message', danger: true
+    })) return;
     const res = await adminDeleteTradeMessage(msgId);
     if (res && (res.error || res.code)) { toast(res.message || res.error, 'err'); return; }
     const msgs = await fetchTradeMessagesOrNull(tradeId);
@@ -2281,8 +2291,14 @@ function AdminWithdrawalsTab() {
     // Confirm before releasing real money — reject returns funds to the
     // wallet and is reversible, but approve pays out and is not. Spell
     // out amount + recipient so the admin can catch a wrong-row click.
-    if (!confirm(`Approve withdrawal #${row.id}?\n\nThis pays out ${fmt(row.amount)} to ${who}. Withdrawals cannot be reversed once approved.`)) return;
-    const ref = prompt('Stripe/Connect payout reference (optional):', row.destination || '') || '';
+    const ref = await askText({
+      title: `Approve withdrawal #${row.id}?`,
+      body: `This pays out ${fmt(row.amount)} to ${who}. Withdrawals cannot be reversed once approved.`,
+      amount: { label: `Paid out to ${who}`, value: fmt(row.amount) },
+      label: 'Stripe/Connect payout reference (optional)', initial: row.destination || '',
+      confirmLabel: 'Approve and pay out', cancelLabel: 'Leave pending', danger: true
+    });
+    if (ref == null) return;
     setBusy(true);
     try {
       const res = await adminApproveWithdrawal(row.id, ref);
@@ -2818,7 +2834,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doUnban = async (u) => {
-    if (!confirm(`Unban ${u.displayName || u.steamId64}?`)) return;
+    if (!await askConfirm({ title: `Unban ${u.displayName || u.steamId64}?`, confirmLabel: 'Unban', cancelLabel: 'Keep banned' })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -2829,7 +2845,10 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doForceLogout = async (u) => {
-    if (!confirm(`Revoke every live session for ${u.displayName || u.steamId64}?\n\nThey'll have to sign in again on every device. The account is NOT banned — this is just a session wipe.`)) return;
+    if (!await askConfirm({
+      title: `Revoke every live session for ${u.displayName || u.steamId64}?`, body: "They'll have to sign in again on every device. The account is NOT banned — this is just a session wipe.",
+      confirmLabel: 'Revoke sessions', cancelLabel: 'Keep sessions', danger: true
+    })) return;
     setBusy(true);
     try {
       const res = await adminForceLogout(u.id);
@@ -2838,7 +2857,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doGrant = async (u) => {
-    if (!confirm(`Grant ADMIN role to ${u.displayName || u.steamId64}?`)) return;
+    if (!await askConfirm({ title: `Grant ADMIN role to ${u.displayName || u.steamId64}?`, confirmLabel: 'Grant ADMIN', cancelLabel: "Don't grant", danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -2852,7 +2871,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doRevoke = async (u) => {
-    if (!confirm(`Revoke ADMIN role from ${u.displayName || u.steamId64}?`)) return;
+    if (!await askConfirm({ title: `Revoke ADMIN role from ${u.displayName || u.steamId64}?`, confirmLabel: 'Revoke ADMIN', cancelLabel: 'Keep role', danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -2863,7 +2882,10 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doGrantCsr = async (u) => {
-    if (!confirm(`Grant CSR role to ${u.displayName || u.steamId64}?\n\nThey'll see the 🎧 Customer Service panel and can handle tickets + issue small goodwill credits.`)) return;
+    if (!await askConfirm({
+      title: `Grant CSR role to ${u.displayName || u.steamId64}?`, body: "They'll see the Customer Service panel and can handle tickets + issue small goodwill credits.",
+      confirmLabel: 'Grant CSR', cancelLabel: "Don't grant"
+    })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -2874,7 +2896,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doRevokeCsr = async (u) => {
-    if (!confirm(`Revoke CSR role from ${u.displayName || u.steamId64}?`)) return;
+    if (!await askConfirm({ title: `Revoke CSR role from ${u.displayName || u.steamId64}?`, confirmLabel: 'Revoke CSR', cancelLabel: 'Keep role', danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -2886,19 +2908,25 @@ function AdminUsersTab({ me }) {
   };
   const doCredit = async (u) => {
     const label = u.displayName || u.steamId64;
-    const amtStr = prompt(`Adjust wallet for ${label} — positive credits, negative debits ($):`, '');
-    if (!amtStr) return;
-    if (moneyInputError(amtStr)) { toast(moneyInputError(amtStr), 'err'); return; }
-    const amt = parseMoneyInput(amtStr);
-    if (isNaN(amt)) { toast('Enter a number', 'err'); return; }
-    if (amt === 0) { toast('Amount must be non-zero', 'err'); return; }
-    const note = prompt('Note (audit trail):', '');
-    if (note == null) return;
+    const form = await askForm({
+      title: `Adjust wallet for ${label}`, confirmLabel: 'Review adjustment', cancelLabel: 'Leave wallet as is',
+      fields: [
+        { name: 'amount', label: 'Amount in $ (positive credits, negative debits)', required: true,
+          validate: v => moneyInputError(v) || (isNaN(parseMoneyInput(v)) ? 'Enter a number' : parseMoneyInput(v) === 0 ? 'Amount must be non-zero' : null) },
+        { name: 'note', label: 'Note (audit trail)' }
+      ]
+    });
+    if (!form) return;
+    const amt = parseMoneyInput(form.amount);
+    const note = form.note;
     // Confirm before moving money — a fat-fingered amount debits a user
     // instantly otherwise. Spell out direction + amount + target so the
     // admin can catch a mistyped value before it lands in the ledger.
     const verb = amt >= 0 ? 'CREDIT' : 'DEBIT';
-    if (!confirm(`${verb} ${usdAmount(Math.abs(amt))} ${amt >= 0 ? 'to' : 'from'} ${label}'s wallet?\n\nThis adjusts the balance immediately and is logged in the audit trail.`)) return;
+    if (!await askConfirm({
+      title: `${verb} ${usdAmount(Math.abs(amt))} ${amt >= 0 ? 'to' : 'from'} ${label}'s wallet?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
+      confirmLabel: `${amt >= 0 ? 'Credit' : 'Debit'} ${usdAmount(Math.abs(amt))}`, cancelLabel: 'Leave wallet as is', danger: amt < 0
+    })) return;
     setBusy(true);
     try {
       const res = await adminCreditWallet(u.id, amt, note);
@@ -3129,12 +3157,16 @@ function AdminUsersTab({ me }) {
             className: 'btn btn-ghost btn-sm',
             title: 'Send this user a direct bell notification',
             onClick: async () => {
-              const title = window.prompt(
-                `Message ${detailUser.displayName || ('#' + detailUser.id)}\n\nTitle (required, max 120 chars):`);
-              if (!title || !title.trim()) return;
-              const body = window.prompt(
-                'Body (optional, max 500 chars):', '') || '';
-              const res = await adminMessageUser(detailUser.id, title.trim(), body.trim(), '');
+              const targetId = detailUser.id;
+              const msg = await askForm({
+                title: `Message ${detailUser.displayName || ('#' + detailUser.id)}`, confirmLabel: 'Send message', cancelLabel: "Don't send",
+                fields: [
+                  { name: 'title', label: 'Title', required: true, maxLength: 120 },
+                  { name: 'body', label: 'Body (optional)', multiline: true, maxLength: 500 }
+                ]
+              });
+              if (!msg) return;
+              const res = await adminMessageUser(targetId, msg.title, msg.body, '');
               if (res && (res.error || res.code)) {
                 toast(res.message || res.error || 'Could not send message', 'err');
                 return;
@@ -3154,11 +3186,14 @@ function AdminUsersTab({ me }) {
               // the drawer or opens a different user mid-flight, the patch
               // below would otherwise flip the wrong user's 2FA chip.
               const targetId = detailUser.id;
-              const note = window.prompt(
-                `Reset 2FA for ${label}?\n\n` +
-                `They\'ll need to re-enrol from Profile → Personal Info next time they sign in. Enter an audit note (required):`);
-              if (!note || !note.trim()) return;
-              const res = await adminReset2fa(targetId, note.trim());
+              const note = await askText({
+                title: `Reset 2FA for ${label}?`,
+                body: "They'll need to re-enrol from Profile → Personal Info next time they sign in.",
+                label: 'Audit note', required: true,
+                confirmLabel: 'Reset 2FA', cancelLabel: 'Keep 2FA', danger: true
+              });
+              if (!note) return;
+              const res = await adminReset2fa(targetId, note);
               if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
               // Pre-fix: the Security health-card shows `summary.twoFactorEnabled`
               // ("🔐 2FA" → "○ 2FA"). Reset flipped the server-side flag but
@@ -3186,10 +3221,11 @@ function AdminUsersTab({ me }) {
               const label = detailUser.displayName || ('#' + detailUser.id);
               // Capture target — same drawer-switch race as Reset 2FA above.
               const targetId = detailUser.id;
-              const reason = window.prompt(
-                `Freeze wallet for ${label}?\n\n` +
-                `Reason (required — shown to the user):`);
-              if (!reason || !reason.trim()) return;
+              const reason = await askText({
+                title: `Freeze wallet for ${label}?`, label: 'Reason (shown to the user)', required: true,
+                confirmLabel: 'Freeze wallet', cancelLabel: 'Leave it open', danger: true
+              });
+              if (!reason) return;
               const res = await adminFreezeWallet(targetId, reason.trim());
               if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
               // Pre-fix: the Wallet health-card at the top of the drawer
@@ -3213,9 +3249,9 @@ function AdminUsersTab({ me }) {
             title: 'Unfreeze this wallet — restores deposit / withdraw / purchase.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
-              if (!confirm(`Unfreeze wallet for ${label}?`)) return;
               // Capture target — drawer-switch race same as Freeze above.
               const targetId = detailUser.id;
+              if (!await askConfirm({ title: `Unfreeze wallet for ${label}?`, confirmLabel: 'Unfreeze wallet', cancelLabel: 'Keep frozen' })) return;
               const res = await adminUnfreezeWallet(targetId);
               if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
               // Same in-place patch as Freeze above so the Wallet health-card
@@ -3792,10 +3828,11 @@ function AdminRefundsTab() {
     // Confirm — the banner warns this hits Stripe with no undo, but the
     // button fired immediately. Every other destructive action in this
     // file gates behind a confirm; the irreversible one must too.
-    if (!confirm(
-      `Refund deposit transaction #${tx}` +
-      (amt != null ? ` for $${amt.toFixed(2)}` : ' in full') +
-      `?\n\nThis hits Stripe immediately and cannot be undone.`)) return;
+    if (!await askConfirm({
+      title: `Refund deposit transaction #${tx}` + (amt != null ? ` for $${amt.toFixed(2)}` : ' in full') + '?',
+      body: 'This hits Stripe immediately and cannot be undone.',
+      confirmLabel: amt != null ? `Refund $${amt.toFixed(2)}` : 'Refund in full', cancelLabel: "Don't refund", danger: true
+    })) return;
     setBusy(true); setRes(null);
     try {
       const res = await adminRefundDeposit(tx, amt);
@@ -4055,25 +4092,29 @@ function CsrLookupTab() {
   };
   const giveCredit = async (u) => {
     const label = u.displayName || u.steamId64;
-    const amt = prompt(`Goodwill credit for ${label} (max per CSR adjustment applies):`, '5.00');
-    if (!amt) return;
-    // Guard the parse — a non-numeric entry would otherwise post NaN to
-    // the goodwill endpoint. Mirrors AdminUsersTab.doCredit.
-    if (moneyInputError(amt)) { toast(moneyInputError(amt), 'err'); return; }
-    const value = parseMoneyInput(amt);
-    if (!Number.isFinite(value) || value <= 0) { toast('Enter a positive number', 'err'); return; }
-    const note = prompt('Reason / note (required for audit):', '');
-    if (!note || !note.trim()) return;
+    if (busy) return;
+    const form = await askForm({
+      title: `Goodwill credit for ${label}`, body: 'The max per CSR adjustment applies.',
+      confirmLabel: 'Review credit', cancelLabel: "Don't credit",
+      fields: [
+        // Guard the parse — a non-numeric entry would otherwise post NaN to
+        // the goodwill endpoint. Mirrors AdminUsersTab.doCredit.
+        { name: 'amount', label: 'Amount in $', initial: '5.00', required: true, inputMode: 'decimal',
+          validate: v => moneyInputError(v) || (parseMoneyInput(v) > 0 && Number.isFinite(parseMoneyInput(v)) ? null : 'Enter a positive number') },
+        { name: 'note', label: 'Reason / note (for audit)', required: true }
+      ]
+    });
+    if (!form) return;
+    const value = parseMoneyInput(form.amount);
+    const note = form.note;
     // Confirm before moving money — mirrors AdminUsersTab.doCredit's
     // confirm gate. CSR goodwill is real money out the door, irreversible
     // without an admin debit; a fat-fingered amount must be catchable
     // before it lands in the ledger.
-    if (!confirm(`CREDIT ${usdAmount(value)} to ${label}'s wallet?\n\nThis adjusts the balance immediately and is logged in the audit trail.`)) return;
-    // Guard against double-submit — without busy, a double-clicked
-    // "+ Goodwill" button fires two csrGoodwill POSTs and double-credits
-    // the wallet (the confirm() already cleared on the first click).
-    // Mirrors AdminUsersTab.doCredit's setBusy gate.
-    if (busy) return;
+    if (!await askConfirm({
+      title: `CREDIT ${usdAmount(value)} to ${label}'s wallet?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
+      confirmLabel: `Credit ${usdAmount(value)}`, cancelLabel: "Don't credit"
+    })) return;
     setBusy(true);
     try {
       const res = await csrGoodwill(u.id, value, note);

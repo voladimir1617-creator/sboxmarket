@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 109.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -31,12 +32,12 @@ async function realApi(page, userId) {
   });
 }
 async function prefs(page, extra) {
+  await confirmAll(page);
   await page.addInitScript((kv) => {
     try {
       localStorage.setItem('sb_cookie_consent', 'all');
       Object.entries(kv).forEach(([k, v]) => localStorage.setItem(k, v));
     } catch (_) {}
-    window.confirm = () => true;
   }, extra || {});
 }
 // A pending offer of the signed-in user's own, made through the real API, so the

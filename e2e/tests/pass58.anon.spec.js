@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 58.
 
@@ -120,10 +121,9 @@ test.describe('defect pass 58', () => {
     await page.route('**/api/listings?**', (r) => r.fulfill(json([{ id: 71, price: 5, listingType: 'BUY_NOW', status: 'ACTIVE', sellerName: 's', item }])));
     await page.goto('/watchlist');
     await expect(page.getByText('Solo Hat').first()).toBeVisible({ timeout: 20_000 });
-    let msg = '';
-    page.once('dialog', (d) => { msg = d.message(); d.dismiss(); });
     await page.getByRole('button', { name: '✕ Clear all' }).click();
-    await expect.poll(() => msg).toBe('Clear 1 watchlisted item and cancel its price alert?');
+    expect(await answer(page, 'Keep watchlist')).toBe('Clear 1 watchlisted item and cancel its price alert?');
+    await expect(page.getByText('Solo Hat').first()).toBeVisible();
   });
 
   test('the user chip says "1 action needs attention"', async ({ page }) => {

@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 229: Profile Personal Info dropped keyboard focus to <body>
 // after Verify (email) and after Delete account / Cancel deletion request,
@@ -14,9 +15,6 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 // Real jar for reads; every write is stubbed, so no server data changes.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
   await page.addInitScript(() => {
-    // Record every confirm and answer Cancel, so nothing is acted on twice.
-    window.__confirms = [];
-    window.confirm = (m) => { window.__confirms.push(String(m)); return window.__confirmYes === true; };
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {
@@ -73,14 +71,15 @@ test.describe('pass229 · Profile focus after edits, loadout delete wording (rea
         return json({ ok: true });
       },
     });
-    await page.addInitScript(() => { window.__confirmYes = true; });
     await signIn(page, 2);
     await page.goto(`${JAR}/profile/personal`);
     await page.getByRole('button', { name: 'Delete account' }).focus({ timeout: 20_000 });
     await page.keyboard.press('Enter');
+    await answer(page, 'Request deletion');
     const cancel = page.getByRole('button', { name: 'Cancel deletion request' });
     await expect(cancel).toBeFocused();
     await page.keyboard.press('Enter');
+    await answer(page, 'Cancel request');
     await expect(page.getByRole('button', { name: 'Delete account' })).toBeFocused();
     expect(await focusIsOnBody(page)).toBe(false);
   });
@@ -98,11 +97,10 @@ test.describe('pass229 · Profile focus after edits, loadout delete wording (rea
     await signIn(page, 2);
     await page.goto(`${JAR}/loadout/9902`);
     await page.getByRole('button', { name: 'Delete', exact: true }).click({ timeout: 20_000 });
-    const shown = await page.evaluate(() => window.__confirms);
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatch(/2 filled slots/);
-    expect(shown[0]).toMatch(/3 favorites/);
-    expect(shown[0]).toMatch(/share link/);
+    const shown = await answer(page, 'Keep loadout');
+    expect(shown).toMatch(/2 filled slots/);
+    expect(shown).toMatch(/3 favorites/);
+    expect(shown).toMatch(/share link/);
   });
 
   test('Loadout Delete confirm on a private empty loadout promises no share link or favorites', async ({ page }) => {
@@ -114,9 +112,8 @@ test.describe('pass229 · Profile focus after edits, loadout delete wording (rea
     await signIn(page, 2);
     await page.goto(`${JAR}/loadout/9903`);
     await page.getByRole('button', { name: 'Delete', exact: true }).click({ timeout: 20_000 });
-    const shown = await page.evaluate(() => window.__confirms);
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain('Delete "Draft set"?');
-    expect(shown[0]).not.toMatch(/share link|favorites|slots/);
+    const shown = await answer(page, 'Keep loadout');
+    expect(shown).toContain('Delete "Draft set"?');
+    expect(shown).not.toMatch(/share link|favorites|slots/);
   });
 });

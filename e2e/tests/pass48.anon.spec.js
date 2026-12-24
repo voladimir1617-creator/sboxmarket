@@ -36,7 +36,6 @@ test.describe('defect pass 48', () => {
       posted = r.request().postDataJSON();
       return r.fulfill(json({ id: 48, status: 'ACTIVE' }));
     });
-    page.on('dialog', (d) => d.accept());
     await page.goto('/sell');
     await page.locator('.inventory-item').first().click({ timeout: 20_000 });
     await page.getByRole('spinbutton', { name: 'Auto-accept discount percent' })
