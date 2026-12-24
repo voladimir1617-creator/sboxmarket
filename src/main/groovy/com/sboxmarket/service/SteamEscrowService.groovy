@@ -1876,8 +1876,18 @@ class SteamEscrowService {
     private void activateListing(Long listingId) {
         try {
             def l = listingRepository.findById(listingId).orElse(null)
+            if (l != null && l.status == STATUS_PENDING_ESCROW && sellerBanned(l.sellerUserId)) {
+                // Banned while the deposit was on its way. The ban cancels
+                // live listings, but this one was not live yet. The held skin
+                // stays with the bot for staff, like the ban's other listings.
+                l.status = STATUS_CANCELLED
+                listingRepository.save(l)
+                log.warn("SteamEscrow: listing ${listingId} not put on sale: seller ${l.sellerUserId} is banned")
+                return
+            }
             if (l != null && l.status == STATUS_PENDING_ESCROW) {
                 l.status = STATUS_ACTIVE
+                listingService?.hideIfSellerAway(l)
                 // An auction's clock starts when it becomes biddable. The
                 // deposit wait (up to a day, or a Steam hold of a week or
                 // more) used to come out of its duration, so a slow deposit
@@ -1915,6 +1925,11 @@ class SteamEscrowService {
      *  be stomped — same status-guarded posture as holdListing/activateListing.
      *  Runs in its own implicit auto-commit tx (the sweeper is NOT
      *  @Transactional) so a failure here can't poison the per-row claim. */
+    private boolean sellerBanned(Long sellerUserId) {
+        if (sellerUserId == null) return false
+        Boolean.TRUE.equals(steamUserRepository?.findById(sellerUserId)?.orElse(null)?.banned)
+    }
+
     private void cancelHeldListing(Long listingId) {
         try {
             def l = listingRepository.findById(listingId).orElse(null)

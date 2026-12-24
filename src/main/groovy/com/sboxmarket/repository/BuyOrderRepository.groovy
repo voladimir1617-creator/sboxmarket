@@ -9,6 +9,11 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
 
+/**
+ * Public demand (book, best bid, counts, queue position) only counts orders
+ * whose buyer has the money: no funds are held, so anyone could post a $500
+ * bid from an empty wallet and sellers would price against it.
+ */
 @Repository
 interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
 
@@ -51,7 +56,9 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
         WHERE b.status = 'ACTIVE'
           AND b.itemId IS NOT NULL
           AND EXISTS (SELECT u FROM SteamUser u
-              WHERE u.id = b.buyerUserId AND (u.banned IS NULL OR u.banned = false))
+              WHERE u.id = b.buyerUserId AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice))
         ORDER BY b.maxPrice DESC
     """)
     List<BuyOrder> findTopActive(org.springframework.data.domain.Pageable page)
@@ -69,6 +76,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND b.itemId = :itemId
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
     """)
     long countActiveForItem(@Param("itemId") Long itemId)
 
@@ -84,6 +93,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND b.itemId = :itemId
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
     """)
     BigDecimal findBestBidForItem(@Param("itemId") Long itemId)
 
@@ -99,6 +110,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
            AND b.itemId IN :itemIds
            AND b.buyerUserId = u.id
            AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
          GROUP BY b.itemId
     """)
     List<Object[]> countAndBestBidByItemIds(@Param('itemIds') List<Long> itemIds)
@@ -123,6 +136,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
            AND (:all = true OR b.itemId = :itemId)
            AND b.buyerUserId = u.id
            AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
          GROUP BY b.itemId, b.maxPrice
          ORDER BY b.maxPrice DESC
     """)
@@ -145,6 +160,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND (b.rarity   IS NULL OR b.rarity   = :rarity)
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.balance >= :price)
         ORDER BY b.maxPrice DESC, b.createdAt ASC
     """)
     List<BuyOrder> findMatching(
@@ -169,6 +186,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND b.itemId = :itemId
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
           AND (
             b.maxPrice > :maxPrice
             OR (b.maxPrice = :maxPrice AND b.createdAt < :createdAt)
@@ -194,6 +213,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND (b.rarity   IS NULL OR b.rarity   = :rarity)
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
           AND (
             b.maxPrice > :maxPrice
             OR (b.maxPrice = :maxPrice AND b.createdAt < :createdAt)
@@ -217,6 +238,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
            AND b.itemId IS NULL
            AND b.buyerUserId = u.id
            AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
     """)
     List<Object[]> activeBasketQueueRows()
 
@@ -235,6 +258,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
            AND b.itemId IN :itemIds
            AND b.buyerUserId = u.id
            AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
     """)
     List<Object[]> activeQueueRowsForItems(@Param("itemIds") Collection<Long> itemIds)
 
@@ -308,6 +333,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND b.itemId = :itemId
           AND b.buyerUserId = u.id
           AND (u.banned IS NULL OR u.banned = false)
+          AND EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND w.frozen = false AND w.balance >= b.maxPrice)
         ORDER BY b.maxPrice DESC, b.createdAt ASC
     """)
     List<BuyOrder> findActiveForItem(@Param("itemId") Long itemId, org.springframework.data.domain.Pageable page)
@@ -325,4 +352,32 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM BuyOrder b WHERE b.id = :id")
     BuyOrder findByIdForUpdate(@Param("id") Long id)
+
+    /**
+     * Active orders that a listing already on sale could fill and whose buyer
+     * can pay for it. An order is matched when it is placed and when a listing
+     * appears; one placed on an empty wallet crossed the book for good once
+     * the buyer topped up, because nothing looked again.
+     */
+    @Query("""
+        SELECT b FROM BuyOrder b, SteamUser u, Wallet w
+        WHERE b.status = 'ACTIVE'
+          AND b.quantity > 0
+          AND b.buyerUserId = u.id
+          AND (u.banned IS NULL OR u.banned = false)
+          AND w.username = CONCAT('steam_', u.steamId64)
+          AND w.frozen = false
+          AND EXISTS (SELECT l.id FROM Listing l
+                       WHERE l.status = 'ACTIVE'
+                         AND l.listingType = 'BUY_NOW'
+                         AND (l.hidden IS NULL OR l.hidden = false)
+                         AND l.price <= b.maxPrice
+                         AND l.price <= w.balance
+                         AND (b.itemId   IS NULL OR l.item.id = b.itemId)
+                         AND (b.category IS NULL OR l.item.category = b.category)
+                         AND (b.rarity   IS NULL OR l.item.rarity = b.rarity)
+                         AND (l.sellerUserId IS NULL OR l.sellerUserId <> b.buyerUserId))
+        ORDER BY b.maxPrice DESC, b.createdAt ASC
+    """)
+    List<BuyOrder> findCrossed(org.springframework.data.domain.Pageable page)
 }

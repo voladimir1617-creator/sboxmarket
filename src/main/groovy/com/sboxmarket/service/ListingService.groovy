@@ -41,6 +41,7 @@ class ListingService {
     // (e.g. ListingServiceBulkAdjustGuardSpec) stay green without a stub.
     // Production wiring + the new ban spec inject a real BanGuard instance.
     @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
+    @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
 
     /**
      * Run {@code work} after the caller's transaction commits — or
@@ -523,12 +524,40 @@ class ListingService {
         rows.each { offerToBuyOrders(it) }
     }
 
+    /** A cut can bring a listing under somebody's saved-search price for the
+     *  first time. Deferred: never on the seller's transaction. */
+    void notifySavedSearchesOfPriceCut(Listing l, BigDecimal oldPrice) {
+        if (savedSearchService == null || l?.price == null || oldPrice == null || l.price >= oldPrice) return
+        final Long id = l.id
+        deferOrRun {
+            def current = listingRepository.findById(id)?.orElse(null)
+            if (current != null) savedSearchService.notifyMatchingForListing(current, oldPrice)
+        }
+    }
+
     /** A listing that became buyable outside this service (a bot deposit
      *  going live) is offered to standing buy orders the way a fresh listing
      *  is. Deferred like save(). Auctions never fill buy orders. */
     void offerToBuyOrders(Listing l) {
         if (buyOrderService == null || l == null || l.listingType == 'AUCTION') return
         deferOrRun { buyOrderService.tryMatch(l) }
+    }
+
+    /** Away mode covers what goes on sale while the seller is away too (a new
+     *  listing, a relist, a bot deposit landing): it waits hidden with the
+     *  rest of the stall and comes back with it. Without this an away seller
+     *  sold items nobody was there to send. */
+    void hideIfSellerAway(Listing l) {
+        if (l?.sellerUserId == null || l.status != 'ACTIVE' || Boolean.TRUE.equals(l.hidden)) return
+        if (!isAway(l.sellerUserId)) return
+        l.hidden = true
+        l.tradeLink = AWAY_MARKER
+    }
+
+    boolean isAway(Long sellerUserId) {
+        if (sellerUserId == null) return false
+        Long until = steamUserRepository?.findById(sellerUserId)?.orElse(null)?.awayModeUntil
+        (until != null && until > System.currentTimeMillis()) || countAwayHiddenActive(sellerUserId) > 0L
     }
 
     /** Active listings away mode is currently hiding. */
@@ -630,7 +659,14 @@ class ListingService {
                 throw new BadRequestException("ALREADY_LISTED",
                     "You already have an active listing for this item. Cancel it before listing it again.")
             }
+            // A sold copy stays in the seller's Steam inventory until they
+            // send it. Listing it again would sell one skin to two buyers.
+            if ((tradeRepository?.findUndeliveredAssetIdsBySeller(listing.sellerUserId) ?: []).contains(listing.assetId)) {
+                throw new BadRequestException("ALREADY_SOLD",
+                    "You already sold this item and still have to send it. Finish or cancel that sale in Profile → Trades first.")
+            }
         }
+        hideIfSellerAway(listing)
         def saved = listingRepository.save(listing)
         updateItemFloorPrice(listing.item.id)
         // Deferred — same rationale as save() above and SellService.relist
@@ -887,6 +923,7 @@ class ListingService {
         // PRICE_DROPPED pings after the save for listings that went
         // DOWN in price (batch 539).
         def priceDrops = []
+        def cutFrom = [:] as Map<Long, BigDecimal>
         int touched = 0, skipped = 0
         active.each { l ->
             if (l.listingType == 'AUCTION') { skipped++; return }
@@ -907,6 +944,7 @@ class ListingService {
             if (newPrice < l.price && !Boolean.TRUE.equals(l.hidden)) {
                 priceDrops << [listingId: l.id, itemId: l.item?.id,
                                itemName: l.item?.name, oldPrice: l.price, newPrice: newPrice]
+                cutFrom[l.id] = l.price
             }
             l.price = newPrice
             touched++
@@ -924,6 +962,7 @@ class ListingService {
             // save(), so the bulk path must too.
             def cutIds = priceDrops.collect { it.listingId } as Set
             rematchUnhidden(active.findAll { cutIds.contains(it.id) })
+            active.findAll { cutIds.contains(it.id) }.each { notifySavedSearchesOfPriceCut(it, cutFrom[it.id]) }
         }
         // PRICE_DROPPED fan-out for cart-holders (batch 539). Mirrors
         // the single-listing editor in ListingController. Cap the

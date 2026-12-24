@@ -129,9 +129,20 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
         SELECT o FROM Offer o, Listing l
         WHERE l.id = o.listingId
           AND o.status = 'PENDING'
-          AND l.status IN ('SOLD', 'RELISTED')
+          AND l.status IN ('SOLD', 'RELISTED', 'CANCELLED', 'EXPIRED')
     """)
     List<Offer> findPendingOnSoldListings()
+
+    /** Originals still parked in COUNTERED on a listing that has left the
+     *  market: the counter they were waiting on is dead, but they still read
+     *  as a live negotiation. */
+    @Query("""
+        SELECT o FROM Offer o, Listing l
+        WHERE l.id = o.listingId
+          AND o.status = 'COUNTERED'
+          AND l.status IN ('SOLD', 'RELISTED', 'CANCELLED', 'EXPIRED')
+    """)
+    List<Offer> findCounteredOnGoneListings()
 
     /** Paged companion — on a busy platform the stale candidate set can
      *  swell after long downtimes; batch sweeper callers should walk in
@@ -253,6 +264,9 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
         WHERE o.sellerUserId = :uid
           AND o.author = 'USER'
           AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED','EXPIRED')
+          AND NOT (o.status = 'EXPIRED' AND EXISTS (
+                SELECT l.id FROM Listing l
+                 WHERE l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt))
     """)
     long countSellerEngagedTotal(@Param("uid") Long sellerUserId)
 

@@ -23,6 +23,7 @@ class DefectPassThirtyTwoSpec extends Specification {
     @Autowired BuyOrderService buyOrderService
     @Autowired BuyOrderRepository buyOrderRepo
     @Autowired ItemRepository itemRepo
+    @Autowired com.sboxmarket.repository.WalletRepository walletRepo
     @Autowired SteamUserRepository userRepo
 
     static int seq = 0
@@ -31,8 +32,11 @@ class DefectPassThirtyTwoSpec extends Specification {
     private SteamUser user() {
         seq++
         def tail = (uniq + seq).reverse().take(9).reverse()
-        userRepo.save(new SteamUser(steamId64: '7656119' + tail.padLeft(10, '0'),
+        def u = userRepo.save(new SteamUser(steamId64: '7656119' + tail.padLeft(10, '0'),
             displayName: "Pass32-${seq}-${uniq}", role: 'USER'))
+        // Only orders the buyer can pay for hold a place in the queue.
+        walletRepo.save(new com.sboxmarket.model.Wallet(username: "steam_${u.steamId64}", balance: 1000.00G, currency: 'USD'))
+        u
     }
 
     def "a higher basket order that fits the item counts ahead in the queue; one that does not fit is ignored"() {

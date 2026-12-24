@@ -44,6 +44,7 @@ class SavedSearchService {
     // spec — which doesn't wire a block service — still exercises the
     // happy path unchanged.
     @Autowired(required = false) UserBlockService userBlockService
+    @Autowired(required = false) com.sboxmarket.repository.NotificationRepository notificationRepository
 
 
     /** One match email per user per 5 minutes, like price-drop emails. A
@@ -364,6 +365,18 @@ class SavedSearchService {
      * skip, not break the listing-creation flow.
      */
     static boolean matches(SavedSearch preset, com.sboxmarket.model.Listing listing) {
+        matches(preset, listing, listing?.price)
+    }
+
+    /** One bell per listing per day, however often its price goes up and down. */
+    private boolean alreadyTold(Long userId, Long listingId) {
+        try {
+            return notificationRepository != null && notificationRepository.countRecentByKindAndRef(
+                userId, 'LISTING_MATCH', listingId, System.currentTimeMillis() - 86_400_000L) > 0L
+        } catch (Exception ignored) { return false }
+    }
+
+    static boolean matches(SavedSearch preset, com.sboxmarket.model.Listing listing, BigDecimal price) {
         if (preset == null || listing == null) return false
         def item = listing.item
         if (item == null) return false
@@ -379,7 +392,6 @@ class SavedSearchService {
             return false
         }
         // Price bounds — both stored as strings (legacy localStorage shape)
-        def price = listing.price
         if (price == null) return false
         try {
             if (preset.minPrice && !preset.minPrice.isEmpty()) {
@@ -439,6 +451,12 @@ class SavedSearchService {
      * creation flow.
      */
     void notifyMatchingForListing(com.sboxmarket.model.Listing listing) {
+        notifyMatchingForListing(listing, null)
+    }
+
+    /** {@code previousPrice} set means the listing was just repriced: only
+     *  searches it did not already match at the old price hear about it. */
+    void notifyMatchingForListing(com.sboxmarket.model.Listing listing, BigDecimal previousPrice) {
         if (listing?.item == null || notificationService == null) return
         // Only a listing people can buy is a match. With escrow on, a new
         // listing starts PENDING_ESCROW (hidden, maybe never deposited);
@@ -507,6 +525,8 @@ class SavedSearchService {
             if (notified.contains(preset.userId)) continue
             if (preset.userId == listing.sellerUserId) continue
             if (!matches(preset, listing)) continue
+            if (previousPrice != null && (matches(preset, listing, previousPrice) ||
+                    alreadyTold(preset.userId, listing.id))) continue
             // Skip if the preset owner has blocked the listing's seller
             // (parity with the SellerFollow fanout's block guard).
             if (blockedSet.contains(preset.userId)) continue

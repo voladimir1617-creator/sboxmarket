@@ -369,6 +369,7 @@ class OfferService {
         }
         }
         def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
+        closeIfListingWentMeanwhile(saved)
         if (autoAccepted != null) return autoAccepted
         notifySeller()
         saved
@@ -635,6 +636,7 @@ class OfferService {
         }
         }
         def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
+        closeIfListingWentMeanwhile(saved)
         if (autoAccepted != null) return autoAccepted
         notifySeller()
         saved
@@ -733,6 +735,7 @@ class OfferService {
             message      : cleanMessage
         )
         def saved = offerRepository.save(counter)
+        closeIfListingWentMeanwhile(saved)
 
         // Notify the buyer that the seller has come back with a counter.
         // Without this the buyer sees their original offer flip to
@@ -1661,6 +1664,86 @@ class OfferService {
         log.info("Offer ${parent.id} (COUNTERED) closed — its counter ${childOffer.id} reached terminal state ${childOffer.status}")
     }
 
+    /**
+     * Close every live offer on a listing that has just sold some other way:
+     * Buy Now, cart checkout, a buy-order fill. acceptOffer closes the
+     * competing offers itself; the other sales never told this service, so
+     * both sides kept a dead offer until the sweep. Runs after the sale has
+     * committed. The new owner's own offer is withdrawn without a bell.
+     */
+    @Transactional
+    int closeOffersOnSoldListing(Long listingId, Long newOwnerId) {
+        if (listingId == null) return 0
+        def live = (offerRepository.findByListingId(listingId) ?: []).findAll { it.status in ['PENDING', 'COUNTERED'] }
+        if (live.isEmpty()) return 0
+        def listing = listingRepository.findById(listingId).orElse(null)
+        long now = System.currentTimeMillis()
+        def notified = new HashSet<Long>()
+        int closed = 0
+        live.each { o ->
+            if (newOwnerId != null && o.buyerUserId == newOwnerId) {
+                o.status = 'CANCELLED'
+                o.updatedAt = now
+                offerRepository.save(o)
+                closed++
+                return
+            }
+            if (o.status == 'COUNTERED') {
+                o.status = 'CLOSED'
+                o.updatedAt = now
+                offerRepository.save(o)
+                closed++
+                return
+            }
+            if (offerRepository.claimAutoExpire(o.id, now) == 0) return
+            closed++
+            if (o.buyerUserId != null && notified.add(o.buyerUserId)) notifyListingGone(o, listing)
+        }
+        closed
+    }
+
+    /** Tell the buyer their offer closed because the listing left the market. */
+    private void notifyListingGone(Offer offer, Listing listing) {
+        def itemName = listing?.item?.name ?: offer.itemName ?: 'this item'
+        def itemId = listing?.item?.id ?: offer.itemId
+        boolean sold = listing == null || (listing.status in ['SOLD', 'RELISTED'] &&
+            (listing.buyerUserId == null || listing.buyerUserId != listing.sellerUserId))
+        notificationService?.push(
+            offer.buyerUserId,
+            'OFFER_REJECTED',
+            "Offer closed · ${itemName}",
+            sold ? "The ${itemName} sold to another buyer, so your offer closed."
+                 : "The ${itemName} is no longer for sale, so your offer closed.",
+            offer.listingId,
+            itemId != null ? "/item/${itemId}" : '/offers/outgoing')
+    }
+
+    /**
+     * An offer or counter written while the listing was being sold commits
+     * after the sale already swept the listing's offers. Look once more
+     * after this offer commits, so whichever of the two commits last cleans
+     * up. The returned object is updated in place so the buyer's response
+     * says EXPIRED, not PENDING.
+     */
+    private void closeIfListingWentMeanwhile(Offer saved) {
+        if (transactionManager == null || !TransactionSynchronizationManager.isSynchronizationActive()) return
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override void afterCommit() {
+                try {
+                    runInIsolatedTx {
+                        def l = listingRepository.findById(saved.listingId).orElse(null)
+                        if (l != null && l.status in ['SOLD', 'RELISTED'] && saved.status != 'ACCEPTED'
+                                && closeOffersOnSoldListing(l.id, l.buyerUserId) > 0) {
+                            saved.status = 'EXPIRED'
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("Post-commit listing check failed for offer ${saved.id}: ${e.message}")
+                }
+            }
+        })
+    }
+
     long countPendingIncoming(Long sellerUserId) {
         offerRepository.countPendingBySeller(sellerUserId)
     }
@@ -1878,6 +1961,15 @@ class OfferService {
      */
     @Scheduled(fixedDelay = 10L * 60L * 1000L, initialDelay = 5L * 60L * 1000L)
     void sweepOffersOnSoldListings() {
+        (offerRepository.findCounteredOnGoneListings() ?: []).each { o ->
+            try {
+                o.status = 'CLOSED'
+                o.updatedAt = System.currentTimeMillis()
+                offerRepository.save(o)
+            } catch (Exception e) {
+                log.warn("Countered-offer close failed for id=${o.id}: ${e.message}")
+            }
+        }
         def orphaned = offerRepository.findPendingOnSoldListings()
         if (!orphaned) return
         def listingIds = orphaned*.listingId.findAll { it != null }.unique()
@@ -1901,16 +1993,7 @@ class OfferService {
                 // A pending SELLER counter leaves its parent COUNTERED;
                 // close it so the thread does not dangle.
                 closeCounteredParent(offer)
-                def itemName = listingsById[offer.listingId]?.item?.name ?: 'this item'
-                def itemId = listingsById[offer.listingId]?.item?.id
-                notificationService?.push(
-                    offer.buyerUserId,
-                    'OFFER_REJECTED',
-                    "Offer closed · ${itemName}",
-                    "The ${itemName} sold to another buyer, so your offer closed.",
-                    offer.listingId,
-                    itemId != null ? "/item/${itemId}" : '/offers/outgoing'
-                )
+                notifyListingGone(offer, listingsById[offer.listingId] as Listing)
             } catch (Exception e) {
                 log.warn("sold-listing offer close failed for id=${offer.id}: ${e.message}")
             }

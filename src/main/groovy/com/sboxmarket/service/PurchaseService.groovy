@@ -49,6 +49,7 @@ class PurchaseService {
     @Autowired(required = false) ListingFloorRefreshService listingFloorRefreshService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) EmailService emailService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy OfferService offerService
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamBotReconcileService steamBotReconcileService
     /** Optional so unit tests that build the service with `new
@@ -306,6 +307,13 @@ class PurchaseService {
         }
 
         // Record transaction on buyer side
+        // The listing is gone: every offer still open on it is dead. After
+        // commit, so acceptOffer (which calls this) has already settled the
+        // offer it accepted.
+        if (offerService != null) {
+            deferOrRun { offerService.closeOffersOnSoldListing(listingId, buyerUserId) }
+        }
+
         def buyerTx = new Transaction(
             walletId       : buyerWalletId,
             type           : 'PURCHASE',

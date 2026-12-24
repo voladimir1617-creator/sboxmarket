@@ -1528,6 +1528,7 @@ class ListingController {
             }
         }
         def saved = listingService.save(listing)
+        if (!Boolean.TRUE.equals(saved.hidden)) listingService.notifySavedSearchesOfPriceCut(saved, oldPrice)
         // PRICE_DROPPED fan-out (batch 538). Fire when the seller
         // lowered the price — cart-holders who queued this exact
         // listing see a ping and can capture the cheaper price.

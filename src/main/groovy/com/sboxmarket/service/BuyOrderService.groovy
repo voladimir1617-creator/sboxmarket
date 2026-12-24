@@ -54,6 +54,30 @@ class BuyOrderService {
      *  there is never an active transaction and {@link #runInIsolatedTx}
      *  runs the work inline so the mocked-repo assertions still fire. */
     @Autowired(required = false) PlatformTransactionManager transactionManager
+    @Autowired(required = false) UserBlockService userBlockService
+
+    /** Neither side's block list may be bypassed by an automatic purchase:
+     *  the buyer never sees this seller's listings, or this seller refused
+     *  to deal with the buyer. */
+    private boolean blockedPair(Long sellerId, Long buyerId) {
+        if (userBlockService == null || sellerId == null || buyerId == null) return false
+        userBlockService.isBlocked(sellerId, buyerId) || userBlockService.isBlocked(buyerId, sellerId)
+    }
+
+    /** Fill standing orders that cross a listing already on sale, for buyers
+     *  who have since added the money. See BuyOrderRepository.findCrossed. */
+    @Scheduled(fixedDelayString = '${buy-order.crossed-sweep-ms:60000}',
+               initialDelayString = '${buy-order.crossed-initial-delay-ms:90000}')
+    void sweepCrossedOrders() {
+        def crossed = buyOrderRepository.findCrossed(org.springframework.data.domain.PageRequest.of(0, 100)) ?: []
+        crossed.each { order ->
+            try {
+                runInIsolatedTx { tryFillFromExisting(order) }
+            } catch (Exception e) {
+                log.warn("Crossed buy-order sweep failed on order ${order.id}: ${e.message}")
+            }
+        }
+    }
 
     /** Null when the service is built with `new` in a unit test. */
     @PersistenceContext EntityManager entityManager
@@ -308,6 +332,7 @@ class BuyOrderService {
             // legitimate sellers at the same price tier. System
             // listings (sellerUserId == null) bypass.
             if (listing.sellerUserId != null && banGuard.isBanned(listing.sellerUserId)) continue
+            if (blockedPair(listing.sellerUserId, order.buyerUserId)) continue
 
             def user = steamUserRepository.findById(order.buyerUserId).orElse(null)
             if (user == null) break
@@ -928,6 +953,7 @@ class BuyOrderService {
             if (order.quantity <= 0 || order.status != 'ACTIVE') continue
             if (listing.sellerUserId != null && listing.sellerUserId == order.buyerUserId) continue
 
+            if (blockedPair(listing.sellerUserId, order.buyerUserId)) continue
             def user = steamUserRepository.findById(order.buyerUserId).orElse(null)
             if (user == null) continue
             // Batch 331 ban filter — a user banned after they placed a buy
