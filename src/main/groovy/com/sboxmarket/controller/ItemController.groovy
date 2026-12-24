@@ -191,6 +191,7 @@ class ItemController {
             if (!isCrawler(req) && shouldBumpView(req, id)) {
                 itemRepository.incrementViewCount(id)
             }
+            if (!isCrawler(req)) steamMarketPriceService?.noteViewed(id)
         } catch (Exception ignore) { /* best effort */ }
         // Batch 807 — `public, max-age=30` on the item detail payload.
         // Safe: the response carries no per-viewer fields (view count is
@@ -294,6 +295,16 @@ class ItemController {
         ResponseEntity.ok()
             .header('Cache-Control', 'public, max-age=60')
             .body(itemService.getPriceHistory(id))
+    }
+
+    /** What Steam quoted per UTC day, oldest first: {utcDay, recordedAt,
+     *  reference, lowest, median, volume}. Only days we really asked; the
+     *  SkinBox sales series is /history. */
+    @GetMapping("/{id}/steam-history")
+    ResponseEntity<List<com.sboxmarket.model.SteamPricePoint>> getSteamHistory(@PathVariable Long id) {
+        ResponseEntity.ok()
+            .header('Cache-Control', 'public, max-age=300')
+            .body(itemService.getSteamHistory(id))
     }
 
     /** Recent sale rows for an item (price + timestamp only — no
@@ -432,8 +443,8 @@ class ItemController {
      *   1. ListingFloorRefreshService — recomputes lowestPrice from
      *      active listings every 60s (the dominant signal — covers
      *      cancels, sales, new listings, off-path drift).
-     *   2. SteamMarketPriceService — pulls Steam Community Market
-     *      prices every 30 min for unlisted items (rate-limited).
+     *   2. SteamMarketPriceService — follows Steam Community Market
+     *      prices, one item at a time (rate-limited).
      *
      *  Bug fix: previously reported `lastUpdatedAt = max(floor, steam)`
      *  which silently MASKED a wedged floor sweep — Steam pings every

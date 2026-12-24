@@ -891,7 +891,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     /** Top discounts — active BUY_NOW listings where the price is
      *  meaningfully below the catalogue steamPrice, ordered by percentage
      *  gap DESC. Fuels the homepage "Top deals" rail. Filter out anything
-     *  with a non-positive steamPrice so the ratio doesn't divide-by-zero. */
+     *  with a non-positive steamPrice so the ratio doesn't divide-by-zero,
+     *  and anything whose Steam quote is older than `freshSince`. */
     @Query("""
         SELECT l FROM Listing l JOIN FETCH l.item i
         WHERE l.status = 'ACTIVE'
@@ -899,10 +900,11 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND (l.hidden IS NULL OR l.hidden = false)
           AND i.steamPrice IS NOT NULL
           AND i.steamPrice > 0
+          AND i.steamUpdatedAt >= :freshSince
           AND l.price < i.steamPrice
         ORDER BY (l.price / i.steamPrice) ASC
     """)
-    List<Listing> findTopDeals(org.springframework.data.domain.Pageable page)
+    List<Listing> findTopDeals(@Param("freshSince") Long freshSince, org.springframework.data.domain.Pageable page)
 
     /** Rows flagged as simulator fixtures — `AdminSimulatorService.clearSimulated`
      *  and `countSimulated` used to pull every listing and filter in Groovy.

@@ -4,7 +4,9 @@ import com.sboxmarket.exception.NotFoundException
 import com.sboxmarket.model.Item
 import com.sboxmarket.model.PriceHistory
 import com.sboxmarket.repository.ItemRepository
+import com.sboxmarket.model.SteamPricePoint
 import com.sboxmarket.repository.PriceHistoryRepository
+import com.sboxmarket.repository.SteamPricePointRepository
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
@@ -19,6 +21,7 @@ class ItemService {
 
     @Autowired ItemRepository itemRepository
     @Autowired PriceHistoryRepository priceHistoryRepository
+    @Autowired(required = false) SteamPricePointRepository steamPricePointRepository
     @Autowired(required = false) PlatformTransactionManager transactionManager
 
     /** Striped locks for {@link #findOrCreateByName}, keyed on the
@@ -182,6 +185,12 @@ class ItemService {
     List<PriceHistory> getPriceHistory(Long itemId) {
         long cutoff = System.currentTimeMillis() - (400L * 24L * 60L * 60L * 1000L)
         priceHistoryRepository.findByItemIdSince(itemId, cutoff)
+    }
+
+    /** Daily Steam quotes, same 400-day window. */
+    List<SteamPricePoint> getSteamHistory(Long itemId) {
+        steamPricePointRepository?.findSince(itemId,
+            Math.floorDiv(System.currentTimeMillis(), SteamPricePoint.DAY_MS) - 400L) ?: []
     }
 
     @Transactional

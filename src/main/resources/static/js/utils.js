@@ -422,6 +422,21 @@ export function discountPct(listingPrice, steamPrice) {
   return Math.round((1 - p / s) * 100);
 }
 
+/** One line on where an item's Steam price stands, from the API's Steam
+ *  fields. `item.steamPrice` is null unless the quote is fresh, so this is
+ *  also what says why it is missing. */
+export function steamPriceNote(item) {
+  if (!item) return '';
+  const age = item.steamUpdatedAt ? timeAgo(item.steamUpdatedAt).replace(/^Just now$/, 'just now') : '';
+  if (item.steamStatus === 'NOT_LISTED') return 'Not on the Steam Market';
+  if (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null) {
+    return `Steam ask ${fmt(item.steamLowest)}, no recent sales · checked ${age}`;
+  }
+  if (item.steamPrice != null) return age ? `Steam ${fmt(item.steamPrice)} · updated ${age}` : `Steam ${fmt(item.steamPrice)}`;
+  if (item.steamReference != null) return `Last Steam price ${fmt(item.steamReference)}, ${age}`;
+  return 'No Steam price yet';
+}
+
 /** Wrap the matched substring of `text` in a `<mark>` element so a user
  *  scanning a filtered list (FAQ, Help Center, Database search) can see
  *  exactly where their query hit. Case-insensitive. Empty / missing

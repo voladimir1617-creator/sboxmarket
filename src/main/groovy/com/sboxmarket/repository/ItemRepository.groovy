@@ -185,6 +185,28 @@ interface ItemRepository extends JpaRepository<Item, Long> {
     int updateFloorPrice(@Param("itemId") Long itemId, @Param("price") BigDecimal price,
                          @Param("listed") Boolean listed)
 
+    /** Stores one Steam answer. Only the Steam columns: a whole-entity save
+     *  would undo sales, views and floor changes that landed during the
+     *  request to Steam. Never touches lowestPrice, which is SkinBox's own. */
+    @Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("""
+        UPDATE Item i SET i.steamPrice = :reference, i.steamLowest = :lowest, i.steamMedian = :median,
+               i.steamVolume = :volume, i.steamUpdatedAt = :at, i.steamCheckedAt = :at,
+               i.steamStatus = :status, i.steamMisses = 0, i.trendPercent = :change30d
+         WHERE i.id = :itemId
+    """)
+    int updateSteamQuote(@Param("itemId") Long itemId, @Param("reference") BigDecimal reference,
+                         @Param("lowest") BigDecimal lowest, @Param("median") BigDecimal median,
+                         @Param("volume") Integer volume, @Param("status") String status,
+                         @Param("change30d") Integer change30d, @Param("at") Long at)
+
+    /** Steam said "not listed", but not often enough yet to drop the price. */
+    @Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("UPDATE Item i SET i.steamCheckedAt = :at, i.steamMisses = :misses WHERE i.id = :itemId")
+    int updateSteamMiss(@Param("itemId") Long itemId, @Param("misses") Integer misses, @Param("at") Long at)
+
     /** Race-safe totalSold increment. Used on every real platform sale
      *  (BUY_NOW + auction settle) so the Database page's "Most Traded"
      *  sort reflects actual platform activity instead of the external

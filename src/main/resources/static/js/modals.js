@@ -1,7 +1,7 @@
 // All modal dialogs. Each modal is a narrow component with a focused prop
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=30';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
@@ -1735,7 +1735,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   )
                 // No Steam reference until the live price sync fills it (seed
                 // data never invents one), so say why instead of a bare dash.
-                : h('div', { className: 'modal-stat-val', style: { color: 'var(--text-muted)', fontSize: 14 } }, 'No Steam price yet')
+                : h('div', { className: 'modal-stat-val', style: { color: 'var(--text-muted)', fontSize: 14 } }, steamPriceNote(item))
             ),
             // I3 Boss-QA: 30D delta promoted to a proper trend pill
             // (matches the home Hottest rail style). Filled badge with
@@ -2184,12 +2184,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
                   : 'Not enough sales in this range to chart yet.')
         ),
-        // The series is SkinBox sale prices, but while nobody lists the item
-        // the Steam price sync stamps Steam's price into it
-        // (SteamMarketPriceService, !item.isListed). steamPrice is only ever
-        // set by that sync, so say where the points come from once it has run.
+        // The series is SkinBox sales only; Steam's figure is stated beside it.
         item.steamPrice != null && h('div', { className: 'chart-source', style: { marginTop: 6, fontSize: 12, color: 'var(--text-muted)' } },
-          'Prices: sales on SkinBox, and the Steam Market price on days nobody listed this item here.'),
+          `Prices: sales on SkinBox. ${steamPriceNote(item)}.`),
         // Legend for the volume strip, same muted line as the source note.
         slicedHistory && slicedHistory.length >= 2 && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0)
           && h('div', { className: 'chart-volume-legend', style: { marginTop: 6, fontSize: 12, color: 'var(--text-muted)' } },

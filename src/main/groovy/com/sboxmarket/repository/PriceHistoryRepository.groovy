@@ -37,7 +37,9 @@ interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long> {
      *  (which renders 365d) with a little headroom for timezone skew.
      *  `cutoff` is epoch millis (UTC by construction), so the window
      *  is timezone-correct regardless of the JVM's default TZ. */
-    @Query("SELECT p FROM PriceHistory p WHERE p.item.id = :itemId AND p.recordedAt >= :cutoff ORDER BY p.recordedAt ASC")
+    // volume > 0: every SkinBox sale records at least 1. Rows with 0 are the
+    // Steam prices the old sync wrote into this table, not sales.
+    @Query("SELECT p FROM PriceHistory p WHERE p.item.id = :itemId AND p.recordedAt >= :cutoff AND p.volume > 0 ORDER BY p.recordedAt ASC")
     List<PriceHistory> findByItemIdSince(@Param("itemId") Long itemId, @Param("cutoff") Long cutoff)
 
     /** Most-recent row for an item. Used by PriceHistoryService to decide

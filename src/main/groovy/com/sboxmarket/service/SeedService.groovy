@@ -84,7 +84,6 @@ class SeedService {
         seedDemoSellers()
         seedAuctionBids()
         backfillDemoSales()
-        seedPriceHistory()
         seedPerItemSales()
         backfillPublicLoadouts()
         reconcileSeededLoadoutFavorites()
@@ -697,11 +696,12 @@ class SeedService {
                 // marketplace floor is crowded; the whales are not.
                 int count
                 BigDecimal lp = item.lowestPrice
-                if (item.rarity == 'Off-Market' || lp >= new BigDecimal('60.00')) {
+                BigDecimal depth = depthPrice[item.name] ?: lp
+                if (item.rarity == 'Off-Market' || depth >= new BigDecimal('60.00')) {
                     count = 1
-                } else if (lp < new BigDecimal('2.00')) {
+                } else if (depth < new BigDecimal('2.00')) {
                     count = 2 + rng.nextInt(3)   // 2–4 — deep floor book
-                } else if (lp < new BigDecimal('10.00')) {
+                } else if (depth < new BigDecimal('10.00')) {
                     count = 1 + rng.nextInt(3)   // 1–3
                 } else {
                     count = 1 + rng.nextInt(2)   // 1–2 — pricier, thinner
@@ -848,6 +848,30 @@ class SeedService {
         "https://steamcommunity-a.akamaihd.net/economy/image/${iconUrl}".toString()
     }
 
+    /**
+     * Recorded Steam prices by item name (seed/steam-price-snapshot.json): the
+     * lower of the lowest ask and the median sale. They only place the demo
+     * asks near reality; an item's Steam price comes from the live follower.
+     */
+    static Map<String, BigDecimal> observedSteamPrices() {
+        def out = [:] as Map<String, BigDecimal>
+        try {
+            def text = SeedService.getResourceAsStream('/seed/steam-price-snapshot.json')?.getText('UTF-8')
+            if (!text) return out
+            new groovy.json.JsonSlurper().parseText(text).items.each { r ->
+                out[r.name as String] = [r.lowest, r.median].findAll { it }.collect { new BigDecimal(it as String) }.min()
+            }
+        } catch (Exception e) {
+            log.warn("Steam price snapshot not read: ${e.message}")
+        }
+        out
+    }
+
+    /** Fixture price by item name, set by the catalogue seed: it decides how
+     *  many copies the listing seed puts on sale, so placing the asks at real
+     *  Steam prices leaves the demo book's size, ids and auctions as they were. */
+    private final Map<String, BigDecimal> depthPrice = [:]
+
     private void seedCatalogueItems() {
         if (itemRepository == null) return
         try {
@@ -927,17 +951,10 @@ class SeedService {
                 gumballMachine:     'ev_QInFv2QSGCJrUcil4gJtKJmCq-T22QuKmQ3OCmYWrkY62okyMcZ9yfZzJwK0VdVKM3NY-PWmsP7iFn3-weA77prcbl0CsZ_FhVfYmiGwVf8ID'
             ]
             // Every fixture below is a REAL s&box item whose name matches its
-            // attached Steam render (38 of 39 carry a real icon_url; only the
-            // one without a fetched render — Denim Jeans — falls back to the
-            // emoji tile). The
-            // per-slot rarity and price-BAND (Standard/Limited/Off-Market, and
-            // the <$2 / <$10 / <$60 / whale bands the listing seed keys its RNG
-            // off) are deliberately held identical to the prior fixture list so
-            // the deterministic Random(42L) draw sequence in
-            // seedMarketplaceListings() is byte-for-byte unchanged — which keeps
-            // the "steamPrice (x1.20) stays above the reconciled lowestPrice"
-            // invariant exactly as already verified. Renames swap the label/art,
-            // not the economic shape.
+            // attached Steam render (only Denim Jeans has none and falls back
+            // to the emoji tile). The price column is made up: it sets how many
+            // copies the listing seed creates, and is the ask only for a name
+            // seed/steam-price-snapshot.json has no real Steam price for.
             def fixtures = [
                 // Hats — 5 (all real renders)
                 ['Short Parted Hair',         'Hats',        'Standard',   '💇', '#7a8b9c', '0.60', steamRender(REAL.shortPartedHair)],
@@ -985,25 +1002,13 @@ class SeedService {
                 ['Police Hat',                'Workshop',    'Limited',    '👮', '#2a3550', '4.50', steamRender(REAL.policeHat)],
                 ['Love Heart Boxers',         'Workshop',    'Standard',   '🩲', '#d96b8c', '1.80', steamRender(REAL.loveHeartBoxers)],
                 ['Bandana Mask',              'Workshop',    'Standard',   '🤠', '#8a5a2b', '0.75', steamRender(REAL.bandanaMask)],
-                // Grand Ball Gown sits ahead of Gumball Machine so it is NOT the
-                // final catalogue fixture. The marketplace-listing reconcile pass
-                // overwrites an item's lowestPrice with the jittered (x0.85..x1.25)
-                // floor of its seeded listings; an Off-Market / >=$60 "whale" gets
-                // exactly ONE listing, and whichever single-listing item lands in
-                // the LAST fixture slot draws the maximum x1.25 jitter under the
-                // deterministic Random(42L) seed — which rounds ABOVE its frozen
-                // 12% steamPrice (x1.20) and trips the "steamPrice stays above
-                // lowestPrice" invariant. Gumball Machine ($8.50 Limited) sits in
-                // the cheap-band, gets a multi-listing book, so its floor (min of
-                // several draws) stays well below steamPrice even in the last slot.
-                // This is a seed-data ordering fix only — the 12% rule, the jitter
-                // range and the invariant test are all unchanged.
                 ['Grand Ball Gown',           'Workshop',    'Off-Market', '👗', '#7b2d4a', '250.00', steamRender(REAL.grandBallGown)],
                 ['Gumball Machine',           'Workshop',    'Limited',    '🎰', '#c0392b', '8.50', steamRender(REAL.gumballMachine)]
             ]
             // 38 of 39 fixtures above carry a real Steam icon_url (only Denim
             // Jeans falls back to its emoji tile) — so /market and the home grid
             // open on genuine s&box skin art for a first-time visitor.
+            def steamPrices = observedSteamPrices()
             long now = System.currentTimeMillis()
             int idx = 0
             fixtures.each { fx ->
@@ -1017,7 +1022,8 @@ class SeedService {
                 // Null/absent → the card + detail UI falls back to the
                 // emoji/category-glyph tile (ItemImage in primitives.js).
                 item.imageUrl     = (fx.size() > 6 ? fx[6] as String : null)
-                item.lowestPrice  = new BigDecimal(fx[5])
+                depthPrice[item.name] = new BigDecimal(fx[5] as String)
+                item.lowestPrice  = steamPrices[item.name] ?: depthPrice[item.name]
                 // No Steam reference until SteamMarketPriceService fetches a
                 // real quote. A made-up "lowest x 1.20" showed $300 on a card
                 // whose live Steam price was $0.74, then flipped after sync.
@@ -1069,151 +1075,6 @@ class SeedService {
         } catch (Exception e) {
             log.warn("Demo-sales backfill skipped: ${e.message}")
         }
-    }
-
-    /**
-     * Day-1 launch seed for the per-item price-history chart. On a fresh
-     * boot `price_history` is empty, so every /item page renders
-     * "No data yet. Price history will appear after the next market sync."
-     * and the 30-day change chip stays blank — the chart only fills in
-     * organically as the market-sync writers tick
-     * {@code PriceHistoryService.record} once per day, which means
-     * weeks before any range tab (7D/1M/3M/1Y/ALL) shows a curve.
-     *
-     * This method plants a believable per-item historical series so
-     * the chart, the range delta and the 30-day range chips are all live
-     * on first boot. It reads the SAME shape the chart consumes
-     * (frontend fetchPriceHistory -> GET /api/items/{id}/history ->
-     * ItemService.getPriceHistory -> PriceHistoryRepository.findByItemIdSince,
-     * a 400-day window): one row per calendar day, fields {price (scale-2),
-     * volume, recordedAt (epoch millis), dayLabel ("MMM dd, yyyy")} —
-     * mirroring exactly how {@code PriceHistoryService.record} builds a row,
-     * so seeded points are indistinguishable from organically-recorded ones.
-     *
-     * SPAN: {@code HISTORY_DAYS} (90) calendar days ending today, ONE point
-     * per day (matching the service's daily-coalesce model — one logical
-     * point per UTC day). 90 days fully populates the 7D/1M/3M tabs and
-     * gives the 1Y/ALL tabs a real 90-day curve instead of an empty card,
-     * and spans well past 30 days so {@code load30dChange} (needs >=2
-     * points inside a 30-day window) computes a real percentage.
-     *
-     * SERIES: a gentle random-walk anchored on the item's reconciled
-     * {@code lowestPrice}. The walk starts ~8-22% away from today's floor
-     * (so the 90-day delta reads as a real move, up or down per item),
-     * drifts back toward the floor with small daily steps + noise, and is
-     * clamped to (0, lowestPrice*2.2] and never <= 0 — every price is
-     * setScale(2, HALF_UP) currency-clean. {@code volume} is a small daily
-     * trade count (0-6) so the chart's volume read-out looks alive.
-     *
-     * IDEMPOTENT: per item, skips if that item already has ANY price-history
-     * row ({@code findLatestByItem} present) — so a re-seed, or an item that
-     * has already started recording organically, is never double-written.
-     *
-     * DETERMINISTIC: seeded with {@code Random(42L + item.id)} so the whole
-     * catalogue's history is byte-for-byte reproducible across boots and
-     * stable for QA/screenshots — same convention as the other seed steps.
-     * Writes go through {@code PriceHistoryRepository.save} directly (NOT
-     * {@code recordPrice}, which always stamps {@code recordedAt = now} and
-     * so cannot backfill dated history) — read-only on PriceHistoryService.
-     */
-    private static final int HISTORY_DAYS = 90
-
-    private void seedPriceHistory() {
-        if (priceHistoryRepository == null || itemRepository == null) return
-        try {
-            def items = itemRepository.findAll()
-                    .findAll { it != null && it.id != null && it.lowestPrice != null && it.lowestPrice > BigDecimal.ZERO }
-            if (items.isEmpty()) {
-                log.info("Price-history seed skipped: no priced catalogue items")
-                return
-            }
-            long now = System.currentTimeMillis()
-            long dayMs = 86_400_000L
-            int itemsSeeded = 0
-            int pointsCreated = 0
-
-            items.each { item ->
-                // Idempotent per item: if this item already has any history
-                // row (seeded earlier, or recorded organically), leave it.
-                if (priceHistoryRepository.findLatestByItem(item.id).isPresent()) return
-
-                // Per-item deterministic RNG so each item's walk differs but
-                // the whole catalogue is reproducible across boots.
-                def rng = new Random(42L + item.id)
-                BigDecimal floor = item.lowestPrice
-
-                // Start the walk 8-22% off today's floor, random direction,
-                // so each item shows a real (not flat) 90-day move.
-                double startOffset = 0.08d + rng.nextDouble() * 0.14d   // 0.08..0.22
-                boolean startsHigh = rng.nextBoolean()
-                double level = floor.doubleValue() * (startsHigh ? (1.0d + startOffset) : (1.0d - startOffset))
-                if (level <= 0d) level = floor.doubleValue() * 0.5d
-
-                double floorD = floor.doubleValue()
-                double cap = floorD * 2.2d
-                double minLevel = floorD * 0.3d
-
-                // Oldest day first so recordedAt is strictly ascending — the
-                // chart query (findByItemIdSince) returns ASC and the
-                // frontend reads pts[0]=oldest, pts[last]=newest.
-                for (int d = HISTORY_DAYS - 1; d >= 0; d--) {
-                    // Mean-reverting drift toward the current floor plus a
-                    // little daily noise: a believable gentle walk, not a
-                    // straight line and not a spike field.
-                    double revert = (floorD - level) * 0.06d
-                    double noise = (rng.nextDouble() - 0.5d) * floorD * 0.05d
-                    level = level + revert + noise
-                    if (level > cap) level = cap
-                    if (level < minLevel) level = minLevel
-                    if (level <= 0d) level = floorD * 0.3d
-
-                    long recordedAt = now - (long) d * dayMs
-                    BigDecimal price = new BigDecimal(level).setScale(2, RoundingMode.HALF_UP)
-                    if (price <= BigDecimal.ZERO) price = new BigDecimal('0.01')
-
-                    priceHistoryRepository.save(new PriceHistory(
-                        item:       item,
-                        price:      price,
-                        volume:     rng.nextInt(7),          // 0-6 trades that day
-                        recordedAt: recordedAt,
-                        dayLabel:   dayLabel(recordedAt)
-                    ))
-                    pointsCreated++
-                }
-
-                // Land the final (today) point exactly on the reconciled
-                // floor so the chart's right edge agrees with the card price
-                // and the item-modal floor chip.
-                def latest = priceHistoryRepository.findLatestByItem(item.id).orElse(null)
-                if (latest != null) {
-                    latest.price = floor.setScale(2, RoundingMode.HALF_UP)
-                    priceHistoryRepository.save(latest)
-                }
-                itemsSeeded++
-            }
-
-            log.info("Seeded ${pointsCreated} price-history points across ${itemsSeeded} items " +
-                    "(${HISTORY_DAYS}-day daily series) so /item charts, the range delta and the " +
-                    "30-day change render on a fresh boot instead of \"No data yet\"")
-        } catch (Exception e) {
-            log.warn("Price-history seed skipped: ${e.message}", e)
-        }
-    }
-
-    /** Year-qualified "MMM dd, yyyy" day token (e.g. "Apr 01, 2026"),
-     *  byte-for-byte matching {@code PriceHistoryService.DAY_LABEL_PATTERN}
-     *  and its UTC timezone. CRITICAL that this matches: the service uses
-     *  {@code dayLabel} as the same-day COALESCE key — the first organic
-     *  {@code record()} after boot only overwrites today's seeded point
-     *  (instead of appending a duplicate same-day row) when the seeded
-     *  "today" label is identical to the one the service computes. A bare
-     *  "MMM dd" label would also have collided same-day rows across years
-     *  in the 400-day hydration window. UTC so the day boundary is
-     *  deployment-/timezone-independent, exactly as the service does. */
-    private static String dayLabel(long epochMillis) {
-        def fmt = new java.text.SimpleDateFormat("MMM dd, yyyy")
-        fmt.timeZone = TimeZone.getTimeZone('UTC')
-        fmt.format(new java.util.Date(epochMillis))
     }
 
     /**

@@ -568,10 +568,9 @@ app:
   # the happy case — this sweep covers off-path drift.
   price-refresh:
     enabled: ${APP_PRICE_REFRESH_ENABLED:true}
-  # Steam Community Market price sync (SteamMarketPriceService). OFF by
-  # default: seed prices are settled, and the sync rewrites unlisted
-  # items' prices and price_history from Steam. Opt in with
-  # STEAM_PRICE_SYNC_ENABLED=true.
+  # Steam Community Market price follower (SteamMarketPriceService). OFF for
+  # local runs, tests and CI so none of them call Steam; the prod and demo
+  # profiles turn it on. STEAM_PRICE_SYNC_ENABLED overrides either way.
   steam-price-sync:
     enabled: ${STEAM_PRICE_SYNC_ENABLED:false}
 

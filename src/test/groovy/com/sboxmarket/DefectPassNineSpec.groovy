@@ -23,7 +23,6 @@ import com.sboxmarket.repository.WatchlistItemRepository
 import com.sboxmarket.service.AdminService
 import com.sboxmarket.service.BidService
 import com.sboxmarket.service.ListingService
-import com.sboxmarket.service.PriceHistoryService
 import com.sboxmarket.service.SteamMarketPriceService
 import com.sboxmarket.service.SupportService
 import com.sboxmarket.service.WatchlistService
@@ -251,25 +250,23 @@ class DefectPassNineSpec extends Specification {
 
     // ── Steam price sync ──────────────────────────────────────────
 
-    def "the Steam sync saves over the current row, not the copy it loaded"() {
-        given: "the loop loaded the item before a sale bumped totalSold"
-        def stale = new Item(id: 77L, name: 'p9 synced', category: 'Hats', rarity: 'Standard', isListed: false,
+    def "the Steam sync writes only the Steam columns, never a whole stale row"() {
+        given:
+        def loaded = new Item(id: 77L, name: 'p9 synced', category: 'Hats', rarity: 'Standard', isListed: false,
             lowestPrice: new BigDecimal('5.00'), totalSold: 0, trendPercent: 0)
-        def current = new Item(id: 77L, name: 'p9 synced', category: 'Hats', rarity: 'Standard', isListed: false,
-            lowestPrice: new BigDecimal('5.00'), totalSold: 7, trendPercent: 0)
         ItemRepository repo = Mock()
-        repo.findAll() >> [stale]
-        repo.findById(77L) >> Optional.of(current)
+        repo.findAll() >> [loaded]
+        repo.findById(77L) >> Optional.of(loaded)
         def svc = Spy(SteamMarketPriceService) {
-            fetchSteamPrice(_, _) >> [lowest: new BigDecimal('4.00'), median: new BigDecimal('4.10')]
+            fetchSteamPrice(_) >> [lowest: new BigDecimal('4.00'), median: new BigDecimal('4.10'), volume: 9]
         }
         svc.itemRepository = repo
-        svc.priceHistoryService = Mock(PriceHistoryService)
 
         when:
-        svc.syncPricesFromSteamBody()
+        svc.syncNextItem()
 
-        then:
-        1 * repo.save({ it.totalSold == 7 }) >> { args -> args[0] }
+        then: "a sale that lands during the request cannot be undone by a save"
+        1 * repo.updateSteamQuote(77L, new BigDecimal('4.00'), new BigDecimal('4.00'), new BigDecimal('4.10'), 9, 'PRICED', 0, _)
+        0 * repo.save(_)
     }
 }
