@@ -1,12 +1,10 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
-// Phone market cards carry a full-width "Add to cart" bar under the price,
-// the way White.market, Waxpeer and CS.Deals show every card at 390px
-// (look-learning pass 2). Before this, the card's cart action was a 32px "+"
-// that only faded in on :hover, which a mouse-less phone browser never fires,
-// so it read as missing. The bar is the same button, handler and styles; on
-// desktop it stays the small "+" in the picture's top-right corner.
+// Phone market cards carry a round "+" on the picture's lower right corner.
+// It must show without hover, which a mouse-less phone browser never fires,
+// be a full-size tap target, and cover none of the card's text. On desktop
+// the same button sits in the same corner and appears on hover or focus.
 
 async function clearCart(page) {
   await page.goto('/');
@@ -41,7 +39,7 @@ const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bot
 test.describe('phone market card', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('shows a full-width Add to cart bar below every card detail, and it adds the listing', async ({ page }) => {
+  test('shows a round cart button on every card without hover, and it adds the listing', async ({ page }) => {
     await clearCart(page);
     await page.goto('/market');
     await expect(page.locator('.grid-card .grid-cart-btn').first()).toBeAttached({ timeout: 15_000 });
@@ -50,13 +48,14 @@ test.describe('phone market card', () => {
     expect(m, 'a market card with a cart button').not.toBeNull();
     // @ts-ignore guarded above
     const { card, btn, opacity, text, details } = m;
-    expect(opacity, 'bar is visible without hover').toBe(1);
+    expect(opacity, 'button is visible without hover').toBe(1);
     expect(text).toMatch(/Add to cart/);
-    expect(btn.width, 'bar spans the card').toBeGreaterThanOrEqual(card.width - 24);
-    expect(btn.height, 'bar is a comfortable tap target').toBeGreaterThanOrEqual(36);
-    expect(btn.bottom, 'bar stays inside the card').toBeLessThanOrEqual(card.bottom);
-    for (const d of details) {
-      expect(overlaps(btn, d), `bar must not cover ${d.cls}`).toBe(false);
+    expect(btn.width, 'comfortable tap width').toBeGreaterThanOrEqual(40);
+    expect(btn.height, 'comfortable tap height').toBeGreaterThanOrEqual(40);
+    expect(btn.right, 'button stays inside the card').toBeLessThanOrEqual(card.right);
+    // The picture is the one thing it may sit on.
+    for (const d of details.filter((x) => !/grid-thumb/.test(x.cls))) {
+      expect(overlaps(btn, d), `button must not cover ${d.cls}`).toBe(false);
     }
 
     const bar = page.locator('.grid-card .grid-cart-btn').first();
@@ -71,7 +70,7 @@ test.describe('phone market card', () => {
 test.describe('desktop market card', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('keeps the small cart button in the picture corner', async ({ page }) => {
+  test('keeps the cart button in the lower right corner of the picture', async ({ page }) => {
     await page.goto('/market');
     await expect(page.locator('.grid-card .grid-cart-btn').first()).toBeAttached({ timeout: 15_000 });
     const m = await measureCard(page);
@@ -79,9 +78,8 @@ test.describe('desktop market card', () => {
     // @ts-ignore guarded above
     const { btn, details } = m;
     const thumb = details.find((d) => /grid-thumb/.test(d.cls));
-    expect(btn.width).toBeLessThanOrEqual(40);
-    expect(btn.top).toBeGreaterThanOrEqual(thumb.top);
-    expect(btn.bottom).toBeLessThanOrEqual(thumb.top + thumb.height / 2);
+    expect(btn.top).toBeGreaterThanOrEqual(thumb.top + thumb.height / 2);
+    expect(btn.bottom).toBeLessThanOrEqual(thumb.bottom);
     expect(btn.right).toBeLessThanOrEqual(thumb.right);
   });
 });

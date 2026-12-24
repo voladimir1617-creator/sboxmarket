@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 // buttons and a second link (the Steam price), which is invalid HTML and
 // reads to a screen reader as one link with buttons inside it. The card is
 // now a plain box; its item name is the link, stretched over the card.
-// Also: the live tape's 24H volume, the home hero price, the pending-trade
+// Also: the market's one recent sales row, the home hero price, the pending-trade
 // nudge's link, and the item page's "More from" rail.
 
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -65,14 +65,20 @@ test.describe('defect pass 42', () => {
     await expect.poll(() => card.evaluate((c) => getComputedStyle(c).outlineStyle)).toBe('solid');
   });
 
-  test('the live tape\'s 24H volume counts only sales from the last 24 hours', async ({ page }) => {
+  // The live tape and its 24H volume are gone: the page showed the same sales
+  // twice. One row is left, and each sale carries its own age.
+  test('recent sales are shown once, each with its own age', async ({ page }) => {
     await anon(page);
     const sale = (id, price, ageMs) => ({ listingId: id, itemId: id, itemName: 'Tape Hat ' + id, price, soldAt: Date.now() - ageMs, sellerName: 's' });
     await page.route('**/api/listings/recent-sales*', (r) => r.fulfill(json([
       sale(1, 7, 3_600_000), sale(2, 50, 3 * 86_400_000), sale(3, 40, 5 * 86_400_000),
     ])));
     await page.goto('/market');
-    await expect(page.locator('.pulse')).toContainText('24H · $7.00 vol', { timeout: 20_000 });
+    await expect(page.locator('.ticker-item')).toHaveCount(3, { timeout: 20_000 });
+    await expect(page.locator('.pulse')).toHaveCount(0);
+    await expect(page.locator('.ticker-item').nth(0)).toContainText('$7.00');
+    await expect(page.locator('.ticker-item').nth(0).locator('.ticker-time')).toContainText('1h ago');
+    await expect(page.locator('.ticker-item').nth(1).locator('.ticker-time')).toContainText('3d ago');
   });
 
   test('the home hero leads with a buy-now listing, never an auction\'s starting bid', async ({ page }) => {

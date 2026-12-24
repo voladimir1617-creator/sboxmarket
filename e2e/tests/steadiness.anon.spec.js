@@ -26,15 +26,16 @@ test.describe('on a phone', () => {
   });
 });
 
-// The LIVE TAPE bar used to be inserted above the market when recent sales
-// arrived, dropping the whole page 32px.
-test('market keeps the live tape\'s place while recent sales load', async ({ page }) => {
+// A bar of sales used to be inserted above the market when recent sales
+// arrived, dropping the whole page 32px. Recent sales now sit under the grid,
+// so the toolbar and listings must stay put when they load.
+test('the market stays put while recent sales load', async ({ page }) => {
   await hold(page, /\/api\/listings\/recent-sales/);
   await page.goto('/market');
   const main = page.locator('main#main');
   await expect(main).toBeVisible({ timeout: 15_000 });
   const before = await top(main);
-  await expect(page.locator('.pulse .pulse-stream')).toBeAttached({ timeout: 10_000 });
+  await expect(page.locator('.ticker-item').first()).toBeAttached({ timeout: 10_000 });
   expect(Math.abs((await top(main)) - before)).toBeLessThan(2);
 });
 

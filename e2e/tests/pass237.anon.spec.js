@@ -79,6 +79,6 @@ test.describe('pass237 · home marketplace rail and View all (real jar, writes s
     await page.goto(`${JAR}/`);
     await expect(rail(page).getByRole('link', { name: 'Top Deals' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('heading', { name: /tabs/i })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Browse the marketplace' }).getByRole('heading', { name: 'Browse the marketplace' })).toBeAttached();
+    await expect(page.getByRole('region', { name: 'Browse the marketplace' }).getByRole('heading', { name: 'On the market now' })).toBeVisible();
   });
 });

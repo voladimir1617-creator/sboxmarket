@@ -7884,8 +7884,8 @@ export function App() {
        with a "View all →" tail card. The full layout still renders
        below for users who want to keep browsing without navigating. */
     /* While the first listings load, the strip keeps its place with an
-       empty row one card tall, so the tiles below don't jump down 460px
-       when the cards arrive. */
+       placeholder cards, so the tiles below don't jump when the real
+       ones arrive. */
     routeName === 'home' && (homeFeatured.length > 0 || listings.length > 0 || loading) && h('section', { className: 'csfloat-home-preview', 'aria-label': 'Featured listings preview', 'aria-busy': (homeFeatured.length === 0 && listings.length === 0) ? 'true' : undefined },
       h('h2', { className: 'visually-hidden' }, 'Featured listings preview'),
       h('div', { className: 'csfloat-home-preview-inner' },
@@ -7895,7 +7895,15 @@ export function App() {
            ARIA's allowed-role mapping for <a href>, so the parent failed
            aria-required-children. The section already carries an aria-label, so
            screen readers still announce the region; the cards stay links. */
-        h('div', { className: 'csfloat-home-preview-row', style: (homeFeatured.length === 0 && listings.length === 0) ? { minHeight: 410 } : undefined },
+        h('div', { className: 'csfloat-home-preview-row', 'aria-hidden': (homeFeatured.length === 0 && listings.length === 0) ? 'true' : undefined },
+          (homeFeatured.length === 0 && listings.length === 0) && [
+            ...Array.from({ length: 6 }).map((_, i) => h('div', { key: 'sk-' + i, className: 'skeleton-card' },
+              h('div', { className: 'skeleton-thumb' }),
+              h('div', { className: 'skeleton-body' },
+                h('div', { className: 'skeleton-line med' }),
+                h('div', { className: 'skeleton-line short' })))),
+            h('div', { key: 'sk-tail', className: 'csfloat-home-preview-hold' })
+          ],
           /* Boss QA — home featured rail now reuses the canonical /market
              GridCard component (same as the cart "On the market now" rail,
              cards.js GridCard) so the featured tiles inherit every grid-card
@@ -8489,7 +8497,7 @@ export function App() {
           me && listings.some(l => l?.sellerUserId === me.id) && h('button', {
             className: `deals-chip filter-toggle ${hideMine ? 'active' : ''}`,
             onClick: () => setHideMineP(!hideMine),
-            title: 'Hide your own listings so you can size your prices against competitors',
+            title: hideMine ? 'Your listings are hidden — click to show them again' : 'Hide your own listings so you can size your prices against competitors',
             'aria-pressed': hideMine
           }, 'Hide mine'),
           h('select', {
@@ -8604,7 +8612,7 @@ export function App() {
             // A folded section's options keep their boxes; checkVisibility() sees them as hidden.
             const shown = (sel) => Array.prototype.find.call(e.currentTarget.parentElement.querySelectorAll(sel),
               el => (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0));
-            const all = shown('[role="radio"]') || shown('summary');
+            const all = shown('[role="radio"]') || shown('details:has([role="radio"]) > summary');
             clearFilters();
             all?.focus();
           } }, 'Clear Filters'),

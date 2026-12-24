@@ -169,7 +169,8 @@ test.describe('header and toolbar pickers', () => {
     await expect(panel).toBeVisible();
     const n = await panel.getByRole('option').count();
     for (let i = 0; i <= n; i++) await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: /Save search/ })).toBeFocused();
+    // The listing type buttons follow Sort in the toolbar.
+    await expect(page.getByRole('group', { name: 'Listing type' }).getByRole('button', { name: 'All', exact: true })).toBeFocused();
     await expect(panel).toHaveCount(0);
     await expect(sort).toHaveAttribute('aria-expanded', 'false');
   });
