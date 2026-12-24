@@ -85,7 +85,7 @@ test('admin: Announce tab form is laid out, not squashed into a 38px strip', asy
   await msg.fill('Maintenance at 22:00 UTC', { timeout: 20_000 });
   await expect(msg).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Post banner' })).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: '📢 Send broadcast' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Send broadcast' })).toBeInViewport({ ratio: 1 });
 });
 
 test('database: Back from an item returns to the same page and category', async ({ page }) => {

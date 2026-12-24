@@ -270,34 +270,22 @@ function StaffAccessDeniedModal({ what, onClose }) {
     onClose && onClose();
   };
   return h('div', { className: 'modal-backdrop', onClick: handleBackdropClick },
-    h('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'staff-denied-title', onClick: (e) => { e.stopPropagation(); followInternalLink(e); }, style: { maxWidth: 440, textAlign: 'center', padding: '32px 24px' } },
-      h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' } },
-        h(MaterialIcon, { name: 'lock', size: 40, color: 'var(--text-muted)' })),
-      h('h1', { id: 'staff-denied-title', style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' } }, 'Staff access only'),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18, lineHeight: 1.55 } },
+    h('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'staff-denied-title', onClick: (e) => { e.stopPropagation(); followInternalLink(e); } },
+      h('h1', { id: 'staff-denied-title', className: 'info-modal-header' }, 'Staff access only'),
+      h('p', { className: 'info-lead' },
         'You need a staff role to open ', what, '. If you think this is a mistake, reach out via ',
         h('a', {
           href: '/support',
           // navigate() alone: onClose pushes /market first, so Back would skip
           // this page.
           onClick: followInternalLink,
-          style: { color: 'var(--accent)' }
+          className: 'info-link'
         }, 'Support'),
         '.'
       ),
-      /* In full-page-mode the parent .modal expands to 1280px which made
-         this CTA absurdly wide. Constrain to its natural width + center. */
       h('a', {
         className: 'btn btn-accent',
-        href: '/market',
-        style: {
-          display: 'inline-flex',
-          width: 'auto',
-          minWidth: '220px',
-          maxWidth: '280px',
-          margin: '0 auto',
-          padding: '10px 22px'
-        }
+        href: '/market'
       }, 'Back to marketplace')
     )
   );
@@ -10256,94 +10244,39 @@ export function App() {
       // garbage segments like `/stall/abc`) used to land on a generic
       // "Page not found" panel. That read as a bug — the user knew they
       // typed a stall URL but got a market-flavored 404. Detect the URL
-      // prefix and surface the right icon + heading + copy so the page
+      // prefix and surface the right heading + copy so the page
       // matches the user's intent. The recovery rail + button row stay
       // identical across all flavors.
       const path = route.path || '';
       let nfTitle = 'Page not found';
-      let nfIconNode = h(Icon, { name: 'search', size: 32 });
       let nfHeading = '404 · nothing here';
       let nfBody = "The URL you followed doesn't match any page. Head back to the marketplace or try the Help Center.";
       if (path.startsWith('/stall/')) {
         nfTitle = 'Stall not found';
-        nfIconNode = h(MaterialIcon, { name: 'storefront', size: 32 });
         nfHeading = 'Stall not found';
         nfBody = "We couldn't find a seller at that URL. The stall may have been deactivated, or the link is mistyped.";
       } else if (path.startsWith('/loadout/')) {
         nfTitle = 'Loadout not found';
-        nfIconNode = h(MaterialIcon, { name: 'palette', size: 32 });
         nfHeading = 'Loadout not found';
         // The Loadout Lab it points to is a link: phones have no Loadout Lab
         // in their tab bar, and the buttons below go to the market and Help.
         nfBody = h(React.Fragment, null, "This loadout has been deleted, made private, or never existed. Try the ",
-          h('a', { href: paths.loadouts(), 'data-nf-return': 'lab', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3 } }, 'Loadout Lab'),
+          h('a', { href: paths.loadouts(), 'data-nf-return': 'lab', className: 'info-link' }, 'Loadout Lab'),
           ' to browse public picks.');
       } else if (path.startsWith('/item/')) {
         nfTitle = 'Item not found';
-        nfIconNode = h(MaterialIcon, { name: 'search_off', size: 32 });
         nfHeading = 'Item not found';
         nfBody = "This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.";
       }
       return h(InfoModal,       { title: nfTitle, onClose: () => navigate(paths.market()) },
-      h('div', { className: 'empty-inline', style: { position: 'relative', overflow: 'hidden', paddingTop: 100 }, onClick: markNotFoundReturn },
-        // Batch 641 — CSFloat Visual Manual §32 parity: scatter small
-        // item thumbnails across the top as a decorative element. We
-        // pull from the current market `listings` pool (already
-        // loaded in the SPA shell) so there's no extra fetch on a
-        // 404. Each image gets a random-but-deterministic-ish
-        // position, size, and opacity so the layout doesn't reshuffle
-        // on re-renders. Hidden on narrow viewports where the clutter
-        // would overlap the main copy.
-        listings && listings.length >= 4 && h('div', {
-          style: {
-            position: 'absolute', inset: '0 0 auto 0', height: 100,
-            pointerEvents: 'none', overflow: 'hidden'
-          },
-          'aria-hidden': 'true'
-        },
-          listings.slice(0, 8).map((l, i) => {
-            const item = l?.item;
-            if (!item) return null;
-            const hash = ((item.id || i) * 2654435761) & 0x7fffffff;
-            const left    = (hash % 86) + 4;             // 4%..90%
-            const top     = ((hash >> 7) % 60) + 4;      // 4..64px
-            const size    = 36 + ((hash >> 12) % 42);    // 36..78px
-            const opacity = 0.20 + ((hash >> 17) % 25) / 100;  // 0.20..0.45
-            const rot     = ((hash >> 20) % 25) - 12;    // -12..12 deg
-            // Sanitize catalogue values before they land in a CSS `background`
-            // STRING — React escapes text/attributes but NOT style values. The
-            // source is admin/SCMM-controlled (not seller free-text) and CSS
-            // can't execute JS, so this is defense-in-depth + robustness: a
-            // malformed accentColor/imageUrl from a bad sync can't break the CSS
-            // rule or smuggle a stray url(). Image must be a clean http(s) URL
-            // with no CSS-breaking chars; accent must be a 6-digit hex (the form
-            // the `+22` alpha suffix assumes); else fall back to the gradient /
-            // the brand accent.
-            const safeImg = /^https?:\/\/[^\s"'()]+$/i.test(item.imageUrl || '') ? item.imageUrl : '';
-            const safeAccent = /^#?[0-9a-fA-F]{6}$/.test(item.accentColor || '')
-              ? (item.accentColor[0] === '#' ? item.accentColor : '#' + item.accentColor)
-              : '#237bff';
-            return h('div', {
-              key: 'nf-' + (item.id || i),
-              style: {
-                position: 'absolute',
-                left: left + '%', top: top + 'px',
-                width: size, height: size,
-                opacity, transform: `rotate(${rot}deg)`,
-                borderRadius: 8,
-                background: `url(${safeImg}) center/cover no-repeat, radial-gradient(circle, ${safeAccent}22, transparent)`
-              }
-            });
-          })
-        ),
-        h('div', { className: 'empty-icon', style: { position: 'relative', zIndex: 1 } }, nfIconNode),
+      h('div', { className: 'info-gone', onClick: markNotFoundReturn },
         // A heading under the page title; the flavoured pages repeat the title here, so only the 404 one.
-        h('div', { role: nfHeading !== nfTitle ? 'heading' : undefined, 'aria-level': nfHeading !== nfTitle ? 2 : undefined, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, position: 'relative', zIndex: 1 } }, nfHeading),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 18px', position: 'relative', zIndex: 1 } },
+        nfHeading !== nfTitle && h('div', { role: 'heading', 'aria-level': 2, className: 'info-note' }, nfHeading),
+        h('p', { className: 'info-lead' },
           nfBody),
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', position: 'relative', zIndex: 1 } },
-          h('a', { className: 'btn btn-accent', style: { whiteSpace: 'nowrap' }, href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
-          h('a', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', whiteSpace: 'nowrap' }, href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
+        h('div', { className: 'info-actions' },
+          h('a', { className: 'btn btn-accent', href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
+          h('a', { className: 'btn btn-ghost', href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
         ),
         // Batch 1021 — recovery rail. A user who lands on /item/99999 (dead
         // link from an old share, expired stall URL, etc.) gets their last
@@ -11004,18 +10937,8 @@ export function App() {
       // /item/:id is a full-page route — render the not-found state as an
       // in-page block, not a modal-backdrop popup over a dimmed page (a
       // direct share-link to a missing id is the common case here).
-      h('div', {
-        style: {
-          minHeight: '60vh', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', padding: '40px 20px'
-        }
-      },
+      h('div', { className: 'info-page' },
         h('div', {
-          style: {
-            maxWidth: 420, textAlign: 'center', padding: '32px 24px',
-            background: 'var(--bg-secondary)', border: '1px solid var(--border)',
-            borderRadius: 10
-          },
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
@@ -11027,20 +10950,16 @@ export function App() {
           // "removed or never existed" claim. Previously both rendered the
           // not-found copy, so an outage told every buyer their item was
           // gone — a claim the app had no evidence for, with no way back.
-          h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' }, 'aria-hidden': 'true' },
-            h(MaterialIcon, {
-              name: itemLoadError ? 'cloud_off' : 'search_off',
-              size: 40, color: 'var(--text-muted)' })),
           h('h1', {
             id: 'item-not-found-title',
             'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found',
-            style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' }
+            className: 'info-title'
           }, itemLoadError ? "Couldn't load this item" : 'Item not found'),
-          h('div', { role: itemLoadError ? 'alert' : undefined, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 } },
+          h('div', { role: itemLoadError ? 'alert' : undefined, className: 'info-lead' },
             itemLoadError
               ? "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary — try again in a moment."
               : 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'info-actions' },
             itemLoadError && h('button', {
               className: 'btn btn-accent',
               'data-item-retry': '',
@@ -11048,7 +10967,6 @@ export function App() {
             }, 'Retry'),
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
-              style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
               href: '/market',
               'data-nf-return': 'market'
             }, 'Back to marketplace'))

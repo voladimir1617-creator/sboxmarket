@@ -136,21 +136,9 @@ class GlobalErrorController implements ErrorController {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>''' + status + ' &middot; ' + escapeHtml(reason) + ''' &middot; skinbox.market</title>
+<link rel="stylesheet" href="/css/fonts.css">
 <link rel="stylesheet" href="/css/design.css">
-<style>
-  html,body{margin:0;padding:0;background:var(--bg,#0b0b0c);color:var(--text,#eaeaea);font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
-  .err-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:48px 24px;box-sizing:border-box}
-  .err-card{max-width:520px;width:100%;text-align:center}
-  .err-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:96px;font-weight:300;letter-spacing:-2px;line-height:1;margin:0 0 8px;color:var(--text,#eaeaea);opacity:.92}
-  .err-reason{font-size:18px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;margin:0 0 18px;color:var(--muted,#8a8a93)}
-  .err-msg{font-size:15px;line-height:1.55;margin:0 0 28px;color:var(--text,#eaeaea);opacity:.78}
-  .err-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-  .err-btn{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:8px;border:1px solid var(--border,#2a2a31);background:transparent;color:var(--text,#eaeaea);text-decoration:none;font-size:13px;font-weight:500;letter-spacing:.01em;transition:transform .12s ease, box-shadow .12s ease, background .12s ease}
-  .err-btn:hover{transform:translateY(-1px);background:rgba(255,255,255,.04)}
-  .err-btn.primary{background:var(--cta,#3b82f6);border-color:var(--cta,#3b82f6);color:#fff}
-  .err-btn.primary:hover{background:color-mix(in oklab, var(--cta,#3b82f6) 88%, white)}
-  .err-mark{display:inline-block;margin:0 0 22px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted,#8a8a93);opacity:.7}
-</style>
+<link rel="stylesheet" href="/css/info.css">
 </head>
 <body>
   <main class="err-shell">
@@ -160,8 +148,8 @@ class GlobalErrorController implements ErrorController {
       <div class="err-reason">''' + escapeHtml(reason) + '''</div>
       <p class="err-msg">''' + escapeHtml(message) + '''</p>
       <div class="err-actions">
-        <a href="/" class="err-btn primary">Back to home</a>
-        <a href="/market" class="err-btn">Browse market</a>
+        <a href="/" class="btn btn-accent">Back to home</a>
+        <a href="/market" class="btn btn-ghost">Browse market</a>
       </div>
     </div>
   </main>

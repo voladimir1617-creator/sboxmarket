@@ -160,7 +160,7 @@ test.describe('defect pass 83 · admin', () => {
     await page.route('**/api/admin/items/11', (r) => r.fulfill(json({ message: 'Accent colour must be a #hex value' }, 400)));
     await page.goto('/admin?tab=catalogue');
     await page.getByPlaceholder('Search items by name…').fill('Red');
-    await page.getByRole('button', { name: '✎ Edit' }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
   }
 
   test('admin catalogue: the Edit drawer is a named modal dialog', async ({ page }) => {
@@ -172,7 +172,7 @@ test.describe('defect pass 83 · admin', () => {
     await expect(dlg.getByRole('textbox', { name: 'Steam price' })).toBeFocused();
     await dlg.getByRole('button', { name: 'Cancel' }).click();
     await expect(dlg).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '✎ Edit' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused();
   });
 
   test('admin catalogue: a rejected catalogue edit is announced as an alert', async ({ page }) => {

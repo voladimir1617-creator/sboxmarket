@@ -16,7 +16,7 @@
   <meta name="twitter:description" content="Every user-visible change that ships on SkinBox.">
   <meta name="twitter:image" content="https://skinbox.market/img/favicon-512.png">
   <link rel="canonical" href="https://skinbox.market/changelog.html">
-  <meta name="theme-color" content="#1ea5ff">
+  <meta name="theme-color" content="#0e0f11">
   <meta name="color-scheme" content="dark">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="icon" type="image/png" href="/img/favicon-32.png">
@@ -25,81 +25,27 @@
        no Google Fonts CDN. -->
   <link rel="stylesheet" href="/css/fonts.css">
   <link rel="stylesheet" href="/css/design.css">
-  <style>
-    .changelog { max-width: 820px; margin: 40px auto 80px; padding: 0 24px; color: var(--text-primary); }
-    .changelog h1 { font-size: 32px; margin-bottom: 8px; }
-    .changelog-intro { color: var(--text-muted); font-size: 13px; margin-bottom: 32px; }
-    .changelog-entry { margin-bottom: 40px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
-    .changelog-entry:last-child { border-bottom: none; }
-    .changelog-date { color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
-    .changelog-title { font-size: 20px; margin: 6px 0 14px; color: var(--text-primary); }
-    /* Batch 1068 — editorial changelog tags. Mono text, hairline border,
-       color-coded only via a 3px left-stripe (severity accent), no full-
-       pill tint. Matches the editorial severity-stripe pattern used for
-       announce banners. */
-    .changelog-tag {
-      display: inline-block;
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 9px;
-      font-weight: 500;
-      padding: 2px 8px 2px 6px;
-      border-radius: 3px;
-      margin-right: 6px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      vertical-align: 1px;
-      background: var(--bg-1, rgba(255,255,255,0.04));
-      color: var(--ink-3, #8a93b0);
-      border: 1px solid var(--line, rgba(255,255,255,0.08));
-      border-left-width: 3px;
-    }
-    .changelog-tag.feature  { border-left-color: var(--ink, #e5eaf4); color: var(--ink, #e5eaf4); }
-    .changelog-tag.fix      { border-left-color: var(--ink-3, #8a93b0); }
-    .changelog-tag.security { border-left-color: var(--accent, #1ea5ff); color: var(--accent, #1ea5ff); }
-    .changelog-tag.polish   { border-left-color: var(--line-2, rgba(255,255,255,0.16)); color: var(--ink-4, #5b6280); }
-    .changelog-list li     { color: var(--text-secondary); margin-bottom: 8px; line-height: 1.6; font-size: 14px; }
-    .changelog-list li code { overflow-wrap: anywhere; }
-    .changelog-back        { display: inline-block; margin-bottom: 24px; color: var(--accent); text-decoration: none; font-size: 13px; }
-    /* Boss QA cycle 11 — color-only inline links inside .changelog body
-       failed axe link-in-text-block; add an underline so links are
-       distinguishable without color. The "Back to app" / "Back to SkinBox"
-       chips are buttons and stay un-underlined via opt-out classes. */
-    .changelog p a, .changelog li a { text-decoration: underline; text-underline-offset: 3px; }
-    .changelog p code              { color: var(--text-secondary); background: var(--bg-1); padding: 1px 6px; border-radius: 4px; }
-    /* N4 cycle 10 — at 390px the "Back to app" button truncated to "Bac…"
-       inside the right-side flex slot of the top nav (5-link nav + brand +
-       button can't fit). Hide the label below 600px and keep only the ←
-       arrow, matching the rest of the mobile nav icon language. Breakpoint
-       at 600px (not 480) so it also fires on landscape phones and small
-       tablets where the same crowding shows up. */
-    .back-to-app-arrow { margin-right: 4px; display: inline-block; }
-    @media (max-width: 600px) {
-      .back-to-app-text { display: none; }
-      .back-to-app-arrow { margin-right: 0; }
-    }
-  </style>
+  <link rel="stylesheet" href="/css/info.css">
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to main content</a>
-  <!-- N2 cycle 6 — server-rendered top nav so the standalone changelog
-       page carries the same chrome the SPA does. Uses the SAME .nav /
-       .nav-inner / .nav-brand / .nav-links classes design.css already
-       styles, so it inherits the live look without re-mounting React. -->
-  <nav class="nav" role="navigation" aria-label="Primary">
+  <!-- The app's nav and footer, written out: these pages load no app code. -->
+  <nav class="nav" aria-label="Primary">
     <div class="nav-inner">
-      <a class="nav-brand" href="/" aria-label="SkinBox home">
-        <img src="/img/logo.svg" alt="" width="28" height="28" style="vertical-align:middle">
-        <span style="margin-left:8px;font-weight:700;letter-spacing:-0.01em;font-size:16px;">SkinBox</span>
+      <a class="nav-logo" href="/" aria-label="SkinBox home">
+        <img class="nav-logo-icon" src="/img/logo.svg" alt="" width="30" height="30">
+        <span class="nav-logo-text">SkinBox</span>
       </a>
       <div class="nav-links">
         <a class="nav-link" href="/market">Market</a>
         <a class="nav-link" href="/database">Database</a>
         <a class="nav-link" href="/loadout">Loadout Lab</a>
-        <a class="nav-link" href="/faq">FAQ</a>
+        <a class="nav-link" href="/watchlist">Watchlist</a>
+        <a class="nav-link" href="/help">Help</a>
         <a class="nav-link active" href="/changelog.html" aria-current="page">Changelog</a>
       </div>
-      <div class="nav-right" aria-label="Account">
-        <a class="btn btn-ghost" href="/" aria-label="Back to app" style="font-size:12px;padding:6px 12px;"><span class="back-to-app-arrow" aria-hidden="true">←</span><span class="back-to-app-text">Back to app</span></a>
+      <div class="nav-right">
+        <a class="btn btn-ghost" href="/" aria-label="Back to app"><span aria-hidden="true">←</span> Back to app</a>
       </div>
     </div>
   </nav>
@@ -111,7 +57,7 @@
       What's new on SkinBox. The platform ships changes continuously —
       this page highlights the user-visible ones. For the latest version,
       check <code>/api/version</code>. System status lives at
-      <a href="/status.html" style="color:var(--accent)">/status.html</a>.
+      <a href="/status.html">/status.html</a>.
     </p>
 
     <div class="changelog-entry">
@@ -288,7 +234,7 @@
         <li><span class="changelog-tag feature">NEW</span>API keys gain an RW / RO scope picker in Profile → Developers. RO keys can fetch data but can't buy, sell, or move funds.</li>
         <li><span class="changelog-tag feature">NEW</span>Bearer-token auth goes live: <code>Authorization: Bearer sbx_live_…</code> now authenticates <code>/api/*</code> for bots and extensions, with CSRF bypass on validated tokens.</li>
         <li><span class="changelog-tag feature">NEW</span>Complete your download-your-data set: wallet transactions, my-stall sold + active listings, offer history, and now watchlist export as CSV.</li>
-        <li><span class="changelog-tag feature">NEW</span>Machine-readable security disclosure at <code>/.well-known/security.txt</code> with a full policy page at <a href="/legal/responsible-disclosure.html" style="color:var(--accent)">/legal/responsible-disclosure.html</a>.</li>
+        <li><span class="changelog-tag feature">NEW</span>Machine-readable security disclosure at <code>/.well-known/security.txt</code> with a full policy page at <a href="/legal/responsible-disclosure.html">/legal/responsible-disclosure.html</a>.</li>
         <li><span class="changelog-tag feature">NEW</span>Readiness probe at <code>/api/ready</code> separate from liveness <code>/api/health</code> — load balancers now route away from pods with a broken DB pool.</li>
         <li><span class="changelog-tag feature">NEW</span>Support ticket form spells out response-time SLOs (≤4h for trade + payment, ≤24h elsewhere).</li>
         <li><span class="changelog-tag feature">NEW</span>Withdrawal pending chip shows age + ETA ("requested 2h ago, typically arrives in 1-2 business days"); flips to an "open a support ticket" prompt if it's past SLO.</li>
@@ -307,7 +253,7 @@
       <h2 class="changelog-date"><time datetime="2026-04">April 2026</time></h2>
       <h3 class="changelog-title">CSFloat-manual parity sprint</h3>
       <ul class="changelog-list">
-        <li><span class="changelog-tag feature">NEW</span>Affiliate Program page at <a href="/affiliate" style="color:var(--accent)">/affiliate</a> with hero banner, platform requirements, and apply CTA.</li>
+        <li><span class="changelog-tag feature">NEW</span>Affiliate Program page at <a href="/affiliate">/affiliate</a> with hero banner, platform requirements, and apply CTA.</li>
         <li><span class="changelog-tag feature">NEW</span>Account Standing gauge on the Profile hero (Excellent / Good / Poor / At Risk / Banned). Collapses your trade + review history into a glance-sized status.</li>
         <li><span class="changelog-tag feature">NEW</span>Profile → Trades progress bar is now a 6-node stepper (Seller → Accepts → Sends → Receives → Verified → Buyer) matching CSFloat's layout.</li>
         <li><span class="changelog-tag feature">NEW</span>Transactions ledger has a month-picker chip — narrow to a specific month with one click.</li>
@@ -389,34 +335,67 @@
         <li><span class="changelog-tag security">SECURITY</span>CSRF double-submit-cookie on every write endpoint; session cookies HttpOnly + SameSite-lax in prod (Lax, not Strict, so Steam OpenID and Stripe redirects back to the site keep the session).</li>
         <li><span class="changelog-tag security">SECURITY</span>Rate limiting on write (20/10s) and read (120/10s) surfaces.</li>
         <li><span class="changelog-tag security">SECURITY</span>CSP covering every CDN origin; HSTS opt-in; body-size caps.</li>
-        <li><span class="changelog-tag feature">NEW</span>System status page at <a href="/status.html" style="color:var(--accent)">/status.html</a> — probes core endpoints every 30s.</li>
+        <li><span class="changelog-tag feature">NEW</span>System status page at <a href="/status.html">/status.html</a> — probes core endpoints every 30s.</li>
         <li><span class="changelog-tag fix">FIX</span>Docker HEALTHCHECK now respects SERVER_PORT (was hard-coded to 8080).</li>
       </ul>
     </div>
   </main>
 
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-brand">
+        <div class="site-footer-logo">
+          <img class="nav-logo-icon" src="/img/logo.svg" alt="" width="30" height="30">
+          <span class="nav-logo-text">SkinBox</span>
+        </div>
+        <p class="site-footer-tag">The s&amp;box skin marketplace. Real-time prices, verified sellers, and escrowed trades — built for the Workshop community.</p>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Marketplace</div>
+        <a href="/market">Browse Market</a>
+        <a href="/database">Item Database</a>
+        <a href="/buy-orders">Buy Orders</a>
+        <a href="/sell">Sell Items</a>
+        <a href="/loadout">Loadout Lab</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Account</div>
+        <a href="/profile">Profile</a>
+        <a href="/wallet">Wallet</a>
+        <a href="/offers">Offers</a>
+        <a href="/watchlist">Watchlist</a>
+        <a href="/notifications">Notifications</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Resources</div>
+        <a href="/help">Help Center</a>
+        <a href="/faq">FAQ</a>
+        <a href="/support">Support</a>
+        <a href="/faq?q=platform%20fee">Fees &amp; Pricing</a>
+        <a href="/status.html">System Status</a>
+        <a href="/changelog.html" aria-current="page">Changelog</a>
+        <a href="/api-reference.html">API Reference</a>
+        <a href="/affiliate">Affiliate Program</a>
+      </div>
+      <div class="site-footer-col">
+        <div class="site-footer-title">Legal</div>
+        <a href="/legal/terms.html">Terms of Service</a>
+        <a href="/legal/privacy.html">Privacy Policy</a>
+        <a href="/legal/refunds.html">Refund Policy</a>
+        <a href="/legal/trade-safety.html">Trade Safety</a>
+        <a href="/legal/disclaimer.html">Risk Disclaimer</a>
+        <a href="/legal/acceptable-use.html">Acceptable Use</a>
+        <a href="/legal/cookies.html">Cookies</a>
+        <a href="/legal/responsible-disclosure.html">Responsible Disclosure</a>
+      </div>
+    </div>
+    <div class="site-footer-bottom">
+      <div>© 2026 SkinBox · Not affiliated with Facepunch Studios. s&amp;box is a trademark of Facepunch Ltd.</div>
+    </div>
+  </footer>
   <!-- N2 cycle 6 — server-rendered site footer so the standalone
        changelog has the same closing chrome as the SPA pages. Uses
        site-footer + site-footer-bottom + site-footer-meta classes that
        design.css already styles. -->
-  <footer class="site-footer" role="contentinfo">
-    <div class="site-footer-bottom">
-      <div class="site-footer-copy">
-        © 2026 SkinBox · Not affiliated with Facepunch Studios. s&amp;box is a trademark of Facepunch Ltd.
-      </div>
-      <div class="site-footer-socials" aria-label="Community">
-        <a class="site-footer-social" href="mailto:support@skinbox.market" aria-label="Email support" title="support@skinbox.market">
-          <span class="material-symbols-rounded" style="font-size:20px;vertical-align:middle;">mail</span>
-        </a>
-      </div>
-      <div class="site-footer-meta">
-        <span>All prices in USD</span>
-        <span class="dot">·</span>
-        <span>Stripe-secured payments</span>
-        <span class="dot">·</span>
-        <span>Steam OpenID auth</span>
-      </div>
-    </div>
-  </footer>
 </body>
 </html>

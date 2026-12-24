@@ -250,89 +250,30 @@ class UnsubscribeController {
   <title>Unsubscribe · SkinBox</title>
   <meta name="robots" content="noindex, nofollow">
   <style>
-    :root {
-      --bg:   oklch(0.17 0.008 260);
-      --bg-1: oklch(0.20 0.009 260);
-      --bg-2: oklch(0.23 0.010 260);
-      --line: oklch(0.30 0.012 260);
-      --line-2: oklch(0.36 0.014 260);
-      --ink:   oklch(0.97 0.006 90);
-      --ink-3: oklch(0.58 0.010 90);
-      --ink-4: oklch(0.42 0.010 90);
-      --up:    oklch(0.82 0.16 150);
-      --warn:  oklch(0.80 0.16 80);
-    }
+    /* The values of the matching design.css tokens. */
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh;
-      font-family: 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--ink);
-      display: flex; align-items: center; justify-content: center;
-      padding: 24px;
-      font-size: 14px; line-height: 1.5;
+      display: grid; align-content: center; justify-content: center;
+      min-height: 100vh; margin: 0; padding: 40px 24px;
+      background: #0e0f11; color: #f5f6f7;
+      font: 400 16px/1.6 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
-    .card {
-      max-width: 520px; width: 100%;
-      padding: 40px 36px;
-      border-radius: 10px;
-      background: var(--bg-1);
-      border: 1px solid var(--line-2);
-      box-shadow: 0 12px 40px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.04) inset;
-      text-align: center;
-    }
-    .kicker {
-      font-family: 'Geist', ui-monospace, monospace;
-      font-size: 10.5px; font-weight: 500;
-      letter-spacing: 0.2em; text-transform: uppercase;
-      color: var(--ink-4);
-      margin-bottom: 14px;
-    }
-    .icon {
-      display: inline-grid; place-items: center;
-      width: 44px; height: 44px; border-radius: 50%;
-      background: ${ok ? 'color-mix(in oklab, var(--up) 10%, transparent)' : 'color-mix(in oklab, var(--warn) 10%, transparent)'};
-      border: 1px solid ${ok ? 'color-mix(in oklab, var(--up) 30%, var(--line))' : 'color-mix(in oklab, var(--warn) 30%, var(--line))'};
-      color: ${ok ? 'var(--up)' : 'var(--warn)'};
-      font-size: 22px; font-weight: 600;
-      margin-bottom: 18px;
-    }
-    h1 {
-      font-family: 'Fraunces', 'Times New Roman', Georgia, serif;
-      font-size: 32px; font-weight: 360; letter-spacing: -0.025em;
-      color: var(--ink);
-      font-variation-settings: "opsz" 144, "SOFT" 20;
-      line-height: 1.1;
-      margin: 0 0 14px;
-    }
-    p {
-      font-size: 14px; line-height: 1.55;
-      color: var(--ink-3);
-      margin: 0 auto 24px;
-      max-width: 42ch;
-    }
-    .row {
-      display: flex; gap: 10px;
-      justify-content: center; flex-wrap: wrap;
-    }
+    .card { width: min(560px, 100vw - 48px); }
+    .kicker { color: #9aa0a9; font-size: 14px; font-weight: 600; }
+    .icon { margin-top: 20px; color: ${ok ? '#4ccb8a' : '#f2b84b'}; font-size: 24px; line-height: 1; }
+    h1 { margin: 10px 0; font-size: 36px; font-weight: 700; letter-spacing: -.028em; line-height: 1.1; }
+    p { max-width: 56ch; margin: 0 0 24px; color: #c6cad0; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center;
-      height: 38px; padding: 0 18px;
-      font-size: 13px; font-weight: 600; letter-spacing: -0.005em;
-      border-radius: 6px;
-      text-decoration: none;
-      transition: filter 140ms ease, background 140ms ease, border-color 140ms ease;
+      min-height: 40px; padding: 0 18px; border: 1px solid transparent; border-radius: 9px;
+      font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;
     }
-    .btn.primary {
-      background: var(--ink); color: var(--bg);
-      border: 1px solid var(--ink);
-      font-family: inherit; cursor: pointer;
-    }
-    .btn.primary:hover { filter: brightness(0.95); }
-    .btn.ghost {
-      background: transparent; color: var(--ink);
-      border: 1px solid var(--line-2);
-    }
-    .btn.ghost:hover { background: var(--bg-2); border-color: var(--ink-4); }
+    .btn.primary { background: #2b66f0; color: #fff; }
+    .btn.primary:hover { background: #1f55d6; }
+    .btn.ghost { border-color: #383e46; color: #c6cad0; }
+    .btn.ghost:hover { background: #1c1f23; color: #f5f6f7; }
+    .btn:focus-visible { outline: 2px solid #86abff; outline-offset: 2px; }
   </style>
 </head>
 <body>

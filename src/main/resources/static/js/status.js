@@ -129,14 +129,11 @@ function render(results) {
   results.forEach(r => {
     const row = document.createElement('div');
     row.className = 'status-row';
-    // On a phone the endpoint text ran into the badge with no space between.
-    row.style.gap = '12px';
     const subText = r.subOverride
       ? (r.subOverride + ' · ' + r.endpoint + ' · ' + r.ms + 'ms')
       : (r.sub + ' · ' + r.endpoint + ' · ' + r.ms + 'ms');
     row.innerHTML =
-      // At 320px a long endpoint held the row wider than the page: let the text wrap anywhere.
-      '<div style="min-width:0;overflow-wrap:anywhere">' +
+      '<div>' +
         '<div class="status-row-name" role="heading" aria-level="3">' + r.name + '</div>' +
         '<div class="status-row-sub">' + subText + '</div>' +
       '</div>' +
