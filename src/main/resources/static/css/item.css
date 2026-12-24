@@ -479,6 +479,8 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .item-panel { position: static; grid-column: 1; grid-row: auto; margin-top: 22px; }
   .cart-summary { position: static; }
   .item-buy-bar { position: fixed; inset: auto 0 0; z-index: 65; display: flex; align-items: center; gap: 10px; padding: 10px var(--gutter); border-top: 1px solid var(--line); background: var(--bg-1); animation: rise .2s var(--ease); }
+  .site-root:has(.item-page) .app-back-to-top { bottom: 88px; }
+  .site-root:has(.item-page) .site-footer { padding-bottom: 140px; }
   .item-buy-bar-info { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
   .item-buy-bar-name { overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .item-buy-bar-price { font-size: 19px; font-weight: 700; letter-spacing: -.015em; }
@@ -521,5 +523,6 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .cart-tray-info { flex: 1; }
   .buyorder-form { padding: 20px 16px; }
   .toast-stack, .site-root > .sale-toast { top: calc(var(--nav-h) + 8px); right: 16px; }
-  .site-root:has(.item-page) .site-footer { padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
+  .site-root:has(.item-page) .app-back-to-top { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
+  .site-root:has(.item-page) .site-footer { padding-bottom: calc(204px + env(safe-area-inset-bottom, 0px)); }
 }
