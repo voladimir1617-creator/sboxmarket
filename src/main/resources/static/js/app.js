@@ -27,7 +27,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=514'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=515'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -6757,7 +6757,10 @@ export function App() {
         if (res.code === 'INSUFFICIENT_BALANCE' && res.details?.shortfall) {
           const short = parseFloat(res.details.shortfall);
           if (Number.isFinite(short) && short > 0) {
-            msg = `Top up ${fmt(short)} to complete this purchase.`;
+            const onBids = parseFloat(res.details.onBids);
+            msg = onBids > 0
+              ? `Top up ${fmt(short)} to complete this purchase. ${fmt(onBids)} of your balance is backing auctions you're winning.`
+              : `Top up ${fmt(short)} to complete this purchase.`;
           }
         }
         if (res.code === 'LISTING_NOT_AVAILABLE') {

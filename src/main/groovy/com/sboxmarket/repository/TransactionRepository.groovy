@@ -499,6 +499,20 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     List<Transaction> findCompletedDepositsUpdatedSince(@Param('walletId') Long walletId,
                                                          @Param('since') Long since)
 
+    /** Sale proceeds credited to this wallet at or after {@code since}, oldest
+     *  first. Feeds the sale-money withdrawal hold
+     *  (StripeService.withdrawalHolds). */
+    @Query("""
+        SELECT t FROM Transaction t
+        WHERE t.walletId = :walletId
+          AND t.type = 'SALE'
+          AND t.status = 'COMPLETED'
+          AND t.createdAt >= :since
+        ORDER BY t.createdAt ASC
+    """)
+    List<Transaction> findCompletedSalesSince(@Param('walletId') Long walletId,
+                                              @Param('since') Long since)
+
     /** Earliest-row timestamp in the 24h withdrawal window (batch 753).
      *  When the daily cap is hit, the UI uses this to compute "resets
      *  in X hours" — `oldestAt + 24h - now` — instead of the misleading

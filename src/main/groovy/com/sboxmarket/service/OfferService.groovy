@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class OfferService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired OfferRepository offerRepository
     @Autowired ListingRepository listingRepository
     @Autowired WalletRepository walletRepository
@@ -939,7 +940,10 @@ class OfferService {
         if (buyerAcceptingCounter && actualWallet.balance < offer.amount) {
             throw new InsufficientBalanceException(offer.amount, actualWallet.balance)
         }
-        if (actualWallet.balance < offer.amount) {
+        if (buyerAcceptingCounter) auctionFundsService?.assertFree(actualWallet, offer.buyerUserId, offer.amount)
+        BigDecimal freeBalance = auctionFundsService != null
+            ? auctionFundsService.free(actualWallet, offer.buyerUserId) : actualWallet.balance
+        if (freeBalance < offer.amount) {
             offer.status = 'EXPIRED'
             offerRepository.save(offer)
             // P1 bug fix — same dangling-COUNTERED-parent problem as the
@@ -956,14 +960,14 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Offer couldn't close · ${offer.itemName ?: 'listing'}",
-                        "Your \$${offer.amount.toPlainString()} offer was accepted but your wallet balance dropped below that amount. Top up and make a new offer.",
+                        "Your \$${offer.amount.toPlainString()} offer was accepted but your free wallet balance was below that amount. Top up and make a new offer.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
                     log.warn("Offer-insufficient-balance push failed for buyer ${offer.buyerUserId}: ${e.message}")
                 }
             }
-            throw new InsufficientBalanceException(offer.amount, actualWallet.balance)
+            throw new InsufficientBalanceException(offer.amount, freeBalance)
         }
 
         // Buyer-ban fail-early. The downstream PurchaseService.buy also

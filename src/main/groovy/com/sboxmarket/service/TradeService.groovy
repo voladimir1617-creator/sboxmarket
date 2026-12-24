@@ -147,6 +147,7 @@ class TradeService {
     // catalogue tier.
     @Autowired(required = false) com.sboxmarket.repository.ItemRepository itemRepository
     @Autowired(required = false) NotificationService notificationService
+    @Autowired(required = false) com.sboxmarket.repository.NotificationRepository notificationRepository
     @Autowired(required = false) AuditService auditService
     @Autowired(required = false) EmailService emailService
     /** Platform's own ledger account — the counterparty for the fee taken
@@ -1994,6 +1995,33 @@ class TradeService {
             } catch (Exception e) {
                 log.warn("Review-nudge push failed on trade ${trade.id}: ${e.message}")
             }
+        }
+    }
+
+    /** Days a dispute may wait before staff are reminded, every day until it
+     *  is settled. The money stays frozen meanwhile: only a person decides
+     *  who gets it, so waiting longer must never settle it by itself. */
+    @Value('${trade.dispute-reminder-days:3}') long disputeReminderDays = 3L
+
+    @Scheduled(fixedDelay = 24L * 60L * 60L * 1000L, initialDelay = 40L * 60L * 1000L)
+    void sweepWaitingDisputes() {
+        long now = System.currentTimeMillis()
+        long dayMs = 24L * 60L * 60L * 1000L
+        def waiting = (tradeRepository.findByStateIn(['DISPUTED']) ?: [])
+            .findAll { it.updatedAt != null && it.updatedAt <= now - disputeReminderDays * dayMs }
+        if (waiting.isEmpty()) return
+        def oldest = waiting.min { it.updatedAt }
+        long days = (now - oldest.updatedAt).intdiv(dayMs)
+        def frozen = waiting.inject(BigDecimal.ZERO) { BigDecimal a, t -> a + (t.price ?: BigDecimal.ZERO) }
+        log.warn("{} dispute(s) waiting {}+ days for staff, oldest trade #{} ({} days)",
+            waiting.size(), disputeReminderDays, oldest.id, days)
+        steamUserRepository?.findByRole('ADMIN')?.each { admin ->
+            // A restart runs this again within the day: one reminder is enough.
+            if ((notificationRepository?.countRecentByKindAndRef(admin.id, 'TRADE_DISPUTED', oldest.id, now - 20L * 60L * 60L * 1000L) ?: 0L) > 0L) return
+            notificationService?.safePush(admin.id, 'TRADE_DISPUTED',
+                (waiting.size() == 1 ? '1 dispute is waiting for you' : "${waiting.size()} disputes are waiting for you").toString(),
+                "\$${frozen.toPlainString()} is frozen until they are settled. The oldest, trade #${oldest.id}, has waited ${days} days.".toString(),
+                oldest.id, '/admin?tab=trades&filter=DISPUTED')
         }
     }
 

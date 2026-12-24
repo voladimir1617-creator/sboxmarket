@@ -12,12 +12,17 @@ class ConflictException extends ApiException {
 class InsufficientBalanceException extends ApiException {
     final BigDecimal required
     final BigDecimal available
+    /** Part of the balance backing auctions the user is winning, if any. */
+    final BigDecimal onBids
 
-    InsufficientBalanceException(BigDecimal required, BigDecimal available) {
+    InsufficientBalanceException(BigDecimal required, BigDecimal available, BigDecimal onBids = null) {
         super(HttpStatus.PAYMENT_REQUIRED, "INSUFFICIENT_BALANCE",
-              "Insufficient balance: need \$${required}, have \$${available}")
+              onBids != null
+                  ? "Insufficient balance: need \$${required}, have \$${available} free. \$${onBids} is backing auctions you're winning."
+                  : "Insufficient balance: need \$${required}, have \$${available}")
         this.required = required
         this.available = available
+        this.onBids = onBids
     }
 }
 

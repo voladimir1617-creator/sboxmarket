@@ -18854,14 +18854,15 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // "max" for a top-up — user picks what they want
                         // to add, not a function of balance.
                         tab === 'withdraw' && (() => {
-                          const bal = parseFloat(wallet.balance) || 0;
+                          // Fresh sale and card money is spendable, not yet withdrawable.
+                          const bal = parseFloat(wallet.withdrawableNow ?? wallet.balance) || 0;
                           const maxable = Math.max(0, Math.min(bal, 10000));
                           if (maxable <= 0) return null;
                           const maxStr = maxable.toFixed(2);
                           return h('button', {
                             key: 'max',
                             className: `wallet-preset-btn ${maxStr === amount ? 'active' : ''}`,
-                            title: `Fill with your full withdrawable balance (${fmtUsd(maxable)})`,
+                            title: `Fill with everything you can withdraw now (${fmtUsd(maxable)})`,
                             onClick: () => setAmount(maxStr)
                           }, 'Max');
                         })()
@@ -18957,13 +18958,10 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     tab === 'withdraw' && h('div', { className: 'wallet-inline-hint' },
                       h('span', { className: 'wallet-inline-hint-icon' }, 'ⓘ'),
                       h('span', null,
-                        // Copy matches what WalletController.withdraw actually
-                        // enforces — the full wallet balance is withdrawable
-                        // (it only checks balance >= amount). The old line
-                        // falsely claimed only item-sale proceeds could be
-                        // withdrawn, which the server never enforced.
+                        // The server's own figure: the balance less fresh sale
+                        // and card money and money backing leading bids.
                         'You have ',
-                        h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(wallet.balance)),
+                        h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(wallet.withdrawableNow ?? wallet.balance)),
                         ' available to withdraw.'
                       )
                     )
@@ -19096,6 +19094,23 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                             }
                           }, 'Request a raise →'));
                       })())
+              ),
+                me && wallet && parseFloat(wallet.bidsAmount) > 0 && h('div', {
+                className: 'wallet-aside-item', 'data-testid': 'wallet-on-bids'
+              },
+                h('strong', null, fmtUsd(wallet.bidsAmount)),
+                ' is backing auctions you\'re winning. It frees up if you\'re outbid.'
+              ),
+                tab === 'withdraw' && me && wallet && parseFloat(wallet.heldAmount) > 0 && h('div', {
+                className: 'wallet-aside-item', 'data-testid': 'withdraw-held'
+              },
+                h('strong', null, fmtUsd(wallet.heldAmount)), ' is waiting: ',
+                'sale money for ' + wallet.saleHoldDays + ' days, because Steam can still reverse a trade, and card deposits for '
+                  + wallet.cardHoldDays + '. You can spend it on the market meanwhile.',
+                wallet.heldNextFreeAt
+                  ? [' The next part frees up on ', h('strong', { key: 'd' }, new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
+                      { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), '.']
+                  : null
               ),
                 tab === 'withdraw' && me && wallet && wallet.dailyWithdrawCap && h('div', { className: 'wallet-aside-item',
                 title: 'Rolling 24-hour cap — prevents draining the full wallet on a compromised account.'

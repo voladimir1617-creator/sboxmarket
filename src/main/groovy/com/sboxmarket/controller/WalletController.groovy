@@ -206,6 +206,7 @@ class WalletController {
         // only leaves the server inside the deposit-session response, and
         // steamId64 is only returned via /api/auth/steam/me which the Profile
         // modal uses directly.
+        def hold = stripeService.withdrawalHoldSummary(wallet)
         ResponseEntity.ok([
             id:                 wallet.id,
             username:           user?.displayName ?: wallet.username,
@@ -223,6 +224,14 @@ class WalletController {
             dailyWithdrawRemaining: remaining24h,
             dailyWithdrawOldestAt: oldestWithdrawalAt,
             disputeHoldCount:   disputeHoldCount,
+            // Fresh sale and card money: spendable now, withdrawable later.
+            withdrawableNow:    hold?.withdrawable,
+            heldAmount:         hold?.held,
+            bidsAmount:         hold?.onBids,
+            heldNextFreeAt:     hold?.nextFreeAt,
+            heldAllFreeAt:      hold?.allFreeAt,
+            saleHoldDays:       hold?.saleHoldDays,
+            cardHoldDays:       hold?.cardHoldDays,
             dailyDepositCap:    depositCap,
             dailyDepositUsed:   depositUsed24h,
             dailyDepositRemaining: depositRemaining24h,

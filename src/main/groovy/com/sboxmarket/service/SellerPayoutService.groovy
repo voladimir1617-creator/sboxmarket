@@ -23,7 +23,10 @@ import java.time.ZoneOffset
  * Stripe Connect gate, test mode) as before.
  *
  * <ul>
- *   <li><b>available</b> — the wallet balance, i.e. what /withdraw accepts.</li>
+ *   <li><b>available</b> — what /withdraw accepts now: the wallet balance
+ *       less fresh sale and card money and money backing leading bids.</li>
+ *   <li><b>held</b> — that fresh money: spendable, withdrawable later;
+ *       heldNextFreeAt is when the next part of it frees up.</li>
  *   <li><b>pending</b> — sales still in escrow (seller has not sent, or the
  *       buyer has not confirmed), net of the platform fee.</li>
  *   <li><b>onHold</b> — sales parked as DISPUTED; staff decide those.</li>
@@ -66,9 +69,12 @@ class SellerPayoutService {
         Long nextReleaseAt = oldestConfirm != null ? oldestConfirm + autoReleaseDays * DAY_MS : null
 
         boolean live = stripeService.isLive()
+        def hold = wallet == null ? null : stripeService.withdrawalHoldSummary(wallet)
         if (wallet == null) {
             return [
                 available:             zero,
+                held:                  zero,
+                heldNextFreeAt:        null,
                 pending:               pending,
                 onHold:                onHold,
                 inFlight:              [amount: zero, count: 0L],
@@ -96,7 +102,9 @@ class SellerPayoutService {
         } as long
 
         [
-            available:             wallet.balance ?: zero,
+            available:             hold ? hold.withdrawable : (wallet.balance ?: zero),
+            held:                  hold ? hold.held : zero,
+            heldNextFreeAt:        hold?.nextFreeAt,
             pending:               pending,
             onHold:                onHold,
             inFlight:              [amount: inFlightAmt, count: (long) inFlightRows.size()],

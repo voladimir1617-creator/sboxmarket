@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class PurchaseService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired ListingRepository listingRepository
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
@@ -205,6 +206,7 @@ class PurchaseService {
         if (buyerWallet.balance < listing.price) {
             throw new InsufficientBalanceException(listing.price, buyerWallet.balance)
         }
+        auctionFundsService?.assertFree(buyerWallet, buyerUserId, listing.price)
         // Bot-held listing whose skin has left the bot (reversed, traded out
         // by hand): the sale would take the money and then fail to deliver on
         // every retry, while the hourly bot check had not caught it yet. Ask

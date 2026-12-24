@@ -69,6 +69,7 @@ class GlobalExceptionHandler {
                 shortfall: ex.required != null && ex.available != null
                                ? (ex.required - ex.available) : null
             ]
+            if (ex.onBids != null) details.onBids = ex.onBids
         }
         def body = new ErrorResponse(
             code         : ex.code,
@@ -355,9 +356,11 @@ class GlobalExceptionHandler {
             // is left today; over 140 chars they collapsed to the generic line.
             case 'DEPOSIT_DAILY_CAP':
             case 'WITHDRAW_DAILY_CAP':
-            // Fresh-card hold: names the date the card money becomes
+            // Fresh-card and fresh-sale holds: name the date the money becomes
             // withdrawable, which is the whole point of the message.
             case 'WITHDRAW_CARD_HOLD':
+            case 'WITHDRAW_SALE_HOLD':
+            case 'WITHDRAW_BID_HOLD':
             // Trade-URL refusals (ProfileController.setTradeUrl). Each tells the
             // buyer exactly what to paste instead, and each is over 140 chars,
             // so a buyer who pasted a friend's trade URL, or the wrong link,

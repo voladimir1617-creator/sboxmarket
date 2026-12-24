@@ -81,6 +81,7 @@ class TradeProtectionService {
     static final List<String> PROTECTABLE_STATES =
         ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].asImmutable()
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired TradeProtectionRepository tradeProtectionRepository
     @Autowired TradeRepository tradeRepository
     @Autowired WalletRepository walletRepository
@@ -231,6 +232,7 @@ class TradeProtectionService {
             throw new BadRequestException("INSUFFICIENT_BALANCE",
                 "Not enough wallet balance for the \$${fee} protection fee.")
         }
+        auctionFundsService?.assertFree(wallet, buyerUserId, fee)
         wallet.balance = wallet.balance - fee
         walletRepository.save(wallet)
         transactionRepository.save(new Transaction(

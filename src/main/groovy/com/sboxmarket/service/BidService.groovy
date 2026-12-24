@@ -92,6 +92,7 @@ class BidService {
      */
     static final int MAX_SOFT_CLOSE_EXTENSIONS = 20
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired ListingRepository listingRepository
     @Autowired BidRepository bidRepository
     @Autowired WalletRepository walletRepository
@@ -322,7 +323,7 @@ class BidService {
                         "Bidding is paused while a protection claim of yours is waiting for support to resolve it.")
                 }
                 def requiredBalance = (maxAmount != null && maxAmount > amount) ? maxAmount : amount
-                def committed = committedElsewhere(bidderUserId, listingId)
+                def committed = auctionFundsService?.committed(bidderUserId, listingId) ?: BigDecimal.ZERO
                 if (committed > BigDecimal.ZERO && bidderWallet.balance != null
                         && bidderWallet.balance >= requiredBalance
                         && bidderWallet.balance - committed < requiredBalance) {
@@ -528,7 +529,7 @@ class BidService {
                         publishBidEvent(listing, 'bid')
                         return bid
                     }
-                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance - committedElsewhere(previousTopId, listingId) < raised)) {
+                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance - (auctionFundsService?.committed(previousTopId, listingId) ?: BigDecimal.ZERO) < raised)) {
                         log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: balance ${prevWallet?.balance} < raise \$${raised}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
@@ -697,24 +698,6 @@ class BidService {
      *  is generous (matches the watchlist hard cap; covers any
      *  realistic auction's bid count) while bounding the worst-case. */
     static final int HISTORY_PAGE_SIZE = 200
-
-    /** What the user already owes if the other auctions they lead end now:
-     *  each at its current bid, or at their auto-bid cap when one is set. */
-    private BigDecimal committedElsewhere(Long userId, Long exceptListingId) {
-        def led = (listingRepository.findAuctionsLedBy(userId) ?: []).findAll { it.id != exceptListingId }
-        if (led.isEmpty()) return BigDecimal.ZERO
-        Map<Long, BigDecimal> caps = [:]
-        (bidRepository.findActiveAutoBidsForUser(userId) ?: []).each { b ->
-            if (b.maxAmount != null && b.maxAmount > (caps[b.listingId] ?: BigDecimal.ZERO)) caps[b.listingId] = b.maxAmount
-        }
-        BigDecimal total = BigDecimal.ZERO
-        led.each { l ->
-            BigDecimal bid = l.currentBid ?: BigDecimal.ZERO
-            BigDecimal cap = caps[l.id] ?: BigDecimal.ZERO
-            total = total + (cap > bid ? cap : bid)
-        }
-        total
-    }
 
     /** {@link #withdrawBidsOf} once the caller's transaction (a ban) has
      *  committed, or right away outside one. Best-effort: settle() still
@@ -967,6 +950,13 @@ class BidService {
                 throw new BadRequestException("INSUFFICIENT_BALANCE",
                     "You need \$${listing.buyNowPrice.toPlainString()} in your wallet for Buy Now. " +
                     "Current balance: \$${(buyerWallet?.balance ?: BigDecimal.ZERO).toPlainString()}")
+            }
+            // The bid they may already lead here with is replaced, not added.
+            BigDecimal onBids = auctionFundsService?.committed(buyerUserId, listingId) ?: BigDecimal.ZERO
+            if (onBids > BigDecimal.ZERO && buyerWallet.balance - onBids < listing.buyNowPrice) {
+                throw new BadRequestException("INSUFFICIENT_BALANCE",
+                    "You need \$${listing.buyNowPrice.toPlainString()} for Buy Now, but \$${onBids.toPlainString()} of your " +
+                    "\$${buyerWallet.balance.toPlainString()} is backing other auctions you're winning.")
             }
         }
 
@@ -1390,6 +1380,8 @@ class BidService {
             }
             return
         }
+        // A Buy Now buyer was checked a moment ago and has no runner-up.
+        if (!botSkinChecked) passToNextBidderWhoCanPay(listing)
         def winnerId = listing.currentBidderId
         def winnerUser = steamUserRepository.findById(winnerId).orElse(null)
         // Banned winners get the same treatment as a vanished account —
@@ -1774,6 +1766,60 @@ class BidService {
             })
         } else {
             send.run()
+        }
+    }
+
+    /** Why this user can't be charged {@code amount} at settlement, or null
+     *  when they can. The same tests settle() applies to the winner. */
+    private String settlementProblem(Long userId, BigDecimal amount) {
+        def user = userId == null ? null : steamUserRepository.findById(userId)?.orElse(null)
+        if (user == null || Boolean.TRUE.equals(user.banned)) return 'account unavailable'
+        def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
+        if (wallet == null) return 'insufficient balance'
+        if (Boolean.TRUE.equals(wallet.frozen)) return 'wallet frozen'
+        if ((transactionRepository?.countActiveDisputedDeposits(wallet.id) ?: 0L) > 0L) return 'deposit dispute on file'
+        if ((tradeProtectionRepository?.countClaimedOnDisputedTrades(userId) ?: 0L) > 0L) return 'protection claim under review'
+        if (wallet.balance == null || amount == null || wallet.balance < amount) return 'insufficient balance'
+        null
+    }
+
+    /**
+     * When the leader can't be charged, the best remaining bid wins at its own
+     * amount, the rule {@link #withdrawBidsOf} already applies to a bidder
+     * banned mid-auction. Only a bidder who can pay it now, counting what
+     * their other leading bids need, takes over. With nobody left the listing
+     * is untouched and settle() closes it without a sale, as before.
+     */
+    private void passToNextBidderWhoCanPay(Listing listing) {
+        Long failedId = listing.currentBidderId
+        String problem = settlementProblem(failedId, listing.currentBid)
+        if (problem == null) return
+        def rows = bidRepository.findByListing(listing.id) ?: []
+        // One row per rival, their highest: findByListing is amount DESC, earliest first.
+        def rivals = rows.findAll {
+            it.bidderUserId != null && it.bidderUserId != failedId && it.status in ['WINNING', 'OUTBID']
+        }.unique(false) { it.bidderUserId }
+        def next = rivals.find { b ->
+            BigDecimal elsewhere = auctionFundsService?.committed(b.bidderUserId, listing.id) ?: BigDecimal.ZERO
+            settlementProblem(b.bidderUserId, b.amount + elsewhere) == null
+        }
+        if (next == null) return
+        def failedRows = rows.findAll { it.bidderUserId == failedId && it.status in ['WINNING', 'OUTBID'] }
+        failedRows.each { it.status = 'LOST' }
+        bidRepository.saveAll(failedRows)
+        next.status = 'WINNING'
+        bidRepository.save(next)
+        log.info("Auction ${listing.id}: bidder ${failedId} can't pay \$${listing.currentBid} (${problem}); " +
+                 "passing to ${next.bidderUserId} at \$${next.amount}")
+        listing.currentBid        = next.amount
+        listing.currentBidderId   = next.bidderUserId
+        listing.currentBidderName = next.bidderName
+        listingRepository.save(listing)
+        try {
+            notificationService.push(failedId, 'AUCTION_LOST', "Auction lost — ${problem}".toString(),
+                listing.item?.name, listing.id, listing.item?.id != null ? "/item/${listing.item.id}" : null)
+        } catch (Exception e) {
+            log.warn("AUCTION_LOST (passed to next bidder) push failed for user ${failedId}: ${e.message}")
         }
     }
 

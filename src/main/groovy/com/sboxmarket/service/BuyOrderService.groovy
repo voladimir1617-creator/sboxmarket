@@ -32,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class BuyOrderService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired BuyOrderRepository buyOrderRepository
     @Autowired ItemRepository itemRepository
     @Autowired WalletRepository walletRepository
@@ -975,6 +976,8 @@ class BuyOrderService {
             }
             def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
             if (wallet == null || wallet.balance < listing.price) continue
+            // Money backing an auction they're winning is not the order's to spend.
+            if (auctionFundsService != null && auctionFundsService.free(wallet, user.id) < listing.price) continue
 
             // Wallet-freeze / dispute-hold fast path (batch 517). Without
             // this, a frozen or disputed wallet's order sits ACTIVE

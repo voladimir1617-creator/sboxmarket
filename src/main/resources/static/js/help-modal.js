@@ -35,7 +35,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'How do withdrawals work?',
-    a: "Wallet → Withdraw. You'll need a verified email address first (verify it from Profile → Personal). The first time, Set up cash-out links your bank account or debit card through Stripe (this is also the identity check). Then enter an amount; if you have 2FA enabled you'll also enter a fresh 6-digit code. Your balance is debited and the payout is sent to your Stripe cash-out account straight away; Stripe then pays it on to your bank on its own payout schedule. A rolling $5,000 cap applies per 24-hour window, and withdrawals are paused while any deposit on your account is under a chargeback dispute. Test mode: no real money moves yet."
+    a: "Wallet → Withdraw. You'll need a verified email address first (verify it from Profile → Personal). The first time, Set up cash-out links your bank account or debit card through Stripe (this is also the identity check). Then enter an amount; if you have 2FA enabled you'll also enter a fresh 6-digit code. Your balance is debited and the payout is sent to your Stripe cash-out account straight away; Stripe then pays it on to your bank on its own payout schedule. Sale money can be spent right away but withdrawn only 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days. A rolling $5,000 cap applies per 24-hour window, and withdrawals are paused while any deposit on your account is under a chargeback dispute. Test mode: no real money moves yet."
   },
   {
     s: 'trade',
