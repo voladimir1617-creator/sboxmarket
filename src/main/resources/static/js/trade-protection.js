@@ -97,32 +97,18 @@ function ProtectedBadge({ protection }) {
     : statusLine(status, protection && protection.coverageAmount);
   return h('div', {
     className: 'trade-protection-badge',
-    style: {
-      gridColumn: '1 / -1',
-      marginTop: 8,
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      padding: '8px 12px',
-      borderRadius: 6,
-      background: reversed ? 'var(--bg-elevated)' : 'rgba(34,197,94,0.08)',
-      border: reversed ? '1px solid var(--border)' : '1px solid rgba(34,197,94,0.28)'
-    }
+    style: { gridColumn: '1 / -1', marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--r-sm)', background: reversed ? 'var(--bg-elevated)' : 'var(--up-soft)', border: reversed ? '1px solid var(--border)' : '1px solid var(--line-2)' }
   },
     h('span', {
       'aria-hidden': true,
-      style: {
-        width: 30, height: 30, flex: '0 0 30px',
-        borderRadius: 6, background: reversed ? 'var(--bg-elevated)' : 'rgba(34,197,94,0.14)',
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
-      }
+      style: { width: 30, height: 30, flex: '0 0 30px', borderRadius: 'var(--r-sm)', background: reversed ? 'var(--bg-elevated)' : 'var(--up-soft)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
     }, h(MaterialIcon, { name: 'verified_user', size: 18, fill: !reversed, color: reversed ? 'var(--text-muted)' : 'var(--green)' })),
     h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0 } },
       h('div', {
-        style: { fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }
+        style: { fontSize: 13, fontWeight: 650, color: 'var(--text-primary)' }
       }, reversed ? 'Trade Protection reversed' : 'Trade Protected'),
       h('div', {
-        style: { fontSize: 11, color: line.color, fontWeight: 600 }
+        style: { fontSize: 13, color: line.color, fontWeight: 600 }
       }, line.text)
     )
   );
@@ -135,28 +121,17 @@ function ProtectedBadge({ protection }) {
 function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
   const coverage = fmt(parseFloat(trade.price) || 0);
   return h('div', {
-    className: 'trade-protection-panel',
-    style: {
-      gridColumn: '1 / -1',
-      marginTop: 8,
-      padding: '10px 12px',
-      borderRadius: 6,
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--accent-border)'
-    }
+    className: 'trade-protection-panel acct-note',
+    style: { gridColumn: '1 / -1' }
   },
     h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 10 } },
       h('span', {
         'aria-hidden': true,
-        style: {
-          width: 30, height: 30, flex: '0 0 30px',
-          borderRadius: 6, background: 'rgba(30,165,255,0.1)',
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
-        }
+        style: { width: 30, height: 30, flex: '0 0 30px', borderRadius: 'var(--r-sm)', background: 'var(--bg-2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
       }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--accent)' })),
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', {
-          style: { fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 2 }
+          style: { fontSize: 13, fontWeight: 650, color: 'var(--text-primary)', marginBottom: 2 }
         }, 'Add Trade Protection'),
         // What protection actually changes, and what it does not. The old line
         // ("if this trade fails through no fault of yours, get $X refunded
@@ -169,30 +144,16 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
         // you undermines the thing every trade relies on.
         h('div', {
           className: 'trade-protection-copy',
-          style: { fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.5 }
+          style: { fontSize: 13, color: 'var(--text-secondary)' }
         }, `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open.`)
       )
     ),
     // Inline error — friendly mapped copy from a failed enable POST.
     error && h('div', {
-      style: {
-        marginTop: 8,
-        padding: '7px 10px',
-        borderRadius: 5,
-        fontSize: 11,
-        background: 'var(--red-dim)',
-        border: '1px solid rgba(248,113,113,0.3)',
-        color: 'var(--red)'
-      }
+      className: 'acct-note bad'
     }, error),
     h('div', {
-      style: {
-        marginTop: 8,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        flexWrap: 'wrap'
-      }
+      style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
     },
       h('button', {
         className: 'buy-btn',
@@ -207,7 +168,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
           ? 'Enable Protection'
           : `Enable Protection · ${fmt(fee)}`),
       h('span', {
-        style: { fontSize: 10, color: 'var(--text-muted)' }
+        style: { fontSize: 12, color: 'var(--text-muted)' }
       },
         // On cheap trades the 2% cut rounds below the $0.25 floor, so the
         // floor is what's actually billed — labelling that "2% of trade
@@ -361,15 +322,7 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
   if (isBuyer && !PROTECTABLE_STATES.includes(trade.state)) {
     return h('div', {
       className: 'trade-protection-none',
-      style: {
-        gridColumn: '1 / -1',
-        marginTop: 6,
-        fontSize: 11,
-        color: 'var(--text-muted)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6
-      }
+      style: { gridColumn: '1 / -1', marginTop: 6, fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }
     },
       h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--text-muted)' }),
       h('span', null, 'This trade was not protected.')

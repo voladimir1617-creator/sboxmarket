@@ -7,6 +7,7 @@ import { BRAND } from './brand.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
+import { AccountPage } from './account-nav.js';
 import { navigate, paths, followInternalLink } from './router.js';
 import {
   fetchDatabase, fetchBuyOrders, fetchBuyOrdersWithTotal, createBuyOrder, deleteBuyOrder, pauseBuyOrder, resumeBuyOrder, fetchBuyOrderProjectedPosition,
@@ -1094,25 +1095,16 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   const visibleOrderCount = orderStatusFilter === 'ALL'
     ? ((orders && orders.length) || 0)
     : ((orders || []).filter(o => (o.status || '').toUpperCase() === orderStatusFilter).length);
-  return h(InfoModal, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose },
+  return h(AccountPage, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose, active: 'buyorders' },
     tradeUrlMissing && h('div', {
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'rgba(250,204,21,0.08)',
-        border: '1px solid rgba(250,204,21,0.35)',
-        borderRadius: 8, color: '#fde68a',
-        fontSize: 13, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap'
-      }
+      className: 'acct-note warn', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
     },
       h('span', null,
         h('strong', null, 'Steam trade URL needed'),
         ' — a buy order auto-purchases on match; sellers can\'t ship without your URL.'),
       h('a', {
         href: '/profile',
-        className: 'btn btn-accent',
-        style: { padding: '6px 14px', fontSize: 12, textDecoration: 'none' },
+        className: 'btn btn-accent btn-sm',
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
       }, 'Open Profile')
     ),
@@ -1141,7 +1133,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         }),
         h('div', { className: 'buyorder-picker' },
           filteredPool.length === 0
-            ? h('div', { style: { padding: 12, fontSize: 12, color: poolErr ? 'var(--red)' : 'var(--text-muted)' } },
+            ? h('div', { style: { padding: 12, fontSize: 13, color: poolErr ? 'var(--red)' : 'var(--text-muted)' } },
                 poolErr
                   ? "Couldn't load items — check your connection and reopen this form."
                   : 'No matches.')
@@ -1162,9 +1154,9 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 h('div', { className: 'db-thumb', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
-                  h('div', { style: { fontSize: 10, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
+                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
                 ),
-                h('div', { style: { fontSize: 12, fontWeight: 700, color: (parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)'), fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+                h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)' } },
                   parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
               ))
         )
@@ -1175,14 +1167,13 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         h('div', { className: 'buyorder-picked' },
           h('div', { className: 'db-thumb', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
+            h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
               ? h('strong', { style: { color: 'var(--accent)' } }, fmtUsd(picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
           !preselectedItem && h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 10px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             onClick: () => { setPicked(null); setMaxPrice(''); }
           }, 'Change')
         ),
@@ -1192,14 +1183,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           'aria-label': 'Maximum price per item',
           value: maxPrice, onChange: e => setMaxPrice(e.target.value),
           placeholder: picked.lowestPrice ? (parseFloat(picked.lowestPrice) * 0.9).toFixed(2) : '0.00' }),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } },
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           'When a listing for this item drops to or below your max, it is auto-purchased from your wallet.'),
         // White.market sells orders on not-yet-listed skins as a feature;
         // ours already allow it, so say so where the buyer sees "no
         // active listings" above and might think the order is pointless.
         !(parseFloat(picked.lowestPrice) > 0) && h('div', {
           'data-testid': 'buyorder-unlisted-note',
-          style: { fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }
+          style: { fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }
         }, 'Nobody is selling this yet. Your order waits and fills the moment a Buy Now listing at or under your max appears.'),
         // Projected queue-position chip. Previews where this order
         // would land under the engine's priority (maxPrice DESC,
@@ -1209,18 +1200,13 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         // are invalid.
         projectedPos != null && (() => {
           const cls = projectedPos <= 1 ? 'var(--green)'
-                   :  projectedPos <= 3 ? '#fbbf24'
+                   :  projectedPos <= 3 ? 'var(--warn)'
                    :                      'var(--text-muted)';
           const tip = projectedPos === 1
             ? 'At this price you would be first in line — the next matching listing fills your order.'
             : `${projectedPos - 1} other buyer${projectedPos - 1 === 1 ? ' is' : 's are'} already bidding at least this much for this item. Raise your max to jump the queue.`;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '6px 10px', borderRadius: 6, fontSize: 11,
-              fontWeight: 700, color: cls,
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              display: 'inline-block'
-            },
+            className: 'acct-note', style: { display: 'inline-block' },
             title: tip
           }, 'At this price · #' + projectedPos + ' in queue');
         })(),
@@ -1247,20 +1233,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           const bal  = parseFloat(wallet.balance) || 0;
           if (bal >= need) return null;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '8px 12px', borderRadius: 6,
-              fontSize: 11, lineHeight: 1.5,
-              color: 'var(--red)',
-              background: 'var(--red-dim)',
-              border: '1px solid rgba(248,113,113,0.35)'
-            },
+            className: 'acct-note bad',
             title: 'The buy-order match engine skips orders whose buyer can\'t cover the max × qty at match time.'
           },
             h('strong', null, 'Wallet short · '),
             `This order could charge up to ${fmt(need)} (${fmt(max)} × ${q}), but your wallet has ${fmt(bal)}. `,
             h('a', {
               href: '/wallet',
-              style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' },
+              style: { color: 'var(--accent)', fontWeight: 650, textDecoration: 'underline' },
               onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
             }, `Deposit ${fmt(need - bal)} →`)
           );
@@ -1275,11 +1255,11 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       /* Audit fix — fetchBuyOrdersWithTotal() rejected. Without this
          branch `orders` stayed null and the skeleton below shimmered
          forever. Surface a real error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' }, role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', style: { padding: '32px 16px' }, role: 'alert' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load buy orders"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             'Your buy orders failed to load. Check your connection and try again.'),
           // The error goes away once the orders load; move on past it.
           h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget); load(); } }, 'Retry')
@@ -1300,15 +1280,15 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               h('div', { className: 'skeleton-line', style: { width: 70, height: 14, marginBottom: 6, marginLeft: 'auto' } }),
               h('div', { className: 'skeleton-line', style: { width: 50, height: 11, marginLeft: 'auto' } })
             ),
-            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 6 } })
+            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 'var(--r-sm)' } })
           ))
         )
       : orders.length === 0
-        ? h('div', { className: 'empty-inline' },
+        ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
-            h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { className: 'empty-state-title' },
               'No buy orders yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 16px' } },
+            h('div', { className: 'empty-state-sub' },
               'Set a standing "pay up to $X for this item" order and the matching engine auto-buys the next listing that drops to your max. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
             // Batch 901 — inline CTA. Previous copy instructed users to
             // click an item and use "+ Create Buy Order" — buried in
@@ -1318,12 +1298,10 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
               h('button', {
                 className: 'btn btn-accent',
-                style: { padding: '8px 18px', fontSize: 13 },
                 onClick: () => setCreating(true)
               }, '+ Create your first buy order'),
               h('a', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '8px 18px', fontSize: 13, textDecoration: 'none' },
                 href: '/'
               }, 'Browse items →')
             ))
@@ -1335,13 +1313,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           // historical orders so they know older rows still exist
           // server-side (queryable via CSV export).
           ordersTotal != null && orders.length > 0 && ordersTotal > orders.length && h('div', {
-            style: {
-              margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-              background: 'rgba(30,165,255,0.08)',
-              border: '1px solid var(--accent-border)',
-              borderRadius: 8, color: 'var(--text-secondary)',
-              display: 'flex', alignItems: 'center', gap: 10
-            },
+            className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 },
             title: 'Server caps the list at 300 rows. Older orders stay on file — use ⇣ CSV for the full history.'
           },
             h('span', null,
@@ -1375,7 +1347,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               ? orders
               : orders.filter(o => (o.status || '').toUpperCase() === orderStatusFilter);
             if (filtered.length === 0) {
-              return h('div', { className: 'empty-inline' },
+              return h('div', { className: 'empty-inline acct-empty' },
                 h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
                 h('div', { style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
                   `No ${orderStatusFilter.toLowerCase()} orders`),
@@ -1411,8 +1383,8 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   : ((o.status || '').charAt(0) + (o.status || '').slice(1).toLowerCase()))
               ),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '7px 14px', fontSize: 12, marginRight: 6 },
+                className: 'btn btn-ghost btn-sm',
+                style: { marginRight: 6 },
                 onClick: () => togglePause(o),
                 // Every row's buttons otherwise read the same to a screen reader.
                 'aria-label': `${o.status === 'PAUSED' ? 'Resume' : 'Pause'} buy order for ${o.itemName || 'item'}`,
@@ -1421,8 +1393,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   : 'Stop this order from buying without deleting it. Resume it any time.'
               }, o.status === 'PAUSED' ? 'Resume' : 'Pause'),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 14px', fontSize: 12 },
+                className: 'btn btn-danger btn-sm',
                 'aria-label': `Cancel buy order for ${o.itemName || 'item'}`,
                 onClick: () => cancel(o.id)
               }, 'Cancel')
@@ -3470,26 +3441,20 @@ export function NotificationsModal({ onClose, me }) {
   if (!me) return h(InfoModal, { title: 'Notifications', onClose },
     h(SignInNeededEmptyState, { what: 'your notifications' }));
 
-  return h(InfoModal, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose },
+  return h(AccountPage, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose, active: 'notifications' },
     // Batch 769 — muted-kinds banner. When the user has muted specific
     // notification categories via Settings, surface a concise "X types
     // muted · manage" line so they're not confused about a quiet bell
     // or missing events. Hidden when nothing is muted.
     mutedSet.size > 0 && h('div', {
-      style: {
-        marginBottom: 10, padding: '8px 12px', fontSize: 11,
-        background: 'rgba(96,165,250,0.08)',
-        border: '1px solid rgba(96,165,250,0.25)',
-        borderRadius: 8, color: 'var(--text-secondary)',
-        display: 'flex', alignItems: 'center', gap: 10
-      }
+      className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 }
     },
       h('span', null,
         h('strong', null, `${mutedSet.size} notification type${mutedSet.size === 1 ? '' : 's'} muted`),
         ' — muted rows are hidden from this view.'),
       h('a', {
         href: paths.settings ? paths.settings() : '/settings',
-        style: { marginLeft: 'auto', color: 'var(--accent)', fontWeight: 700, textDecoration: 'none', fontSize: 11 }
+        style: { marginLeft: 'auto', color: 'var(--accent)', fontWeight: 650, textDecoration: 'none', fontSize: 13 }
       }, 'Manage', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
     // Named groups: both rows start with an "All" toggle.
@@ -3505,8 +3470,7 @@ export function NotificationsModal({ onClose, me }) {
         const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleUnread = filterActive ? groups.flatMap(g => g.items).filter(n => !n.read).length : 0;
         return h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           ref: markAllRef,
           onClick: clear,
           title: filterActive
@@ -3525,8 +3489,7 @@ export function NotificationsModal({ onClose, me }) {
         const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleRead = filterActive ? groups.flatMap(g => g.items).filter(n => n.read).length : 0;
         return h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: clearRead,
           title: filterActive
             ? 'Only the read notifications currently visible on the page will be deleted. Clear filters to clean up everything.'
@@ -3541,7 +3504,7 @@ export function NotificationsModal({ onClose, me }) {
     (data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
       h('input', {
         className: 'price-input',
-        style: { width: '100%', fontSize: 12 },
+        style: { width: '100%', fontSize: 13 },
         'aria-label': 'Search notifications',
         placeholder: 'Search notifications…',
         value: search,
@@ -3587,11 +3550,11 @@ export function NotificationsModal({ onClose, me }) {
          the empty `data` fell through to the "all caught up / Quiet so
          far" empty state, so a failure read as success. Show a real
          error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', role: 'alert' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load notifications"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
+          h('div', { className: 'empty-state-sub' },
             'Your notification feed failed to load. Check your connection and try again.'),
           // Show the loading rows while it retries, not "Quiet so far".
           h('button', { className: 'btn btn-accent', ref: retryRef, onClick: () => { retryFocusRef.current = true; setLoading(true); load(); } }, 'Retry'))
@@ -3637,20 +3600,19 @@ export function NotificationsModal({ onClose, me }) {
             // other-type rows can still match, and "No notifications match"
             // read as if none did.
             const scope = [filter === 'UNREAD' ? 'unread' : '', typeFilter !== 'ALL' ? typeFilter.toLowerCase() : ''].filter(Boolean).join(' ');
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
                 `No ${scope ? scope + ' ' : ''}notifications match "`, h('strong', null, search.trim()), '".'),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 // The button goes away with this state; keep focus in the
                 // search box (or on the All filter if the box goes too).
                 onClick: () => { setSearch(''); (data.items.length > 5 || searchKept ? searchRef : allBtnRef).current?.focus(); }
               }, 'Clear search'));
           }
           if (filter === 'UNREAD') {
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon', 'aria-hidden': 'true' }, '✓'),
               // Under a type filter there may be unread rows of other types.
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
@@ -3659,31 +3621,29 @@ export function NotificationsModal({ onClose, me }) {
                   : "You're all caught up — no unread notifications.")),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 onClick: () => { setFilter('ALL'); allBtnRef.current?.focus(); }
               }, 'Show all'));
           }
           if (typeFilter !== 'ALL') {
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
                 typeMutedLine || `No ${typeFilter.toLowerCase()} notifications in this view.`),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 onClick: () => { setTypeFilter('ALL'); (data.items.length > 3 || chipsKept ? allChipRef : allBtnRef).current?.focus(); }
               }, 'Clear type filter'));
           }
-          return h('div', { className: 'empty-inline' },
+          return h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'notifications_off', size: 26 })),
             // Every loaded row is a muted type: the feed is not empty.
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               data.items.length > 0 ? 'Only muted notifications' : 'Quiet so far'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 16px', lineHeight: 1.55 } },
+            h('div', { className: 'empty-state-sub' },
               data.items.length > 0 ? 'Every notification you have is a type you muted. Unmute types in Settings to see them here.' : "Every trade move, bid update, offer, price-alert hit, and seller-follow ping lands here. List an item, place a bid, or watchlist something — the first notification shows up the moment it happens."),
             h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-              h('a', { className: 'btn btn-accent', href: '/market', style: { padding: '10px 18px', fontWeight: 700 } }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
-              h('a', { className: 'btn btn-ghost', href: '/watchlist', style: { border: '1px solid var(--border)', padding: '10px 18px' } }, 'Open watchlist')
+              h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
+              h('a', { className: 'btn btn-ghost', href: '/watchlist' }, 'Open watchlist')
             )
           );
         })()
@@ -3734,10 +3694,7 @@ export function NotificationsModal({ onClose, me }) {
               // state: 📥 for mark-unread.
               n.read && h('button', {
                 className: 'btn btn-ghost',
-                style: {
-                  padding: '4px 8px', fontSize: 13, opacity: 0.45,
-                  border: '1px solid transparent', marginLeft: 4
-                },
+                style: { opacity: 0.45, marginLeft: 4 },
                 title: 'Mark as unread',
                 // Name the row: every row's buttons otherwise read the same.
                 // ...and its body, like the row's open control: two rows
@@ -3773,10 +3730,7 @@ export function NotificationsModal({ onClose, me }) {
               // outer row's open() doesn't fire.
               h('button', {
                 className: 'btn btn-ghost',
-                style: {
-                  padding: '4px 8px', fontSize: 14, opacity: 0.45,
-                  border: '1px solid transparent', marginLeft: 4
-                },
+                style: { opacity: 0.45, marginLeft: 4 },
                 title: 'Delete this notification',
                 'aria-label': `Delete this notification: ${n.title || 'notification'}${n.body ? '. ' + n.body : ''}`,
                 onClick: async (e) => {
@@ -3813,12 +3767,7 @@ export function NotificationsModal({ onClose, me }) {
     // The server sends the newest 100 rows and keeps up to 500, so a full
     // page used to end mid-feed with nothing saying older ones exist.
     !loadErr && count > 0 && data.items.length >= 100 && h('div', {
-      style: {
-        padding: '8px 12px', marginTop: 12, fontSize: 12,
-        color: 'var(--text-muted)',
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)', borderRadius: 6
-      }
+      className: 'acct-note'
     }, `Showing your ${data.items.length} most recent notifications. Clear or delete read ones to see older ones.`)
   );
 }

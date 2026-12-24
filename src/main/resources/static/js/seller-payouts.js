@@ -55,9 +55,9 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
   const money = mask || fmt;
 
   if (data === null) {
-    return h('section', { className: 'seller-payouts', 'data-testid': 'seller-payouts', style: { margin: '0 0 14px', fontSize: 12, color: 'var(--ink-3)' } },
+    return h('section', { className: 'seller-payouts', 'data-testid': 'seller-payouts', style: { margin: '0 0 14px', fontSize: 13, color: 'var(--ink-3)' } },
       'Could not load your payouts. ',
-      h('button', { type: 'button', className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 12 }, onClick: () => setReload(n => n + 1) }, 'Retry'));
+      h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: () => setReload(n => n + 1) }, 'Retry'));
   }
 
   // While the figures load, the card is drawn at its loaded size with blank
@@ -108,11 +108,7 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
         // No `btn-accent` class: InfoModal restyles itself (and stretches the
         // button into a footer CTA) whenever it holds a button.btn-accent.
         className: 'seller-payouts-cta',
-        style: {
-          height: 32, padding: '0 14px', borderRadius: 8, border: 0,
-          background: 'var(--cta)', color: 'var(--cta-ink, #fff)', font: '600 12px/1 var(--ui)',
-          cursor: action.disabled ? 'not-allowed' : 'pointer', opacity: action.disabled ? 0.45 : 1
-        },
+        style: { height: 32, padding: '0 14px', borderRadius: 'var(--r-ctl)', border: 0, background: 'var(--cta)', color: 'var(--cta-ink, #fff)', font: '600 12px/1 var(--ui)', cursor: action.disabled ? 'not-allowed' : 'pointer', opacity: action.disabled ? 0.45 : 1 },
         disabled: action.disabled,
         title: action.tip,
         'data-testid': 'seller-payouts-request',
@@ -133,7 +129,7 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
         h('div', { className: 'wallet-activity-sub' }, loading ? '\u00a0' : t.sub)
       ))
     ),
-    h('div', { className: 'wallet-activity-sub', 'data-testid': 'seller-payouts-next', style: { margin: '10px 2px 0', fontSize: 12 } },
+    h('div', { className: 'wallet-activity-sub', 'data-testid': 'seller-payouts-next', style: { margin: '10px 2px 0', fontSize: 13 } },
       h('strong', { style: { color: 'var(--ink-2)' } }, 'Next payout: '),
       loading ? 'Loading\u2026' : next.text,
       !loading && next.date ? h('span', null, ' ', h('strong', { style: { color: 'var(--ink)' } }, day(next.date)), '.') : null,
@@ -148,23 +144,19 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
           return h('div', {
             key: t.id,
             role: 'listitem',
-            style: {
-              display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px',
-              background: 'var(--bg-1)', fontSize: 12,
-              borderTop: i === 0 ? 'none' : '1px solid var(--line)'
-            }
+            className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 12, borderTop: i === 0 ? 'none' : '1px solid var(--line)' }
           },
             h('span', { style: { color: 'var(--ink-3)', minWidth: 92 } }, day(t.createdAt)),
             h('span', { style: { color: tone, fontWeight: 600, flex: 1, minWidth: 0 } },
               STATUS_LABEL[t.status] || t.status),
-            h('span', { style: { fontFamily: 'var(--mono)', color: 'var(--ink)', whiteSpace: 'nowrap' } }, money(t.amount))
+            h('span', { style: { color: 'var(--ink)', whiteSpace: 'nowrap' } }, money(t.amount))
           );
         })
       ),
       history.length > 3 && h('button', {
         type: 'button',
-        className: 'btn btn-ghost',
-        style: { marginTop: 6, padding: '2px 6px', fontSize: 12 },
+        className: 'btn btn-ghost btn-sm',
+        style: { marginTop: 6 },
         onClick: () => setShowAll(v => !v)
       }, showAll ? 'Show fewer' : 'Show all ' + history.length)
     )

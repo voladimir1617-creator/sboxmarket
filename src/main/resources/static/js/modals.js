@@ -5,6 +5,7 @@ import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, ste
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=30';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
+import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink } from './router.js';
 import { AuctionBidPanel } from './csfloat-modals.js';
 import { TradeProtectionPanel } from './trade-protection.js';
@@ -3584,14 +3585,9 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
       // Inset like the form it replaces, and announced: the Submit button
       // that had focus is gone, so nothing else said the report went in.
       done
-        ? h('div', { style: { padding: '0 24px 20px' } }, h('div', { role: 'status', style: {
-            background: 'rgba(34,197,94,0.1)',
-            border: '1px solid rgba(34,197,94,0.4)',
-            color: '#22c55e',
-            padding: 12, borderRadius: 6, fontSize: 13, textAlign: 'center'
-          } }, done))
+        ? h('div', { style: { padding: '0 24px 20px' } }, h('div', { role: 'status', className: 'acct-note ok', style: { textAlign: 'center' } }, done))
         : h('div', { style: { padding: '0 24px 20px' } },
-            h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
             h('select', {
               ref: selectRef,
               className: 'price-input',
@@ -3604,8 +3600,8 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
             h('div', {
               style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }
             },
-              h('span', { style: { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Details (optional)'),
-              h('span', { style: { fontSize: 10, color: 'var(--text-muted)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+              h('span', { style: { fontSize: 13, color: 'var(--text-muted)', fontWeight: 650 } }, 'Details (optional)'),
+              h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } },
                 `${note.length}/${MAX_NOTE}`)
             ),
             h('textarea', {
@@ -3627,7 +3623,7 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
             }),
             err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, err),
             h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
-              h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: onCancel }, 'Cancel'),
+              h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
               h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined, onClick: submit },
                 busy ? 'Submitting…' : 'Submit report')
             )
@@ -3745,13 +3741,9 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
         style: valid ? undefined : { borderColor: 'var(--red)' }
       }),
       h('div', {
-        style: {
-          fontSize: 11, marginTop: 6,
-          color: trimmed.length === 0 ? 'var(--text-muted)'
+        style: { fontSize: 13, marginTop: 6, color: trimmed.length === 0 ? 'var(--text-muted)'
                : valid             ? 'var(--green)'
-               : 'var(--red)',
-          lineHeight: 1.5
-        }
+               : 'var(--red)' }
       },
         trimmed.length === 0
           ? 'Paste the URL from the Steam offer you just sent — lets the buyer open it in one click. Skip if you can\'t grab it easily.'
@@ -3763,22 +3755,19 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
       err && h('div', { className: 'wallet-error', role: 'alert', style: { marginTop: 6 } }, err),
       h('div', { style: { display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' } },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 12 },
+          className: 'btn btn-ghost btn-sm',
           disabled: busy,
           onClick: onCancel
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 12,
-                   marginLeft: 'auto' },
+          className: 'btn btn-ghost btn-sm',
+          style: { marginLeft: 'auto' },
           disabled: busy,
           onClick: () => submit(''),
           title: 'Mark sent without attaching a URL — buyer sees the generic Steam inbox link'
         }, 'Skip for now'),
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '6px 14px', fontSize: 12 },
+          className: 'btn btn-accent btn-sm',
           disabled: busy || !valid,
           onClick: () => submit()
         }, busy ? 'Marking…' : 'Mark sent')
@@ -3858,18 +3847,12 @@ function ReportCounterpartyDrawer({ trade, onCancel, onSubmitted }) {
       // Inset like ReportListingDrawer: the panel itself has no padding.
       h('div', { style: { padding: '0 24px 20px' } },
       h('div', {
-        style: {
-          fontSize: 11, color: 'var(--text-secondary)', marginBottom: 12,
-          padding: '8px 10px', borderRadius: 6,
-          background: 'rgba(96,165,250,0.08)',
-          border: '1px solid rgba(96,165,250,0.25)', lineHeight: 1.5
-        }
+        className: 'acct-note'
       },
         'Reports open a support ticket and are reviewed by staff. ',
         'For a dispute over the trade itself (item not received / wrong item) use ',
         h('strong', null, 'Dispute'), ' instead, so it is settled on the trade.'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6,
-                          textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
       h('select', {
         className: 'price-input',
         'aria-label': 'Report reason',
@@ -3878,15 +3861,13 @@ function ReportCounterpartyDrawer({ trade, onCancel, onSubmitted }) {
         onChange: e => setReason(e.target.value),
         disabled: busy
       }, REASONS.map(r => h('option', { key: r, value: r }, r))),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6,
-                          textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } },
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } },
         'Context — what happened? ',
-        h('span', { style: { textTransform: 'none', color: 'var(--text-muted)', fontWeight: 400 } },
+        h('span', { style: { color: 'var(--text-muted)', fontWeight: 400 } },
           `(${note.length}/1000)`)),
       h('textarea', {
         className: 'price-input',
-        style: { width: '100%', minHeight: 90, marginBottom: 4, resize: 'vertical',
-                 fontFamily: 'inherit', fontSize: 13 },
+        style: { width: '100%', minHeight: 90, marginBottom: 4, resize: 'vertical', fontSize: 13 },
         'aria-label': 'Report context (what happened)',
         placeholder: 'Include timestamps, chat snippets, screenshots links — anything that helps staff triage.',
         value: note,
@@ -3895,13 +3876,12 @@ function ReportCounterpartyDrawer({ trade, onCancel, onSubmitted }) {
         disabled: busy
       }),
       h('div', {
-        style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
+        style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
       }, note.length, ' / 1000'),
       err && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, err),
       h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
         h('button', {
           className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)' },
           disabled: busy,
           onClick: onCancel
         }, 'Cancel'),
@@ -4009,14 +3989,10 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
       // Inset like ReportListingDrawer: the panel itself has no padding.
       h('div', { style: { padding: '0 24px 20px' } },
       h('div', {
-        style: {
-          background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.3)',
-          color: 'var(--text-secondary)', padding: 10, borderRadius: 6,
-          fontSize: 12, marginBottom: 14, lineHeight: 1.5
-        }
+        className: 'acct-note bad'
       }, 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
         'Use this only when the counterparty has actually broken the deal. False disputes are tracked.'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Reason'),
       h('select', {
         className: 'price-input',
         'aria-label': 'Dispute reason',
@@ -4025,7 +4001,7 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
         onChange: e => setReason(e.target.value),
         disabled: busy
       }, REASONS.map(r => h('option', { key: r, value: r }, r))),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Details (optional, helps staff)'),
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 650 } }, 'Details (optional, helps staff)'),
       h('textarea', {
         className: 'price-input',
         style: { width: '100%', minHeight: 90, marginBottom: 4, resize: 'vertical' },
@@ -4039,12 +4015,12 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
       // Char counter — the cap isn't obvious until the user hits it,
       // so surface the count in the same way the refund drawer does.
       h('div', {
-        style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
+        style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }
       }, Math.min(note.length, detailsMax), ' / ', detailsMax),
       err && h('div', { className: 'wallet-error', style: { marginBottom: 10 } }, err),
       h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
-        h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: onCancel }, 'Cancel'),
-        h('button', { className: 'btn btn-accent', style: { background: 'var(--red)', borderColor: 'var(--red)' }, disabled: busy, onClick: submit },
+        h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
+        h('button', { className: 'btn btn-accent', disabled: busy, onClick: submit },
           busy ? 'Filing…' : 'File dispute')
       ))
     )
@@ -4070,20 +4046,13 @@ export function AffiliateModal({ onClose }) {
   return h(InfoModal, { title: 'Affiliate Program', onClose },
     // Flat editorial hero — mono-primary eyebrow + Fraunces display.
     h('div', {
-      style: {
-        marginBottom: 22,
-        padding: '32px 24px',
-        borderRadius: 10,
-        background: 'var(--bg-1)',
-        border: '1px solid var(--line-2)',
-        textAlign: 'center'
-      }
+      className: 'acct-note', style: { textAlign: 'center' }
     },
-      h('div', { style: { fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 500, color: 'var(--ink-4)', letterSpacing: '0.16em', textTransform: 'uppercase', marginBottom: 8 } }, BRAND.name),
+      h('div', { style: { fontSize: 13, fontWeight: 500, color: 'var(--ink-4)', marginBottom: 8 } }, BRAND.name),
       // The InfoModal h1 is hidden on this page (design.css), so this title is the page heading.
-      h('div', { role: 'heading', 'aria-level': 1, style: { fontFamily: 'var(--serif)', fontSize: 34, fontWeight: 360, letterSpacing: '-0.02em', color: 'var(--ink)', fontVariationSettings: '"opsz" 144' } }, 'Affiliate Program')
+      h('div', { role: 'heading', 'aria-level': 1, style: { fontSize: 34, color: 'var(--ink)', fontVariationSettings: '"opsz" 144' } }, 'Affiliate Program')
     ),
-    h('div', { style: { color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: 14, marginBottom: 24 } },
+    h('div', { style: { color: 'var(--text-secondary)', fontSize: 14, marginBottom: 24 } },
       `The ${BRAND.name} Affiliate Program pays you a share of the platform fees from every user you refer. Earnings are credited to your ${BRAND.name} wallet and can be cashed out to Stripe like any other sale proceeds.`),
 
     /* W1 cycle 9 — fixed 1fr 1fr on mobile pushed Requirements card off
@@ -4092,15 +4061,15 @@ export function AffiliateModal({ onClose }) {
        so the two cards stack on phones and sit side-by-side from
        tablet up. */
     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 14, marginBottom: 22 } },
-      h('div', { style: { padding: 16, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10 } },
+      h('div', { className: 'acct-note' },
         // Section titles are headings under the page's h1, so the outline lists them.
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'About Us'),
-        h('div', { style: { fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.6 } },
+        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'About Us'),
+        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)' } },
           `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
       ),
-      h('div', { style: { padding: 16, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10 } },
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'Requirements'),
-        h('div', { style: { fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.5 } },
+      h('div', { className: 'acct-note' },
+        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', marginBottom: 10, fontSize: 14 } }, 'Requirements'),
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 } },
           'We require our affiliate partners to focus primarily on s&box content and meet at least one of the platform thresholds below.'),
         /* N3 cycle 9 — stall-stat-grid promotion. Each platform is a
            tile: Material icon centered top, bold mono value (≥5,000)
@@ -4116,17 +4085,12 @@ export function AffiliateModal({ onClose }) {
             className: 'stall-stat affiliate-req-stat',
             style: { alignItems: 'center', textAlign: 'center', padding: '14px 12px' }
           },
-            h('div', { style: {
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              width: 36, height: 36, borderRadius: 8,
-              background: 'var(--bg-1)', border: '1px solid var(--line)',
-              marginBottom: 4
-            } },
+            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 'var(--r-ctl)', background: 'var(--bg-1)', border: '1px solid var(--line)', marginBottom: 4 } },
               h(MaterialIcon, { name: r.icon, size: 20 })
             ),
             h('div', {
               className: 'stall-stat-val',
-              style: { fontSize: 16, letterSpacing: '-0.01em' }
+              style: { fontSize: 16 }
             },
               h('span', { style: { color: 'var(--ink-3)', fontWeight: 500, fontSize: 13, marginRight: 3 } }, '≥'),
               r.value
@@ -4136,11 +4100,7 @@ export function AffiliateModal({ onClose }) {
               style: { marginTop: 2 }
             }, r.platform),
             h('div', {
-              style: {
-                fontSize: 10.5, color: 'var(--ink-4)', marginTop: 2,
-                letterSpacing: 0, textTransform: 'none', fontFamily: 'inherit',
-                fontWeight: 400
-              }
+              style: { fontSize: 13, color: 'var(--ink-4)', marginTop: 2, fontWeight: 400 }
             }, r.unit)
           ))
         )
@@ -4148,21 +4108,11 @@ export function AffiliateModal({ onClose }) {
     ),
 
     h('div', {
-      style: {
-        padding: '18px 20px',
-        borderRadius: 10,
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: 12
-      }
+      className: 'acct-note', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }
     },
       h('div', null,
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, color: 'var(--text-primary)', fontSize: 14 } }, 'Ready to apply?'),
-        h('div', { style: { fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 } },
+        h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, color: 'var(--text-primary)', fontSize: 14 } }, 'Ready to apply?'),
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           "Email us with your platform(s), audience size, and a link or two. We review every application within a week.")
       ),
       h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
@@ -4171,13 +4121,12 @@ export function AffiliateModal({ onClose }) {
           value: 'affiliate@skinbox.market',
           className: 'price-input',
           'aria-label': 'Affiliate program contact email — click to select',
-          style: { width: 220, fontSize: 12.5, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" },
+          style: { width: 220, fontSize: 13 },
           onClick: e => e.target.select()
         }),
         h('a', {
           className: 'btn btn-accent',
-          href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`,
-          style: { padding: '10px 18px', fontWeight: 700 }
+          href: `mailto:affiliate@skinbox.market?subject=${BRAND.name}%20Affiliate%20Application`
         }, 'Apply')
       )
     )
@@ -4597,25 +4546,16 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
   // Until the sign-in check answers, draw only the frame: drawing the
   // signed-out version first flashed the sign-in banner at a signed-in
   // visitor, then slid every row 140px when Notifications & sound arrived.
-  if (!meLoaded) return h(InfoModal, { title: 'Settings', onClose });
-  return h(InfoModal, { title: 'Settings', onClose },
+  if (!meLoaded) return h(AccountPage, { title: 'Settings', onClose, active: 'settings' });
+  return h(AccountPage, { title: 'Settings', onClose, active: 'settings' },
     !me && h('div', {
-      style: {
-        marginBottom: 18, padding: '12px 16px',
-        background: 'var(--accent-dim)',
-        border: '1px solid var(--accent-border)',
-        borderRadius: 8,
-        fontSize: 12, color: 'var(--text-secondary)',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap'
-      }
+      className: 'acct-note', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
     },
       h('span', null,
         h('strong', { style: { color: 'var(--text-primary)' } }, 'Display & Accessibility only'),
         ' — sign in with Steam to manage notifications, sound mutes, and per-account preferences.'),
       h('button', {
-        className: 'btn btn-accent',
-        style: { padding: '6px 14px', fontSize: 12 },
+        className: 'btn btn-accent btn-sm',
         onClick: () => signInWithSteam()
       }, 'Sign in with Steam')
     ),
@@ -4645,8 +4585,7 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     me && Row('Sound effects',      'Play sounds on actions',
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '3px 10px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           title: 'Play the notification ding once (bypasses the mute toggle).',
           onClick: async () => {
             // Empty the status first: the same result written over itself is
@@ -4678,14 +4617,10 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
         // empty so the row doesn't expand-collapse on every test press.
         h('span', {
           'aria-live': 'polite', role: 'status',
-          style: {
-            fontSize: 11, lineHeight: 1.2, minHeight: 14,
-            color: soundTestStatus?.kind === 'ok'   ? 'var(--green, #22c55e)'
-                 : soundTestStatus?.kind === 'warn' ? '#fbbf24'
-                 : soundTestStatus?.kind === 'err'  ? 'var(--red, #f87171)'
-                 : 'transparent',
-            transition: 'color 200ms ease'
-          }
+          style: { fontSize: 13, minHeight: 14, color: soundTestStatus?.kind === 'ok'   ? 'var(--green)'
+                 : soundTestStatus?.kind === 'warn' ? 'var(--warn)'
+                 : soundTestStatus?.kind === 'err'  ? 'var(--red)'
+                 : 'transparent', transition: 'color 200ms ease' }
         }, soundTestStatus?.text || ' '),
         Toggle(sounds, () => setSounds(v => !v), 'Sound effects', hint('Sound effects'))
       )),
@@ -4722,41 +4657,34 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
       Toggle(reduceMotion, () => setRM(v => !v), 'Reduce motion', hint('Reduce motion'))),
     Row('High contrast',      'Boost text / border contrast for readability',
       Toggle(highContrast, () => setHC(v => !v), 'High contrast', hint('High contrast'))),
-    Row('Accent colour',      'Editorial mono-primary palette — near-white chrome with blue reserved for CTAs and live indicators. No theme picker.',
-      h('span', { style: { color: 'var(--text-muted)', fontSize: 12 } }, 'Dark · mono')
-    ),
-    me && h('div', { style: { marginTop: 24, paddingTop: 18, borderTop: '1px solid var(--border)' } },
+    me && h('div', { className: 'settings-block' },
       Section('Account & data'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 } },
+      h('div', { className: 'settings-sublabel' },
         'Display name and avatar come from your Steam profile and update on every sign-in. Email + 2FA + trade URL live on the Personal Info tab.'),
-      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' } },
+      h('div', { className: 'settings-actions' },
         h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 12, textDecoration: 'none' },
+          className: 'btn btn-ghost btn-sm',
           // InfoModal routes the link; closing first pushed /market and broke Back.
           href: '/profile/personal'
         }, 'Manage account', h('span', { 'aria-hidden': 'true' }, ' →')),
         h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 12, textDecoration: 'none' },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/profile/export',
           title: 'Download every piece of your data we store as a JSON file'
         }, h('span', { 'aria-hidden': 'true' }, '⇣ '), 'Export my data (JSON)')
       )
     ),
-    h('div', { style: { marginTop: 24, paddingTop: 18, borderTop: '1px solid var(--border)' } },
+    h('div', { className: 'settings-block' },
       Section('Local data'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 } },
+      h('div', { className: 'settings-sublabel' },
         'These preferences live in your browser. Your account data (wallet, listings, trades) is stored server-side and is not affected by these buttons.'),
-      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' } },
+      h('div', { className: 'settings-actions' },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 12 },
+          className: 'btn btn-ghost btn-sm',
           onClick: resetLocal
         }, 'Reset UI preferences'),
         h('button', {
-          className: 'btn-danger-ghost',
-          style: { padding: '8px 14px', fontSize: 12 },
+          className: 'btn btn-danger btn-sm',
           onClick: wipeAllLocal,
           title: 'Clear every piece of local state this site has stored (cart, watchlist, alerts, dismissed banners, recent searches, …)'
         }, '✕ Clear all local data')
@@ -4841,31 +4769,6 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
     if (document.activeElement?.id?.startsWith('profile-tab-')) document.getElementById('profile-tab-' + next)?.focus();
   }, [initialTab]);
 
-  // A deep link to a section (/profile/trades from a "seller sent the item"
-  // notification, /profile/offers from an offer) landed on the account
-  // header, the earnings card, four stat tiles and the standing gauge, with
-  // the section itself a screen and a half below the fold on a laptop and
-  // four screens down on a phone. Bring the tab bar to the top once, when the
-  // profile has rendered; later tab clicks do not scroll.
-  const profileTabsRef = useRef(null);
-  const arrivedScrollDoneRef = useRef(false);
-  useEffect(() => {
-    if (arrivedScrollDoneRef.current || !profile) return;
-    if (!initialTab || initialTab === 'personal') return;
-    arrivedScrollDoneRef.current = true;
-    const el = profileTabsRef.current;
-    if (el) requestAnimationFrame(() => { try { el.scrollIntoView({ block: 'start' }); } catch (_) { /* old browser: stay put */ } });
-  }, [profile, initialTab]);
-  // On a phone the tab strip scrolls sideways: keep the selected tab in view.
-  useEffect(() => {
-    // Sideways only, so the page itself never jumps.
-    const strip = profileTabsRef.current;
-    const sel = strip?.querySelector('[aria-selected="true"]');
-    if (!sel) return;
-    const left = sel.offsetLeft - strip.offsetLeft;
-    if (left < strip.scrollLeft) strip.scrollLeft = left;
-    else if (left + sel.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + sel.offsetWidth - strip.clientWidth;
-  }, [tab, profile]);
 
   useEffect(() => {
     // Signed out (in another tab too): forget this account's profile, so the
@@ -5072,24 +4975,67 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
     } finally { setSyncing(false); }
   };
 
-  const TABS = [
-    { id: 'personal',     label: 'Personal Info' },
-    // CSFloat-1:1 — a user's profile LEADS with their listings/inventory,
-    // so the Listings tab sits right after Personal Info (ahead of the
-    // money/activity tabs). Reuses the same /api/listings/my-stall feed
-    // the MyStall page uses; no new backend. (batch: profile-parity)
-    { id: 'listings',     label: 'Listings' },
-    { id: 'transactions', label: 'Transactions' },
-    { id: 'buyorders',    label: 'Buy Orders' },
-    { id: 'autobids',     label: 'Active Bids' },
-    { id: 'trades',       label: 'Trades', badge: actionableTradeCount },
-    { id: 'offers',       label: 'Offers', badge: pendingOfferCount },
-    { id: 'reviews',      label: 'Reviews' },
-    { id: 'support',      label: 'Support', badge: waitingSupportCount },
-    { id: 'developers',   label: 'Developers' },
-  ];
+  const BADGES = { trades: actionableTradeCount, offers: pendingOfferCount, support: waitingSupportCount };
+  const TABS = PROFILE_SECTIONS.map(t => ({ ...t, badge: BADGES[t.id] }));
 
   return h(InfoModal, { title: modalTitle, onClose },
+    h(AccountNav, { active: tab },
+    /* Tabs — Batch 936: proper WAI-ARIA tablist semantics so screen
+       readers announce "Tab 3 of 9, selected" while arrow-keying. */
+    h('div', { className: 'profile-tabs', role: 'tablist', 'aria-label': 'Profile sections' },
+      TABS.map(t => h('button', {
+        key: t.id,
+        id: 'profile-tab-' + t.id,
+        className: `profile-tab ${tab === t.id ? 'active' : ''}`,
+        role: 'tab',
+        'aria-selected': tab === t.id,
+        'aria-controls': 'profile-panel-' + t.id,
+        tabIndex: tab === t.id ? 0 : -1,
+        onClick: () => {
+          setTab(t.id);
+          // CSFloat-1:1: keep the URL in sync with the active tab so it's
+          // shareable + browser back/forward steps tab-by-tab.
+          // Use navigate() (not raw pushState) so the SPA router state
+          // updates → routeName/route.params.tab change → title-effect
+          // re-fires → document.title reflects the new tab. Pre-fix,
+          // the URL changed but the title stayed stale on tab click.
+          // navigate() jumps to the top of the page; a tab switch keeps
+          // the tab bar where the user tapped it.
+          const y = window.scrollY;
+          navigate('/profile/' + t.id);
+          window.scrollTo({ top: y, behavior: 'instant' });
+        },
+        onKeyDown: (e) => {
+          // Batch 936 — arrow-key navigation between tabs. Standard
+          // WAI-ARIA tablist pattern: Left/Right move the active tab,
+          // Home/End jump to first/last. Only horizontal arrows here
+          // since the tabs render in a row.
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            const idx = TABS.findIndex(x => x.id === tab);
+            let next = idx;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % TABS.length;
+            else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + TABS.length) % TABS.length;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = TABS.length - 1;
+            setTab(TABS[next].id);
+            // CSFloat-1:1: mirror the click handler — keyboard tab
+            // switching must also sync the URL + document.title via the
+            // SPA router, otherwise arrow-keying leaves them stale.
+            navigate('/profile/' + TABS[next].id);
+            // Focus follows the selection; the old tab is now tabIndex -1.
+            document.getElementById('profile-tab-' + TABS[next].id)?.focus();
+          }
+        }
+      },
+        t.label,
+        t.badge > 0 && h('span', { className: 'profile-tab-badge' }, t.badge > 99 ? '99+' : t.badge)
+      ))
+    )
+    ),
+    h('div', { className: 'acct-main' },
+    // Who you are and what you hold: the first section only. The others open on their own content.
+    tab === 'personal' && h('div', { className: 'profile-top' },
     /* Hero: avatar + name + earnings privacy toggle + account standing bar */
     h('div', { className: 'profile-hero-split' },
     h('div', { className: 'profile-hero' },
@@ -5097,9 +5043,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         h(Avatar, {
           src: me.avatarUrl,
           name: shownName(me.displayName, 'Player'),
-          alt: shownName(me.displayName, 'Player'),
-          style: { width: '100%', height: '100%', borderRadius: 'inherit',
-                   background: 'transparent', border: 'none', fontSize: 22 }
+          alt: shownName(me.displayName, 'Player')
         })
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },
@@ -5114,41 +5058,25 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           (() => {
             if (me.banned) {
               return h('span', {
-                style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                  fontSize: 10, fontWeight: 800,
-                  background: 'rgba(248,113,113,0.15)',
-                  color: 'var(--red)',
-                  border: '1px solid rgba(248,113,113,0.45)' },
+                className: 'acct-tag bad',
                 title: me.banReason ? ('Reason: ' + me.banReason) : 'Account is currently suspended — contact Support to appeal.'
               }, 'SUSPENDED');
             }
             if (profile?.user?.deletionRequestedAt) {
               return h('span', {
-                style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                  fontSize: 10, fontWeight: 800,
-                  background: 'rgba(251,191,36,0.15)',
-                  color: '#fbbf24',
-                  border: '1px solid rgba(251,191,36,0.45)' },
+                className: 'acct-tag warn',
                 title: 'Account deletion requested — cancel below to reverse before staff finalises.'
               }, 'Deletion pending');
             }
             if (me.role === 'ADMIN' || me.role === 'CSR') {
               return h('span', {
-                style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                  fontSize: 10, fontWeight: 800,
-                  background: 'rgba(77,200,255,0.15)',
-                  color: 'var(--accent)',
-                  border: '1px solid rgba(77,200,255,0.45)' },
+                className: 'acct-tag',
                 title: 'Staff role — admin/CSR surfaces are available from the user menu.'
               }, me.role === 'ADMIN' ? 'Admin' : 'CSR');
             }
             if (me.email && !me.emailVerified) {
               return h('span', {
-                style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                  fontSize: 10, fontWeight: 800,
-                  background: 'rgba(251,191,36,0.12)',
-                  color: '#fbbf24',
-                  border: '1px solid rgba(251,191,36,0.4)' },
+                className: 'acct-tag warn',
                 title: 'Check your inbox for a verification link — required for withdrawals.'
               }, 'Email unverified');
             }
@@ -5157,29 +5085,21 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
             const standing = profile?.accountStanding;
             if (standing && (standing.state === 'poor' || standing.state === 'at_risk')) {
               return h('span', {
-                style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                  fontSize: 10, fontWeight: 800,
-                  background: 'rgba(251,191,36,0.12)',
-                  color: '#fbbf24',
-                  border: '1px solid rgba(251,191,36,0.4)' },
+                className: 'acct-tag warn',
                 title: standing.note || 'See Account Standing below.'
               }, standing.label || 'At Risk');
             }
             // Unknown until the profile loads (or if it failed): don't claim it.
             if (!standing) return null;
             return h('span', {
-              style: { marginLeft: 10, padding: '2px 8px', borderRadius: 4,
-                fontSize: 10, fontWeight: 800,
-                background: 'rgba(34,197,94,0.12)',
-                color: 'var(--green)',
-                border: '1px solid rgba(34,197,94,0.35)' },
+              className: 'acct-tag ok',
               title: 'No flags on this account — good standing.'
             }, 'Good standing');
           })()
         ),
         h('div', { className: 'profile-id' },
           'Steam ID · ',
-          h('span', { style: { fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, me.steamId64),
+          h('span', null, me.steamId64),
           // Member-since chip — pulled from the profile's createdAt so
           // veterans get a subtle tenure signal (and brand-new users get
           // a nudge that they're fresh). Rendered next to Steam ID so
@@ -5189,7 +5109,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           (() => {
             const createdAt = profile?.user?.createdAt || me.createdAt;
             return createdAt && h('span', {
-              style: { marginLeft: 10, fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 },
+              style: { marginLeft: 10, fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 },
               title: 'Account created ' + new Date(createdAt).toLocaleString()
             }, ' · Member since ', new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }));
           })(),
@@ -5198,7 +5118,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           // glance every time they open the profile. Hidden before the
           // first review arrives so new users don't see a ★ 0 placeholder.
           profile?.rating && profile.rating.count > 0 && h('span', {
-            style: { marginLeft: 10, fontSize: 11, color: '#fbbf24', fontWeight: 700 },
+            style: { marginLeft: 10, fontSize: 13, color: 'var(--warn)', fontWeight: 650 },
             title: `${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'} across your completed sales`,
             role: 'img',
             'aria-label': `Rated ${Number(profile.rating.average || 0).toFixed(2)} out of 5 from ${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'}`
@@ -5233,36 +5153,6 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         )
       ),
       // Privacy toggle moved to the Earnings card header in batch 610.
-    ),
-    // Earnings panel (batch 610) — sits to the right of the avatar / name
-    // block. Matches the CSFloat screenshot: Sales / Purchases / Net on
-    // three rows with the amount right-aligned. Eye toggle mirrors the
-    // privacy mode on the left so sellers who hide amounts see the
-    // whole panel masked consistently.
-    h('div', { className: 'profile-earnings' },
-      h('div', { className: 'profile-earnings-head' },
-        h('div', { className: 'profile-earnings-title' }, 'Earnings'),
-        h('button', {
-          className: 'profile-earnings-toggle',
-          onClick: () => setPrivacy(p => !p),
-          title: privacy ? 'Show amounts' : 'Hide amounts',
-          'aria-label': privacy ? 'Show amounts' : 'Hide amounts'
-        }, h(MaterialIcon, { name: privacy ? 'visibility_off' : 'visibility', size: 16, fill: true, color: 'var(--text-muted)' }))
-      ),
-      h('div', { className: 'profile-earnings-row' },
-        h('span', { className: 'profile-earnings-label' }, 'Sales'),
-        h('span', { className: 'profile-earnings-val' }, statAmt(profile?.stats?.totalSold))
-      ),
-      h('div', { className: 'profile-earnings-row' },
-        h('span', { className: 'profile-earnings-label' }, 'Purchases'),
-        h('span', { className: 'profile-earnings-val' }, statAmt(profile?.stats?.totalPurchased))
-      ),
-      h('div', { className: 'profile-earnings-row total' },
-        h('span', { className: 'profile-earnings-label' }, 'Net'),
-        h('span', {
-          className: `profile-earnings-val ${netClass}`
-        }, netAmt())
-      )
     )
     ),
 
@@ -5291,7 +5181,13 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         h('div', {
           className: `profile-stat-val ${netClass}`
         }, netAmt())
-      )
+      ),
+      h('button', {
+        className: 'profile-earnings-toggle',
+        onClick: () => setPrivacy(p => !p),
+        title: privacy ? 'Show amounts' : 'Hide amounts',
+        'aria-label': privacy ? 'Show amounts' : 'Hide amounts'
+      }, h(MaterialIcon, { name: privacy ? 'visibility_off' : 'visibility', size: 18, fill: true }))
     ),
 
     /* Account Standing gauge — 5-node horizontal ladder per CSFloat
@@ -5305,152 +5201,26 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       const loading = profile === undefined;
       const standing = loading ? { state: null, note: '\u00a0' } : profile.accountStanding;
       const NODES = [
-        { id: 'excellent', label: 'Excellent', color: '#22c55e', icon: 'check_circle' },
-        { id: 'good',      label: 'Good',      color: 'var(--accent)', icon: 'thumb_up' },
-        { id: 'poor',      label: 'Poor',      color: '#fbbf24', icon: 'sentiment_dissatisfied' },
-        { id: 'at_risk',   label: 'At Risk',   color: '#f97316', icon: 'shield' },
-        { id: 'banned',    label: 'Banned',    color: '#ef4444', icon: 'block' }
+        { id: 'excellent', label: 'Excellent' },
+        { id: 'good',      label: 'Good' },
+        { id: 'poor',      label: 'Poor' },
+        { id: 'at_risk',   label: 'At Risk' },
+        { id: 'banned',    label: 'Banned' }
       ];
       const idx = loading ? -1 : Math.max(0, NODES.findIndex(n => n.id === standing.state));
-      const active = NODES[idx] || NODES[1];
       return h('div', {
-        'aria-busy': loading ? 'true' : undefined,
-        'data-testid': 'account-standing',
-        style: {
-          margin: '18px 0',
-          padding: '22px 26px',
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border)',
-          borderRadius: 10
-        }
+        className: 'standing', 'aria-busy': loading ? 'true' : undefined, 'data-testid': 'account-standing'
       },
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24, flexWrap: 'wrap', gap: 8 } },
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' } }, 'Account Standing'),
-          h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, standing.note || 'No recent restrictions')
-        ),
-        h('div', { style: {
-          position: 'relative', paddingTop: 4,
-          display: 'grid', gridTemplateColumns: `repeat(${NODES.length}, 1fr)`, alignItems: 'flex-start',
-          // The lit node stands 12px taller and grows into it over 0.2s;
-          // hold that room throughout so the tabs below never dip.
-          minHeight: 75
-        } },
-          // Rail — behind the icon circles, spans from the centre of the
-          // first node to the centre of the last. Segments up to the
-          // active node are accent-coloured (progress), past the active
-          // stay muted (remaining).
-          h('div', {
-            style: {
-              position: 'absolute',
-              top: 22, left: `calc(${100 / (2 * NODES.length)}%)`, right: `calc(${100 / (2 * NODES.length)}%)`,
-              height: 2, background: 'var(--border)', zIndex: 0
-            }
-          }),
-          h('div', {
-            style: {
-              position: 'absolute',
-              top: 22, left: `calc(${100 / (2 * NODES.length)}%)`,
-              width: `calc(${Math.max(0, idx) * (100 / NODES.length)}%)`,
-              height: 2, background: active.color, zIndex: 0,
-              transition: 'width 0.3s ease'
-            }
-          }),
-          NODES.map((n, i) => {
-            const isActive = i === idx;
-            const isPast   = i < idx;
-            const ringColor = isActive ? n.color
-                             : isPast   ? active.color
-                             : 'var(--border)';
-            const iconColor = isActive ? '#fff'
-                             : isPast   ? active.color
-                             : 'var(--text-muted)';
-            const size = isActive ? 46 : 36;
-            return h('div', { key: n.id,
-              // The lit node is the account's level; say so to screen readers too.
-              'aria-current': isActive ? 'step' : undefined,
-              style: { position: 'relative', zIndex: 1,
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }
-            },
-              h('div', {
-                style: {
-                  width: size, height: size,
-                  borderRadius: '50%',
-                  background: isActive ? n.color : 'var(--bg-elevated)',
-                  border: `2px solid ${ringColor}`,
-                  boxShadow: isActive ? `0 0 0 4px ${n.color}22, 0 8px 24px ${n.color}33` : 'none',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  transition: 'all 0.2s',
-                  marginTop: isActive ? -5 : 0
-                }
-              },
-                h(MaterialIcon, { name: n.icon, size: isActive ? 22 : 18, fill: true, color: iconColor })
-              ),
-              h('div', {
-                style: {
-                  fontSize: 12,
-                  fontWeight: isActive ? 800 : 600,
-                  color: isActive ? active.color : 'var(--text-muted)',
-                  letterSpacing: 0.2
-                }
-              }, n.label)
-            );
-          })
-        )
+        h('div', { role: 'heading', 'aria-level': 2, className: 'standing-title' }, 'Account Standing'),
+        h('div', { className: 'standing-note' }, standing.note || 'No recent restrictions'),
+        h('div', { className: 'standing-scale' },
+          NODES.map((n, i) => h('div', {
+            key: n.id, className: `standing-step ${i === idx ? 'on ' + n.id : ''}`,
+            // The lit step is the account's level; say so to screen readers too.
+            'aria-current': i === idx ? 'step' : undefined
+          }, n.label)))
       );
-    })(),
-
-    /* Tabs — Batch 936: proper WAI-ARIA tablist semantics so screen
-       readers announce "Tab 3 of 9, selected" while arrow-keying. */
-    h('div', { ref: profileTabsRef, className: 'profile-tabs', role: 'tablist', 'aria-label': 'Profile sections' },
-      TABS.map(t => h('button', {
-        key: t.id,
-        id: 'profile-tab-' + t.id,
-        className: `profile-tab ${tab === t.id ? 'active' : ''}`,
-        role: 'tab',
-        'aria-selected': tab === t.id,
-        'aria-controls': 'profile-panel-' + t.id,
-        tabIndex: tab === t.id ? 0 : -1,
-        onClick: () => {
-          setTab(t.id);
-          // CSFloat-1:1: keep the URL in sync with the active tab so it's
-          // shareable + browser back/forward steps tab-by-tab.
-          // Use navigate() (not raw pushState) so the SPA router state
-          // updates → routeName/route.params.tab change → title-effect
-          // re-fires → document.title reflects the new tab. Pre-fix,
-          // the URL changed but the title stayed stale on tab click.
-          // navigate() jumps to the top of the page; a tab switch keeps
-          // the tab bar where the user tapped it.
-          const y = window.scrollY;
-          navigate('/profile/' + t.id);
-          window.scrollTo({ top: y, behavior: 'instant' });
-        },
-        onKeyDown: (e) => {
-          // Batch 936 — arrow-key navigation between tabs. Standard
-          // WAI-ARIA tablist pattern: Left/Right move the active tab,
-          // Home/End jump to first/last. Only horizontal arrows here
-          // since the tabs render in a row.
-          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
-            e.preventDefault();
-            const idx = TABS.findIndex(x => x.id === tab);
-            let next = idx;
-            if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length;
-            else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length;
-            else if (e.key === 'Home') next = 0;
-            else if (e.key === 'End') next = TABS.length - 1;
-            setTab(TABS[next].id);
-            // CSFloat-1:1: mirror the click handler — keyboard tab
-            // switching must also sync the URL + document.title via the
-            // SPA router, otherwise arrow-keying leaves them stale.
-            navigate('/profile/' + TABS[next].id);
-            // Focus follows the selection; the old tab is now tabIndex -1.
-            document.getElementById('profile-tab-' + TABS[next].id)?.focus();
-          }
-        }
-      },
-        t.label,
-        t.badge > 0 && h('span', { className: 'profile-tab-badge' }, t.badge > 99 ? '99+' : t.badge)
-      ))
-    ),
+    })()),
 
     // Batch 936 — tabpanel wrapper so the active tab button has a matching
     // role="tabpanel"/aria-labelledby target. One panel node tracks the
@@ -5461,7 +5231,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       id: 'profile-panel-' + tab,
       'aria-labelledby': 'profile-tab-' + tab
     },
-      tab === 'personal' && profileErr && h('div', { className: 'empty-inline', role: 'alert' },
+      tab === 'personal' && profileErr && h('div', { className: 'empty-inline acct-empty', role: 'alert' },
         h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Couldn’t load your profile details.'),
         h('button', { className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setProfileRetry(n => n + 1); } }, 'Retry')),
       tab === 'personal' && !profileErr && h(ProfilePersonalTab, {
@@ -5486,6 +5256,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       tab === 'reviews'     && h(ProfileReviewsTab, { me }),
       tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
+    )
     )
   );
 }
@@ -5544,7 +5315,7 @@ function EmailPrefToggle({ initial, onChange, describedBy }) {
       'aria-describedby': describedBy,
       title: on ? 'Email notifications ON — click to disable' : 'Email notifications OFF — click to enable'
     }),
-    h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+    h('span', { style: { fontSize: 13, color: 'var(--text-muted)' } },
       busy ? 'Saving…' : (on ? 'On' : 'Off'))
   );
 }
@@ -5590,7 +5361,7 @@ function AnonymousShopToggle({ initial, onSaved, describedBy }) {
       'aria-describedby': describedBy,
       'data-testid': 'anonymous-shop-toggle'
     }),
-    h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+    h('span', { style: { fontSize: 13, color: 'var(--text-muted)' } },
       busy ? 'Saving…' : (on ? 'On' : 'Off'))
   );
 }
@@ -5682,8 +5453,8 @@ function EmailBucketMutes() {
       }
     } finally { savingRef.current = false; setBusy(false); }
   };
-  if (!loaded) return h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Loading categories…');
-  if (loadErr) return h('div', { ref: boxRef, className: 'wallet-error', role: 'alert', style: { fontSize: 11 } }, 'Email categories failed to load. ',
+  if (!loaded) return h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Loading categories…');
+  if (loadErr) return h('div', { ref: boxRef, className: 'wallet-error', role: 'alert', style: { fontSize: 13 } }, 'Email categories failed to load. ',
     h('button', { className: 'btn btn-sm', onClick: () => { refocusRef.current = true; setLoaded(false); setRetry(n => n + 1); } }, 'Retry'));
   if (available.length === 0) return null;
   // A named group, and each box named by its category alone (the hint is its
@@ -5695,13 +5466,7 @@ function EmailBucketMutes() {
       const idBase = 'email-mute-' + String(b).toLowerCase();
       return h('label', {
         key: b,
-        style: {
-          display: 'flex', alignItems: 'center', gap: 10,
-          padding: '6px 10px', borderRadius: 6,
-          border: '1px solid var(--border)',
-          background: off ? 'rgba(248,113,113,0.08)' : 'var(--bg-elevated)',
-          cursor: busy ? 'wait' : 'pointer', fontSize: 12
-        },
+        style: { display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: off ? 'var(--down-soft)' : 'var(--bg-elevated)', cursor: busy ? 'wait' : 'pointer', fontSize: 13 },
         title: meta.hint
       },
         h('input', {
@@ -5713,11 +5478,11 @@ function EmailBucketMutes() {
           style: { accentColor: 'var(--accent)' }
         }),
         h('div', { style: { flex: 1, minWidth: 0 } },
-          h('div', { style: { fontWeight: 700, color: off ? 'var(--text-muted)' : 'var(--text-primary)' } },
+          h('div', { style: { fontWeight: 650, color: off ? 'var(--text-muted)' : 'var(--text-primary)' } },
             h('span', { id: idBase + '-name' }, meta.name),
-            off && h('span', { style: { marginLeft: 8, fontSize: 10, color: 'var(--red)', fontWeight: 800 } }, ' · MUTED')
+            off && h('span', { style: { marginLeft: 8, fontSize: 12, color: 'var(--red)', fontWeight: 650 } }, ' · MUTED')
           ),
-          h('div', { id: idBase + '-hint', style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 1 } }, meta.hint)
+          h('div', { id: idBase + '-hint', style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 1 } }, meta.hint)
         )
       );
     })
@@ -5925,9 +5690,9 @@ function FollowingListRow() {
   };
   if (loadErr && !rows) return h('div', { className: 'profile-row', role: 'alert' },
     h('div', { className: 'profile-row-label' }, 'Following'),
-    h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
+    h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
       'Could not load the sellers you follow. ',
-      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost btn-sm', 
         // This row goes while the list reloads; focus what follows, not <body>.
         onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); setReloadKey(k => k + 1); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
@@ -5935,9 +5700,8 @@ function FollowingListRow() {
     h('div', { className: 'profile-row-label' },
       `Following ${rows.length}`,
       rows.length > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 8, padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)',
-                 color: anyLoud ? 'var(--text-muted)' : 'var(--accent)' },
+        className: 'btn btn-ghost btn-sm',
+        style: { marginLeft: 8, color: anyLoud ? 'var(--text-muted)' : 'var(--accent)' },
         onClick: doToggleMuteAll,
         title: anyLoud
           ? 'Mute new-listing pings from every followed seller (follow rows stay)'
@@ -5945,8 +5709,8 @@ function FollowingListRow() {
       // The bell is decoration: the name is "Mute all", not "bell with slash Mute all".
       }, h('span', { 'aria-hidden': 'true' }, anyLoud ? '🔕 ' : '🔔 '), anyLoud ? 'Mute all' : 'Unmute all'),
       rows.length > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 6, padding: '2px 8px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+        className: 'btn btn-danger btn-sm',
+        style: { marginLeft: 6 },
         onClick: doUnfollowAll,
         title: 'Unfollow every seller in one click',
         'aria-label': 'Unfollow all sellers'
@@ -5961,7 +5725,7 @@ function FollowingListRow() {
        return h('div', {
         key: r.id,
         role: 'listitem',
-        style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }
+        style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }
       },
         h('a', {
           href: '/stall/' + r.sellerUserId,
@@ -5972,11 +5736,8 @@ function FollowingListRow() {
         // Mute toggle — 🔔 when loud, 🔕 when muted. Tooltip explains
         // that the follow stays in either state.
         h('button', {
-          className: 'btn btn-ghost',
-          style: {
-            padding: '2px 8px', fontSize: 11, border: '1px solid var(--border)',
-            color: r.notificationsMuted ? 'var(--text-muted)' : 'var(--accent)'
-          },
+          className: 'btn btn-ghost btn-sm',
+          style: { color: r.notificationsMuted ? 'var(--text-muted)' : 'var(--accent)' },
           onClick: () => toggleMute(r.sellerUserId, !!r.notificationsMuted),
           title: r.notificationsMuted
             ? 'New-listing pings muted — click to re-enable'
@@ -5986,8 +5747,7 @@ function FollowingListRow() {
             : `Mute new-listing pings from ${who}`
         }, r.notificationsMuted ? '🔕' : '🔔'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           onClick: () => doUnfollow(r.sellerUserId),
           'data-unfollow': String(r.sellerUserId),
           title: 'Unfollow this seller',
@@ -5997,8 +5757,8 @@ function FollowingListRow() {
       }),
       // A list holds only items; the toggle sits in the last one.
       rows.length > 10 && h('span', { role: 'listitem', style: { display: 'flex' } }, h('button', {
-        className: 'btn btn-ghost',
-        style: { padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)' },
+        className: 'btn btn-ghost btn-sm',
+        style: { color: 'var(--text-muted)' },
         'aria-expanded': showAllFollows,
         onClick: () => {
           setShowAllFollows(v => !v);
@@ -6100,9 +5860,9 @@ function BlockedListRow() {
   // Same failure row as Following: hiding the list left no way to unblock.
   if (loadErr && !rows) return h('div', { className: 'profile-row', role: 'alert' },
     h('div', { className: 'profile-row-label' }, 'Blocked'),
-    h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
+    h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
       'Could not load the users you blocked. ',
-      h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { padding: '2px 8px', fontSize: 11 },
+      h('button', { ref: retryBtnRef, className: 'btn btn-ghost btn-sm', 
         onClick: (e) => { noteRetryHandoff(retryMarkRef); focusPastOnUnmount(e.currentTarget); setLoadErr(false); loadRows(); } }, 'Retry')));
   if (!rows || rows.length === 0) return null;
   return h('div', { className: 'profile-row' },
@@ -6111,8 +5871,8 @@ function BlockedListRow() {
       // "Unblock all" shortcut (batch 355) — parity with Following +
       // watchlist + saved-searches bulk-clear affordances.
       rows.length > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 8, padding: '2px 8px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+        className: 'btn btn-danger btn-sm',
+        style: { marginLeft: 8 },
         onClick: doUnblockAll,
         title: 'Remove every block in one click',
         'aria-label': 'Unblock all users'
@@ -6126,7 +5886,7 @@ function BlockedListRow() {
        return h('div', {
         key: r.blockedUserId,
         role: 'listitem',
-        style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }
+        style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }
       },
         h('a', {
           href: '/stall/' + r.blockedUserId,
@@ -6135,8 +5895,7 @@ function BlockedListRow() {
           title: "View their stall (you won't see their listings in the main grid)"
         }, who),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '2px 8px', fontSize: 10, border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           onClick: () => doUnblock(r.blockedUserId),
           'data-unblock': String(Number(r.blockedUserId)),
           title: 'Remove this block',
@@ -6147,8 +5906,8 @@ function BlockedListRow() {
       // A button, like the Following row's: the "+N more" text could not
       // be opened, so blocks past the first ten could not be undone here.
       rows.length > 10 && h('span', { role: 'listitem', style: { display: 'flex' } }, h('button', {
-        className: 'btn btn-ghost',
-        style: { padding: '2px 8px', fontSize: 11, color: 'var(--text-muted)' },
+        className: 'btn btn-ghost btn-sm',
+        style: { color: 'var(--text-muted)' },
         'aria-expanded': showAll,
         'data-testid': 'blocked-more',
         onClick: () => {
@@ -6202,34 +5961,33 @@ function SignInHistoryRow() {
     h('div', { className: 'profile-row-label' }, 'Recent sign-ins'),
     h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8, flex: 1 } },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { padding: '5px 12px', fontSize: 11, border: '1px solid var(--border)' },
+        className: 'btn btn-ghost btn-sm',
         'aria-expanded': open,
         onClick: toggle
       }, open ? 'Hide' : 'Show last 20 sign-ins'),
       open && (rows === null
-        ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Loading…')
+        ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Loading…')
         : rows === false
-          ? h('div', { role: 'alert', style: { fontSize: 11, color: 'var(--red)' } }, "Couldn't load your sign-ins. Hide and show them again to retry.")
+          ? h('div', { role: 'alert', style: { fontSize: 13, color: 'var(--red)' } }, "Couldn't load your sign-ins. Hide and show them again to retry.")
         : rows.length === 0
-          ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'No sign-in history recorded yet.')
+          ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'No sign-in history recorded yet.')
           : h('div', { role: 'list', 'aria-label': 'Recent sign-ins', style: { display: 'flex', flexDirection: 'column', gap: 4, width: '100%', maxHeight: 220, overflowY: 'auto' } },
               rows.map(r => h('div', {
                 key: r.id, role: 'listitem',
-                style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, padding: '4px 8px', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 4 }
+                className: 'acct-tag'
               },
                 h('span', { className: 'mono', style: { color: 'var(--text-secondary)', minWidth: 140 } },
                   r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'),
                 h('span', { className: 'mono', style: { color: 'var(--text-primary)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   r.ipAddress || 'no-ip'),
                 h('span', {
-                  style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 60, textAlign: 'right' },
+                  style: { fontSize: 12, color: 'var(--text-muted)', minWidth: 60, textAlign: 'right' },
                   title: r.userAgent || ''
                 }, uaLabel(r.userAgent))
               ))
             )
       ),
-      open && rows && rows.length > 0 && h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 } },
+      open && rows && rows.length > 0 && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 4 } },
         'See a sign-in you don\'t recognise? Change your Steam password, then reset 2FA from the Two-Factor Auth row below.')
     )
   );
@@ -6294,56 +6052,48 @@ function SecurityActivityRow() {
     h('div', { className: 'profile-row-label' }, 'Security activity'),
     h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8, flex: 1 } },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { padding: '5px 12px', fontSize: 11, border: '1px solid var(--border)' },
+        className: 'btn btn-ghost btn-sm',
         'aria-expanded': open,
         onClick: toggle,
         title: 'Shows 2FA resets, API key mints / revocations, admin actions, withdrawals, and disputes on your account.'
       }, open ? 'Hide' : 'Show recent security events'),
       open && (rows === null
-        ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Loading…')
+        ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Loading…')
         : rows === false
-          ? h('div', { role: 'alert', style: { fontSize: 11, color: 'var(--red)' } }, "Couldn't load your security events. Hide and show them again to retry.")
+          ? h('div', { role: 'alert', style: { fontSize: 13, color: 'var(--red)' } }, "Couldn't load your security events. Hide and show them again to retry.")
         : rows.length === 0
-          ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'No security-relevant events on record yet.')
+          ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'No security-relevant events on record yet.')
           : h('div', { role: 'list', 'aria-label': 'Security activity', style: { display: 'flex', flexDirection: 'column', gap: 4, width: '100%', maxHeight: 260, overflowY: 'auto' } },
               rows.map(r => {
                 const meta = EVENT_META[r.eventType] || { label: r.eventType, icon: '•' };
                 return h('div', {
                   key: r.id, role: 'listitem',
-                  style: {
-                    display: 'flex', alignItems: 'center', gap: 8, fontSize: 11,
-                    padding: '6px 10px', background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)', borderRadius: 4
-                  },
+                  className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 8 },
                   title: r.summary || ''
                 },
                   h('span', { 'aria-hidden': 'true', style: { fontSize: 14, flexShrink: 0 } }, meta.icon),
                   h('div', { style: { flex: 1, minWidth: 0 } },
-                    h('div', { style: { fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' } },
+                    h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-primary)' } },
                       meta.label,
                       r.actorIsStaff && h('span', {
-                        style: { marginLeft: 6, fontSize: 9, fontWeight: 800, padding: '1px 5px',
-                                 borderRadius: 4, background: 'rgba(35,123,255,0.18)',
-                                 color: 'var(--accent)', letterSpacing: 0.4 }
+                        className: 'acct-tag'
                       }, 'STAFF')
                     ),
                     r.summary && h('div', {
-                      style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2,
-                               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+                      style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
                     }, r.summary)
                   ),
                   // "3 months ago" alone could not be matched against a sign-in
                   // or the user's own memory of the event: give the exact time.
                   h('span', {
-                    style: { fontSize: 10, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' },
+                    style: { fontSize: 12, color: 'var(--text-muted)', minWidth: 90, textAlign: 'right' },
                     title: r.createdAt ? new Date(r.createdAt).toLocaleString() : undefined
                   }, r.createdAt ? timeAgo(r.createdAt) : '—')
                 );
               })
             )
       ),
-      open && rows && rows.length > 0 && h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 } },
+      open && rows && rows.length > 0 && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 4 } },
         'See an event you didn\'t trigger? Sign out everywhere below, then open a support ticket with details.')
     )
   );
@@ -6733,7 +6483,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       className: 'profile-setup-banner' +
         (setupMissing.some(s => s.id === 'trade' || s.id === 'verified') ? ' warn' : '')
     },
-      h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 700, marginBottom: 6 } },
+      h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, marginBottom: 6 } },
         h('span', { 'aria-hidden': 'true' }, setupMissing.some(s => s.id === 'trade') ? '⚠' : '—'),
         ' Account setup · ',
         h('strong', { style: { color: 'var(--accent)' } }, `${setupDone}/4`),
@@ -6743,11 +6493,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       },
         setupSteps.map(s => h('li', {
           key: s.id,
-          style: {
-            textDecoration: s.done ? 'line-through' : 'none',
-            color: s.done ? 'var(--text-muted)' : 'var(--text-primary)',
-            marginBottom: 2
-          }
+          style: { textDecoration: s.done ? 'line-through' : 'none', color: s.done ? 'var(--text-muted)' : 'var(--text-primary)', marginBottom: 2 }
         },
           // The glyph and strike-through were the only sign of a step's state.
           h('span', { 'aria-hidden': 'true' }, s.done ? '✓ ' : '◯ '),
@@ -6764,8 +6510,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-value mono', style: { display: 'flex', alignItems: 'center', gap: 8 } },
         h('span', null, me.steamId64),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '3px 8px', fontSize: 10, border: '1px solid var(--border)' },
+          className: 'btn btn-ghost btn-sm',
           title: 'Copy Steam ID to clipboard',
           'aria-label': 'Copy Steam ID',
           onClick: async (e) => {
@@ -6797,8 +6542,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           href: 'https://steamcommunity.com/profiles/' + me.steamId64,
           target: '_blank',
           rel: 'noopener noreferrer',
-          className: 'btn btn-ghost',
-          style: { padding: '3px 8px', fontSize: 10, border: '1px solid var(--border)', textDecoration: 'none' },
+          className: 'btn btn-ghost btn-sm',
           title: 'Open your Steam profile in a new tab'
         }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
       )
@@ -6816,11 +6560,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             href: `/stall/${me.id}`,
             target: '_blank',
             rel: 'noopener noreferrer',
-            style: { fontSize: 11, color: 'var(--accent)', wordBreak: 'break-all' }
+            style: { fontSize: 13, color: 'var(--accent)', wordBreak: 'break-all' }
           }, `${window.location.origin}/stall/${me.id}`),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             // Three buttons on this tab read just "Copy"; say what each copies.
             'aria-label': 'Copy public stall link',
             onClick: async () => {
@@ -6869,15 +6612,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         !editingEmail && h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
           h('span', { className: 'mono', style: { wordBreak: 'break-all' } }, profile?.user?.email || (profile === undefined ? '…' : '(not set)')),
           hasEmail && h('span', {
-            style: {
-              fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 4,
-              background: emailVerified ? 'var(--green-dim)' : 'rgba(251,191,36,0.15)',
-              color: emailVerified ? 'var(--green)' : '#fbbf24'
-            }
+            style: { fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: emailVerified ? 'var(--green-dim)' : 'var(--warn-soft)', color: emailVerified ? 'var(--green)' : 'var(--warn)' }
           }, emailVerified ? 'Verified' : 'Unverified'),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             ref: emailEditRef,
             // A verify-code error is about the box this editor replaces; drop it.
             onClick: () => { setEditingEmail(true); setEmailDraft(profile?.user?.email || ''); setEmailResult(r => (r && r.err ? null : r)); },
@@ -6911,22 +6649,22 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             }
           }),
           h('button', { className: 'buy-btn', onClick: saveEmail }, 'Save'),
-          h('button', { className: 'btn btn-ghost', style: { padding: '6px 10px', fontSize: 11 }, onClick: () => { if (!emailBusyRef.current) closeEmailEditor(); }, 'aria-label': 'Cancel email edit' }, '✕')
+          h('button', { className: 'btn btn-ghost btn-sm', onClick: () => { if (!emailBusyRef.current) closeEmailEditor(); }, 'aria-label': 'Cancel email edit' }, '✕')
         ),
         // Mail was sent (no token comes back when real mail is on): say so,
         // otherwise Save and Resend look like they did nothing.
         // role=status: Save closes the editor, so this line is the only word it worked.
         // A resend mints a new code and the earlier email's stops working: say so.
-        emailResult?.ok && !emailResult.token && !emailResult.verified && h('div', { role: 'status', style: { fontSize: 11, color: 'var(--green)' } },
+        emailResult?.ok && !emailResult.token && !emailResult.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } },
           emailResult.resent
             ? `New verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Use the link or code in it: the ones in earlier emails no longer work.`
             : `Verification email sent${emailResult.sentTo ? ` to ${emailResult.sentTo}` : ''}. Check your inbox.`),
         // The email tells the user to paste its code here, so the box shows
         // whenever the address is unverified, not only in dev mode.
-        (emailResult?.token || (hasEmail && !emailVerified && !editingEmail)) && h('div', { style: { padding: 10, background: 'var(--accent-dim)', border: '1px solid var(--accent-border)', borderRadius: 6, width: '100%' } },
-          emailResult?.token && h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 } },
+        (emailResult?.token || (hasEmail && !emailVerified && !editingEmail)) && h('div', { className: 'acct-note', style: { width: '100%' } },
+          emailResult?.token && h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 6 } },
             'Dev mode: use this token to verify the email.'),
-          emailResult?.token && h('div', { className: 'mono', style: { fontSize: 11, color: 'var(--accent)', marginBottom: 6 } }, emailResult.token),
+          emailResult?.token && h('div', { className: 'mono', style: { fontSize: 13, color: 'var(--accent)', marginBottom: 6 } }, emailResult.token),
           h('div', { style: { display: 'flex', gap: 6 } },
             h('input', { className: 'price-input', style: { flex: 1 }, placeholder: 'Paste token', 'aria-label': 'Email verification code',
               // Tied to the error below, like the other boxes on this tab.
@@ -6942,14 +6680,14 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             h('button', { className: 'buy-btn', onClick: () => confirmEmail() }, 'Verify')
           )
         ),
-        emailResult?.verified && h('div', { role: 'status', style: { fontSize: 11, color: 'var(--green)' } }, 'Email verified'),
+        emailResult?.verified && h('div', { role: 'status', style: { fontSize: 13, color: 'var(--green)' } }, 'Email verified'),
         emailResult?.err && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-email-error' }, emailResult.err),
         // Resend verification link — only meaningful when email is set but
         // not yet verified. Regenerates the token and re-delivers via
         // EmailService (or logs it in dev mode).
         hasEmail && !emailVerified && !editingEmail && h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '5px 12px', fontSize: 11, marginTop: 6 },
+          className: 'btn btn-ghost btn-sm',
+          style: { marginTop: 6 },
           onClick: async () => {
             // Double-click latch: each resend mints a new code, so a second
             // click sent a second email and killed the first one's code.
@@ -6985,19 +6723,17 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 href: profile.user.tradeUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { fontSize: 11, color: 'var(--accent)', wordBreak: 'break-all' }
+                style: { fontSize: 13, color: 'var(--accent)', wordBreak: 'break-all' }
               }, profile.user.tradeUrl)
             : h('span', { className: 'mono', style: { color: 'var(--text-muted)' } }, profile === undefined ? '…' : '(not set)'),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             ref: tradeUrlEditRef,
             onClick: () => { setTradeUrlDraft(profile?.user?.tradeUrl || ''); setEditingTradeUrl(true); setTradeUrlErr(''); },
             'aria-label': hasTradeUrl ? 'Edit Steam trade URL' : 'Add Steam trade URL'
           }, hasTradeUrl ? 'Edit' : 'Add'),
           hasTradeUrl && h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             title: 'Copy your trade URL to the clipboard',
             'aria-label': 'Copy Steam trade URL',
             onClick: async () => {
@@ -7014,8 +6750,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             }
           }, '⧉ Copy'),
           hasTradeUrl && h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+            className: 'btn btn-danger btn-sm',
             // Confirm — removing the trade URL blocks checkout and trades
             // until a new one is set, so a single misclick shouldn't do it.
             onClick: () => {
@@ -7039,7 +6774,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             autoFocus: true,
             placeholder: 'https://steamcommunity.com/tradeoffer/new/?partner=…&token=…',
             value: tradeUrlDraft,
-            style: { flex: 1, minWidth: 240, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontSize: 12 },
+            style: { flex: 1, minWidth: 240, fontSize: 13 },
             onChange: e => setTradeUrlDraft(e.target.value),
             onKeyDown: e => {
               if (e.key === 'Enter' && !tradeUrlBusy) { e.preventDefault(); saveTradeUrlDraft(); }
@@ -7047,9 +6782,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             }
           }),
           h('button', { className: 'btn btn-accent', 'aria-disabled': tradeUrlBusy || undefined, onClick: () => { if (!tradeUrlBusy) saveTradeUrlDraft(); } }, tradeUrlBusy ? 'Saving…' : 'Save'),
-          h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: tradeUrlBusy, onClick: () => { setEditingTradeUrl(false); setTradeUrlErr(''); } }, 'Cancel')
+          h('button', { className: 'btn btn-ghost', disabled: tradeUrlBusy, onClick: () => { setEditingTradeUrl(false); setTradeUrlErr(''); } }, 'Cancel')
         ),
-        h('div', { id: 'profile-trade-url-help', style: { fontSize: 11, color: 'var(--text-muted)' } },
+        h('div', { id: 'profile-trade-url-help', style: { fontSize: 13, color: 'var(--text-muted)' } },
           'Required for escrowed trades. Get it at ',
           h('a', {
             href: 'https://steamcommunity.com/my/tradeoffers/privacy',
@@ -7067,37 +6802,32 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-label' }, 'Two-Factor Auth'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 } },
         !enrolling && !has2fa && h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-          h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, profile === undefined ? '…' : 'Disabled'),
+          h('span', { style: { fontSize: 13, color: 'var(--text-muted)' } }, profile === undefined ? '…' : 'Disabled'),
           // aria-disabled, not disabled: a refused start keeps focus here.
-          h('button', { ref: enable2faBtnRef, className: 'btn btn-accent', style: { padding: '6px 14px', fontSize: 11 }, 'aria-disabled': twofaBusy || undefined, onClick: () => { if (!twofaBusy) startEnroll(); } }, 'Enable 2FA')
+          h('button', { ref: enable2faBtnRef, className: 'btn btn-accent btn-sm', 'aria-disabled': twofaBusy || undefined, onClick: () => { if (!twofaBusy) startEnroll(); } }, 'Enable 2FA')
         ),
         // A failed enroll start set twofaErr, but it only rendered inside the
         // enrolling panel, so the click did nothing visible.
         !enrolling && !has2fa && twofaErr && h('div', { className: 'wallet-error', role: 'alert' }, twofaErr),
         !enrolling && has2fa && h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 } },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
-            h('span', { style: { fontSize: 12, color: 'var(--green)', fontWeight: 700 } }, 'Enabled'),
+            h('span', { style: { fontSize: 13, color: 'var(--green)', fontWeight: 650 } }, 'Enabled'),
             // Recovery-code status chip. Critical when ≤3 remain — without
             // backup codes a user who loses their device is locked out of
             // withdrawals. Amber at 4-5, red at 0-3.
             recoveryStatus && h('span', {
-              style: {
-                fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 4,
-                background: recoveryStatus.remainingCodes <= 3
-                  ? 'rgba(248,113,113,0.15)'
-                  : (recoveryStatus.remainingCodes <= 5 ? 'rgba(251,191,36,0.15)' : 'var(--bg-elevated)'),
-                color: recoveryStatus.remainingCodes <= 3
+              style: { fontSize: 13, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: recoveryStatus.remainingCodes <= 3
+                  ? 'var(--down-soft)'
+                  : (recoveryStatus.remainingCodes <= 5 ? 'var(--warn-soft)' : 'var(--bg-elevated)'), color: recoveryStatus.remainingCodes <= 3
                   ? 'var(--red)'
-                  : (recoveryStatus.remainingCodes <= 5 ? '#fbbf24' : 'var(--text-muted)'),
-                border: '1px solid var(--border)'
-              },
+                  : (recoveryStatus.remainingCodes <= 5 ? 'var(--warn)' : 'var(--text-muted)'), border: '1px solid var(--border)' },
               title: 'Unused one-time backup codes. Regenerate before the count reaches zero.'
             },
               recoveryStatus.remainingCodes <= 3 ? '⚠ ' : '',
               recoveryStatus.remainingCodes, ' backup code', recoveryStatus.remainingCodes === 1 ? '' : 's', ' left'
             ),
-            h('button', { ref: regenBtnRef, className: 'btn btn-ghost', style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 }, onClick: regenerateBackupCodes, title: 'Mint a fresh set of backup codes. The current set becomes invalid.' }, 'Regenerate codes'),
-            h('button', { ref: disable2faBtnRef, className: 'btn btn-ghost', style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 10px', fontSize: 11 }, onClick: disableTwofa }, 'Disable')
+            h('button', { ref: regenBtnRef, className: 'btn btn-ghost btn-sm', onClick: regenerateBackupCodes, title: 'Mint a fresh set of backup codes. The current set becomes invalid.' }, 'Regenerate codes'),
+            h('button', { ref: disable2faBtnRef, className: 'btn btn-danger btn-sm', onClick: disableTwofa }, 'Disable')
           ),
           // Batch 814 — inline drawer: Disable 2FA. Replaces window.prompt()
           // so the TOTP input gets password-manager autofill, visible
@@ -7107,16 +6837,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           disableDrawerOpen && h('div', {
             // Escape from Cancel or Disable 2FA closes the drawer too; the box handles its own.
             onKeyDown: (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!disableBusy) { setDisableDrawerOpen(false); setDisableCode(''); setDisableErr(''); } } },
-            style: {
-              width: '100%', marginTop: 8,
-              padding: 14, borderRadius: 8,
-              background: 'rgba(248,113,113,0.06)',
-              border: '1px solid rgba(248,113,113,0.35)'
-            }
+            className: 'acct-note bad', style: { width: '100%' }
           },
-            h('div', { style: { fontSize: 12, fontWeight: 700, color: 'var(--red)', marginBottom: 4 } },
+            h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--red)', marginBottom: 4 } },
               'Disable two-factor authentication'),
-            h('div', { style: { fontSize: 11, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.5 } },
+            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 } },
               "Enter your current 6-digit code OR one of your backup / recovery codes. 2FA will be removed from this account immediately."),
             h('input', {
               className: 'wallet-amount-input',
@@ -7147,14 +6872,12 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             disableErr && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-2fa-disable-error', style: { marginTop: 6 } }, disableErr),
             h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 disabled: disableBusy,
                 onClick: () => { setDisableDrawerOpen(false); setDisableCode(''); setDisableErr(''); }
               }, 'Cancel'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-danger btn-sm',
                 // aria-disabled while busy: a refused code keeps focus here.
                 disabled: !disableCode.trim(),
                 'aria-disabled': disableBusy || undefined,
@@ -7169,16 +6892,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           regenDrawerOpen && h('div', {
             // Escape from Cancel or Mint new codes closes the drawer too; the box handles its own.
             onKeyDown: (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!regenBusy) { setRegenDrawerOpen(false); setRegenCode(''); setRegenErr(''); } } },
-            style: {
-              width: '100%', marginTop: 8,
-              padding: 14, borderRadius: 8,
-              background: 'rgba(251,191,36,0.08)',
-              border: '1px solid rgba(251,191,36,0.4)'
-            }
+            className: 'acct-note warn', style: { width: '100%' }
           },
-            h('div', { style: { fontSize: 12, fontWeight: 700, color: '#fbbf24', marginBottom: 4 } },
+            h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--warn)', marginBottom: 4 } },
               'Regenerate backup codes'),
-            h('div', { style: { fontSize: 11, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.5 } },
+            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 } },
               "Enter your current 6-digit authenticator code. Your existing backup codes will be INVALIDATED and a new set issued — save the new set somewhere safe."),
             h('input', {
               className: 'wallet-amount-input',
@@ -7207,14 +6925,12 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             regenErr && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-2fa-regen-error', style: { marginTop: 6 } }, regenErr),
             h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 disabled: regenBusy,
                 onClick: () => { setRegenDrawerOpen(false); setRegenCode(''); setRegenErr(''); }
               }, 'Cancel'),
               h('button', {
-                className: 'btn btn-accent',
-                style: { padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-accent btn-sm',
                 disabled: regenCode.length !== 6,
                 'aria-disabled': regenBusy || undefined,
                 onClick: () => { if (!regenBusy) submitRegen(); }
@@ -7226,32 +6942,21 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           // retrieved again — the user must copy, download, or print them
           // before dismissing the panel.
           backupCodes && backupCodes.length > 0 && h('div', {
-            style: {
-              width: '100%', marginTop: 6,
-              padding: 14, borderRadius: 8,
-              background: 'rgba(251,191,36,0.08)',
-              border: '1px solid rgba(251,191,36,0.4)'
-            }
+            className: 'acct-note warn', style: { width: '100%' }
           },
-            h('div', { style: { fontSize: 12, fontWeight: 800, color: '#fbbf24', marginBottom: 4 } },
+            h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--warn)', marginBottom: 4 } },
               'Save your backup codes NOW'),
-            h('div', { style: { fontSize: 11, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.5 } },
+            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 } },
               'Each code works exactly once. Save them somewhere safe — a password manager, printed + filed, or in your device\'s secure notes. We will NOT show them again.'),
             h('div', {
-              className: 'mono',
-              style: {
-                display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                gap: 6, fontSize: 13,
-                background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-                borderRadius: 6, padding: 10, userSelect: 'all'
-              }
+              className: 'mono acct-note',
+              style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, userSelect: 'all' }
             },
               backupCodes.map(c => h('span', { key: c, style: { color: 'var(--text-primary)' } }, c))
             ),
             h('div', { style: { display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' } },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 'aria-label': 'Copy backup codes',
                 onClick: async () => {
                   // Critical safety surface — a silent-failure here used
@@ -7276,21 +6981,19 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 }
               }, '⎘ Copy'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 onClick: downloadBackupCodes,
                 title: 'Download as a .txt file'
               }, '⇣ Download'),
               h('button', {
-                className: 'btn btn-accent',
-                style: { padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-accent btn-sm',
                 onClick: () => setBackupCodes(null)
               }, 'I\'ve saved them')
             )
           )
         ),
         enrolling && h('div', { className: 'twofa-enroll' },
-          h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 } },
+          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 } },
             'Add this to Google Authenticator, Authy, or 1Password — tap “Add to authenticator app” on mobile, or enter the secret key manually:'),
           // SECURITY: previously the QR was rendered by sending the otpauth URL
           // (which embeds this very secret) to a THIRD-PARTY image service
@@ -7300,13 +7003,13 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           // ideal follow-up for scan-with-another-phone convenience.)
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
             h('div', null,
-              h('div', { style: { fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 } }, 'Secret key'),
+              h('div', { style: { fontSize: 12, fontWeight: 650, color: 'var(--text-muted)' } }, 'Secret key'),
               h('div', { className: 'mono', style: { fontSize: 14, color: 'var(--accent)', wordBreak: 'break-all', userSelect: 'all' } }, twofaSecret)
             ),
             h('a', {
               href: twofaUrl,
-              className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)', alignSelf: 'flex-start', fontSize: 12 }
+              className: 'btn btn-ghost btn-sm',
+              style: { alignSelf: 'flex-start' }
             }, '📱 Add to authenticator app')
           ),
           h('div', { className: 'wallet-input-label', style: { marginTop: 14 } }, '6-digit code from your app'),
@@ -7347,7 +7050,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           }),
           twofaErr && h('div', { className: 'wallet-error', role: 'alert', id: 'profile-2fa-error' }, twofaErr),
           h('div', { style: { display: 'flex', gap: 10, marginTop: 10 } },
-            h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, onClick: async () => {
+            h('button', { className: 'btn btn-ghost', onClick: async () => {
               // Tell the server to drop the staged secret — else email verify/resend
               // stays wedged with TWOFA_IN_PROGRESS. Best-effort; clear the UI either way.
               try { await cancel2fa(); } catch (_) {}
@@ -7366,11 +7069,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Active Sessions'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
-        h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
           'Sign out of every browser and device where you are currently logged in.'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 14px', fontSize: 11 },
+          className: 'btn btn-danger btn-sm',
           onClick: async () => {
             if (!window.confirm('Sign out of every device? You will have to sign in again via Steam.')) return;
             try {
@@ -7409,7 +7111,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-value' },
         // "Never" while /profile/me loads read as a fact about the account.
         profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
-        h('button', { className: 'btn btn-ghost', style: { marginLeft: 12, padding: '5px 10px', fontSize: 11, border: '1px solid var(--border)' }, 'aria-disabled': syncing || undefined, onClick: onSync },
+        h('button', { className: 'btn btn-ghost btn-sm', style: { marginLeft: 12 }, 'aria-disabled': syncing || undefined, onClick: onSync },
           syncing ? 'Syncing…' : 'Sync Now')
       )
     ),
@@ -7426,11 +7128,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           else if (days < 365)  label = `${Math.floor(days / 30)} month${Math.floor(days / 30) === 1 ? '' : 's'}`;
           else                  label = `${Math.floor(days / 365)} year${Math.floor(days / 365) === 1 ? '' : 's'}`;
           return h('span', {
-            style: {
-              marginLeft: 8, fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 4,
-              background: days >= 90 ? 'rgba(34,197,94,0.15)' : 'rgba(96,165,250,0.15)',
-              color:      days >= 90 ? '#22c55e' : '#60a5fa'
-            },
+            style: { marginLeft: 8, fontSize: 12, fontWeight: 650, padding: '2px 8px', borderRadius: 'var(--r-sm)', background: days >= 90 ? 'var(--up-soft)' : 'var(--bg-2)', color: days >= 90 ? 'var(--up)' : 'var(--blue-t)' },
             title: days >= 90 ? 'Established account — 3+ months old' : 'Newer account'
           }, days >= 90 ? '✓ ' + label : label);
         })()
@@ -7446,12 +7144,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-label' }, 'Download data'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: '/api/profile/export',
           title: 'Download every piece of your data we store as a JSON file'
         }, h('span', { 'aria-hidden': 'true' }, '⇣ '), 'Export my data (JSON)'),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
           'Includes wallet, transactions, listings, trades, offers, buy orders, auto-bids, reviews, notifications. No secrets.')
       )
     ),
@@ -7476,7 +7173,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           // that says what it never turns off.
           describedBy: 'profile-email-pref-hint'
         }),
-        h('div', { id: 'profile-email-pref-hint', style: { fontSize: 11, color: 'var(--text-muted)' } },
+        h('div', { id: 'profile-email-pref-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
           'Security + account-state emails (verification, withdrawal, ban) always send regardless of the settings below.'),
         // Only render the granular mutes when the global switch is ON —
         // the buckets are meaningless when *every* email is suppressed.
@@ -7491,7 +7188,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-label' }, 'Anonymous shop'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         h(AnonymousShopToggle, { initial: profile?.user?.anonymousShop === true, onSaved: refreshProfile, describedBy: 'profile-anon-shop-hint' }),
-        h('div', { id: 'profile-anon-shop-hint', style: { fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 } },
+        h('div', { id: 'profile-anon-shop-hint', style: { fontSize: 13, color: 'var(--text-muted)' } },
           'Your listings show as “Anonymous seller” on the market and item pages, with no avatar or stall link, and your stall stops listing them. Buyers you trade with, and SkinBox staff, still see your name on the trade.')
       )
     ),
@@ -7505,8 +7202,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-label' }, 'Sign out everywhere'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: async () => {
             if (!confirm('Sign out of every device?\n\nThis will end your session here and on every other browser or bot you\'ve signed in from. You\'ll need to sign in with Steam again.')) return;
             let res;
@@ -7532,7 +7228,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           },
           title: 'Invalidates every active session token for this account, including the current one.'
         }, 'Sign out everywhere'),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } },
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           'Use this if you got a sign-in alert or API-key alert you didn\'t recognise.')
       )
     ),
@@ -7547,19 +7243,14 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         profile?.user?.deletionRequestedAt
           ? h('div', null,
               h('div', {
-                style: {
-                  padding: '8px 12px', borderRadius: 6,
-                  background: 'rgba(251,191,36,0.15)', border: '1px solid rgba(251,191,36,0.4)',
-                  color: '#fbbf24', fontSize: 12, marginBottom: 6
-                }
+                className: 'acct-note warn'
               },
                 'Deletion requested ',
                 timeAgo(profile.user.deletionRequestedAt),
                 ' — staff will finalise within 1-2 business days.'
               ),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 11 },
+                className: 'btn btn-ghost btn-sm',
                 ref: deletionBtnRef,
                 onClick: async () => {
                   if (!confirm('Cancel the pending deletion request?')) return;
@@ -7583,8 +7274,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             )
           : h('div', null,
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '6px 14px', fontSize: 11 },
+                className: 'btn btn-danger btn-sm',
                 ref: deletionBtnRef,
                 onClick: async () => {
                   if (!confirm('Request account deletion?\n\nYour account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.')) return;
@@ -7603,7 +7293,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 },
                 title: 'GDPR / data subject deletion request'
               }, 'Delete account'),
-              h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } },
+              h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
                 'Soft request. Nothing is deleted until staff reviews and finalises.')
             )
       )
@@ -7618,7 +7308,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       const purchases = transactions.filter(t => t.type === 'PURCHASE').slice(0, 5);
       if (purchases.length === 0) return null;
       return h('div', { style: { marginTop: 22, paddingTop: 20, borderTop: '1px solid var(--border)' } },
-        h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 10 } },
+        h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-muted)', marginBottom: 10 } },
           `Recent purchases (last ${purchases.length})`),
         purchases.map(tx => h('div', { key: tx.id, className: 'wallet-tx', style: { marginBottom: 6 } },
           h('div', { className: 'wallet-tx-icon out' }, '↑'),
@@ -7628,7 +7318,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           ),
           h('div', { className: 'wallet-tx-right' },
             h('div', { className: 'wallet-tx-amt out' }, '−' + (privacy ? '$•••••' : fmt(tx.amount))),
-            h('div', { style: { fontSize: 10, color: 'var(--text-muted)' } }, timeAgo(tx.createdAt))
+            h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, timeAgo(tx.createdAt))
           )
         ))
       );
@@ -7690,11 +7380,11 @@ function ProfileListingsTab({ me }) {
   // Error card — recoverable, mirrors the "Retry" affordance used by
   // other self-fetching panels. Distinct from the empty state so a
   // network blip never reads as "you have no listings".
-  if (err) return h('div', { className: 'empty-inline', role: 'alert' },
+  if (err) return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
       'Couldn’t load your listings'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your active listings. Check your connection and try again.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); load(); } }, 'Retry')
   );
@@ -7705,16 +7395,15 @@ function ProfileListingsTab({ me }) {
   // Empty — no active listings. CTA routes to the inventory so the seller
   // can list an item (matches the prompt's empty-state copy). Uses the
   // same empty-inline shell + MaterialIcon as ProfileBuyOrdersTab.
-  if (data.length === 0) return h('div', { className: 'empty-inline' },
+  if (data.length === 0) return h('div', { className: 'empty-inline acct-empty' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'storefront', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
       'No active listings'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'List an item from your inventory and it’ll show up here and on your public stall.'),
     h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
       h('a', { className: 'btn btn-accent', href: '/sell' }, '+ List an item'),
       h('a', { className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)' },
         href: '/me/stall' }, 'Open your stall')
     )
   );
@@ -7738,8 +7427,8 @@ function ProfileListingsTab({ me }) {
         ' active listing', activeCount === 1 ? '' : 's',
         hiddenCount > 0 && ` · ${hiddenCount} hidden`),
       h('a', {
-        className: 'btn btn-ghost',
-        style: { marginLeft: 'auto', border: '1px solid var(--border)', padding: '6px 12px', fontSize: 12 },
+        className: 'btn btn-ghost btn-sm',
+        style: { marginLeft: 'auto' },
         href: '/me/stall',
         title: 'Open your full stall to edit prices, relist, or cancel listings.'
       }, 'Manage in your stall')
@@ -7747,12 +7436,7 @@ function ProfileListingsTab({ me }) {
     // Overflow banner — mirrors the MyStall Active "Showing most recent
     // 500 of N" copy when a prolific seller crosses the display cap.
     total > DISPLAY_CAP && h('div', {
-      style: {
-        padding: '8px 12px', marginBottom: 12, fontSize: 12,
-        color: 'var(--text-muted)',
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)', borderRadius: 6
-      }
+      className: 'acct-note'
     }, `Showing most recent ${DISPLAY_CAP} of ${total} — open your stall to see them all.`),
     // Grid of listing cards — reuses GridCard + the .listing-grid layout
     // the marketplace and watchlist use. Cards deep-link to /item/:id via
@@ -7788,20 +7472,18 @@ function ProfileTransactionsTab({ transactions, privacy }) {
     // transactions yet." dead-end. Now: three on-ramps that cover
     // the actual paths to a first ledger entry (deposit → buy, list
     // → sell, or set up a standing buy order).
-    return h('div', { className: 'empty-inline' },
+    return h('div', { className: 'empty-inline acct-empty' },
       h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
       h('div', { style: { fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
         'No transactions yet'),
-      h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px', lineHeight: 1.5 } },
+      h('div', { className: 'empty-state-sub' },
         'Deposits, purchases, sales, refunds, and withdrawals all land here with a running ledger. Top up to start, or list an item you own.'),
       h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
-        h('a', { className: 'btn btn-accent', href: '/wallet', style: { padding: '6px 14px', fontSize: 12 } },
+        h('a', { className: 'btn btn-accent btn-sm', href: '/wallet' },
           '＋ Deposit funds'),
-        h('a', { className: 'btn btn-ghost', href: '/sell',
-          style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 12 } },
+        h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' },
           'Sell an item'),
-        h('a', { className: 'btn btn-ghost', href: '/market',
-          style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 12 } },
+        h('a', { className: 'btn btn-ghost btn-sm', href: '/market' },
           'Browse marketplace')
       ));
   }
@@ -7888,11 +7570,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
   })();
   return h('div', null,
     recent.length > 0 && h('div', {
-      style: {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-        gap: 10, marginBottom: 16
-      }
+      style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 16 }
     },
       h('div', { className: 'admin-stat' },
         h('div', { className: 'admin-stat-label' }, '30d credits'),
@@ -7942,7 +7620,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
         className: 'sort-select',
         value: txMonth,
         onChange: e => setTxMonth(e.target.value),
-        style: { flex: '0 1 150px', minWidth: 130, fontSize: 12 },
+        style: { flex: '0 1 150px', minWidth: 130, fontSize: 13 },
         title: 'Filter to a specific month',
         'aria-label': 'Filter transactions by month'
       },
@@ -7951,15 +7629,14 @@ function ProfileTransactionsTab({ transactions, privacy }) {
       ),
       h('input', {
         className: 'price-input',
-        style: { flex: '0 1 180px', minWidth: 140, fontSize: 12 },
+        style: { flex: '0 1 180px', minWidth: 140, fontSize: 13 },
         placeholder: 'Search description / id',
         value: txSearch,
         onChange: e => setTxSearch(e.target.value),
         'aria-label': 'Search transactions'
       }),
       h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         // Honour the active month filter so a user who narrowed the
         // visible list to "Jan 2026" doesn't get a 5,000-row dump
         // covering every month. Backend already accepts ?month=YYYY-MM
@@ -7974,7 +7651,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
       }, '⇣ CSV')
     ),
   visibleTx.length === 0
-    ? h('div', { className: 'empty-inline', style: { marginTop: 8 } },
+    ? h('div', { className: 'empty-inline acct-empty', style: { marginTop: 8 } },
         h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-secondary)' } }, 'No transactions match this filter.'))
     : h('table', { className: 'db-table db-table--list' },
       h('thead', null, h('tr', null,
@@ -7993,8 +7670,8 @@ function ProfileTransactionsTab({ transactions, privacy }) {
       h('tbody', null,
         visibleTx.map(tx => h('tr', { key: tx.id, className: 'db-row' },
           h('td', { className: 'db-rank' }, '#' + tx.id),
-          h('td', { style: { fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' } }, tx.type),
-          h('td', { style: { fontSize: 11, color: 'var(--text-muted)', width: '100%' } }, tx.description || customerFacingRef(tx.stripeReference)),
+          h('td', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-secondary)' } }, tx.type),
+          h('td', { style: { fontSize: 13, color: 'var(--text-muted)', width: '100%' } }, tx.description || customerFacingRef(tx.stripeReference)),
           (() => {
             // Signed + coloured amount so a credit and a debit of the
             // same value are visually distinct — parity with the
@@ -8006,7 +7683,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
               style: privacy ? null : { color: inbound ? 'var(--green)' : 'var(--text-secondary)' }
             }, privacy ? '$•••••' : ((inbound ? '+' : '−') + fmt(tx.amount)));
           })(),
-          h('td', { className: 'right', style: { fontSize: 10, fontWeight: 700 } }, tx.status)
+          h('td', { className: 'right', style: { fontSize: 12, fontWeight: 650 } }, tx.status)
         ))
       )
     )
@@ -8169,22 +7846,22 @@ function ProfileBuyOrdersTab() {
         'ok');
     } finally { busyRef.current = false; setBusy(false); }
   };
-  if (err) return h('div', { className: 'empty-inline', role: 'alert' },
+  if (err) return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
       'Couldn’t load your buy orders'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your buy orders. Your standing orders are safe — check your connection and try again.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); load(); } }, 'Retry')
   );
   if (orders === null) return h('div', { className: 'spinner' });
-  if (orders.length === 0) return h('div', { className: 'empty-inline' },
+  if (orders.length === 0) return h('div', { className: 'empty-inline acct-empty' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-    h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { className: 'empty-state-title' },
       'No buy orders yet'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Set a standing "pay up to $X" on any item and the matching engine auto-buys the next qualifying listing from your wallet. Great for items you check into but miss the drop on.'),
-    h('a', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, href: '/buy-orders' }, '+ Create buy order')
+    h('a', { className: 'btn btn-ghost', href: '/buy-orders' }, '+ Create buy order')
   );
   const counts = {
     ALL:       orders.length,
@@ -8228,13 +7905,7 @@ function ProfileBuyOrdersTab() {
     (counts.ACTIVE > 0 || counts.FILLED > 0) && h('div', {
       role: 'region',
       'aria-label': 'Buy orders capital summary',
-      style: {
-        display: 'flex', gap: 12, alignItems: 'center',
-        padding: '8px 12px', marginBottom: 10,
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)', borderRadius: 6,
-        fontSize: 12
-      }
+      className: 'acct-note', style: { display: 'flex', gap: 12, alignItems: 'center' }
     },
       counts.ACTIVE > 0 && h('span', {
         style: { color: 'var(--text-muted)' },
@@ -8268,8 +7939,7 @@ function ProfileBuyOrdersTab() {
         }, `${opt.label} · ${counts[opt.id] || 0}`))
       ),
       (counts.ACTIVE + counts.PAUSED) > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11, color: 'var(--red)' },
+        className: 'btn btn-danger btn-sm',
         disabled: busy,
         title: `Cancel all ${counts.ACTIVE + counts.PAUSED} open buy orders (active and paused) in one click`,
         onClick: async (e) => {
@@ -8292,8 +7962,7 @@ function ProfileBuyOrdersTab() {
         }
       }, counts.PAUSED > 0 ? '✕ Cancel all open' : '✕ Cancel all active'),
       orders.length > 0 && h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         // Honour the active filter chip — same parity as the wallet
         // CSV ?month= filter. ALL bypasses the param so the URL stays
         // a valid bookmark for "give me everything." The backend tolerates
@@ -8307,7 +7976,7 @@ function ProfileBuyOrdersTab() {
       }, '⇣ CSV')
     ),
     filtered.length === 0
-      ? h('div', { className: 'empty-inline' },
+      ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, `No ${filter.toLowerCase()} buy orders.`))
       : h('div', { className: 'buyorder-list' },
           filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
@@ -8336,13 +8005,13 @@ function ProfileBuyOrdersTab() {
                   color = 'var(--green)';
                   label = '= floor';
                 } else if (pct <= 10) {
-                  color = '#fbbf24';
+                  color = 'var(--warn)';
                   label = pct + '% below';
                 } else {
                   label = pct + '% below';
                 }
                 return h('div', {
-                  style: { fontSize: 10, color, marginTop: 2 },
+                  style: { fontSize: 12, color: color, marginTop: 2 },
                   title: `Current floor ${fmt(floor)} · gap ${fmt(gap)}`
                 }, 'Floor ' + fmt(floor) + ' · ' + label);
               })(),
@@ -8359,10 +8028,10 @@ function ProfileBuyOrdersTab() {
                 let color = 'var(--text-muted)';
                 let prefix = '';
                 if (days <= 2) { color = 'var(--red)';  prefix = '⚠ '; }
-                else if (days <= 7) { color = '#fbbf24'; prefix = '⏳ '; }
+                else if (days <= 7) { color = 'var(--warn)'; prefix = '⏳ '; }
                 else                { prefix = '—'; }
                 return h('div', {
-                  style: { fontSize: 10, color, marginTop: 2, fontWeight: days <= 7 ? 700 : 400 },
+                  style: { fontSize: 12, color: color, marginTop: 2, fontWeight: days <= 7 ? 650 : 400 },
                   title: `Auto-expires at ${new Date(o.updatedAt + 30 * 24 * 3600 * 1000).toLocaleString()}. Edit the order to reset the 30-day clock.`
                 }, prefix, 'Auto-expires in ',
                    // The last day read "0d"; show hours there instead.
@@ -8376,10 +8045,10 @@ function ProfileBuyOrdersTab() {
               o.queuePosition != null && (() => {
                 const q = o.queuePosition;
                 const color = q <= 1 ? 'var(--green)'
-                            : q <= 3 ? '#fbbf24'
+                            : q <= 3 ? 'var(--warn)'
                             :          'var(--text-muted)';
                 return h('div', {
-                  style: { fontSize: 10, color, marginTop: 2, fontWeight: 700 },
+                  style: { fontSize: 12, color: color, marginTop: 2, fontWeight: 650 },
                   title: q === 1
                     ? 'You are first in line — the next matching listing fills your order'
                     : `${q - 1} other buyer${q - 1 === 1 ? ' is' : 's are'} ahead of you for this item. Raise your max price or wait for them to fill.`
@@ -8401,7 +8070,7 @@ function ProfileBuyOrdersTab() {
               },
                 h('input', {
                   className: 'price-input',
-                  style: { width: 80, padding: '4px 6px', fontSize: 11 },
+                  style: { width: 80, padding: '4px 6px', fontSize: 13 },
                   type: 'text', step: '0.01', min: '0.01',
                   inputMode: 'decimal',
                   // Buy orders are priced in USD (like the offer forms), so
@@ -8418,7 +8087,7 @@ function ProfileBuyOrdersTab() {
                 }),
                 h('input', {
                   className: 'price-input',
-                  style: { width: 52, padding: '4px 6px', fontSize: 11 },
+                  style: { width: 52, padding: '4px 6px', fontSize: 13 },
                   type: 'number', step: '1', min: '1',
                   inputMode: 'numeric',
                   'aria-label': 'New quantity',
@@ -8430,8 +8099,8 @@ function ProfileBuyOrdersTab() {
                   placeholder: 'Qty',
                   title: "Remaining quantity (can't exceed what's still unfilled)"
                 }),
-                h('button', { className: 'buy-btn', style: { padding: '4px 10px', fontSize: 11 }, disabled: busy, onClick: () => saveEdit(o) }, 'Save'),
-                h('button', { className: 'btn btn-ghost', style: { padding: '4px 8px', fontSize: 11 }, disabled: busy, onClick: cancelEdit, 'aria-label': 'Cancel edit' }, '✕')
+                h('button', { className: 'buy-btn btn-sm', disabled: busy, onClick: () => saveEdit(o) }, 'Save'),
+                h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: cancelEdit, 'aria-label': 'Cancel edit' }, '✕')
               ),
               // Edit + Bump + Cancel buttons — only shown while the order
               // still has remaining fillable quantity AND no edit is
@@ -8450,8 +8119,8 @@ function ProfileBuyOrdersTab() {
                   const msLeft = (o.updatedAt + 30 * 24 * 3600 * 1000) - Date.now();
                   if (msLeft <= 0 || msLeft > 7 * 24 * 3600 * 1000) return null;
                   return h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '4px 10px', fontSize: 10, border: '1px solid rgba(251,191,36,0.35)', color: '#fbbf24' },
+                    className: 'btn btn-ghost btn-sm',
+                    style: { color: 'var(--warn)' },
                     disabled: busy,
                     title: 'Reset the 30-day auto-expire clock — keeps this order active without changing price or quantity.',
                     onClick: async () => {
@@ -8477,8 +8146,7 @@ function ProfileBuyOrdersTab() {
                   }, 'Bump');
                 })(),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { padding: '4px 10px', fontSize: 10, border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   ref: (el) => { if (el) editBtnRefs.current[o.id] = el; else delete editBtnRefs.current[o.id]; },
                   disabled: busy, onClick: () => startEdit(o),
                   // Every row's buttons otherwise read the same to a screen reader.
@@ -8486,8 +8154,7 @@ function ProfileBuyOrdersTab() {
                   title: 'Adjust your max price or remaining quantity'
                 }, '✎ Edit'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { padding: '4px 10px', fontSize: 10, border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   // aria-disabled keeps focus on the button while it saves;
                   // togglePause's busyRef latch already ignores repeat clicks.
                   'aria-disabled': busy ? 'true' : undefined, onClick: () => togglePause(o),
@@ -8497,8 +8164,7 @@ function ProfileBuyOrdersTab() {
                     : 'Stop this order from buying without deleting it. Resume it any time.'
                 }, o.status === 'PAUSED' ? '▶ Resume' : '❚❚ Pause'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { padding: '4px 10px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+                  className: 'btn btn-danger btn-sm',
                   disabled: busy,
                   'aria-label': `Cancel buy order for ${o.itemName || 'item'}`,
                   onClick: () => cancelOrder(o)
@@ -8629,11 +8295,11 @@ function ProfileAutoBidsTab() {
   if (subtab === 'past') {
     if (past === null) return h('div', null, subTabPicker, h('div', { className: 'spinner' }));
     if (past.length === 0) return h('div', null, subTabPicker,
-      h('div', { className: 'empty-inline' },
+      h('div', { className: 'empty-inline acct-empty' },
         h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-        h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+        h('div', { className: 'empty-state-title' },
           'No past bids yet'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px', lineHeight: 1.55 } },
+        h('div', { className: 'empty-state-sub' },
           "Settled auctions you bid on — won and lost — land here with win-rate + spend stats. Place a bid on any active auction to get started."),
         // Batch 915 — concrete CTA so a fresh bidder has one click to
         // the auctions they can bid on right now. Matches the empty-
@@ -8641,8 +8307,7 @@ function ProfileAutoBidsTab() {
         h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
           h('a', {
             className: 'btn btn-accent',
-            href: '/market?type=AUCTION',
-            style: { padding: '10px 18px', fontWeight: 700 }
+            href: '/market?type=AUCTION'
           }, 'Browse live auctions →')
         )
       ));
@@ -8662,13 +8327,7 @@ function ProfileAutoBidsTab() {
       past.length > 0 && h('div', {
         role: 'region',
         'aria-label': 'Past bids summary',
-        style: {
-          display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap',
-          padding: '8px 12px', marginBottom: 10,
-          background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-          border: '1px solid var(--border)', borderRadius: 6,
-          fontSize: 12, color: 'var(--text-muted)'
-        }
+        className: 'acct-note', style: { display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }
       },
         winRate != null && h('span', {
           title: `${wonRows.length} won / ${settled} settled (CANCELLED auctions excluded from the denominator).`
@@ -8688,7 +8347,7 @@ function ProfileAutoBidsTab() {
           'Lost bids: ', h('strong', { style: { color: 'var(--text-muted)' } }, fmt(lostBids))
         )
       ),
-      h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 } },
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 } },
         `${past.length} settled auction bid${past.length === 1 ? '' : 's'} · capped at the 100 most recent`),
       h('table', { className: 'db-table db-table--list' },
         h('thead', null, h('tr', null,
@@ -8699,31 +8358,24 @@ function ProfileAutoBidsTab() {
           h('th', { className: 'right' }, 'Bid at')
         )),
         h('tbody', null, past.map(b => {
-          const statusStyle = b.status === 'WON'
-            ? { bg: 'rgba(34,197,94,0.15)',  c: 'var(--green)', br: 'rgba(34,197,94,0.4)',  label: 'Won' }
-            : b.status === 'LOST'
-              ? { bg: 'rgba(248,113,113,0.12)', c: 'var(--red)', br: 'rgba(248,113,113,0.4)', label: 'Lost' }
-              : { bg: 'rgba(148,163,184,0.12)', c: 'var(--text-muted)', br: 'rgba(148,163,184,0.4)', label: 'Cancelled' };
+          const statusStyle = b.status === 'WON' ? { tone: 'ok', label: 'Won' }
+            : b.status === 'LOST' ? { tone: 'bad', label: 'Lost' } : { tone: '', label: 'Cancelled' };
           return h('tr', { key: b.id, className: 'db-row' },
             h('td', { className: 'db-rank' }, '#' + b.id),
             h('td', null, h('a', {
               // ?listing= opens the auction this bid is on, not the item's first one.
               href: '/item/' + (b.itemId || '') + (b.itemId && b.listingId ? '?listing=' + b.listingId : ''),
               onClick: e => { if (!b.itemId) e.preventDefault(); },
-              style: { color: 'var(--accent)', textDecoration: 'none' }
+              className: 'acct-rowlink'
             }, b.itemName || ('Listing #' + b.listingId))),
             h('td', { className: 'center' },
               h('span', {
-                style: {
-                  fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-                  background: statusStyle.bg, color: statusStyle.c,
-                  border: '1px solid ' + statusStyle.br
-                }
+                className: 'acct-tag ' + statusStyle.tone
               }, statusStyle.label)
             ),
             h('td', { className: 'right db-mono', 'data-label': 'Your bid' }, fmt(b.amount)),
             h('td', { className: 'right db-mono', 'data-label': 'Final' }, b.listingCurrentBid != null ? fmt(b.listingCurrentBid) : '—'),
-            h('td', { className: 'right', 'data-label': 'Bid at', style: { fontSize: 11, color: 'var(--text-muted)' } },
+            h('td', { className: 'right', 'data-label': 'Bid at', style: { fontSize: 13, color: 'var(--text-muted)' } },
               timeAgo(b.createdAt))
           );
         }))
@@ -8732,20 +8384,20 @@ function ProfileAutoBidsTab() {
   }
 
   // ── Active sub-tab (existing behaviour) ────────────────────────
-  if (err) return h('div', null, subTabPicker, h('div', { className: 'empty-inline' },
+  if (err) return h('div', null, subTabPicker, h('div', { className: 'empty-inline acct-empty' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { className: 'empty-state-title' },
       'Couldn’t load your bids'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your live bids. Your auction positions are unaffected — check your connection and try again.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); load(); } }, 'Retry')
   ));
   if (bids === null) return h('div', null, subTabPicker, h('div', { className: 'spinner' }));
-  if (bids.length === 0) return h('div', null, subTabPicker, h('div', { className: 'empty-inline' },
+  if (bids.length === 0) return h('div', null, subTabPicker, h('div', { className: 'empty-inline acct-empty' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-    h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { className: 'empty-state-title' },
       'No active bids'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Place a bid on any auction to see it here. Optionally set an auto-bid cap so the proxy-bidder raises your bid by the minimum increment whenever you\'re outbid — up to your ceiling.'),
     // Batch 837 — URL param is `type`, not `listingType` (batch 812
     // mirroring). Old link landed on an unfiltered grid.
@@ -8778,13 +8430,7 @@ function ProfileAutoBidsTab() {
     bids.length > 0 && h('div', {
       role: 'region',
       'aria-label': 'Active bids capital summary',
-      style: {
-        display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap',
-        padding: '8px 12px', marginBottom: 10,
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)', borderRadius: 6,
-        fontSize: 12
-      }
+      className: 'acct-note', style: { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }
     },
       winningSum > 0 && h('span', {
         style: { color: 'var(--text-muted)' },
@@ -8797,7 +8443,7 @@ function ProfileAutoBidsTab() {
         style: { color: 'var(--text-muted)' },
         title: 'Sum of your last bids on auctions where you have since been outbid. Counter-bid or walk away.'
       },
-        '↑ ', h('strong', { style: { color: '#fbbf24' } }, fmt(outbidSum)),
+        '↑ ', h('strong', { style: { color: 'var(--warn)' } }, fmt(outbidSum)),
         ' outbid'
       ),
       maxExposure > 0 && h('span', {
@@ -8808,7 +8454,7 @@ function ProfileAutoBidsTab() {
       )
     ),
     h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 } },
-      h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } },
+      h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
         `${bids.length} active bid${bids.length === 1 ? '' : 's'} across auctions` +
         (autoBidsCount > 0 ? ` · ${autoBidsCount} auto-raising` : '')),
       h('div', { style: { flex: 1 } }),
@@ -8818,14 +8464,13 @@ function ProfileAutoBidsTab() {
         onChange: ({ from, to }) => { setBidsDateFrom(from); setBidsDateTo(to); }
       }),
       h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11, margin: '0 8px' },
+        className: 'btn btn-ghost btn-sm',
+        style: { margin: '0 8px' },
         href: appendDateRange('/api/profile/bids.csv', bidsDateFrom, bidsDateTo),
         title: 'Download every bid you have ever placed (WINNING + OUTBID + WON + LOST + CANCELLED) as CSV. Honours the date filter when set.'
       }, '⇣ CSV'),
       autoBidsCount > 0 && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 12px', fontSize: 11 },
+        className: 'btn btn-danger btn-sm',
         disabled: busy,
         // Disabled while busy and gone once no auto-bid is left; land on the selected tab, not <body>.
         onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.profile-tab[role="tab"][aria-selected="true"]'); cancelAll(); }
@@ -8847,24 +8492,15 @@ function ProfileAutoBidsTab() {
           // ?listing= opens the auction this bid is on, not the item's first one.
               href: '/item/' + (b.itemId || '') + (b.itemId && b.listingId ? '?listing=' + b.listingId : ''),
           onClick: e => { if (!b.itemId) e.preventDefault(); },
-          style: { color: 'var(--accent)', textDecoration: 'none' },
+          className: 'acct-rowlink',
           title: 'View item detail + auction panel'
         }, b.itemName || ('Listing #' + b.listingId))),
         h('td', { className: 'center' },
           h('span', {
-            style: {
-              fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4, marginRight: 4,
-              background: b.status === 'WINNING' ? 'rgba(34,197,94,0.15)' : 'rgba(251,191,36,0.15)',
-              color:      b.status === 'WINNING' ? 'var(--green)'          : '#fbbf24',
-              border:     b.status === 'WINNING' ? '1px solid rgba(34,197,94,0.4)' : '1px solid rgba(251,191,36,0.4)'
-            }
+            style: { fontSize: 12, fontWeight: 650, padding: '2px 6px', borderRadius: 'var(--r-sm)', marginRight: 4, background: b.status === 'WINNING' ? 'var(--up-soft)' : 'var(--warn-soft)', color: b.status === 'WINNING' ? 'var(--green)'          : 'var(--warn)', border: b.status === 'WINNING' ? '1px solid var(--line-2)' : '1px solid var(--line-2)' }
           }, b.status === 'WINNING' ? 'Winning' : '↑ Outbid'),
           b.kind === 'AUTO' && h('span', {
-            style: {
-              fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-              background: 'rgba(77,200,255,0.15)', color: 'var(--accent)',
-              border: '1px solid rgba(77,200,255,0.35)'
-            }
+            className: 'acct-tag'
           }, 'AUTO')
         ),
         h('td', { className: 'right db-mono accent', 'data-label': 'Your bid' }, fmt(b.amount)),
@@ -8880,7 +8516,7 @@ function ProfileAutoBidsTab() {
         h('td', {
           className: 'right',
           'data-label': 'Ends',
-          style: { fontSize: 11, color: 'var(--text-muted)' },
+          style: { fontSize: 13, color: 'var(--text-muted)' },
           title: b.listingExpiresAt ? `Auction closes ${new Date(b.listingExpiresAt).toLocaleString()}` : 'Unknown end time'
         },
           (() => {
@@ -8901,8 +8537,7 @@ function ProfileAutoBidsTab() {
           // have nothing to stop — their bid is final. A Stop button on
           // MANUAL rows would 400 on the server's cancelAutoBid guard.
           b.kind === 'AUTO' && h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+            className: 'btn btn-ghost btn-sm',
             disabled: busy,
             onClick: () => cancelOne(b),
             title: "Stop the auto-raise proxy-bidder — your current bid stays live"
@@ -9419,11 +9054,11 @@ function ProfileTradesTab({ me, privacy }) {
   }, [trades, busy]);
 
   if (!me) return h(SignInNeededEmptyState, { what: 'your trades' });
-  if (err) return h('div', { className: 'empty-inline', role: 'alert' },
+  if (err) return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
       'Couldn’t load your trades'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your trades. Your escrowed trades are safe — check your connection and try again.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); load(); } }, 'Retry')
   );
@@ -9652,12 +9287,12 @@ function ProfileTradesTab({ me, privacy }) {
   // fills every node; terminal DISPUTED / CANCELLED fall out of the
   // stepper into a single chip below.
   const STATE_LABEL = {
-    PENDING_SELLER_ACCEPT:  { label: 'Awaiting seller accept',    color: '#fbbf24', step: 2 },
-    PENDING_SELLER_SEND:    { label: 'Awaiting Steam offer',      color: '#fbbf24', step: 3 },
-    PENDING_BUYER_CONFIRM:  { label: 'Awaiting buyer confirm',    color: '#60a5fa', step: 4 },
-    VERIFIED:               { label: 'Verified · funds released', color: '#4ade80', step: 6 },
-    DISPUTED:               { label: 'Disputed',                  color: '#f87171', step: 0 },
-    CANCELLED:              { label: 'Cancelled',                 color: '#8590b3', step: 0 },
+    PENDING_SELLER_ACCEPT:  { label: 'Awaiting seller accept',    color: 'var(--warn)', step: 2 },
+    PENDING_SELLER_SEND:    { label: 'Awaiting Steam offer',      color: 'var(--warn)', step: 3 },
+    PENDING_BUYER_CONFIRM:  { label: 'Awaiting buyer confirm',    color: 'var(--ink)', step: 4 },
+    VERIFIED:               { label: 'Verified · funds released', color: 'var(--up)', step: 6 },
+    DISPUTED:               { label: 'Disputed',                  color: 'var(--down)', step: 0 },
+    CANCELLED:              { label: 'Cancelled',                 color: 'var(--ink-3)', step: 0 },
   };
 
   // Summary chips above the state filter. Counts derived from the
@@ -9723,15 +9358,15 @@ function ProfileTradesTab({ me, privacy }) {
       // the 2% platform fee already deducted at trade time.
       dollars.spent > 0 && h('div', {
         className: 'trade-summary-chip',
-        style: { borderColor: 'rgba(96,165,250,0.35)' },
+        style: { borderColor: 'var(--line-2)' },
         title: `Total charged to your wallet across every VERIFIED buy. Pending / disputed / cancelled trades are excluded.`
       },
-        h('span', { className: 'trade-summary-num', style: { color: '#60a5fa' } }, privacy ? '$•••••' : fmt(dollars.spent)),
+        h('span', { className: 'trade-summary-num', style: { color: 'var(--blue-t)' } }, privacy ? '$•••••' : fmt(dollars.spent)),
         h('span', { className: 'trade-summary-label' }, 'spent')
       ),
       dollars.earned > 0 && h('div', {
         className: 'trade-summary-chip',
-        style: { borderColor: 'rgba(34,197,94,0.35)' },
+        style: { borderColor: 'var(--line-2)' },
         title: `Total credited to your wallet across every VERIFIED sell, net of the 2% platform fee. Pending / disputed / cancelled trades are excluded.`
       },
         h('span', { className: 'trade-summary-num', style: { color: 'var(--green)' } }, privacy ? '$•••••' : fmt(dollars.earned)),
@@ -9754,7 +9389,7 @@ function ProfileTradesTab({ me, privacy }) {
       // Role toggle — muted divider then three pill buttons. Persisted
       // so a heavy seller doesn't have to flip "Selling" every visit.
       h('div', { role: 'group', 'aria-label': 'Role', style: { display: 'contents' } },
-      h('span', { style: { fontSize: 11, color: 'var(--text-muted)', marginRight: 6 } }, 'Role:'),
+      h('span', { style: { fontSize: 13, color: 'var(--text-muted)', marginRight: 6 } }, 'Role:'),
       ['all','buying','selling'].map(r => h('button', {
         key: r,
         className: `wallet-tx-filter-chip ${roleFilter === r ? 'active' : ''}`,
@@ -9781,7 +9416,7 @@ function ProfileTradesTab({ me, privacy }) {
       // worthwhile — single-row histories don't need a text filter.
       trades.length > 3 && h('input', {
         className: 'price-input',
-        style: { marginLeft: 8, minWidth: 140, maxWidth: 220, fontSize: 12, padding: '4px 8px' },
+        style: { marginLeft: 8, minWidth: 140, maxWidth: 220, fontSize: 13, padding: '4px 8px' },
         placeholder: 'Search trades…',
         'aria-label': 'Search trades',
         value: tradeSearch,
@@ -9818,8 +9453,7 @@ function ProfileTradesTab({ me, privacy }) {
           roleFilter && roleFilter !== 'all' ? roleFilter : null
         ].filter(Boolean).join(' · ');
         return h('a', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         href: csvHref,
         title: activeCrumbs
           ? `Download trades matching the active filters (${activeCrumbs}) as CSV. Honours the date filter when set.`
@@ -9833,13 +9467,7 @@ function ProfileTradesTab({ me, privacy }) {
     // historical trades so they know older rows still exist server-side
     // (queryable by id, reachable via CSV export).
     tradesTotal != null && trades.length > 0 && tradesTotal > trades.length && h('div', {
-      style: {
-        margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-        background: 'rgba(30,165,255,0.08)',
-        border: '1px solid var(--accent-border)',
-        borderRadius: 8, color: 'var(--text-secondary)',
-        display: 'flex', alignItems: 'center', gap: 10
-      },
+      className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 },
       title: 'Server caps the list at 200 rows. Older trades stay on file — download the CSV for a full history.'
     },
       h('span', null, '⇄ ',
@@ -9850,7 +9478,7 @@ function ProfileTradesTab({ me, privacy }) {
         ' trades. Use ⇣ CSV for the full history.')
     ),
     filtered.length === 0
-      ? h('div', { className: 'empty-inline' },
+      ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
           // Batch 822 — empty-state distinguishes "never traded" from
           // "filtered to nothing". A brand-new account should get a
@@ -9860,19 +9488,18 @@ function ProfileTradesTab({ me, privacy }) {
             ? h('div', null,
                 h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
                   'No trades yet'),
-                h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', maxWidth: 340, margin: '0 auto 14px', lineHeight: 1.5 } },
+                h('div', { className: 'empty-state-sub' },
                   "Every Buy Now purchase and every auction you win or lose lands here. Browse the marketplace to get started."),
                 h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
-                  h('a', { className: 'btn btn-accent', href: '/market', style: { padding: '6px 14px', fontSize: 12 } }, 'Browse marketplace'),
-                  h('a', { className: 'btn btn-ghost', href: '/sell', style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 12 } }, 'Sell an item')
+                  h('a', { className: 'btn btn-accent btn-sm', href: '/market' }, 'Browse marketplace'),
+                  h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' }, 'Sell an item')
                 ))
             : h('div', null,
                 h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
                   'No trades match this filter.'),
                 (filter !== 'ALL' || roleFilter !== 'all' || collapseActive || tradeSearch || tradeDateFrom != null || tradeDateTo != null)
                   && h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 14px', fontSize: 12 },
+                    className: 'btn btn-ghost btn-sm',
                     // The button goes away with the empty state; land on the now-selected All chip.
                     onClick: (e) => {
                       focusPastOnUnmount(e.currentTarget, '.trade-filter-bar .offer-tab[aria-pressed="true"]');
@@ -9889,7 +9516,7 @@ function ProfileTradesTab({ me, privacy }) {
           filtered.map(t => {
             const isSeller = me && t.sellerUserId === me.id;
             const isBuyer  = me && t.buyerUserId === me.id;
-            const meta = STATE_LABEL[t.state] || { label: t.state, color: '#8590b3', step: 0 };
+            const meta = STATE_LABEL[t.state] || { label: t.state, color: 'var(--ink-3)', step: 0 };
             // Automated delivery via the secure Steam bot. The backend sets
             // botManaged / botDeliveryState on the trade once a bot takes the
             // item into escrow. Until those fields reach the client this is
@@ -9916,27 +9543,14 @@ function ProfileTradesTab({ me, privacy }) {
             // itemId no longer resolves (itemImageUrl will be null).
             // Wrapped INSIDE the same link as the item name below so
             // clicking thumb or text both navigate to /item/:id.
-            const accent = t.itemAccentColor || 'var(--accent)';
-            const thumbBg = t.itemAccentColor
-              ? (t.itemAccentColor + '1A')        // 10% alpha hex suffix
-              : 'rgba(30,165,255,0.08)';
-            const thumb = h('span', {
-              'aria-hidden': true,
-              style: {
-                width: 44, height: 44, flex: '0 0 44px',
-                borderRadius: 6, background: thumbBg,
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                marginRight: 10, overflow: 'hidden'
-              }
-            }, t.itemImageUrl
-              // ItemImage swaps a broken image for the item glyph; hiding it left an empty tile.
+            const thumb = h('span', { 'aria-hidden': true, className: 'plate acct-thumb' }, t.itemImageUrl
               ? h(ItemImage, { item: { name: t.itemName, imageUrl: t.itemImageUrl }, variant: 'mini' })
-              : h(MaterialIcon, { name: 'inventory_2', size: 24, color: accent }));
+              : h(MaterialIcon, { name: 'inventory_2', size: 24 }));
             return h('div', { key: t.id, id: 'trade-' + t.id, className: `trade-row ${(t.state || '').toLowerCase()}` },
               h('div', { className: 'trade-main' },
                 // (A bare "→ " / "← " used to lead the title as a direction
                 // marker; the "You are selling / buying" label says it in words.)
-                h('div', { className: 'trade-title', style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap' } },
+                h('div', { className: 'trade-title' },
                   // Link the item name to the item detail page when the
                   // trade carries an itemId. The thumbnail rides INSIDE
                   // the same anchor so click anywhere on thumb+name
@@ -9946,17 +9560,17 @@ function ProfileTradesTab({ me, privacy }) {
                   t.itemId
                     ? h('a', {
                         href: '/item/' + t.itemId,
-                        style: { color: 'inherit', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' },
+                        className: 'trade-name',
                         title: 'Open item detail',
                         onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
                       }, thumb, t.itemName || ('Trade #' + t.id))
-                    : h('span', { style: { display: 'inline-flex', alignItems: 'center' } },
+                    : h('span', { className: 'trade-name' },
                         thumb, t.itemName || ('Trade #' + t.id)),
                   // marginLeft separates the role from the item name — both are
                   // adjacent flex items in .trade-title (no gap on the row), so
                   // without it the name butted directly into the label
                   // ("Crop TopYou are buying").
-                  h('span', { className: 'trade-role', style: { marginLeft: 8 } }, isSeller ? 'You are selling' : 'You are buying'),
+                  h('span', { className: 'trade-role' }, isSeller ? 'You are selling' : 'You are buying'),
                   // Counterparty identity chip (batch 400) — avatar + name
                   // next to the role so a long trade list is scannable by
                   // person, not just by item. Clickable to the seller's
@@ -9973,16 +9587,11 @@ function ProfileTradesTab({ me, privacy }) {
                     const reviewCount = parseInt(t.counterpartyReviewCount || 0, 10);
                     const ratingChip = (Number.isFinite(rating) && reviewCount >= 3)
                       ? h('span', {
-                          style: {
-                            marginLeft: 6, fontSize: 10, fontWeight: 700,
-                            padding: '1px 6px', borderRadius: 4,
-                            background: rating >= 4.5 ? 'rgba(34,197,94,0.15)'
-                                      : rating >= 3.5 ? 'rgba(251,191,36,0.15)'
-                                      : 'rgba(248,113,113,0.15)',
-                            color: rating >= 4.5 ? 'var(--green)'
-                                  : rating >= 3.5 ? '#fbbf24'
-                                  : 'var(--red)'
-                          },
+                          style: { marginLeft: 6, fontSize: 12, fontWeight: 650, padding: '1px 6px', borderRadius: 'var(--r-sm)', background: rating >= 4.5 ? 'var(--up-soft)'
+                                      : rating >= 3.5 ? 'var(--warn-soft)'
+                                      : 'var(--down-soft)', color: rating >= 4.5 ? 'var(--green)'
+                                  : rating >= 3.5 ? 'var(--warn)'
+                                  : 'var(--red)' },
                           title: `${rating.toFixed(1)}★ across ${reviewCount} review${reviewCount === 1 ? '' : 's'}`,
                           // Read with its scale, as the listing rows' chips are.
                           role: 'img',
@@ -10004,20 +9613,14 @@ function ProfileTradesTab({ me, privacy }) {
                       ratingChip
                     ];
                     const common = {
-                      style: {
-                        marginLeft: 10, fontSize: 11, color: 'var(--text-muted)',
-                        display: 'inline-flex', alignItems: 'center'
-                      },
+                      className: 'trade-party',
                       title: `Counterparty: ${t.counterpartyName}`
                     };
                     return cpId
                       ? h('a', {
                           ...common,
                           href: '/stall/' + cpId,
-                          onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
-                          // Preserve the muted look — avoid the accent
-                          // recolor that `<a>` inherits by default.
-                          style: { ...common.style, textDecoration: 'none' }
+                          onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
                         }, body)
                       : h('span', common, body);
                   })()
@@ -10044,7 +9647,7 @@ function ProfileTradesTab({ me, privacy }) {
                   // which rendered "sentJust now".
                   t.state === 'PENDING_BUYER_CONFIRM' && t.sentAt && h('span', {
                     className: 'trade-sent-ago',
-                    style: { marginLeft: 10, fontSize: 11, color: 'var(--accent)', fontWeight: 700 },
+                    style: { marginLeft: 10, fontSize: 13, color: 'var(--accent)', fontWeight: 650 },
                     title: `Seller marked sent at ${new Date(t.sentAt).toLocaleString()}`
                   }, ' · sent ' + timeAgo(t.sentAt).replace(/^Just now$/, 'just now')),
                   // Countdown chip — server computes an absolute epoch-ms
@@ -10079,10 +9682,7 @@ function ProfileTradesTab({ me, privacy }) {
                       : (isSeller ? `Auto-cancels (item returns to you) at ${when}`
                                   : `Auto-cancels and refunds you at ${when}`);
                     return h('span', {
-                      style: {
-                        marginLeft: 10, fontSize: 11, fontWeight: 700,
-                        color: urgent ? 'var(--red)' : 'var(--text-muted)'
-                      },
+                      style: { marginLeft: 10, fontSize: 13, fontWeight: 650, color: urgent ? 'var(--red)' : 'var(--text-muted)' },
                       title: tip
                     }, ' · ⏱ ', label);
                   })()
@@ -10264,23 +9864,18 @@ function ProfileTradesTab({ me, privacy }) {
                 // the item; buyer in CONFIRM state → open the Steam
                 // offers inbox to verify the incoming offer.
                 !automated && isSeller && t.state === 'PENDING_SELLER_SEND' && h('div', {
-                  style: { marginTop: 6, display: 'flex', gap: 8, fontSize: 11 }
+                  style: { marginTop: 6, display: 'flex', gap: 8, fontSize: 13 }
                 },
                   h('a', {
                     href: 'https://steamcommunity.com/my/inventory/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: {
-                      color: 'var(--accent)', textDecoration: 'none',
-                      padding: '3px 10px', borderRadius: 4,
-                      border: '1px solid var(--accent-border)',
-                      background: 'rgba(30,165,255,0.08)'
-                    },
+                    style: { color: 'var(--accent)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
                     title: "Open your Steam inventory in a new tab — pick the item, then send a trade offer to the buyer's Steam URL above."
                   }, 'Open my Steam inventory')
                 ),
                 !isSeller && t.state === 'PENDING_BUYER_CONFIRM' && h('div', {
-                  style: { marginTop: 6, display: 'flex', gap: 8, fontSize: 11, flexWrap: 'wrap', alignItems: 'center' }
+                  style: { marginTop: 6, display: 'flex', gap: 8, fontSize: 13, flexWrap: 'wrap', alignItems: 'center' }
                 },
                   // Our bot's delivery offer ends with this code; only the
                   // buyer sees it, so an impersonator's offer can't match it.
@@ -10295,23 +9890,14 @@ function ProfileTradesTab({ me, privacy }) {
                     href: t.tradeOfferUrl,
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: {
-                      color: '#0b1220', textDecoration: 'none',
-                      padding: '3px 10px', borderRadius: 4,
-                      background: 'var(--green)', fontWeight: 700
-                    },
+                    style: { color: '#0b1220', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', background: 'var(--green)', fontWeight: 650 },
                     title: 'Open the Steam offer the seller sent — direct link from the trade record'
                   }, 'Open this Steam offer'),
                   h('a', {
                     href: 'https://steamcommunity.com/my/tradeoffers/',
                     target: '_blank',
                     rel: 'noopener noreferrer',
-                    style: {
-                      color: 'var(--accent)', textDecoration: 'none',
-                      padding: '3px 10px', borderRadius: 4,
-                      border: '1px solid var(--accent-border)',
-                      background: 'rgba(30,165,255,0.08)'
-                    },
+                    style: { color: 'var(--accent)', textDecoration: 'none', padding: '3px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--line-2)', background: 'var(--bg-2)' },
                     title: "Open your Steam offers inbox in a new tab — verify the incoming offer is from the right Steam account, accept it, then click Confirm Receipt below."
                   }, t.tradeOfferUrl ? 'Inbox' : 'Check my Steam offers')
                 )
@@ -10364,8 +9950,7 @@ function ProfileTradesTab({ me, privacy }) {
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onConfirm(t), 'aria-label': `Confirm receipt for ${rowName}` }, 'Confirm receipt'),
                 !['VERIFIED','CANCELLED','DISPUTED'].includes(t.state) &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
                 // A buyer can cancel only before the seller accepts, or while an
@@ -10374,8 +9959,7 @@ function ProfileTradesTab({ me, privacy }) {
                 ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
                   || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-danger btn-sm',
                     disabled: busy, onClick: () => onCancel(t.id)
                   }, 'Cancel'),
                 // Leave review — only the buyer of a VERIFIED trade. Opens
@@ -10383,8 +9967,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Backend is idempotent so re-reviewing updates the same row.
                 isBuyer && t.state === 'VERIFIED' &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     disabled: busy,
                     onClick: () => openReview(t),
                     'aria-label': (myReviews[t.id] ? 'Edit Review for ' : 'Leave Review for ') + rowName
@@ -10397,8 +9980,8 @@ function ProfileTradesTab({ me, privacy }) {
                 // paste trade details by hand.
                 isBuyer && t.state === 'VERIFIED' &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(251,191,36,0.3)', color: '#fbbf24', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
+                    style: { color: 'var(--warn)' },
                     disabled: busy,
                     onClick: () => openRefundForTrade(t)
                   }, '↩ Request refund'),
@@ -10410,8 +9993,8 @@ function ProfileTradesTab({ me, privacy }) {
                 // should be escalated to support outside the trade.
                 (isSeller || isBuyer) && !['VERIFIED','CANCELLED'].includes(t.state) &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11, opacity: 0.7 },
+                    className: 'btn btn-ghost btn-sm',
+                    style: { opacity: 0.7 },
                     disabled: busy,
                     title: 'Report the other party to support (scam / harassment)',
                     'aria-label': `Report ${t.counterpartyName || (isSeller ? 'the buyer' : 'the seller')} on ${rowName}`,
@@ -10430,16 +10013,8 @@ function ProfileTradesTab({ me, privacy }) {
                 // user sees there's unread activity without opening.
                 !['CANCELLED'].includes(t.state) &&
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: {
-                      border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11,
-                      // Highlight the button when there's unread chat
-                      // from the counterparty so a user with 12 trades
-                      // can scan-find the row needing reply (batch 281).
-                      background: t.unreadCount > 0 ? 'rgba(96,165,250,0.15)' : null,
-                      color:      t.unreadCount > 0 ? 'var(--accent)' : null,
-                      fontWeight: t.unreadCount > 0 ? 700 : 600
-                    },
+                    className: 'btn btn-ghost btn-sm',
+                    style: { color: t.unreadCount > 0 ? 'var(--accent)' : null },
                     onClick: () => toggleChat(t.id),
                     'aria-label': (openChat === t.id ? 'Hide chat for ' : 'Chat about ') + rowName
                       + (t.unreadCount > 0 && openChat !== t.id ? ` (${t.unreadCount} unread)` : ''),
@@ -10456,15 +10031,10 @@ function ProfileTradesTab({ me, privacy }) {
                     // server-side count. Only shown when > 0 AND chat
                     // panel is closed (open + you've scrolled = read).
                     t.unreadCount > 0 && openChat !== t.id && h('span', {
-                      style: {
-                        marginLeft: 6, fontSize: 10, fontWeight: 800,
-                        color: '#0b0f1a', background: 'var(--red)',
-                        padding: '0 6px', borderRadius: 8, minWidth: 14,
-                        display: 'inline-block', textAlign: 'center'
-                      }
+                      style: { marginLeft: 6, fontSize: 12, fontWeight: 650, color: '#0b0f1a', background: 'var(--red)', padding: '0 6px', borderRadius: 'var(--r-ctl)', minWidth: 14, display: 'inline-block', textAlign: 'center' }
                     }, t.unreadCount > 99 ? '99+' : t.unreadCount),
                     (chatThreads[t.id] || []).length > 0 && !(t.unreadCount > 0 && openChat !== t.id) &&
-                      h('span', { style: { marginLeft: 6, fontSize: 10, color: 'var(--text-muted)' } },
+                      h('span', { style: { marginLeft: 6, fontSize: 12, color: 'var(--text-muted)' } },
                         '· ' + chatThreads[t.id].length)
                   ),
                 // Inline last-message preview — shown only when the chat
@@ -10473,15 +10043,10 @@ function ProfileTradesTab({ me, privacy }) {
                 // Counterparty name prefix when the message is from
                 // them, "you:" prefix when it's the user's own message.
                 t.lastMessage && openChat !== t.id && h('div', {
-                  style: {
-                    fontSize: 11, color: 'var(--text-muted)', marginTop: 4,
-                    fontStyle: 'italic',
-                    overflow: 'hidden', textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap', maxWidth: '100%'
-                  },
+                  style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' },
                   title: `Last message · ${new Date(t.lastMessage.createdAt).toLocaleString()}`
                 },
-                  h('span', { style: { fontWeight: 700, fontStyle: 'normal' } },
+                  h('span', { style: { fontWeight: 650, fontStyle: 'normal' } },
                     me && t.lastMessage.senderUserId === me.id
                       ? 'you: '
                       : `${t.counterpartyName || 'them'}: `),
@@ -10498,39 +10063,25 @@ function ProfileTradesTab({ me, privacy }) {
               // `protected` flag on the next render.
               h(TradeProtectionPanel, { trade: t, me, onChanged: load }),
               openChat === t.id && h('div', {
-                style: {
-                  gridColumn: '1 / -1',
-                  marginTop: 8, padding: 10,
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 6
-                }
+                className: 'acct-note', style: { gridColumn: '1 / -1' }
               },
                 h('div', {
                   ref: chatScrollRef,
                   style: { maxHeight: 200, overflowY: 'auto', marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 6 }
                 },
                   chatErrors[t.id] && (chatThreads[t.id] || []).length === 0
-                    ? h('div', { role: 'alert', style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 8 } },
+                    ? h('div', { role: 'alert', style: { fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 8 } },
                         "Couldn't load messages. ",
                         // The notice goes away once the messages load; move on to the reply box.
                         h('button', { className: 'btn btn-sm', onClick: (e) => { focusPastOnUnmount(e.currentTarget, 'input[aria-label="Message to your trade partner"]'); loadChat(t.id); } }, 'Retry'))
                   : (chatThreads[t.id] || []).length === 0
-                    ? h('div', { style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 8 } },
+                    ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 8 } },
                         'No messages yet. Send the first one — the other party will see a notification.')
                     : chatThreads[t.id].map(m => {
                         const mine = m.senderUserId === me?.id;
                         return h('div', {
                           key: m.id,
-                          style: {
-                            alignSelf: mine ? 'flex-end' : 'flex-start',
-                            maxWidth: '80%',
-                            padding: '6px 10px',
-                            borderRadius: 8,
-                            background: mine ? 'rgba(96,165,250,0.15)' : 'var(--bg-card)',
-                            border: '1px solid ' + (mine ? 'rgba(96,165,250,0.3)' : 'var(--border)'),
-                            fontSize: 12
-                          }
+                          style: { alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '80%', padding: '6px 10px', borderRadius: 'var(--r-ctl)', background: mine ? 'var(--bg-2)' : 'var(--bg-card)', border: '1px solid ' + (mine ? 'var(--line-2)' : 'var(--border)'), fontSize: 13 }
                         },
                           // Redacted messages (batch 349) — staff soft-redacted this
                           // row so the body is cleared and a placeholder renders in
@@ -10538,14 +10089,7 @@ function ProfileTradesTab({ me, privacy }) {
                           // tell moderation intervened without reading the original.
                           m.redactedAt
                             ? h('div', {
-                                style: {
-                                  color: 'var(--text-muted)',
-                                  fontStyle: 'italic',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: 6,
-                                  fontSize: 11
-                                },
+                                style: { color: 'var(--text-muted)', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 },
                                 title: 'Removed ' + new Date(m.redactedAt).toLocaleString()
                               },
                                 h('span', null, '—'),
@@ -10556,7 +10100,7 @@ function ProfileTradesTab({ me, privacy }) {
                                 // URLs are the most-pasted payload here.
                                 linkifyText(m.body, 'tcm-' + m.id)
                               ),
-                          h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 } },
+                          h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 } },
                             h('span', { title: m.createdAt ? new Date(m.createdAt).toLocaleString() : undefined },
                               (mine ? 'You' : (t.counterpartyName || 'Other')) + ' · ' + timeAgo(m.createdAt)),
                             // Read receipt — only on OWN messages (batch 280).
@@ -10567,7 +10111,7 @@ function ProfileTradesTab({ me, privacy }) {
                             // and the meaning was only in a hover tooltip.
                             mine && (m.readAt
                               ? h('span', {
-                                  style: { color: 'var(--accent)', fontWeight: 700 },
+                                  style: { color: 'var(--accent)', fontWeight: 650 },
                                   role: 'img',
                                   'aria-label': 'Read ' + new Date(m.readAt).toLocaleString(),
                                   title: 'Read ' + new Date(m.readAt).toLocaleString()
@@ -10606,15 +10150,14 @@ function ProfileTradesTab({ me, privacy }) {
                   return h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 } },
                     chips.map(c => h('button', {
                       key: c.l,
-                      className: 'btn btn-ghost',
-                      style: { padding: '3px 8px', fontSize: 10, border: '1px solid var(--border)' },
+                      className: 'btn btn-ghost btn-sm',
                       onClick: () => { setChatDraft(c.v); chatInputRef.current?.focus(); },
                       title: c.v
                     }, c.l))
                   );
                 })(),
                 (t.state === 'VERIFIED' || t.state === 'CANCELLED')
-                  ? h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } },
+                  ? h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
                       t.state === 'CANCELLED'
                         ? 'This trade was cancelled, so the chat is read-only.'
                         : 'This trade is complete, so the chat is read-only.')
@@ -10633,8 +10176,7 @@ function ProfileTradesTab({ me, privacy }) {
                     onKeyDown: e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendChat(t.id); } }
                   }),
                   h('button', {
-                    className: 'btn btn-accent',
-                    style: { padding: '6px 14px', fontSize: 12 },
+                    className: 'btn btn-accent btn-sm',
                     // aria-disabled keeps focus on Send while the message posts; sendChat ignores empty or in-flight sends.
                     'aria-disabled': (chatSending || !chatDraft.trim()) || undefined,
                     onClick: () => sendChat(t.id)
@@ -10665,10 +10207,10 @@ function ProfileTradesTab({ me, privacy }) {
       },
         h('button', { className: 'modal-close', onClick: reviewClose, 'aria-label': 'Close' }, '✕'),
         h('div', { style: { padding: '24px 26px 20px' } },
-          h('div', { id: 'review-modal-title', style: { fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', marginBottom: 4 } },
+          h('div', { id: 'review-modal-title', style: { fontSize: 20, fontWeight: 650, color: 'var(--text-primary)', marginBottom: 4 } },
             // Opened from "Edit Review", it edits the review already posted.
             myReviews[reviewTrade.id] ? 'Edit your review' : 'Leave a review'),
-          h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 18 } },
+          h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 } },
             'For "', h('strong', { style: { color: 'var(--text-secondary)' } }, reviewTrade.itemName || ('Trade #' + reviewTrade.id)), '"'),
 
           // Star picker — batch 842 upgrade: proper WAI-ARIA radio
@@ -10711,23 +10253,12 @@ function ProfileTradesTab({ me, privacy }) {
                   });
                 }
               },
-              style: {
-                background: 'transparent',
-                border: 'none',
-                padding: 4,
-                cursor: 'pointer',
-                fontSize: 36,
-                lineHeight: 1,
-                color: n <= reviewStars ? '#fbbf24' : 'var(--border-light)',
-                textShadow: n <= reviewStars ? '0 0 12px rgba(251, 191, 36, 0.45)' : 'none',
-                transition: 'color 0.12s, transform 0.12s',
-                transform: n <= reviewStars ? 'scale(1.05)' : 'scale(1)'
-              }
+              style: { background: 'transparent', border: 'none', padding: 4, cursor: 'pointer', fontSize: 36, color: n <= reviewStars ? 'var(--warn)' : 'var(--border-light)', textShadow: n <= reviewStars ? '0 0 12px var(--warn-soft)' : 'none', transition: 'color 0.12s, transform 0.12s', transform: n <= reviewStars ? 'scale(1.05)' : 'scale(1)' }
             }, '★'))
           ),
 
           h('div', {
-            style: { textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }
+            style: { textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }
           },
             {1: 'Terrible experience', 2: 'Poor', 3: 'Okay', 4: 'Good', 5: 'Excellent'}[reviewStars]
           ),
@@ -10739,52 +10270,25 @@ function ProfileTradesTab({ me, privacy }) {
             value: reviewText,
             maxLength: 500,
             onChange: e => setReviewText(e.target.value),
-            style: {
-              width: '100%',
-              minHeight: 88,
-              padding: '10px 12px',
-              fontSize: 13,
-              fontFamily: 'inherit',
-              resize: 'vertical',
-              lineHeight: 1.5,
-              marginBottom: 4
-            }
+            style: { width: '100%', minHeight: 88, padding: '10px 12px', fontSize: 13, resize: 'vertical', marginBottom: 4 }
           }),
-          h('div', { style: { fontSize: 10, color: 'var(--text-muted)', textAlign: 'right', marginBottom: 14 } },
+          h('div', { style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'right', marginBottom: 14 } },
             reviewText.length + ' / 500'
           ),
 
           reviewErr && h('div', {
             role: 'alert',
-            style: {
-              padding: '10px 12px',
-              background: 'var(--red-dim)',
-              border: '1px solid rgba(248, 113, 113, 0.3)',
-              color: 'var(--red)',
-              borderRadius: 6,
-              fontSize: 12,
-              marginBottom: 12
-            }
+            className: 'acct-note bad'
           }, reviewErr),
 
           reviewDone && h('div', {
-            style: {
-              padding: '10px 12px',
-              background: 'var(--green-dim)',
-              border: '1px solid rgba(74, 222, 128, 0.3)',
-              color: 'var(--green)',
-              borderRadius: 6,
-              fontSize: 12,
-              marginBottom: 12,
-              textAlign: 'center',
-              fontWeight: 700
-            }
+            className: 'acct-note ok', style: { textAlign: 'center' }
           }, 'Review saved'),
 
           h('div', { style: { display: 'flex', gap: 10 } },
             h('button', {
               className: 'btn btn-ghost',
-              style: { flex: 1, border: '1px solid var(--border)', justifyContent: 'center' },
+              style: { flex: 1, justifyContent: 'center' },
               onClick: closeReview,
               disabled: reviewBusy
             }, 'Cancel'),
@@ -10845,7 +10349,7 @@ function ProfileTradesTab({ me, privacy }) {
                 href: confirmTrade.counterpartySteamProfileUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { fontSize: 10, color: 'var(--accent)', textDecoration: 'none', marginLeft: 4 },
+                style: { fontSize: 12, color: 'var(--accent)', textDecoration: 'none', marginLeft: 4 },
                 title: 'Open seller Steam profile to verify the incoming offer came from this account'
               }, 'verify ↗')
             )
@@ -10862,7 +10366,7 @@ function ProfileTradesTab({ me, privacy }) {
                 href: confirmTrade.tradeOfferUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { color: 'var(--accent)', textDecoration: 'underline', fontSize: 12 },
+                style: { color: 'var(--accent)', textDecoration: 'underline', fontSize: 13 },
                 title: 'Re-check the Steam offer in a new tab before releasing funds'
               }, 'Open offer ↗')
             )
@@ -10886,7 +10390,6 @@ function ProfileTradesTab({ me, privacy }) {
         h('div', { className: 'trade-confirm-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             onClick: () => setConfirmTrade(null),
             disabled: busy
           }, 'Not yet'),
@@ -10964,12 +10467,7 @@ function ProfileTradesTab({ me, privacy }) {
         h('div', { className: 'cart-confirm-sub' },
           'Files a support ticket with the trade details pre-attached. Staff will answer as soon as they can.'),
         h('div', {
-          style: {
-            margin: '8px 0 12px', padding: '8px 10px',
-            background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-            borderRadius: 6, fontSize: 12, color: 'var(--text-secondary)',
-            lineHeight: 1.5
-          }
+          className: 'acct-note'
         },
           h('strong', { style: { color: 'var(--text-primary)' } },
             refundTrade.itemName || ('Trade #' + refundTrade.id)),
@@ -10980,12 +10478,7 @@ function ProfileTradesTab({ me, privacy }) {
             h('strong', null, refundTrade.counterpartyName))
         ),
         h('textarea', {
-          style: {
-            width: '100%', minHeight: 110, padding: '10px 12px',
-            background: 'var(--bg-page-2, #0d1320)',
-            border: '1px solid var(--border)', borderRadius: 6,
-            color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: 13
-          },
+          style: { width: '100%', minHeight: 110, padding: '10px 12px', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)', fontSize: 13 },
           'aria-label': 'Refund / dispute reason',
           placeholder: "What went wrong? (item not received, item doesn't match, seller unresponsive…)",
           maxLength: 1000,
@@ -10994,12 +10487,11 @@ function ProfileTradesTab({ me, privacy }) {
           autoFocus: true
         }),
         h('div', {
-          style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4, textAlign: 'right' }
+          style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, textAlign: 'right' }
         }, refundReason.length, ' / 1000'),
         h('div', { className: 'cart-confirm-actions', style: { marginTop: 14 } },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             disabled: refundBusy,
             onClick: () => { setRefundTrade(null); setRefundReason(''); }
           }, 'Cancel'),
@@ -11150,11 +10642,11 @@ function ProfileOffersTab() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [silentRefresh]);
 
-  if (err) return h('div', { className: 'empty-inline', role: 'alert' },
+  if (err) return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
       'Couldn’t load your offers'),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your offers. Nothing was lost — check your connection and try again.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); load(); } }, 'Retry')
   );
@@ -11295,10 +10787,10 @@ function ProfileOffersTab() {
       else if (left < 24 * 3600 * 1000) label = Math.max(1, Math.round(left / 3_600_000)) + 'h';
       else                               label = Math.max(1, Math.round(left / (24 * 3_600_000))) + 'd';
       const cls = left < 24 * 3600 * 1000 ? 'var(--red)'
-               : left < 48 * 3600 * 1000 ? '#fbbf24'
+               : left < 48 * 3600 * 1000 ? 'var(--warn)'
                                          : 'var(--text-faint)';
       return h('span', {
-        style: { marginLeft: 8, color: cls, fontWeight: 700 },
+        style: { marginLeft: 8, color: cls, fontWeight: 650 },
         // Only the seller can counter (OfferService.counterOffer); the buyer
         // can raise or cancel their own offer.
         title: isIncoming
@@ -11347,9 +10839,9 @@ function ProfileOffersTab() {
           if (amt <= 0) return null;
           const net = sellerPayout(amt);
           return h('div', {
-            style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2 },
+            style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2 },
             title: 'Platform fee is 2%. Final payout lands in your wallet after buyer confirms receipt.'
-          }, 'You\'d net ', h('span', { style: { color: 'var(--green)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, fmt(net)));
+          }, 'You\'d net ', h('span', { style: { color: 'var(--green)', fontWeight: 650 } }, fmt(net)));
         })()
       ),
       h('div', { className: 'offer-status-col' },
@@ -11364,18 +10856,17 @@ function ProfileOffersTab() {
           : o.status),
         // The seller's own counter waits on the buyer: no Accept / Counter /
         // Reject here (they failed, or told the buyer their own price was declined).
-        isPending && isIncoming && o.author === 'SELLER' && h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 6 } },
+        isPending && isIncoming && o.author === 'SELLER' && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 6 } },
           'Waiting on the buyer ',
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '3px 8px', fontSize: 10, marginLeft: 4 },
+            className: 'btn btn-ghost btn-sm',
+            style: { marginLeft: 4 },
             disabled: busy, onClick: () => doReject(o.id), title: 'Withdraw your counter'
           }, 'Withdraw')),
         isPending && isIncoming && o.author !== 'SELLER' && !isCountering && h('div', { style: { display: 'flex', gap: 4, marginTop: 6 } },
           h('button', { className: 'buy-btn', disabled: busy, onClick: () => doAccept(o.id), 'aria-label': 'Accept offer', title: 'Accept' }, '✓'),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '5px 8px', fontSize: 10 },
+            className: 'btn btn-ghost btn-sm',
             // Start the counter halfway between offer and ask. It used to
             // start at offer + $1, which on any item under ~$2 above the
             // offer is already over the asking price -- so the form opened
@@ -11389,8 +10880,7 @@ function ProfileOffersTab() {
             'aria-label': 'Counter offer', title: 'Counter'
           }, '⇄'),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 8px', fontSize: 10 },
+            className: 'btn btn-danger btn-sm',
             disabled: busy, onClick: () => doReject(o.id),
             'aria-label': 'Reject offer', title: 'Reject'
           }, '✕')
@@ -11407,8 +10897,7 @@ function ProfileOffersTab() {
             ? h('div', { style: { display: 'flex', gap: 4, marginTop: 6 } },
                 h('button', { className: 'buy-btn', disabled: busy, onClick: () => doAccept(o.id), 'aria-label': 'Accept seller counter', title: `Accept ${fmt(o.amount)} counter` }, '✓ Accept'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 10px', fontSize: 11 },
+                  className: 'btn btn-danger btn-sm',
                   disabled: busy, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); doCancel(o.id); }, title: 'Walk away from the counter',
                   // Every row's buttons otherwise read the same to a screen reader.
                   'aria-label': `Decline counter on ${o.itemName || ('listing #' + o.listingId)}`
@@ -11416,8 +10905,8 @@ function ProfileOffersTab() {
               )
             : h('div', { style: { display: 'flex', gap: 4, marginTop: 6 } },
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--accent-border)', color: 'var(--accent)', padding: '5px 10px', fontSize: 11 },
+                  className: 'btn btn-ghost btn-sm',
+                  style: { color: 'var(--accent)' },
                   disabled: busy,
                   onClick: () => {
                     // A raise must stay under the ask; +$1 often isn't.
@@ -11428,8 +10917,7 @@ function ProfileOffersTab() {
                   title: 'Raise your offer without waiting for the seller'
                 }, '↑ Raise'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)', padding: '5px 10px', fontSize: 11 },
+                  className: 'btn btn-ghost btn-sm',
                   disabled: busy, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); doCancel(o.id); },
                   'aria-label': `Cancel offer on ${o.itemName || ('listing #' + o.listingId)}`
                 }, 'Cancel')
@@ -11485,7 +10973,7 @@ function ProfileOffersTab() {
               key: c.label,
               type: 'button',
               className: 'price-suggest-chip',
-              style: { fontSize: 10, padding: '3px 6px' },
+              style: { fontSize: 12, padding: '3px 6px' },
               onClick: () => setCounterAmt(String(c.v)),
               title: 'Use this counter price'
             }, c.label))
@@ -11515,10 +11003,10 @@ function ProfileOffersTab() {
                     : tooHigh ? (isIncoming ? `Can't be above the asking price of ${usd(ask)}` : `Must be below the asking price of ${usd(ask)}`)
                               : undefined;
           return isIncoming
-            ? h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto', padding: '0 14px' }, disabled: busy || bad, onClick: () => doCounter(o.id), title: tip }, 'Send counter')
-            : h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto', padding: '0 14px' }, disabled: busy || bad, onClick: () => doRaise(o.id),   title: tip }, 'Raise offer');
+            ? h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto' }, disabled: busy || bad, onClick: () => doCounter(o.id), title: tip }, 'Send counter')
+            : h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto' }, disabled: busy || bad, onClick: () => doRaise(o.id),   title: tip }, 'Raise offer');
         })(),
-        h('button', { className: 'btn btn-ghost', style: { padding: '6px 10px', fontSize: 11 }, onClick: () => setCounterFor(null), 'aria-label': 'Cancel counter' }, '✕')
+        h('button', { className: 'btn btn-ghost btn-sm', onClick: () => setCounterFor(null), 'aria-label': 'Cancel counter' }, '✕')
       )
     );
   };
@@ -11640,7 +11128,7 @@ function ProfileOffersTab() {
       // offer doesn't see noise.
       rawList.length > 1 && h('select', {
         className: 'sort-select',
-        style: { fontSize: 12, padding: '4px 8px' },
+        style: { fontSize: 13, padding: '4px 8px' },
         value: effSort,
         onChange: e => setSort(e.target.value),
         'aria-label': 'Sort offers',
@@ -11655,8 +11143,7 @@ function ProfileOffersTab() {
         tab === 'incoming' && h('option', { value: 'reputation' }, 'Buyer reputation')
       ),
       tab === 'outgoing' && outgoingPending > 1 && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11, color: 'var(--red)' },
+        className: 'btn btn-danger btn-sm',
         disabled: busy,
         onClick: cancelAllOutgoing,
         title: `Cancel all ${outgoingPending} pending outgoing offers in one click`
@@ -11680,8 +11167,7 @@ function ProfileOffersTab() {
         const role = tab === 'incoming' ? 'SELLER' : tab === 'outgoing' ? 'BUYER' : null;
         const withRole = role ? `${base}?role=${role}` : base;
         return h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: appendDateRange(withRole, offersDateFrom, offersDateTo),
           title: role
             ? `Download ${tab} offer history as CSV — honours the date filter when set.`
@@ -11722,13 +11208,7 @@ function ProfileOffersTab() {
       return h('div', {
         role: 'region',
         'aria-label': isIncoming ? 'Incoming offers revenue summary' : 'Outgoing offers capital summary',
-        style: {
-          display: 'flex', gap: 12, alignItems: 'center',
-          padding: '8px 12px', marginBottom: 10,
-          background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-          border: '1px solid var(--border)', borderRadius: 6,
-          fontSize: 12, color: 'var(--text-muted)'
-        }
+        className: 'acct-note', style: { display: 'flex', gap: 12, alignItems: 'center' }
       },
         isIncoming
           ? h('span', {
@@ -11748,18 +11228,18 @@ function ProfileOffersTab() {
       );
     })(),
     list.length === 0 && offersDateOn && rawList.length > 0
-      ? h('div', { className: 'empty-inline' },
+      ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             'No offers in these dates'),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             'Clear the date filter to see every offer.'))
     : list.length === 0
-      ? h('div', { className: 'empty-inline' },
+      ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             tab === 'incoming' ? 'No incoming offers yet' : 'No offers out'),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             tab === 'incoming'
               ? 'Any time a buyer bargains on your listings, the offer shows up here with accept / counter / reject controls.'
               : 'Use "Make Offer" from any item detail to bargain with a seller. The seller has 7 days to respond before the offer auto-expires.'),
@@ -11975,7 +11455,7 @@ function ProfileReviewsTab({ me }) {
             "Couldn't check for trades waiting on a review. ",
             h('button', { className: 'btn btn-sm', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setPending(null); loadPending(); } }, 'Retry'))
         : pending.length === 0
-        ? h('div', { className: 'empty-inline' },
+        ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
             h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } },
               "You're all caught up — no trades waiting on a review."))
@@ -11986,25 +11466,25 @@ function ProfileReviewsTab({ me }) {
               style: { display: 'flex', alignItems: 'center', gap: 14, justifyContent: 'space-between', flexWrap: 'wrap' }
             },
               h('div', { style: { flex: 1, minWidth: 0 } },
-                h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 } },
+                h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 } },
                   'Trade #' + t.tradeId + ' · ' + new Date(t.settledAt).toLocaleDateString()),
                 h('div', { style: { fontSize: 14, color: 'var(--text-primary)', fontWeight: 600 } },
                   t.itemName || 'Item'),
-                h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 } },
+                h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 } },
                   'Sold by ',
                   h('a', {
                     href: '/stall/' + t.sellerUserId,
-                    style: { color: 'var(--accent)', textDecoration: 'none' }
+                    className: 'acct-rowlink'
                   }, t.sellerName || ('user #' + t.sellerUserId)),
                   t.price ? (' · ' + fmt(t.price)) : '')
               ),
               h('a', {
-                className: 'buy-btn',
+                className: 'buy-btn btn-sm',
                 // Deep-link ?leaveReview=<tradeId> so the stall page
                 // auto-focuses the review form on THIS trade instead of
                 // making the user scan the CTA list (batch 341).
                 href: '/stall/' + t.sellerUserId + '?leaveReview=' + t.tradeId,
-                style: { padding: '8px 14px', fontSize: 12, whiteSpace: 'nowrap' }
+                style: { whiteSpace: 'nowrap' }
               }, 'Leave review', h('span', { 'aria-hidden': 'true' }, ' →'))
             ))
           ))
@@ -12014,15 +11494,15 @@ function ProfileReviewsTab({ me }) {
   const rows = mode === 'received' ? received : given;
   // Failure cards render under the tab strip (built below): returning them
   // alone removed the tabs, so a failed Given load left no way back.
-  const loadErrCard = (mode === 'received' && reviewsErr) ? h('div', { className: 'empty-inline', role: 'alert', style: { padding: '24px 16px' } },
+  const loadErrCard = (mode === 'received' && reviewsErr) ? h('div', { className: 'empty-inline acct-empty', role: 'alert', style: { padding: '24px 16px' } },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } }, "Couldn't load your reviews"),
-    h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, "Couldn't load your reviews"),
+    h('div', { className: 'empty-state-sub' },
       'Something went wrong fetching your reviews — your reputation is safe; check your connection and retry.'),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); loadReceived(); } }, 'Retry')
-  ) : (mode === 'given' && givenErr) ? h('div', { className: 'empty-inline', role: 'alert', style: { padding: '24px 16px' } },
+  ) : (mode === 'given' && givenErr) ? h('div', { className: 'empty-inline acct-empty', role: 'alert', style: { padding: '24px 16px' } },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } }, "Couldn't load the reviews you've written"),
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, "Couldn't load the reviews you've written"),
     h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); loadGiven(); } }, 'Retry')
   ) : null;
   // Built before the loading return so the tabs stay put (and keep focus)
@@ -12066,7 +11546,7 @@ function ProfileReviewsTab({ me }) {
         style: { position: 'relative' }
       }, sharedProps('pending')), 'Pending ', h('span', {
         className: 'filter-count',
-        style: { marginLeft: 6, background: 'rgba(30,165,255,0.15)', color: 'var(--accent)', fontWeight: 700 }
+        style: { marginLeft: 6, background: 'var(--bg-2)', color: 'var(--accent)', fontWeight: 650 }
       }, pending.length))
     ),
     pending === false && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 14 } },
@@ -12237,40 +11717,33 @@ function ProfileReviewsTab({ me }) {
       }, n === 0 ? 'All' : `${n}★`))
     ),
     filtered.length === 0
-      ? h('div', { className: 'empty-inline' },
+      ? h('div', { className: 'empty-inline acct-empty' },
           /* Boss QA cycle 11 — replaced generic Material 'inbox' glyph with a
              reviews-themed star-in-quote SVG. Cycle 11 prompt: every empty-
              state should feel custom-illustrated, not just a stock icon. */
           h('div', { className: 'empty-icon empty-icon-lg', 'aria-hidden': true,
-            style: {
-              width: 64, height: 64, borderRadius: 16, margin: '0 auto 12px',
-              background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))',
-              border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))',
-              color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))',
-              display: 'grid', placeItems: 'center'
-            } },
+            style: { width: 64, height: 64, borderRadius: 'var(--r-md)', margin: '0 auto 12px', background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-1))', border: '1px solid color-mix(in oklab, var(--accent) 18%, var(--line))', color: 'color-mix(in oklab, var(--accent) 85%, var(--ink-2))', display: 'grid', placeItems: 'center' } },
             h('svg', { width: 32, height: 32, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
               h('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }),
               h('path', { d: 'M12 7.5l1.3 2.6 2.9.4-2.1 2 .5 2.9L12 14l-2.6 1.4.5-2.9-2.1-2 2.9-.4z', fill: 'currentColor', stroke: 'none' })
             )
           ),
           rows.length === 0 && mode === 'received' && h('div', null,
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               'No reviews yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 4px', lineHeight: 1.55 } },
+            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 4px' } },
               'Every VERIFIED trade lets the buyer rate you 1–5 stars. Settle a few trades and the rating starts building here.')
           ),
           rows.length === 0 && mode === 'given' && h('div', null,
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               "No reviews given yet"),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+            h('div', { className: 'empty-state-sub' },
               "After a trade settles, you can leave the seller feedback from their stall page. The Pending tab lists trades waiting on a review."),
             // Batch 915 — inline CTA to the pending sub-tab so a user
             // who lands on "Given" by accident doesn't have to hunt
             // for the right place to write reviews.
             pending && pending.length > 0 && h('button', {
               className: 'btn btn-accent',
-              style: { padding: '10px 18px', fontWeight: 700 },
               onClick: () => setMode('pending')
             }, `Check ${pending.length} pending review${pending.length === 1 ? '' : 's'}`, h('span', { 'aria-hidden': 'true' }, ' →'))
           ),
@@ -12294,11 +11767,7 @@ function ProfileReviewsTab({ me }) {
               ),
               // Verified buyer chip — every review is trade-gated.
               h('span', {
-                style: {
-                  fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-                  background: 'rgba(34,197,94,0.12)', color: '#22c55e',
-                  border: '1px solid rgba(34,197,94,0.35)', letterSpacing: 0.3
-                },
+                className: 'acct-tag ok',
                 title: 'Tied to a completed trade — not a drive-by rating.'
               }, 'Verified buyer'),
               h('span', { className: 'stall-review-time' },
@@ -12307,7 +11776,7 @@ function ProfileReviewsTab({ me }) {
                 // marker. Lets the author see which of their reviews
                 // have been rewritten, not just the future buyers.
                 r.editedAt && h('span', {
-                  style: { marginLeft: 6, fontSize: 10, fontStyle: 'italic', color: 'var(--text-muted)' },
+                  style: { marginLeft: 6, fontSize: 12, fontStyle: 'italic', color: 'var(--text-muted)' },
                   title: 'Last edited ' + new Date(r.editedAt).toLocaleString()
                 }, ' · edited')
               )
@@ -12338,15 +11807,14 @@ function ProfileReviewsTab({ me }) {
                     autoFocus: true,
                     onKeyDown: e => { if (e.key === 'Escape' && !editGivenBusy) { e.preventDefault(); cancelEditGiven(); } },
                     placeholder: 'Share context so future buyers can judge this seller (optional, 500 chars).',
-                    style: { width: '100%', marginTop: 8, minHeight: 80, fontSize: 12 }
+                    style: { width: '100%', marginTop: 8, minHeight: 80, fontSize: 13 }
                   }),
                   h('div', {
-                    style: { fontSize: 10, color: 'var(--text-muted)', textAlign: 'right', marginTop: 2 }
+                    style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'right', marginTop: 2 }
                   }, (editGivenComment || '').length, ' / 500'),
                   h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
                     h('button', {
                       className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)' },
                       disabled: editGivenBusy,
                       onClick: cancelEditGiven
                     }, 'Cancel'),
@@ -12376,10 +11844,10 @@ function ProfileReviewsTab({ me }) {
                     autoFocus: true
                   }),
                   h('div', {
-                    style: { fontSize: 10, color: 'var(--text-muted)', textAlign: 'right', marginTop: 2 }
+                    style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'right', marginTop: 2 }
                   }, (draft || '').length, ' / 300'),
                   h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
-                    h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: closeReplyEditor }, 'Cancel'),
+                    h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeReplyEditor }, 'Cancel'),
                     h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || blankReply(draft)) || undefined, onClick: () => { if (!blankReply(draft)) submit(r.id, false); } }, busy ? 'Saving…' : 'Post reply')
                   )
                 )
@@ -12388,16 +11856,14 @@ function ProfileReviewsTab({ me }) {
                 // page hides these buttons the same way).
                 ? ((r.createdAt == null || (Date.now() - Number(r.createdAt)) <= 72 * 3600 * 1000) && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+                      className: 'btn btn-ghost btn-sm',
                       'data-reply-review': r.id,
                       // Every row's button otherwise read the same "Reply".
                       'aria-label': `${r.sellerReply ? 'Edit reply' : 'Reply'} to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => { setDraft(r.sellerReply || ''); setEditId(r.id); }
                     }, r.sellerReply ? '✎ Edit reply' : '↩ Reply'),
                     r.sellerReply && h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+                      className: 'btn btn-danger btn-sm',
                       'aria-disabled': busy || undefined,
                       'aria-label': `Remove reply to ${shownName(r.fromDisplayName, 'Anonymous')}'s review`,
                       onClick: () => submit(r.id, true)
@@ -12405,8 +11871,7 @@ function ProfileReviewsTab({ me }) {
                   ))
                 : mode === 'given' && editGivenId !== r.id && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+                      className: 'btn btn-ghost btn-sm',
                       'aria-disabled': busy || undefined,
                       'data-edit-given': r.id,
                       // Every row's button otherwise read the same "Edit".
@@ -12415,8 +11880,7 @@ function ProfileReviewsTab({ me }) {
                       title: 'Edit your rating or comment — the stall page will show "· edited" next to the original date.'
                     }, '✎ Edit'),
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+                      className: 'btn btn-danger btn-sm',
                       'aria-disabled': busy || undefined,
                       'aria-label': deletingId === r.id ? undefined : `Delete your review of ${r.toUserName || ('seller #' + r.toUserId)}`,
                       onClick: () => deleteMine(r.id),
@@ -12991,10 +12455,10 @@ function ProfileSupportTab({ me }) {
       h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' } },
         h('button', { className: 'btn btn-ghost', onClick: () => { showSeqRef.current++; try { sessionStorage.removeItem('sb_ticket_reply_unsent'); } catch (_) {} setReply(''); setViewing(null); load(); } }, '← Tickets'),
         h('div', { style: { flex: '1 1 200px', minWidth: 0 } },
-          h('h2', { ref: threadHeadRef, tabIndex: -1, style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', margin: 0, outline: 'none', overflowWrap: 'anywhere' } }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, ticketCategoryLabel(viewing.ticket.category) + ' · ' + ticketStatusLabel(viewing.ticket.status))
+          h('h2', { ref: threadHeadRef, tabIndex: -1, style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)', margin: 0, outline: 'none', overflowWrap: 'anywhere' } }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
+          h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, ticketCategoryLabel(viewing.ticket.category) + ' · ' + ticketStatusLabel(viewing.ticket.status))
         ),
-        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', onClick: resolve, 'aria-disabled': busy || undefined, style: { border: '1px solid var(--border)' } }, 'Mark Resolved'),
+        viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', onClick: resolve, 'aria-disabled': busy || undefined }, 'Mark Resolved'),
         // Batch 858 — Reopen button on RESOLVED tickets. Keeps the
         // existing thread instead of forcing a fresh ticket; staff are
         // re-notified via the same fan-out pattern as user replies.
@@ -13002,7 +12466,7 @@ function ProfileSupportTab({ me }) {
           className: 'btn btn-ghost',
           onClick: reopen,
           'aria-disabled': busy || undefined,
-          style: { border: '1px solid rgba(30,165,255,0.4)', color: 'var(--accent)' },
+          style: { color: 'var(--accent)' },
           title: 'Reopen this ticket so staff can pick it back up in the same thread instead of a new one.'
         }, busy ? 'Reopening…' : '↻ Reopen')
       ),
@@ -13018,13 +12482,7 @@ function ProfileSupportTab({ me }) {
             // reply" by choosing a display name like "Support") and a
             // reassurance for the user waiting on a real answer.
             m.author === 'STAFF' && h('span', {
-              style: {
-                marginLeft: 6, fontSize: 9, fontWeight: 800,
-                padding: '1px 6px', borderRadius: 4,
-                background: 'rgba(30,165,255,0.18)',
-                color: 'var(--accent)',
-                letterSpacing: 0.4
-              },
+              className: 'acct-tag',
               title: `Official reply from a ${BRAND.name} staff member`
             }, 'STAFF'),
             // The exact time, as on trade rows: "1d ago" alone could not be checked.
@@ -13064,14 +12522,9 @@ function ProfileSupportTab({ me }) {
       // are in escrow; account + bug reports follow during business
       // hours.
       h('div', {
-        style: {
-          padding: '10px 14px', marginBottom: 14, fontSize: 11.5,
-          background: 'rgba(30,165,255,0.08)',
-          border: '1px solid rgba(30,165,255,0.35)',
-          borderRadius: 8, color: 'var(--text-secondary)', lineHeight: 1.55
-        }
+        className: 'acct-note'
       },
-        h('div', { style: { color: 'var(--accent)', fontWeight: 700, marginBottom: 4 } },
+        h('div', { style: { color: 'var(--accent)', fontWeight: 650, marginBottom: 4 } },
           '⏱ Response times'),
         h('div', null,
           ['TRADE','PAYMENT','REFUND'].includes(form.category)
@@ -13088,21 +12541,21 @@ function ProfileSupportTab({ me }) {
         ['TRADE','PAYMENT','REFUND','ACCOUNT','BUG','OTHER'].map(c => h('option', { key: c, value: c }, ticketCategoryLabel(c)))
       ),
       h('div', { className: 'wallet-input-label' }, 'Message'),
-      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100, fontFamily: 'inherit' }, readOnly: formLocked || undefined, value: form.body, onChange: e => { if (formLocked) return; setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
+      h('textarea', { ref: ticketBodyRef, className: 'wallet-amount-input', 'aria-label': 'Ticket message body', 'aria-required': 'true', 'aria-invalid': ticketMissing.body ? 'true' : undefined, style: { minHeight: 100 }, readOnly: formLocked || undefined, value: form.body, onChange: e => { if (formLocked) return; setForm({ ...form, body: e.target.value }); setTicketMissing(m => ({ ...m, body: false })); }, maxLength: 2000, placeholder: 'Describe your issue…' }),
       // aria-disabled keeps focus on the button; submitCreate ignores in-flight sends.
       h('button', { className: 'btn btn-accent wallet-submit', 'aria-disabled': busy || undefined, onClick: submitCreate }, busy ? 'Submitting…' : 'Submit Ticket')
     ),
     (() => {
       // Also after a refresh fails: the old list (or "No tickets yet") is stale.
-      if (ticketsErr) return h('div', { className: 'empty-inline', role: 'alert' },
+      if (ticketsErr) return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your support tickets.'),
           h('button', { ref: retryBtnRef, className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { if (e.currentTarget.contains(document.activeElement)) retryPressedRef.current = true; focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setTicketsErr(false); load(); } }, 'Retry'));
       if (tickets === null) return h('div', { className: 'spinner' });
-      if (tickets.length === 0) return creating ? null : h('div', { className: 'empty-inline' },
+      if (tickets.length === 0) return creating ? null : h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             'No support tickets yet'),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             'Open a ticket if something goes wrong with a trade, a payment or your account.'),
           h('button', { ref: newTicketBtnRef, className: 'btn btn-accent', onClick: () => setCreating(true) }, '+ New Ticket'));
       const filtered = statusFilter === 'ALL'
@@ -13133,7 +12586,7 @@ function ProfileSupportTab({ me }) {
           }, `${opt.label} · ${counts[opt.id] || 0}`))
         ),
         filtered.length === 0
-          ? h('div', { className: 'empty-inline' },
+          ? h('div', { className: 'empty-inline acct-empty' },
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-muted)' } }, 'No tickets in this filter.'))
           : h('table', { className: 'db-table db-table--list' },
               h('thead', null, h('tr', null,
@@ -13162,9 +12615,9 @@ function ProfileSupportTab({ me }) {
                   // data-label names each value on a phone, where the header row
                   // is hidden and "Other" / "Waiting you" stood alone.
                   h('td', { className: 'db-cat', 'data-label': 'Category' }, ticketCategoryLabel(t.category)),
-                  h('td', { 'data-label': 'Status', style: { fontSize: 10, fontWeight: 700 } }, ticketStatusLabel(t.status)),
+                  h('td', { 'data-label': 'Status', style: { fontSize: 12, fontWeight: 650 } }, ticketStatusLabel(t.status)),
                   // The exact time, as on the thread's messages: "40d ago" alone could not be checked.
-                  h('td', { className: 'right', 'data-label': 'Updated', style: { fontSize: 11, color: 'var(--text-muted)' } },
+                  h('td', { className: 'right', 'data-label': 'Updated', style: { fontSize: 13, color: 'var(--text-muted)' } },
                     Number(t.updatedAt) > 0 ? h('time', { dateTime: new Date(t.updatedAt).toISOString(), title: 'Updated ' + new Date(t.updatedAt).toLocaleString() }, timeAgo(t.updatedAt)) : timeAgo(t.updatedAt))
                 ))
               )
@@ -13264,7 +12717,7 @@ function ProfileDevelopersTab() {
   };
 
   return h('div', { className: 'profile-panel' },
-    h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginBottom: 14, padding: 10, background: 'var(--accent-dim)', border: '1px solid var(--accent-border)', borderRadius: 8 } },
+    h('div', { className: 'acct-note' },
       'API keys authenticate third-party bots and browser extensions. They carry your account rights — never paste them into a public file or chat.',
       // Batch 708 — point developers at the FAQ entry that explains the
       // Bearer-auth flow + scope semantics. Deep-link via /help?q= so
@@ -13301,7 +12754,7 @@ function ProfileDevelopersTab() {
       // the page, and mint() already ignores clicks while one is in flight.
       h('button', { ref: newKeyBtnRef, className: 'btn btn-accent', 'aria-disabled': busy ? 'true' : undefined, onClick: mint }, busy ? 'Minting…' : '+ New Key')
     ),
-    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: -6, marginBottom: 14 } },
+    h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: -6, marginBottom: 14 } },
       scope === 'RO'
         ? 'Read-only keys can fetch listings, wallet balance, and trade history but can’t buy, sell, or transfer funds.'
         : 'Full-access keys can buy, sell, move funds, and cancel trades on your behalf. Only use for trusted bots you control.'
@@ -13309,13 +12762,12 @@ function ProfileDevelopersTab() {
     newKey && h('div', { className: 'api-key-new' },
       // A status, so a screen reader hears that the key was made (focus
       // stays on + New Key).
-      h('div', { role: 'status', style: { fontSize: 11, color: 'var(--yellow)', fontWeight: 700, marginBottom: 6, letterSpacing: 0.4 } },
+      h('div', { role: 'status', style: { fontSize: 13, color: 'var(--yellow)', fontWeight: 650, marginBottom: 6 } },
         'COPY THIS NOW — it will not be shown again'),
       h('div', { className: 'api-key-token' }, newKey.token),
       h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' } },
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '6px 14px', fontSize: 11 },
+          className: 'btn btn-accent btn-sm',
           onClick: async () => {
             try {
               if (navigator.clipboard?.writeText) {
@@ -13330,8 +12782,7 @@ function ProfileDevelopersTab() {
           }
         }, h('span', { 'aria-hidden': 'true' }, '⎘ '), 'Copy key'),
         h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
             label: newKey.label, token: newKey.token, createdAt: newKey.createdAt
           }, null, 2)),
@@ -13339,21 +12790,20 @@ function ProfileDevelopersTab() {
           title: 'Download the key as a JSON file (safer than a paste for long-term storage)'
         }, '⇣ Download .json'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: () => { setNewKey(null); newKeyBtnRef.current?.focus(); }
         }, 'Dismiss')
       )
     ),
     // Also after a refresh fails, so a stale list or "No API keys yet" never shows.
     keysErr
-      ? h('div', { className: 'empty-inline', role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', role: 'alert' },
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your API keys.'),
           h('button', { className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setKeysErr(false); load(); } }, 'Retry'))
     : keys === null
       ? h('div', { className: 'spinner' })
       : keys.length === 0
-        ? h('div', { className: 'empty-inline' },
+        ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
             h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'No API keys yet.'))
         : h('div', null,
@@ -13364,8 +12814,7 @@ function ProfileDevelopersTab() {
               style: { display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }
             },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '5px 12px', fontSize: 11 },
+                className: 'btn btn-danger btn-sm',
                 onClick: async () => {
                   if (revokeInFlight.has('all')) return;
                   const n = keys.filter(k => !k.revoked).length;
@@ -13396,19 +12845,14 @@ function ProfileDevelopersTab() {
               h('td', { className: 'db-mono', 'data-label': 'Prefix' }, k.publicPrefix + '…'),
               h('td', { 'data-label': 'Scope' }, h('span', {
                 title: k.scope === 'RO' ? 'Read-only — cannot buy, sell, or transfer funds' : 'Full access — can act on your account',
-                style: {
-                  fontSize: 10, fontWeight: 700, letterSpacing: 0.4,
-                  padding: '2px 6px', borderRadius: 6,
-                  background: k.scope === 'RO' ? 'rgba(34,197,94,0.15)' : 'rgba(250,204,21,0.15)',
-                  color: k.scope === 'RO' ? 'var(--green, #22c55e)' : 'var(--yellow, #facc15)'
-                }
+                style: { fontSize: 12, fontWeight: 650, padding: '2px 6px', borderRadius: 'var(--r-sm)', background: k.scope === 'RO' ? 'var(--up-soft)' : 'var(--warn-soft)', color: k.scope === 'RO' ? 'var(--green)' : 'var(--yellow)' }
               }, k.scope || 'RW')),
-              h('td', { 'data-label': 'Created', style: { fontSize: 11, color: 'var(--text-muted)' } }, new Date(k.createdAt).toLocaleDateString()),
-              h('td', { 'data-label': 'Last used', style: { fontSize: 11, color: 'var(--text-muted)' } }, k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'),
+              h('td', { 'data-label': 'Created', style: { fontSize: 13, color: 'var(--text-muted)' } }, new Date(k.createdAt).toLocaleDateString()),
+              h('td', { 'data-label': 'Last used', style: { fontSize: 13, color: 'var(--text-muted)' } }, k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never'),
               h('td', { className: 'right' },
                 k.revoked
-                  ? h('span', { style: { fontSize: 10, color: 'var(--red)', fontWeight: 700 } }, 'REVOKED')
-                  : h('button', { className: 'btn btn-ghost', style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '5px 10px', fontSize: 11 }, 'aria-label': `Revoke API key ${k.label || k.publicPrefix || '#' + k.id}${k.label && keys.filter(x => x.label === k.label).length > 1 ? ` (${k.publicPrefix || '#' + k.id})` : ''}`, onClick: () => revoke(k.id) }, 'Revoke')
+                  ? h('span', { style: { fontSize: 12, color: 'var(--red)', fontWeight: 650 } }, 'REVOKED')
+                  : h('button', { className: 'btn btn-danger btn-sm', 'aria-label': `Revoke API key ${k.label || k.publicPrefix || '#' + k.id}${k.label && keys.filter(x => x.label === k.label).length > 1 ? ` (${k.publicPrefix || '#' + k.id})` : ''}`, onClick: () => revoke(k.id) }, 'Revoke')
               )
             )))
           )
@@ -17981,11 +17425,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         // Wraps rather than ellipsing: the title tooltip never shows on a
         // phone, so a cut note could not be read there at all.
         offer.message && h('div', { dir: 'auto',
-          style: {
-            fontSize: 12, color: 'var(--text-secondary)',
-            fontStyle: 'italic', marginTop: 2,
-            overflowWrap: 'anywhere', maxWidth: 320
-          },
+          style: { fontSize: 13, color: 'var(--text-secondary)', fontStyle: 'italic', marginTop: 2, overflowWrap: 'anywhere', maxWidth: 320 },
           title: offer.message
         }, '“', offer.message, '”'),
         // Seller rejection reason (V45 / batch 387). Only surfaces on
@@ -17993,12 +17433,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         // so the buyer can't miss the "why" next to the grey REJECTED
         // status chip.
         offer.status === 'REJECTED' && offer.sellerReply && h('div', {
-          style: {
-            fontSize: 11, color: 'var(--red)',
-            marginTop: 3, lineHeight: 1.4,
-            overflow: 'hidden', textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap', maxWidth: 320
-          },
+          style: { fontSize: 13, color: 'var(--red)', marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 320 },
           title: offer.sellerReply
         }, '↩ Seller: “', h('span', { dir: 'auto' }, offer.sellerReply), '”'),
         h('div', { className: 'item-sub' },
@@ -18022,10 +17457,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             else                 label = Math.round(hours / 24) + 'd';
             const urgent = hours < 24;
             return h('span', {
-              style: {
-                marginLeft: 10, fontSize: 11, fontWeight: 700,
-                color: urgent ? 'var(--red)' : 'var(--text-muted)'
-              },
+              style: { marginLeft: 10, fontSize: 13, fontWeight: 650, color: urgent ? 'var(--red)' : 'var(--text-muted)' },
               title: `Auto-declines at ${new Date(offer.expiresAt).toLocaleString()} if neither side responds`
             }, ' · ⏱ ', label, ' left');
           })()
@@ -18042,25 +17474,14 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             const revCount = Number(offer.buyerReviewCount) || 0;
             if (trades === 0 && revCount < 3) return null;
             return h('div', {
-              style: {
-                display: 'flex', gap: 6, alignItems: 'center',
-                marginTop: 4, fontSize: 11, color: 'var(--text-muted)'
-              }
+              style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }
             },
               trades > 0 && h('span', {
-                style: {
-                  padding: '2px 7px', borderRadius: 10,
-                  background: 'rgba(30,165,255,0.08)', color: 'var(--accent)',
-                  border: '1px solid rgba(30,165,255,0.25)', fontWeight: 700
-                },
+                className: 'acct-tag',
                 title: `This buyer has completed ${trades} verified trade${trades === 1 ? '' : 's'} on ${BRAND.name} — tangible history beats low-ball optics.`
               }, '✓ ', trades, ' ', trades === 1 ? 'trade' : 'trades'),
               revCount >= 3 && offer.buyerReviewAvg != null && h('span', {
-                style: {
-                  padding: '2px 7px', borderRadius: 10,
-                  background: 'rgba(251,191,36,0.08)', color: '#fbbf24',
-                  border: '1px solid rgba(251,191,36,0.25)', fontWeight: 700
-                },
+                className: 'acct-tag warn',
                 title: `Average buyer rating across ${revCount} reviews — how sellers have rated this buyer's past behavior.`,
                 role: 'img',
                 'aria-label': `Buyer rated ${Number(offer.buyerReviewAvg).toFixed(1)} out of 5 from ${revCount} reviews`
@@ -18072,17 +17493,10 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
           const sellerRev = Number(offer.sellerReviewCount) || 0;
           if (sellerRev < 3 || offer.sellerReviewAvg == null) return null;
           return h('div', {
-            style: {
-              display: 'flex', gap: 6, alignItems: 'center',
-              marginTop: 4, fontSize: 11, color: 'var(--text-muted)'
-            }
+            style: { display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontSize: 13, color: 'var(--text-muted)' }
           },
             h('span', {
-              style: {
-                padding: '2px 7px', borderRadius: 10,
-                background: 'rgba(251,191,36,0.08)', color: '#fbbf24',
-                border: '1px solid rgba(251,191,36,0.25)', fontWeight: 700
-              },
+              className: 'acct-tag warn',
               title: `Seller rating across ${sellerRev} reviews — buyer feedback from past trades.`,
               role: 'img',
               'aria-label': `Seller rated ${Number(offer.sellerReviewAvg).toFixed(1)} out of 5 from ${sellerRev} reviews`
@@ -18091,10 +17505,10 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         })()
       ),
       h('div', { style: { textAlign: 'right', marginRight: 14 } },
-        h('div', { style: { fontSize: 14, fontWeight: 800, color: 'var(--accent)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
+        h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--accent)' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
         // While the USD counter box is open, both figures are in dollars too.
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', textDecoration: 'line-through', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
-        h('div', { style: { fontSize: 10, fontWeight: 700, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : '')
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textDecoration: 'line-through' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
+        h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : '')
       ),
       offer.status === 'PENDING'
         ? (counterFor === offer.id
@@ -18102,7 +17516,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                 h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                   h('input', {
                     className: 'wallet-amount-input',
-                    style: { width: 90, padding: '6px 8px', fontSize: 12 },
+                    style: { width: 90, padding: '6px 8px', fontSize: 13 },
                     type: 'text', step: '0.01', min: '0.01',
                     inputMode: 'decimal', enterKeyHint: 'send',
                     'aria-label': isIncoming ? 'Counter-offer amount' : 'Raise offer to',
@@ -18124,14 +17538,12 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                     autoFocus: true
                   }),
                   h('button', {
-                    className: 'buy-btn',
-                    style: { padding: '7px 11px', fontSize: 11 },
+                    className: 'buy-btn btn-sm',
                     onClick: () => handleCounter(offer.id, isIncoming ? 'counter' : 'raise'),
                     disabled: busy
                   }, isIncoming ? 'Send' : 'Raise'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     onClick: () => { setCounterFor(null); setCounterAmt(''); setCounterMsg(''); },
                     'aria-label': 'Cancel counter'
                   }, '✕')
@@ -18141,13 +17553,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                 // thread reads as one conversation. Compact textarea so the
                 // inline drawer doesn't blow up the row height.
                 h('textarea', {
-                  style: {
-                    width: '100%', minHeight: 40, padding: '6px 8px',
-                    fontFamily: 'inherit', fontSize: 11, resize: 'vertical',
-                    background: 'var(--bg-page-2, #0d1320)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 5, color: 'var(--text-primary)'
-                  },
+                  style: { width: '100%', minHeight: 40, padding: '6px 8px', fontSize: 13, resize: 'vertical', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)' },
                   'aria-label': isIncoming ? 'Optional note with your counter-offer' : 'Optional note with your raised offer',
                   placeholder: isIncoming
                     ? 'Optional note ("can\'t go lower — already 30% below median")'
@@ -18163,13 +17569,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             : rejectFor === offer.id
               ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 240 } },
                   h('textarea', {
-                    style: {
-                      width: '100%', minHeight: 54, padding: '6px 8px',
-                      fontFamily: 'inherit', fontSize: 11, resize: 'vertical',
-                      background: 'var(--bg-page-2, #0d1320)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 5, color: 'var(--text-primary)'
-                    },
+                    style: { width: '100%', minHeight: 54, padding: '6px 8px', fontSize: 13, resize: 'vertical', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)' },
                     placeholder: 'Optional reason shown to the buyer ("already committed to another buyer, sorry")',
                     'aria-label': 'Optional reason shown to the buyer',
                     maxLength: 280,
@@ -18186,23 +17586,20 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   }),
                   h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { padding: '6px 10px', fontSize: 11 },
+                      className: 'btn btn-ghost btn-sm',
                       onClick: () => { setRejectFor(null); setRejectReply(''); }
                     }, 'Cancel'),
                     h('button', {
-                      className: 'btn btn-ghost',
-                      style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '6px 12px', fontSize: 11, fontWeight: 700 },
+                      className: 'btn btn-danger btn-sm',
                       onClick: () => confirmReject(offer.id), disabled: busy
                     }, busy ? '…' : 'Reject offer')
                   )
                 )
               : (isIncoming && offer.author === 'SELLER')
-              ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 11, color: 'var(--text-muted)' } },
+              ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, color: 'var(--text-muted)' } },
                   'Your counter · waiting on the buyer',
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     onClick: () => { if (confirm('Withdraw your counter? The buyer is told and can make a new offer.')) confirmReject(offer.id); },
                     disabled: busy, title: 'Withdraw your counter'
                   }, 'Withdraw'))
@@ -18210,8 +17607,8 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
               ? h('div', { style: { display: 'flex', gap: 6 } },
                   h('button', { className: 'buy-btn', onClick: () => handleAccept(offer.id), disabled: busy }, 'Accept'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', color: 'var(--accent)', padding: '7px 11px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
+                    style: { color: 'var(--accent)' },
                     onClick: () => {
                       setCounterFor(offer.id);
                       setCounterAmt(((parseFloat(offer.amount) + parseFloat(offer.askingPrice)) / 2).toFixed(2));
@@ -18219,8 +17616,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                     title: 'Propose a price between the offer and your asking price'
                   }, 'Counter'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 11px', fontSize: 11 },
+                    className: 'btn btn-danger btn-sm',
                     onClick: () => { setRejectFor(offer.id); setRejectReply(''); }, disabled: busy,
                     title: 'Decline this offer — optional note goes to the buyer'
                   }, 'Reject')
@@ -18233,8 +17629,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                         title: `Accept ${fmt(offer.amount)} counter`
                       }, '✓ Accept'),
                       h('button', {
-                        className: 'btn btn-ghost',
-                        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 11px', fontSize: 11 },
+                        className: 'btn btn-danger btn-sm',
                         onClick: (e) => { focusPastOnUnmount(e.currentTarget); handleCancel(offer.id); }, disabled: busy,
                         title: 'Walk away from the seller counter',
                         // Every row's buttons otherwise read the same to a screen reader.
@@ -18243,8 +17638,8 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                     )
                   : h('div', { style: { display: 'flex', gap: 6 } },
                       h('button', {
-                        className: 'btn btn-ghost',
-                        style: { border: '1px solid var(--border)', color: 'var(--accent)', padding: '7px 11px', fontSize: 11 },
+                        className: 'btn btn-ghost btn-sm',
+                        style: { color: 'var(--accent)' },
                         onClick: () => {
                           setCounterFor(offer.id);
                           // A raise must stay under the ask; +$1 often isn't.
@@ -18254,13 +17649,12 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                         title: 'Raise your own offer'
                       }, 'Raise'),
                       h('button', {
-                        className: 'btn btn-ghost',
-                        style: { border: '1px solid var(--border)', padding: '7px 14px', fontSize: 12 },
+                        className: 'btn btn-ghost btn-sm',
                         onClick: (e) => { focusPastOnUnmount(e.currentTarget); handleCancel(offer.id); }, disabled: busy,
                         'aria-label': `Cancel offer on ${offer.itemName || ('listing #' + offer.listingId)}`
                       }, 'Cancel')
                     )))
-        : h('div', { className: `wallet-tx-status ${offer.status}`, style: { padding: '4px 10px', borderRadius: 5, fontSize: 10 } },
+        : h('div', { className: `wallet-tx-status ${offer.status}`, style: { padding: '4px 10px', borderRadius: 'var(--r-sm)', fontSize: 12 } },
             offer.status === 'PENDING'   ? 'Pending'
             : offer.status === 'ACCEPTED'  ? 'Accepted'
             : offer.status === 'REJECTED'  ? 'Rejected'
@@ -18305,7 +17699,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
           ].join(' ').toLowerCase();
           return hay.includes(q);
         });
-  return h(InfoModal, { title: tab === 'outgoing' ? 'Outgoing · Offers' : 'Incoming · Offers', onClose },
+  return h(AccountPage, { title: tab === 'outgoing' ? 'Outgoing · Offers' : 'Incoming · Offers', onClose, active: 'offers' },
     // Batch 937 — tablist semantics on the full Offers modal too.
     h('div', { className: 'offer-tabs', role: 'tablist', 'aria-label': 'Offer direction', style: { display: 'flex', alignItems: 'center', gap: 4 } },
       (() => {
@@ -18359,8 +17753,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         // merged set. Same UX-parity logic as the other CSV exports.
         const role = tab === 'incoming' ? 'SELLER' : tab === 'outgoing' ? 'BUYER' : null;
         return h('a', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           href: role ? `/api/profile/offers.csv?role=${role}` : '/api/profile/offers.csv',
           title: role
             ? `Download ${tab} offer history as CSV`
@@ -18405,11 +17798,11 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
     loadErr
       // Load-failure branch — replaces the old never-ending spinner with a
       // retryable message so a transient network error is recoverable.
-      ? h('div', { className: 'empty-inline', role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', role: 'alert' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load your offers"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             'Something went wrong fetching your offers. Check your connection and try again.'),
           h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
             // The panel gives way to the rows; land on the selected tab, not <body>.
@@ -18431,15 +17824,15 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
               h('div', { className: 'skeleton-line' })),
             h('div', { className: 'skeleton-thumb', style: { width: 70, height: 22, aspectRatio: 'auto' } }))))
       : list.length === 0
-        ? h('div', { className: 'empty-inline' },
+        ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               q
                 ? `No offers match “${offerSearch}”`
                 : statusOn !== 'ALL'
                   ? `No ${statusOn.toLowerCase()} offers`
                   : (tab === 'incoming' ? 'No incoming offers yet' : 'No offers out')),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
+            h('div', { className: 'empty-state-sub' },
               q
                 ? 'Clear the search or adjust the status chip to see other offers.'
                 : statusOn !== 'ALL'
@@ -19914,6 +19307,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         tab === 'deposit'  ? 'Deposit · Wallet' :
         tab === 'withdraw' ? 'Withdraw · Wallet' :
         tab === 'history'  ? 'Transaction History · Wallet' : 'Wallet'),
+      h(AccountNav, { active: 'wallet' }),
+      h('div', { className: 'acct-main' },
       h('div', { className: 'wallet-hero' },
         // STRIPE LIVE / DEV MODE pill is a debug surface — meaningful to
         // staff (and the operator while wiring keys), confusing to end
@@ -19923,7 +19318,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         // it actually matters.
         me?.staff && h('div', { className: `wallet-mode-pill ${wallet.stripeLive ? 'live' : 'dev'}` },
           wallet.stripeLive ? '● STRIPE LIVE' : '● DEV MODE'),
-        h('div', { className: 'wallet-hero-label' }, 'Wallet Balance'),
+        h('div', { className: 'wallet-hero-label' }, 'Wallet balance'),
         h('div', { className: 'wallet-hero-balance' }, maskMoney(wallet.balance)),
         wallet.username && h('div', { className: 'wallet-hero-user' }, '@' + wallet.username),
         // Pending in-flight chips. Renders only when there's an actual
@@ -19961,7 +19356,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 h('span', { className: 'wallet-pending-dot' }),
                 h('span', { className: 'wallet-pending-label' }, 'Withdrawal pending'),
                 h('span', { className: 'wallet-pending-amt' }, '−' + maskMoney(wallet.pendingWithdrawAmt)),
-                ageLabel && h('span', { style: { marginLeft: 6, fontSize: 10, opacity: 0.7 } }, '· ' + ageLabel)
+                ageLabel && h('span', { style: { marginLeft: 6, fontSize: 12, opacity: 0.7 } }, '· ' + ageLabel)
               );
             })(),
             (parseFloat(wallet.pendingDepositAmt) || 0) > 0 && (() => {
@@ -19993,9 +19388,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 h('span', { className: 'wallet-pending-label' }, 'Deposit pending'),
                 h('span', { className: 'wallet-pending-amt' }, '+' + maskMoney(wallet.pendingDepositAmt)),
                 ageLabel && h('span', {
-                  style: {
-                    marginLeft: 6, fontSize: 10, color: stale ? '#fbbf24' : 'var(--text-muted)'
-                  }
+                  style: { marginLeft: 6, fontSize: 12, color: stale ? 'var(--warn)' : 'var(--text-muted)' }
                 }, '· ', ageLabel)
               );
             })()
@@ -20196,7 +19589,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   availableMonths.length > 0 && h('select', {
                     className: 'sort-select',
                     'aria-label': 'Filter transactions by month',
-                    style: { minWidth: 150, fontSize: 12 },
+                    style: { minWidth: 150, fontSize: 13 },
                     value: txMonth,
                     onChange: e => setTxMonth(e.target.value),
                     title: 'Filter transactions to a specific calendar month'
@@ -20215,8 +19608,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     onChange: e => setTxSearch(e.target.value)
                   }),
                   transactions.length > 0 && h('a', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm',
                     // Batch 642 — when a month filter is active, download
                     // just that month. Useful for tax work where users
                     // want a single month at a time instead of the full
@@ -20257,7 +19649,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                               // raw epoch. Full date in the title so a
                               // hover reveals the exact moment.
                               tx.createdAt && h('span', {
-                                style: { marginLeft: 8, fontSize: 10, color: 'var(--text-muted)', fontWeight: 500 },
+                                style: { marginLeft: 8, fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 },
                                 title: new Date(tx.createdAt).toLocaleString()
                               }, '· ', timeAgo(tx.createdAt))
                             ),
@@ -20270,11 +19662,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                             h('button', {
                               type: 'button',
                               title: 'Copy transaction reference — quote this in a support ticket to speed up review',
-                              style: {
-                                marginTop: 2, padding: 0, background: 'none', border: 'none',
-                                color: 'var(--text-muted)', fontSize: 10, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace",
-                                cursor: 'pointer', letterSpacing: 0.3, textAlign: 'left'
-                              },
+                              style: { marginTop: 2, padding: 0, background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: 12, cursor: 'pointer', textAlign: 'left' },
                               onClick: async (e) => {
                                 e.stopPropagation();
                                 const ref = '#' + tx.id + (tx.stripeReference ? ' (' + customerFacingRef(tx.stripeReference) + ')' : '');
@@ -20309,8 +19697,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                             // Only visible on the actual PENDING withdrawal
                             // row so completed / failed rows stay clean.
                             canCancel && h('button', {
-                              className: 'btn btn-ghost',
-                              style: { marginTop: 6, padding: '4px 10px', fontSize: 10, border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)' },
+                              className: 'btn btn-danger btn-sm',
+                              style: { marginTop: 6 },
                               onClick: async (e) => {
                                 // Synchronous re-entry guard — this is a money
                                 // action (cancelling a PENDING withdrawal credits
@@ -20354,14 +19742,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               // fmt() (it's a label, not the input) while the input itself
               // stays USD raw.
               tab === 'deposit' && prefillAmount != null && parseFloat(prefillAmount) > 0 && amount === String(prefillAmount) && h('div', {
-                className: 'wallet-prefill-source',
-                style: {
-                  padding: '10px 14px', marginBottom: 12, borderRadius: 8,
-                  background: 'rgba(250,204,21,0.08)',
-                  border: '1px solid rgba(250,204,21,0.3)',
-                  fontSize: 12, color: '#fde68a', lineHeight: 1.5,
-                  display: 'flex', gap: 10, alignItems: 'center'
-                }
+                className: 'wallet-prefill-source acct-note warn',
+                style: { display: 'flex', gap: 10, alignItems: 'center' }
               },
                 h('span', { style: { fontSize: 14 } }, '→'),
                 h('div', { style: { flex: 1 } },
@@ -20387,142 +19769,18 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               // amount, click Continue to Stripe, and get a 400
               // back with DEPOSIT_DAILY_CAP. Hides when the cap is
               // unconfigured (dev mode) or at default usage.
-              tab === 'deposit' && me && wallet && wallet.dailyDepositCap > 0 && h('div', {
-                style: {
-                  padding: '10px 14px', marginBottom: 12, borderRadius: 8,
-                  background: (wallet.dailyDepositRemaining > 0 ? 'rgba(96,165,250,0.08)' : 'rgba(248,113,113,0.12)'),
-                  border: '1px solid ' + (wallet.dailyDepositRemaining > 0 ? 'rgba(96,165,250,0.25)' : 'rgba(248,113,113,0.35)'),
-                  fontSize: 12,
-                  color: (wallet.dailyDepositRemaining > 0 ? 'var(--text-secondary)' : '#fca5a5'),
-                  display: 'flex', gap: 10, alignItems: 'center'
-                },
-                title: 'Rolling 24-hour deposit cap — guards against card-testing and stolen-card drain.'
-              },
-                h('span', { style: { fontSize: 14 } },
-                  wallet.dailyDepositRemaining > 0 ? 'ⓘ' : '⚠'),
-                h('div', { style: { flex: 1 } },
-                  wallet.dailyDepositRemaining > 0
-                    ? h('span', null,
-                        h('b', null, fmt(wallet.dailyDepositRemaining)),
-                        ' of ', h('b', null, fmt(wallet.dailyDepositCap)),
-                        ' daily deposit cap remaining',
-                        wallet.dailyDepositUsed > 0
-                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyDepositUsed), ' already deposited in the last 24h')
-                          : null)
-                    : (() => {
-                        // Batch 753 — real countdown based on the earliest
-                        // window row. Falls back to the blanket "try in 24h"
-                        // when the server didn't ship oldestAt (old client
-                        // talking to a server without the field).
-                        const oldest = wallet.dailyDepositOldestAt;
-                        let tail = ' Try again in 24h or contact support for a cap raise.';
-                        if (oldest) {
-                          const msLeft = (oldest + 24 * 3600_000) - Date.now();
-                          if (msLeft > 0) {
-                            const h_ = Math.floor(msLeft / 3600_000);
-                            const m_ = Math.max(1, Math.round((msLeft % 3600_000) / 60_000));
-                            tail = ` Cap starts rolling off in ${h_}h${m_}m.`;
-                          }
-                        }
-                        // Batch 803 — direct "Request a cap raise" link
-                        // that opens /support with a pre-filled query so
-                        // the ticket form lands on the right category
-                        // with a ready-to-submit draft. Faster than
-                        // hunting for support + typing context the
-                        // banner already displays.
-                        return h('span', null,
-                          h('b', null, 'Daily deposit cap reached'),
-                          ' — ', fmt(wallet.dailyDepositUsed), ' deposited in the last 24h.',
-                          tail, ' ',
-                          h('a', {
-                            href: '/support?topic=cap-raise&kind=deposit&used=' +
-                              encodeURIComponent(wallet.dailyDepositUsed) +
-                              '&cap=' + encodeURIComponent(wallet.dailyDepositCap),
-                            style: { color: '#fbbf24', textDecoration: 'underline', fontWeight: 700 },
-                            onClick: (e) => {
-                              e.preventDefault();
-                              onClose && onClose();
-                              navigate('/support?topic=cap-raise&kind=deposit');
-                            }
-                          }, 'Request a raise →'));
-                      })())
-              ),
-              tab === 'withdraw' && me && wallet && wallet.dailyWithdrawCap && h('div', {
-                style: {
-                  padding: '10px 14px', marginBottom: 12, borderRadius: 8,
-                  background: (wallet.dailyWithdrawRemaining > 0 ? 'rgba(96,165,250,0.08)' : 'rgba(248,113,113,0.12)'),
-                  border: '1px solid ' + (wallet.dailyWithdrawRemaining > 0 ? 'rgba(96,165,250,0.25)' : 'rgba(248,113,113,0.35)'),
-                  fontSize: 12,
-                  color: (wallet.dailyWithdrawRemaining > 0 ? 'var(--text-secondary)' : '#fca5a5'),
-                  display: 'flex', gap: 10, alignItems: 'center'
-                },
-                title: 'Rolling 24-hour cap — prevents draining the full wallet on a compromised account.'
-              },
-                h('span', { style: { fontSize: 14 } },
-                  wallet.dailyWithdrawRemaining > 0 ? 'ⓘ' : '⚠'),
-                h('div', { style: { flex: 1 } },
-                  wallet.dailyWithdrawRemaining > 0
-                    ? h('span', null,
-                        h('b', null, fmt(wallet.dailyWithdrawRemaining)),
-                        ' of ', h('b', null, fmt(wallet.dailyWithdrawCap)),
-                        ' daily cap remaining',
-                        wallet.dailyWithdrawUsed > 0
-                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyWithdrawUsed), ' already requested in the last 24h')
-                          : null)
-                    : (() => {
-                        // Batch 753 — same real-countdown treatment as the
-                        // deposit side. The withdraw cap matters more for
-                        // payout UX: a seller who thinks their next withdraw
-                        // is blocked for a full day will just wait that long.
-                        const oldest = wallet.dailyWithdrawOldestAt;
-                        let tail = ' Try again in 24h or contact support for a manual payout.';
-                        if (oldest) {
-                          const msLeft = (oldest + 24 * 3600_000) - Date.now();
-                          if (msLeft > 0) {
-                            const h_ = Math.floor(msLeft / 3600_000);
-                            const m_ = Math.max(1, Math.round((msLeft % 3600_000) / 60_000));
-                            tail = ` Cap starts rolling off in ${h_}h${m_}m.`;
-                          }
-                        }
-                        // Batch 803 — same "Request a raise" deep-link as
-                        // the deposit banner. For withdrawals the link
-                        // carries kind=withdraw so staff sees the right
-                        // cap in the ticket context.
-                        return h('span', null,
-                          h('b', null, 'Daily withdrawal cap reached'),
-                          ' — ', fmt(wallet.dailyWithdrawUsed), ' requested in the last 24h.',
-                          tail, ' ',
-                          h('a', {
-                            href: '/support?topic=cap-raise&kind=withdraw&used=' +
-                              encodeURIComponent(wallet.dailyWithdrawUsed) +
-                              '&cap=' + encodeURIComponent(wallet.dailyWithdrawCap),
-                            style: { color: '#fbbf24', textDecoration: 'underline', fontWeight: 700 },
-                            onClick: (e) => {
-                              e.preventDefault();
-                              onClose && onClose();
-                              navigate('/support?topic=cap-raise&kind=withdraw');
-                            }
-                          }, 'Request a raise →'));
-                      })())
-              ),
               // Active-chargeback hold notice (batch 465). When Stripe
               // has flagged any deposit on this wallet as DISPUTED, the
               // server refuses /api/wallet/withdraw with WITHDRAW_DISPUTE_HOLD.
               // Surface it up front so the user understands BEFORE typing
               // an amount. Red because it's a hard stop, not a heads-up.
               me && wallet && wallet.disputeHoldCount > 0 && h('div', {
-                style: {
-                  padding: 12, marginBottom: 12, borderRadius: 8,
-                  background: 'rgba(248,113,113,0.12)',
-                  border: '1px solid rgba(248,113,113,0.4)',
-                  color: '#fca5a5', fontSize: 12, fontWeight: 600,
-                  display: 'flex', gap: 10, alignItems: 'flex-start'
-                }
+                className: 'acct-note bad', style: { display: 'flex', gap: 10, alignItems: 'flex-start' }
               },
                 h('span', { style: { fontSize: 16 } }, '⛔'),
                 h('div', { style: { flex: 1 } },
-                  h('div', { style: { fontWeight: 700, marginBottom: 4 } }, 'Withdrawals and purchases paused'),
-                  h('div', { style: { fontWeight: 500, lineHeight: 1.5 } },
+                  h('div', { style: { fontWeight: 650, marginBottom: 4 } }, 'Withdrawals and purchases paused'),
+                  h('div', { style: { fontWeight: 500 } },
                     'You have ', h('b', null, wallet.disputeHoldCount), ' unresolved deposit ',
                     'dispute', wallet.disputeHoldCount === 1 ? '' : 's', ' on file. ',
                     'Withdrawals, purchases, offers, bids, and buy orders are all paused until the hold clears. ',
@@ -20530,7 +19788,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     'everything resumes. ',
                     h('a', {
                       href: '/support',
-                      style: { color: '#fbbf24', textDecoration: 'underline' },
+                      style: { color: 'var(--warn)', textDecoration: 'underline' },
                       onClick: (e) => { e.preventDefault(); onClose && onClose(); navigate('/support'); }
                     }, 'Open a support ticket')
                   )
@@ -20542,24 +19800,18 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               // reason + support-ticket CTA. Renders above the amount
               // input so the user sees it before they type anything.
               me && wallet && wallet.frozen && h('div', {
-                style: {
-                  padding: 12, marginBottom: 12, borderRadius: 8,
-                  background: 'rgba(248,113,113,0.14)',
-                  border: '1px solid rgba(248,113,113,0.45)',
-                  color: '#fca5a5', fontSize: 12, fontWeight: 600,
-                  display: 'flex', gap: 10, alignItems: 'flex-start'
-                }
+                className: 'acct-note bad', style: { display: 'flex', gap: 10, alignItems: 'flex-start' }
               },
                 h('span', { style: { fontSize: 16 } }, '⚠'),
                 h('div', { style: { flex: 1 } },
-                  h('div', { style: { fontWeight: 700, marginBottom: 4 } }, 'Wallet frozen by staff'),
-                  h('div', { style: { fontWeight: 500, lineHeight: 1.5 } },
+                  h('div', { style: { fontWeight: 650, marginBottom: 4 } }, 'Wallet frozen by staff'),
+                  h('div', { style: { fontWeight: 500 } },
                     wallet.frozenReason
                       ? h('span', null, h('b', null, 'Reason: '), wallet.frozenReason, ' ')
                       : 'All deposits, withdrawals, and purchases are blocked on this wallet. ',
                     h('a', {
                       href: '/support',
-                      style: { color: '#fbbf24', textDecoration: 'underline' },
+                      style: { color: 'var(--warn)', textDecoration: 'underline' },
                       onClick: (e) => { e.preventDefault(); onClose && onClose(); navigate('/support'); }
                     }, 'Open a support ticket'),
                     ' to resolve.'
@@ -20567,17 +19819,11 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 )
               ),
               tab === 'withdraw' && me && !me.emailVerified && h('div', {
-                style: {
-                  padding: 12, marginBottom: 12, borderRadius: 8,
-                  background: 'rgba(251,191,36,0.12)',
-                  border: '1px solid rgba(251,191,36,0.4)',
-                  color: '#fbbf24', fontSize: 12, fontWeight: 600,
-                  display: 'flex', gap: 10, alignItems: 'flex-start'
-                }
+                className: 'acct-note warn', style: { display: 'flex', gap: 10, alignItems: 'flex-start' }
               },
                 h('span', { style: { fontSize: 16 } }, '⚠'),
                 h('div', { style: { flex: 1 } },
-                  h('div', { style: { fontWeight: 700, marginBottom: 4 } },
+                  h('div', { style: { fontWeight: 650, marginBottom: 4 } },
                     me.email ? 'Verify your email before withdrawing' : 'Add an email before withdrawing'),
                   h('div', { style: { opacity: 0.9 } },
                     me.email
@@ -20585,7 +19831,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                       : 'Withdrawals require a verified email so we can contact you about payout status. Add one in Profile → Personal Info.'),
                   h('a', {
                     href: '/profile',
-                    style: { display: 'inline-block', marginTop: 6, color: 'inherit', fontWeight: 800, textDecoration: 'underline' }
+                    style: { display: 'inline-block', marginTop: 6, color: 'inherit', fontWeight: 650, textDecoration: 'underline' }
                   }, 'Open Profile →')
                 )
               ),
@@ -20594,6 +19840,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               // between steps, title + content to the right. Step 1 is
               // always "amount"; step 2 is "payment method" (card grid);
               // step 3 is checkout (deposit) / review + 2FA (withdraw).
+              h('div', { className: 'wallet-form' },
               h('div', { className: 'wallet-stepper' },
                 // ── Step 1: amount ──
                 h('div', { className: `wallet-step ${amt > 0 ? 'done' : 'active'}` },
@@ -20647,10 +19894,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // is empty / non-numeric.
                         amt > 0 && currencySymbol() !== '$' && h('div', {
                           className: 'wallet-amount-fx-hint',
-                          style: {
-                            fontSize: 11, color: 'var(--text-muted)',
-                            marginTop: 4, fontWeight: 500
-                          },
+                          style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, fontWeight: 500 },
                           title: 'Wallet ledger and Stripe charge are both denominated in USD. The approximate value in your selected display currency is shown for reference; your bank may apply its own FX rate at settlement.'
                         }, '≈ ', fmt(amt), ' ', h('span', {
                           style: { opacity: 0.75, fontWeight: 600 }
@@ -20758,7 +20002,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                       // hard-coded 2 business days, which no code sets (Stripe
                       // pays the bank on its own schedule), and it showed in
                       // test mode where nothing is sent at all.
-                      h('div', { className: 'wallet-fee-row', style: { fontSize: 10, color: 'var(--text-muted)' } },
+                      h('div', { className: 'wallet-fee-row', style: { fontSize: 12, color: 'var(--text-muted)' } },
                         h('span', null,
                           // Two different truths depending on whether a fee
                           // is applied — never one line that hedges. The
@@ -20867,21 +20111,107 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   )
                 )
               ),
-              // Timing expectation (batch 431). Previously the form
-              // just said "You have $X in withdrawable balance" with no
-              // hint on how long until the money actually lands. Users
-              // unfamiliar with the manual-admin-review model filed
-              // support tickets within hours of submitting. Spell out
-              // the flow so they know what to expect.
-              tab === 'withdraw' && h('div', {
-                style: {
-                  fontSize: 11, color: 'var(--text-muted)',
-                  lineHeight: 1.55, marginTop: 6,
-                  padding: '8px 10px', borderRadius: 6,
-                  background: 'var(--bg-elevated)', border: '1px solid var(--border)'
-                }
+              h('aside', { className: 'wallet-aside', 'aria-label': 'Limits and timing' },
+                tab === 'deposit' && me && wallet && wallet.dailyDepositCap > 0 && h('div', { className: 'wallet-aside-item',
+                title: 'Rolling 24-hour deposit cap — guards against card-testing and stolen-card drain.'
               },
-                h('strong', { style: { color: 'var(--text-primary)' } }, '⏱ Timing: '),
+                h('div', { style: { flex: 1 } },
+                  wallet.dailyDepositRemaining > 0
+                    ? h('span', null,
+                        h('b', null, fmt(wallet.dailyDepositRemaining)),
+                        ' of ', h('b', null, fmt(wallet.dailyDepositCap)),
+                        ' daily deposit cap remaining',
+                        wallet.dailyDepositUsed > 0
+                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyDepositUsed), ' already deposited in the last 24h')
+                          : null)
+                    : (() => {
+                        // Batch 753 — real countdown based on the earliest
+                        // window row. Falls back to the blanket "try in 24h"
+                        // when the server didn't ship oldestAt (old client
+                        // talking to a server without the field).
+                        const oldest = wallet.dailyDepositOldestAt;
+                        let tail = ' Try again in 24h or contact support for a cap raise.';
+                        if (oldest) {
+                          const msLeft = (oldest + 24 * 3600_000) - Date.now();
+                          if (msLeft > 0) {
+                            const h_ = Math.floor(msLeft / 3600_000);
+                            const m_ = Math.max(1, Math.round((msLeft % 3600_000) / 60_000));
+                            tail = ` Cap starts rolling off in ${h_}h${m_}m.`;
+                          }
+                        }
+                        // Batch 803 — direct "Request a cap raise" link
+                        // that opens /support with a pre-filled query so
+                        // the ticket form lands on the right category
+                        // with a ready-to-submit draft. Faster than
+                        // hunting for support + typing context the
+                        // banner already displays.
+                        return h('span', null,
+                          h('b', null, 'Daily deposit cap reached'),
+                          ' — ', fmt(wallet.dailyDepositUsed), ' deposited in the last 24h.',
+                          tail, ' ',
+                          h('a', {
+                            href: '/support?topic=cap-raise&kind=deposit&used=' +
+                              encodeURIComponent(wallet.dailyDepositUsed) +
+                              '&cap=' + encodeURIComponent(wallet.dailyDepositCap),
+                            style: { color: 'var(--warn)', textDecoration: 'underline', fontWeight: 650 },
+                            onClick: (e) => {
+                              e.preventDefault();
+                              onClose && onClose();
+                              navigate('/support?topic=cap-raise&kind=deposit');
+                            }
+                          }, 'Request a raise →'));
+                      })())
+              ),
+                tab === 'withdraw' && me && wallet && wallet.dailyWithdrawCap && h('div', { className: 'wallet-aside-item',
+                title: 'Rolling 24-hour cap — prevents draining the full wallet on a compromised account.'
+              },
+                h('div', { style: { flex: 1 } },
+                  wallet.dailyWithdrawRemaining > 0
+                    ? h('span', null,
+                        h('b', null, fmt(wallet.dailyWithdrawRemaining)),
+                        ' of ', h('b', null, fmt(wallet.dailyWithdrawCap)),
+                        ' daily cap remaining',
+                        wallet.dailyWithdrawUsed > 0
+                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyWithdrawUsed), ' already requested in the last 24h')
+                          : null)
+                    : (() => {
+                        // Batch 753 — same real-countdown treatment as the
+                        // deposit side. The withdraw cap matters more for
+                        // payout UX: a seller who thinks their next withdraw
+                        // is blocked for a full day will just wait that long.
+                        const oldest = wallet.dailyWithdrawOldestAt;
+                        let tail = ' Try again in 24h or contact support for a manual payout.';
+                        if (oldest) {
+                          const msLeft = (oldest + 24 * 3600_000) - Date.now();
+                          if (msLeft > 0) {
+                            const h_ = Math.floor(msLeft / 3600_000);
+                            const m_ = Math.max(1, Math.round((msLeft % 3600_000) / 60_000));
+                            tail = ` Cap starts rolling off in ${h_}h${m_}m.`;
+                          }
+                        }
+                        // Batch 803 — same "Request a raise" deep-link as
+                        // the deposit banner. For withdrawals the link
+                        // carries kind=withdraw so staff sees the right
+                        // cap in the ticket context.
+                        return h('span', null,
+                          h('b', null, 'Daily withdrawal cap reached'),
+                          ' — ', fmt(wallet.dailyWithdrawUsed), ' requested in the last 24h.',
+                          tail, ' ',
+                          h('a', {
+                            href: '/support?topic=cap-raise&kind=withdraw&used=' +
+                              encodeURIComponent(wallet.dailyWithdrawUsed) +
+                              '&cap=' + encodeURIComponent(wallet.dailyWithdrawCap),
+                            style: { color: 'var(--warn)', textDecoration: 'underline', fontWeight: 650 },
+                            onClick: (e) => {
+                              e.preventDefault();
+                              onClose && onClose();
+                              navigate('/support?topic=cap-raise&kind=withdraw');
+                            }
+                          }, 'Request a raise →'));
+                      })())
+              ),
+                tab === 'withdraw' && h('div', { className: 'wallet-aside-item' },
+                h('strong', null, 'Timing: '),
                 // Was "admin review usually clears within 24h … cancel a PENDING
                 // request". /withdraw never creates a PENDING row: it completes
                 // on the spot (a Stripe Transfer when live, nothing when
@@ -20891,12 +20221,12 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   ? 'test mode — the withdrawal completes immediately and no real money is sent.'
                   : 'sent to your Stripe cash-out account as soon as you confirm. Stripe then pays it to your bank on its own payout schedule.'
               ),
-              tab === 'deposit' && h('div', { className: 'wallet-note' },
+                tab === 'deposit' && h('div', { className: 'wallet-note' },
                 wallet.stripeLive
                   ? 'You will be redirected to Stripe Checkout.'
                   : 'Dev mode: no Stripe keys configured — funds credited instantly for local testing.'
               ),
-              tab === 'deposit' && h('div', { className: 'wallet-stripe-row' },
+                tab === 'deposit' && h('div', { className: 'wallet-stripe-row' },
                 h('a', {
                   className: 'stripe-badge',
                   href: 'https://stripe.com',
@@ -20912,7 +20242,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   h('div', { className: 'wallet-stripe-sub' }, 'Visa · Mastercard · Amex · Apple Pay · Google Pay')
                 )
               )
+              ))
             )
+      )
       )
     )
   );
