@@ -104,11 +104,14 @@ class TradeMoneyInvariantsDbSpec extends Specification {
     private BigDecimal balance(Map p) { walletRepo.findById(p.wallet.id).get().balance }
     private BigDecimal treasury() { walletRepo.findByUsername(PlatformLedgerService.TREASURY_USERNAME).balance }
 
-    /** Everything the platform holds: wallets, treasury and open escrow. */
+    /** Everything the platform holds: wallets, treasury and open escrow. A
+     *  paid protection claim spent its trade's escrow, so it no longer counts. */
     private BigDecimal held() {
         def wallets = jdbc.queryForObject('SELECT COALESCE(SUM(balance),0) FROM wallets', BigDecimal)
         def escrow = jdbc.queryForObject(
-            "SELECT COALESCE(SUM(price),0) FROM trades WHERE state NOT IN ('VERIFIED','CANCELLED')", BigDecimal)
+            """SELECT COALESCE(SUM(price),0) FROM trades t WHERE state NOT IN ('VERIFIED','CANCELLED')
+               AND NOT EXISTS (SELECT 1 FROM trade_protections p WHERE p.trade_id = t.id AND p.status = 'CLAIMED')""",
+            BigDecimal)
         wallets + escrow
     }
 
@@ -172,7 +175,8 @@ class TradeMoneyInvariantsDbSpec extends Specification {
         tradeService.sellerMarkSentByHand(seller.id, t.id)
     }
 
-    def "a claim paid at dispute time and then upheld costs the platform nothing: the escrow it kept is booked"() {
+    @Unroll
+    def "a protection claim never moves the treasury when the cover stays recoverable: #ruling"() {
         given:
         def buyer = person(100G)
         def seller = person(0G)
@@ -182,12 +186,50 @@ class TradeMoneyInvariantsDbSpec extends Specification {
         ship(seller, t)
         def before = treasury()
 
-        when:
+        when: 'the buyer is paid the cover while staff have not ruled yet'
         tradeService.dispute(buyer.id, t.id, 'never arrived')
-        adminService.forceCancelTrade(admin.id, t.id, 'upheld')
 
-        then: 'cover out, escrow in'
+        then: "it came out of this trade's escrow, not out of the platform's account"
+        balance(buyer) == 99G
         treasury() == before
+
+        when:
+        rule.call(this, admin, t)
+
+        then: 'only the sale fee is ever added'
+        treasury() == before + feeKept
+        balance(buyer) == buyerEnds
+        balance(seller) == sellerEnds
+
+        where:
+        ruling                | feeKept | buyerEnds | sellerEnds | rule
+        'staff cancel'        | 0.00G   | 99.00G    | 0.00G      | { sp, ad, tr -> sp.adminService.forceCancelTrade(ad.id, tr.id, 'upheld') }
+        'staff release'       | 1.00G   | 49.00G    | 49.00G     | { sp, ad, tr -> sp.adminService.forceReleaseTrade(ad.id, tr.id, 'delivered') }
+    }
+
+    def "cover the buyer can no longer return is booked once, as the platform's loss"() {
+        given: 'a claimed trade whose buyer has only 12 of the 50 cover left'
+        def buyer = person(100G)
+        def seller = person(0G)
+        def admin = person(0G, 'ADMIN')
+        def t = bought(buyer, seller)
+        protectionService.enable(buyer.id, t.id)
+        ship(seller, t)
+        tradeService.dispute(buyer.id, t.id, 'never arrived')
+        jdbc.update('UPDATE wallets SET balance = 12 WHERE id = ?', buyer.wallet.id)
+        def before = treasury()
+        def heldBefore = held()
+
+        when:
+        adminService.forceReleaseTrade(admin.id, t.id, 'delivered')
+
+        then: 'the seller is paid in full; 38 was lost and 1 sale fee earned'
+        balance(seller) == 49G
+        balance(buyer) == 0G
+        treasury() == before - 38G + 1G
+
+        and: 'no money appears or disappears'
+        held() == heldBefore
     }
 
     // ── who may move a trade ───────────────────────────────────────

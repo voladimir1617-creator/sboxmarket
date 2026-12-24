@@ -89,8 +89,8 @@ class TradeProtectionService {
     @Autowired(required = false) NotificationService notificationService
     @Autowired(required = false) AuditService auditService
     /** Platform's own ledger account — receives the protection premium as
-     *  revenue and paid claims as cost, so the product's true margin is
-     *  observable instead of showing pure premium income. `required = false`
+     *  revenue and any claim money it could not take back as cost, so the
+     *  product's true margin is observable. `required = false`
      *  matching the other optional collaborators here. */
     @Autowired(required = false) PlatformLedgerService platformLedgerService
     @Autowired(required = false) BanGuard banGuard
@@ -387,17 +387,12 @@ class TradeProtectionService {
                     description:     "Trade Protection payout — ${trade?.itemName ?: ('trade #' + tradeId)}",
                     listingId:       trade?.listingId
                 ))
-                // Book the claim as a platform cost. The premium booked at
-                // purchase() is only revenue if the cover lapses unused; a
-                // paid claim is the platform buying that risk back, and
-                // without this leg the protection product would report pure
-                // profit no matter how many claims it paid. Only the
-                // ACTUALLY-credited branch books a cost — the two
-                // manual-payout warnings below moved no money yet, so
-                // booking there would overstate the loss and then double it
-                // when support pays out for real.
-                platformLedgerService?.postProtectionPayout(
-                    protection.coverageAmount, tradeId, trade?.listingId)
+                // Nothing is booked against the treasury here. The cover equals
+                // the price this trade still holds in escrow, so the claim is
+                // paid from that escrow. Debiting the treasury too took it
+                // below zero by a full item price until staff ruled. The
+                // platform only loses money if staff later release the trade
+                // and the cover can't be taken back: reverseClaim books that.
                 credited = true
             } else {
                 log.warn("Trade #{} protection claimed but buyer wallet {} not found — " +
@@ -514,19 +509,14 @@ class TradeProtectionService {
                         description:     "Trade Protection claim reversed — ${trade?.itemName ?: ('trade #' + tradeId)}",
                         listingId:       trade?.listingId
                     ))
-                    // Credit the recovery back to the platform ledger. Without
-                    // this the PROTECTION_PAYOUT cost booked at autoClaim time
-                    // stands forever even though the money came back, which
-                    // permanently understates margin — and understates it most
-                    // for the platform that polices claims best. Books `debit`,
-                    // the amount ACTUALLY recovered, not `cover`: the clamp
-                    // below means a buyer who already spent the payout leaves a
-                    // real shortfall that must stay on the books.
-                    platformLedgerService?.postProtectionReversal(
-                        debit, tradeId, trade?.listingId)
                 }
                 def shortfall = cover - debit
                 if (shortfall > BigDecimal.ZERO) {
+                    // The seller is paid from escrow and the escrow was spent on
+                    // the claim, so whatever the buyer can't return is the
+                    // platform's real cost.
+                    platformLedgerService?.postProtectionShortfall(
+                        shortfall, tradeId, trade?.listingId)
                     log.warn("Trade #{} protection reversal short by \${} — buyer wallet {} had only \${}; " +
                         "manual clawback required", tradeId, shortfall, wallet.id, avail)
                     auditService?.log(AuditService.MANUAL_PAYOUT_REQUIRED, null, protection.buyerUserId, tradeId,
