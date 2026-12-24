@@ -10,7 +10,7 @@ const FAQ = [
   {
     s: 'start',
     q: 'What is SkinBox?',
-    a: "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Sellers set their own price, and every listing is backed by a real Steam account. The platform is cheaper than going through the Steam store — a flat 2% on each sale vs Steam's 12%. Moving money in and out is separate and is not free: card deposits and bank payouts carry the payment processor's own charge, passed through at cost with no markup, and the wallet screen shows you the exact figure before you confirm. Test mode: no real money moves yet."
+    a: "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and SkinBox sells some items itself. The fee on a sale is a flat 2%. Moving money in and out is separate and is not free: card deposits and bank payouts carry the payment processor's own charge, passed through at cost with no markup, and the wallet screen shows you the exact figure before you confirm. Test mode: no real money moves yet."
   },
   {
     s: 'start',
@@ -64,8 +64,8 @@ const FAQ = [
   },
   {
     s: 'money',
-    q: 'Why is SkinBox cheaper than Steam?',
-    a: "Steam charges 12% on Workshop sales. SkinBox charges a flat 2% to the seller at sale time — that is the only fee every sale pays. The one other fee SkinBox keeps is optional: a buyer can add Trade Protection to a trade with a seller for 2% of the price ($0.25 minimum). Moving money is a separate cost and is not free: card deposits and bank payouts carry Stripe's own charge, which is passed through at cost with no markup added. The wallet screen shows the exact deduction and the exact amount you will receive before you confirm anything. The green '−X%' chip on each card shows how much you save versus the Steam store price. Test mode: no real money moves yet."
+    q: 'Is SkinBox cheaper than Steam?',
+    a: "It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games; Steam shows the exact fees when you list an item. SkinBox charges a flat 2% to the seller at sale time — that is the only fee every sale pays. The one other fee SkinBox keeps is optional: a buyer can add Trade Protection to a trade with a seller for 2% of the price ($0.25 minimum). Moving money is a separate cost and is not free: card deposits and bank payouts carry Stripe's own charge, which is passed through at cost with no markup added. The wallet screen shows the exact deduction and the exact amount you will receive before you confirm anything. The green '−X%' chip on a card compares its price with the last Steam Community Market price we read. Test mode: no real money moves yet."
   },
   {
     s: 'problems',
@@ -384,39 +384,34 @@ export function HelpModal({ onClose }) {
     }
   }, [expandQ, filteredFaq, _autoExpanded]);
   return h(InfoModal, { title: 'Help Center', onClose },
-    h('div', { className: 'help-intro' },
-      h(MaterialIcon, { name: 'info', size: 22 }),
-      h('div', null,
-        h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, "New to SkinBox?"),
-        h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 4 } },
-          "Work through the walkthroughs below (buying first, then your first listing), or jump straight to the FAQ. Still stuck? Open a support ticket at the bottom of this page.")
-      )
-    ),
+    h('p', { className: 'info-lead' },
+      "Work through the walkthroughs below (buying first, then your first listing), or jump straight to the FAQ. Still stuck? Open a support ticket at the bottom of this page."),
 
-    h('h2', { className: 'help-section-title' },
-      h(MaterialIcon, { name: 'route', size: 18 }), 'Getting Started'),
+    h('section', { className: 'info-section' },
+    h('h2', { className: 'help-section-title' }, 'Getting Started'),
     h('div', { className: 'help-steps' },
       STEPS.map((s, i) => h('div', { key: i, className: 'help-step' },
         h('div', { className: 'help-step-num' }, i + 1),
-        h(MaterialIcon, { name: s.icon, size: 28 }),
-        h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-        h('div', { className: 'help-step-body' }, testModeCopy(s.body))
+        h('div', null,
+          h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
+          h('div', { className: 'help-step-body' }, testModeCopy(s.body)))
       ))
-    ),
+    )),
 
-    h('h2', { className: 'help-section-title', 'data-testid': 'help-first-listing' },
-      h(MaterialIcon, { name: 'storefront', size: 18 }), 'Your first listing'),
+    h('section', { className: 'info-section' },
+    h('h2', { className: 'help-section-title', 'data-testid': 'help-first-listing' }, 'Your first listing'),
     h('div', { className: 'help-steps' },
       SELL_STEPS.map((s, i) => h('div', { key: i, className: 'help-step' },
         h('div', { className: 'help-step-num' }, i + 1),
-        h(MaterialIcon, { name: s.icon, size: 28 }),
-        h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-        h('div', { className: 'help-step-body' }, testModeCopy(s.body))
+        h('div', null,
+          h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
+          h('div', { className: 'help-step-body' }, testModeCopy(s.body)))
       ))
-    ),
+    )),
 
-    h('h2', { className: 'help-section-title' },
-      h(MaterialIcon, { name: 'quiz', size: 18 }), 'Frequently Asked Questions'),
+    h('section', { className: 'info-section' },
+    h('div', { className: 'info-aside' },
+    h('h2', { className: 'help-section-title' }, 'Frequently Asked Questions'),
     // Boss QA F2 — surface a 3-question preview just below the section
     // heading. Pre-fix the heading was followed only by a search box,
     // leaving the section visually empty until the user clicked. Each
@@ -444,13 +439,13 @@ export function HelpModal({ onClose }) {
         h('span', { className: 'help-faq-preview-q' }, item.q),
         h('span', { className: 'help-faq-preview-arrow' }, '→')
       ))
-    ),
+    )),
+    h('div', null,
     h('input', {
-      className: 'price-input',
+      className: 'price-input info-search',
       type: 'search',
       enterKeyHint: 'search',
       'aria-label': 'Search frequently asked questions',
-      style: { width: '100%', marginBottom: 10, fontSize: 13 },
       placeholder: 'Search FAQs…',
       value: search,
       ref: searchRef,
@@ -463,29 +458,21 @@ export function HelpModal({ onClose }) {
         : `${filteredFaq.length} matching question${filteredFaq.length === 1 ? '' : 's'}`) : ''),
     filteredFaq.length === 0
       ? h('div', {
-          // Batch 928 — richer zero-match state: headline + concrete CTAs
-          // (clear search, open a ticket). Previous text-only copy pointed
-          // the user "below" for the support link but left them on a
-          // dead-ended search box.
-          style: {
-            fontSize: 13, color: 'var(--text-secondary)',
-            padding: '20px 10px', textAlign: 'center'
-          }
+          // No match: clear the search, or open a ticket.
+          className: 'info-none'
         },
-          h('div', { role: 'heading', 'aria-level': 3, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, overflowWrap: 'anywhere' } },
-            'No FAQs match "', h('strong', { style: { color: 'var(--accent)' } }, search.trim()), '"'),
-          h('div', { style: { maxWidth: 420, margin: '0 auto 14px', lineHeight: 1.55 } },
+          h('div', { role: 'heading', 'aria-level': 3, className: 'info-none-title' },
+            'No FAQs match "', h('strong', null, search.trim()), '"'),
+          h('div', null,
             'Try a broader keyword, or open a ticket and staff will answer as soon as they can (trade, payment and refund issues first).'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'info-actions' },
             h('button', {
               className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)', padding: '8px 14px', fontSize: 12 },
               // The button goes away with the no-match state; keep focus in the search box.
               onClick: () => { changeSearch(''); searchRef.current?.focus(); }
             }, 'Clear search'),
             h('a', {
               className: 'btn btn-accent',
-              style: { padding: '8px 14px', fontSize: 12 },
               href: '/support',
               ref: ticketRef,
               // Use the navigate() helper rather than a raw pushState +
@@ -549,26 +536,26 @@ export function HelpModal({ onClose }) {
               // it names (/api-reference.html, /status.html) are links, still highlighted.
               isOpen && h('div', { id: panelId, role: 'region', 'aria-labelledby': btnId, className: 'help-faq-a' },
                 item.a.split(/([\w.+-]+@skinbox\.market|\/[\w./-]+\.(?:html|txt))/).map((part, i) => i % 2
-                  ? h('a', { key: i, href: part.startsWith('/') ? part : 'mailto:' + part, style: { textDecoration: 'underline', textUnderlineOffset: 3 } }, highlightMatch(part, q))
+                  ? h('a', { key: i, href: part.startsWith('/') ? part : 'mailto:' + part }, highlightMatch(part, q))
                   : h('span', { key: i }, highlightMatch(part, q))))
             );
             }));
           })
-        ),
+        ))),
 
-    h('h2', { className: 'help-section-title' },
-      h(MaterialIcon, { name: 'keyboard', size: 18 }), 'Keyboard Shortcuts'),
+    h('section', { className: 'info-section' },
+    h('h2', { className: 'help-section-title' }, 'Keyboard Shortcuts'),
     h('div', { className: 'help-shortcuts' },
       SHORTCUTS.map((s, i) => h('div', { key: i, className: 'help-shortcut-row' },
         h('kbd', null, s.keys),
         h('span', null, s.desc)
       ))
-    ),
+    )),
 
     h('div', { className: 'help-contact' },
       h('div', null,
-        h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, "Still need a hand?"),
-        h('div', { style: { fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 } },
+        h('div', { role: 'heading', 'aria-level': 2, className: 'help-section-title' }, "Still need a hand?"),
+        h('div', { className: 'help-step-body' },
           "Open a support ticket and staff will answer as soon as they can (trade, payment and refund issues first). Include a transaction id if it's about a purchase.")
       ),
       // Batch 787 — route directly to /support instead of /profile.
@@ -579,7 +566,7 @@ export function HelpModal({ onClose }) {
         href: paths.support(),
         ref: contactRef,
         onClick: (e) => markReturn(e, 'contact')
-      }, h(MaterialIcon, { name: 'support_agent', size: 18 }), 'Contact Support')
+      }, 'Contact Support')
     )
   );
 }

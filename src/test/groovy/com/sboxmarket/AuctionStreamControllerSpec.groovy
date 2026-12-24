@@ -238,6 +238,7 @@ class AuctionStreamControllerSpec extends Specification {
         payload.status == 'SOLD'
         payload.listingId == 42L
         !payload.containsKey('currentBidderId')   // redaction parity with bus.onBid
+        !payload.containsKey('currentBidderName')
     }
 
     def "subscribe to an ACTIVE auction does not send a synthetic terminal snapshot"() {

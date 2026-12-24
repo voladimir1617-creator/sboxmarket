@@ -77,6 +77,7 @@ class SellService {
      * so one rollback can't poison sibling cancels in the batch.
      */
     @Autowired(required = false) PlatformTransactionManager transactionManager
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingService listingService
     private void runInIsolatedTx(Closure work) {
         if (transactionManager == null) {
             // No Spring context (Spock plain-prop test) — run inline.
@@ -133,12 +134,14 @@ class SellService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        def tt = new TransactionTemplate(transactionManager)
-                        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                        tt.executeWithoutResult { work() }
-                    } catch (Exception e) {
-                        log.warn("Deferred best-effort write failed: ${e.message}")
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            def tt = new TransactionTemplate(transactionManager)
+                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                            tt.executeWithoutResult { work() }
+                        } catch (Exception e) {
+                            log.warn("Deferred best-effort write failed: ${e.message}")
+                        }
                     }
                 }
             })
@@ -448,6 +451,7 @@ class SellService {
         if (resolvedType == 'AUCTION') {
             fresh.expiresAt = System.currentTimeMillis() + (durationHours * 60L * 60L * 1000L)
         }
+        listingService?.hideIfSellerAway(fresh)
         def saved = listingRepository.save(fresh)
         log.info("User $sellerUserId relisted item ${owned.item.name} as ${resolvedType} listing ${saved.id} for \$${newPrice}")
         // A cheaper copy moves the item's floor now, not at the next sweep.
@@ -772,18 +776,14 @@ class SellService {
         // Bot-escrow RETURN leg. If the bot is holding this listing's real
         // Steam asset (IN_CUSTODY), send it back to the seller and flip custody
         // → RETURNED. No-op when the bot is unconfigured or the item was never
-        // deposited. Isolated REQUIRES_NEW sub-tx + try/catch so a return
-        // hiccup can't poison this cancel tx (same rationale as the trade-
-        // cancel block above). The seller's in-platform inventory row below is
+        // deposited. Runs only after this cancel has committed: a purchase that
+        // wins the listing at the same moment must not find its item already on
+        // the way back to the seller. The seller's in-platform inventory row below is
         // still created — the RETURNED Steam offer is the real-item movement.
         //
         // Gate the WHOLE block on escrowEnabled so the disabled/legacy path
         // (bot unconfigured — dev / test / CI, or the escrowService bean
-        // absent) never even opens the REQUIRES_NEW sub-tx. returnToSeller
-        // already self-gates to a no-op when escrow is off, but wrapping a
-        // no-op in runInIsolatedTx would still spin (and commit) an empty
-        // transaction on the cancel path — pointless work, and it perturbs
-        // the cancel-tx-isolation contract the existing specs pin.
+        // absent) never opens an extra transaction.
         boolean steamCustody = false
         if (steamEscrowService?.escrowEnabled) {
             try {
@@ -791,13 +791,7 @@ class SellService {
             } catch (Exception e) {
                 log.warn("Escrow custody lookup failed for listing ${listingId}: ${e.message}")
             }
-            try {
-                runInIsolatedTx {
-                    steamEscrowService.returnToSeller(listingId, "Seller cancelled listing")
-                }
-            } catch (Exception e) {
-                log.warn("Escrow return-to-seller failed for listing ${listingId}: ${e.message}")
-            }
+            deferOrRun { steamEscrowService.returnToSeller(listingId, "Seller cancelled listing") }
         }
 
         // A bot-custody item goes back to the seller's Steam inventory (or never

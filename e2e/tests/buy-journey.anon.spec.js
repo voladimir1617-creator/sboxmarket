@@ -296,7 +296,12 @@ test.describe('the item page answers the buying questions', () => {
   }
 
   test('name, price and a buy path are all on the page', async ({ page }) => {
-    await openFirstItem(page);
+    // The dearest listing can be an auction, whose page asks for a bid and
+    // has no Buy button: open the first Buy Now card.
+    await page.goto('/market');
+    await gridSettled(page);
+    await page.locator('.grid-card:not(.is-auction)').first().click();
+    await expect(page.locator('.modal-name')).toBeVisible({ timeout: 15_000 });
 
     await expect(page.locator('.modal-name')).not.toBeEmpty();
     // "Listing price" carries a real amount, not the $0.00 a delisted row

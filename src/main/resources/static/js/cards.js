@@ -1,5 +1,5 @@
 // Item card components: grid, table row, trending carousel.
-import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, currencySymbol } from './utils.js';
+import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
 import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
@@ -98,6 +98,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
   // price number + USD chips so a no-listing card reads "Not listed"
   // instead (same copy as the item-detail Listing-price stat). A real
   // market listing always has price > 0, so this never changes /market.
+  const steamKnown = item.steamPrice != null || item.steamReference != null || (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null);
   const hasPrice = (isAuction && listing.currentBid) || (parseFloat(listing.price) > 0);
   const inCart = cartHas ? cartHas(listing.id) : false;
   // Auction participation chip — only shown when the viewer is signed in
@@ -244,13 +245,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
       // only the body-row chips went.
       isAuction && h(AuctionCountdown, { expiresAt: listing.expiresAt }),
       auctionBadge && h('div', {
-        className: 'grid-auction-badge',
-        style: {
-          position: 'absolute', left: 8, bottom: 8,
-          fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 4,
-          background: auctionBadge.cls === 'win' ? 'rgba(34,197,94,0.85)' : 'rgba(251,191,36,0.85)',
-          color: '#0b1220', letterSpacing: 0.4
-        }
+        className: 'grid-auction-badge'
       }, auctionBadge.label),
       onToggleStar && h('button', {
         className: `grid-star ${starred ? 'on' : ''}`,
@@ -330,7 +325,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         )
       ),
       h('div', { className: 'grid-cat' },
-        isAuction && h('span', { className: 'grid-auction-tag' }, 'AUCTION '),
+        isAuction && h('span', { className: 'grid-auction-tag' }, 'Auction '),
         // Only the owner's own feeds carry hidden rows (Profile > Listings).
         listing.hidden && h('span', { className: 'grid-auction-tag', title: 'Hidden from the market. Show it again from your stall.' }, 'HIDDEN '),
         item.category || '',
@@ -338,25 +333,21 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         // ink-3 — reads as a small trust signal next to the row meta
         // without inventing a whole "online status" row underneath.
         listing.sellerRating != null && listing.sellerReviewCount > 0 && h('span', {
-          style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', whiteSpace: 'nowrap' },
+          className: 'grid-rating',
           title: `Seller rated ${listing.sellerRating.toFixed(1)}★ across ${listing.sellerReviewCount} review${listing.sellerReviewCount === 1 ? '' : 's'}`,
           // Read with its scale, as on the market table: not "black star 4.5".
           role: 'img',
           'aria-label': `Rated ${listing.sellerRating.toFixed(1)} out of 5 from ${listing.sellerReviewCount} review${listing.sellerReviewCount === 1 ? '' : 's'}`
-        }, ' · ★ ', listing.sellerRating.toFixed(1))
+        }, ' · ★ ', listing.sellerRating.toFixed(1)),
+        listingCount > 1 && h('span', { className: 'grid-supply' }, ' · ' + listingCount + ' listings')
       ),
       // Buy-Now ceiling chip on auction cards — small chip above price row.
       isAuction && listing.buyNowPrice && parseFloat(listing.buyNowPrice) > 0 &&
         !(listing.currentBid != null && parseFloat(listing.currentBid) >= parseFloat(listing.buyNowPrice)) &&
-        h('div', { style: { padding: '0 0 4px' } },
+        h('div', { className: 'grid-bin' },
         h('span', {
-          style: {
-            fontSize: 9, fontWeight: 800, padding: '1px 6px', borderRadius: 4,
-            background: 'rgba(34,197,94,0.15)', color: 'var(--green)',
-            border: '1px solid rgba(34,197,94,0.35)', letterSpacing: 0.3
-          },
           title: 'This auction has a Buy Now ceiling — skip the timer and settle instantly.'
-        }, 'BIN ' + fmt(listing.buyNowPrice))
+        }, 'Buy now ' + fmt(listing.buyNowPrice))
       ),
       // (2026-05-20) Removed the dead `h(FloatBar, …)` call. s&box items
       // have no float/wear mechanic, so FloatBar was already gutted to a
@@ -369,8 +360,9 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
           h('div', { className: 'grid-price' },
             hasPrice
               ? h(Money, { value: isAuction && listing.currentBid ? listing.currentBid : listing.price })
-              : h('span', { className: 'grid-price-unlisted', style: { color: 'var(--text-muted)', fontWeight: 600 }, title: 'No active listings right now — this item isn\'t for sale at the moment' }, 'Not listed'),
-            h(SteamMarketLink, { item, compact: true }),
+              : h('span', { className: 'grid-price-unlisted', title: 'No active listings right now — this item isn\'t for sale at the moment' }, 'Not listed'),
+            // Without a Steam price there is nothing to compare: no link, no lone icon.
+            steamKnown && h(SteamMarketLink, { item, compact: true }),
             // Boss QA cycle 2 N4 — bumped the discount-chip threshold
             // from 5% to 10%. With seed data sitting at 7-8% under
             // Steam, EVERY card was carrying the same green chip and
@@ -390,39 +382,16 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
           isAuction && listing.bidCount > 0
             ? h('div', { className: 'grid-bid-count' }, `${listing.bidCount} bid${listing.bidCount === 1 ? '' : 's'}`)
             : (() => {
-                // Batch 637 — always surface a Steam reference when we
-                // have one, even at parity. Previously the row was
-                // hidden when `steamPrice <= listing.price`, which left
-                // most cards with no Steam anchor at all (seed data +
-                // Steam Market rate-limits conspire to give us lots of
-                // items where steamPrice equals the floor). Showing
-                // "Steam $X" muted + unstruck is a cleaner "no discount
-                // to brag about, but here's the reference" signal vs
-                // the silent hide.
-                const sp = parseFloat(item?.steamPrice ?? 0);
-                const lp = parseFloat(listing?.price ?? 0);
-                if (!(sp > 0) || !(lp > 0)) return null;
-                if (sp > lp) {
-                  // Real discount: the Steam price struck through to anchor
-                  // the saving, labelled so it can't read as this seller's
-                  // own earlier price.
-                  return h('div', { className: 'grid-steam-price', style: { textDecoration: 'none' }, title: 'Steam Market reference price for this item' }, 'Steam ', h('s', null, fmt(sp)));
-                }
-                // More than 3x the Steam reference: the card would advertise
-                // a huge premium ("$230.00 · Steam $0.74"), which says more
-                // about a seed price or a stale reference than about the
-                // item. The item page still shows the reference in full.
-                if (lp > sp * 3) return null;
-                // Parity / premium — show as a plain reference, no strike,
-                // slightly dimmer so it doesn't compete with a real deal.
-                return h('div', {
-                  className: 'grid-steam-price',
-                  style: { textDecoration: 'none', opacity: 0.6 },
-                  title: 'Steam Market reference price for this item'
-                }, 'Steam ', fmt(sp));
+                // Where the Steam price stands, in the API's own terms: a
+                // fresh price, an ask without sales, an old price with its
+                // age, or not on the Steam Market. "No price yet" says
+                // nothing a shopper can use, so the card stays silent; the
+                // item page has it.
+                if (!(steamKnown || item.steamStatus === 'NOT_LISTED') || !hasPrice) return null;
+                const note = steamPriceNote(item);
+                return h('div', { className: 'grid-steam-price', title: note }, note);
               })()
         ),
-        listingCount > 1 && h('div', { className: 'grid-supply' }, listingCount + ' listings'),
         // Card footer: seller presence (real `sellerLastSeenAt` within 15
         // minutes, honestly Offline when there is none), the verified mark
         // at 5+ reviews, and on the right the listing's age or the auction's
@@ -452,8 +421,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
             isHouse
               ? h('div', {
                   className: 'gc-online-row gc-house-row',
-                  title: 'Held by SkinBox: delivered in-platform, no seller to wait on'
-                }, h(MaterialIcon, { name: 'bolt', size: 14 }), 'Instant')
+                  title: isAuction ? 'Held by SkinBox: delivered once the auction ends' : 'Held by SkinBox: delivered in-platform, no seller to wait on'
+                }, !isAuction && h(MaterialIcon, { name: 'bolt', size: 14 }), isAuction ? 'Sold by SkinBox' : 'Instant')
               : isOnline
                 ? h('div', {
                     className: 'gc-online-row is-online',
@@ -503,12 +472,11 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
     h('td', null,
       h('div', { className: 'item-cell' },
         // Decorative, as on Database rows: the name link beside it names the item.
-        h('div', { className: 'item-thumb' }, h(ItemImage, { item, alt: '', variant: 'thumb' })),
+        h('div', { className: 'item-thumb plate' }, h(ItemImage, { item, alt: '', variant: 'thumb' })),
         h('div', { className: 'item-info' },
           h('div', { className: 'item-name' },
             h('a', {
               href: '/item/' + item.id,
-              style: { color: 'inherit', textDecoration: 'none' },
               onClick: (e) => {
                 e.stopPropagation();
                 // New-tab and modifier clicks keep the browser default.
@@ -520,23 +488,25 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
             // Inline AUCTION tag before the category — mirrors the grid
             // card's `grid-auction-tag` so list-view rows carry the same
             // listing-type signal as the grid.
-            isAuction && h('span', { className: 'grid-auction-tag', style: { marginRight: 6 } }, 'AUCTION'),
+            isAuction && h('span', { className: 'grid-auction-tag' }, 'Auction '),
             item.category
           )
         )
       )
     ),
     h('td', null, h(RarityBadge, { rarity: item.rarity })),
-    h('td', { className: 'center' },
+    // steamPrice is null unless the quote is fresh, so a stale one shows no discount;
+    // the note on hover says where the Steam price stands.
+    h('td', { className: 'center', title: steamPriceNote(item) },
       disc > 0
-        ? h('span', { style: { color: 'var(--green)', fontWeight: 700, fontSize: 12, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, `−${disc}%`)
-        : h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, '—')
+        ? h('span', { className: 'grid-discount' }, `−${disc}%`)
+        : h('span', { className: 'cell-quiet' }, '—')
     ),
     h('td', { className: 'center' },
       // The arrow glyphs carry the direction; say it in words.
       h('span', { className: `trend ${trendFlat ? 'flat' : trendUp ? 'up' : 'down'}`, role: 'img',
         'aria-label': trendFlat ? 'No change' : trendUp ? `Up ${trend}%` : `Down ${Math.abs(trend)}%` },
-        trendFlat ? '━' : trendUp ? `▲ ${trend}%` : `▼ ${Math.abs(trend)}%`
+        trendFlat ? '—' : trendUp ? `▲ ${trend}%` : `▼ ${Math.abs(trend)}%`
       )
     ),
     h('td', null,
@@ -548,19 +518,18 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
               src: sellerAvatarUrl,
               name: listing.sellerName,
               alt: '',
-              className: 'seller-avatar',
-              style: { width: 28, height: 28, borderRadius: '50%', padding: 0, background: 'transparent', objectFit: 'cover', border: '1px solid var(--border)' }
+              className: 'seller-avatar'
             })
           // Decorative like the photo above: the name follows.
-          : h('div', { className: 'seller-avatar', 'aria-hidden': 'true' }, (listing.sellerAvatar || 'US').toUpperCase()),
-        h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0 } },
+          : h('div', { className: 'seller-avatar', 'aria-hidden': 'true' }, (listing.sellerAvatar || Array.from(listing.sellerName || '').slice(0, 2).join('') || '–').toUpperCase()),
+        h('div', { className: 'seller-id' },
           h('span', { className: 'seller-name' }, listing.sellerName),
           // Inline seller rating chip on table-view rows — populated by
           // the same ListingController.decorateWithSellerRating GROUP BY
           // that powers the grid-card chip and modal-listing-row chip.
           // Hidden when the seller has zero reviews or is a system listing.
           listing.sellerRating != null && listing.sellerReviewCount > 0 && h('span', {
-            style: { fontSize: 10, color: 'var(--ink-3)', fontWeight: 600, marginTop: 1 },
+            className: 'item-sub',
             role: 'img',
             'aria-label': `Rated ${listing.sellerRating.toFixed(1)} out of 5 from ${listing.sellerReviewCount} review${listing.sellerReviewCount === 1 ? '' : 's'}`,
             title: `${listing.sellerReviewCount} review${listing.sellerReviewCount === 1 ? '' : 's'}`
@@ -574,7 +543,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
       // "Listed X ago" freshness signal.
       isAuction
         ? h(AuctionCountdown, { expiresAt: listing.expiresAt })
-        : h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, timeAgo(listing.listedAt))
+        : h('span', { className: 'cell-quiet' }, timeAgo(listing.listedAt))
     ),
     h('td', { className: 'right' },
       h('div', { className: 'price-cell' },
@@ -583,12 +552,9 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
           // mistaken for an instant Buy-Now price — mirrors the modal
           // listing row's label.
           isAuction && h('span', {
-            style: {
-              fontSize: 9, fontWeight: 700, color: 'var(--text-muted)',
-              letterSpacing: '0.06em', marginRight: 5, verticalAlign: 'middle'
-            },
+            className: 'price-kind',
             title: hasBids ? 'Current top bid in this auction' : "Seller's starting bid — be the first to bid"
-          }, hasBids ? 'BID' : 'START'),
+          }, hasBids ? 'Bid' : 'Start'),
           fmt(effectivePrice)
         ),
         // Auctions: bid count instead of supply (supply is meaningless
@@ -610,7 +576,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
       // would reject. Falls through to the BUY_NOW button family below.
       isAuction
         ? h('button', {
-            className: 'buy-btn',
+            className: 'btn btn-sm buy-btn',
             onClick: e => { e.preventDefault(); e.stopPropagation(); if (typeof onClick === 'function') onClick(e); },
             title: 'Open this auction to place a bid',
             'aria-label': `Bid on ${item.name}`
@@ -623,28 +589,26 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
       // "Buy Wizard Hat for $12.50" instead of 30 identical "Buy" reads.
       : !meId
         ? h('button', {
-            className: 'buy-btn',
+            className: 'btn btn-sm buy-btn',
             onClick: e => { e.preventDefault(); e.stopPropagation(); signInWithSteam(); },
             title: 'Sign in with Steam to buy',
             'aria-label': `Sign in to buy ${item.name}`
           }, 'Sign in')
         : meId === listing.sellerUserId
           ? h('button', {
-              className: 'buy-btn',
+              className: 'btn btn-sm buy-btn',
               disabled: true,
-              style: { opacity: 0.4, cursor: 'not-allowed' },
               title: "You can't buy your own listing",
               'aria-label': `Your listing of ${item.name} — can't buy yourself`
             }, 'Yours')
           : (() => { const urlBlocked = hasTradeUrl === false && listing.sellerUserId != null; return h('button', {
-              className: 'buy-btn',
+              className: 'btn btn-sm buy-btn',
               // Batch 794 — trade-URL gate (same rationale as batches
               // 791-793). Table-row Buy button was the last un-gated
               // money-moving control. Tooltip explains the block so
               // the user doesn't confuse a disabled Buy with a broken
               // page.
               disabled: urlBlocked,
-              style: urlBlocked ? { opacity: 0.55, cursor: 'not-allowed' } : undefined,
               title: urlBlocked
                 ? 'Add your Steam trade URL in Profile before buying'
                 : undefined,

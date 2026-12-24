@@ -55,3 +55,8 @@ security:
 logging:
   level:
     com.sboxmarket: INFO
+
+# The crossed-order sweep would fill orders other specs leave open on
+# purpose; the spec that covers it calls it directly.
+buy-order:
+  crossed-initial-delay-ms: 86400000

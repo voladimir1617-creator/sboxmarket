@@ -13,6 +13,13 @@ interface WalletRepository extends JpaRepository<Wallet, Long> {
 
     Wallet findByUsername(String username)
 
+    /** Row-locked read, used for the platform treasury: all concurrent fee
+     *  postings hit that single row, so they wait for each other instead of
+     *  failing on its version. Null when the row does not exist. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT w FROM Wallet w WHERE w.username = :username")
+    Wallet findByUsernameForUpdate(@Param('username') String username)
+
     /** Resolve a wallet from its Stripe Connect connected-account id —
      *  used by the `account.updated` webhook (StripeService) to flip
      *  `payoutsEnabled` once Stripe reports the account cleared KYC.

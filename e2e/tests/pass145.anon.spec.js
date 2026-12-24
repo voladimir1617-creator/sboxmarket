@@ -64,7 +64,7 @@ test.describe('paging button names (stubbed)', () => {
     await page.route('**/api/items/77', (r) => r.fulfill(json(item)));
     await page.route('**/api/listings/item/77**', (r) => r.fulfill(json(listings)));
     await page.goto('/item/77');
-    const all = page.getByRole('button', { name: 'Show all 8 listings (+2)', exact: true });
+    const all = page.getByRole('button', { name: 'Show all 8 listings', exact: true });
     await all.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await all.click();
     await expect(page.getByRole('button', { name: 'Collapse to top 6', exact: true })).toHaveAttribute('aria-expanded', 'true');
@@ -77,7 +77,7 @@ test.describe('error page after a crash', () => {
     // A display name that is not text makes the header throw while rendering.
     await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ ...ME, displayName: { bad: 1 } })));
     await page.goto('/market');
-    await expect(page.getByRole('heading', { level: 1, name: 'Maintenance in progress' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeVisible();
   }
 
   test('Skip to main content lands on the error page', async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe('error page after a crash', () => {
     await expect(skip).toBeFocused();
     await page.keyboard.press('Enter');
     const main = page.getByRole('main');
-    await expect(main).toContainText(/Maintenance in progress/);
+    await expect(main).toContainText(/Something went wrong/);
     await expect(main).toBeFocused();
   });
 

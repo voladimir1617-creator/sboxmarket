@@ -59,7 +59,7 @@ test.describe('defect pass 95 · a11y', () => {
       await page.route(/\/api\/items\?q=/, (r) => r.fulfill(json([{ id: 11, name: 'Red Beanie', category: 'Hats', rarity: 'Standard', lowestPrice: 3, steamPrice: 2, imageUrl: '' }])));
       await page.goto('/admin?tab=catalogue');
       await page.getByPlaceholder('Search items by name…').fill('Red');
-      await page.getByRole('button', { name: '✎ Edit' }).click();
+      await page.getByRole('button', { name: 'Edit' }).click();
       const dlg = page.getByRole('dialog', { name: /Edit Red Beanie/ });
       await expect(dlg.getByLabel('Steam price', { exact: true })).toBeVisible();
       await expect(dlg.getByLabel('Image URL (https)', { exact: true })).toBeVisible();

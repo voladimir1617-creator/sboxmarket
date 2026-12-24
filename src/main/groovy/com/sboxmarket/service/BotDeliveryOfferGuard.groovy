@@ -142,7 +142,8 @@ class BotDeliveryOfferGuard {
      * The bot sent an offer and Steam never reported the buyer taking it, so
      * paying the seller would leave the buyer with nothing and the item in our
      * bot. Reads Steam live first, so an accept the poller has not recorded
-     * yet still counts. Null with no bot offer at all (a manual trade).
+     * yet still counts. With no bot offer at all it is null for a manual trade,
+     * but not while our bot holds the skin: the offer is still to be sent.
      */
     String undeliveredReason(Trade t) {
         SteamDeliveryAttempt row
@@ -151,7 +152,14 @@ class BotDeliveryOfferGuard {
         } catch (Exception e) {
             return 'the delivery log could not be read'
         }
-        if (row == null) return null
+        if (row == null) {
+            try {
+                return steamEscrowService?.heldAssetIdForListing(t.listingId) == null ? null :
+                        'our bot has not sent the buyer a Steam trade offer yet'
+            } catch (Exception e) {
+                return 'the custody record could not be read'
+            }
+        }
         String state = row.offerState?.toLowerCase()
         if (state in RECEIVED_STATES) return null
         if (steamTradeBotService != null && steamTradeBotService.enabled) {

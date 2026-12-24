@@ -38,7 +38,7 @@ async function blankSpot(page) {
       for (let x = innerWidth - 3; x > 0; x -= 15) {
         if (list && x >= list.left - 4 && x <= list.right + 4 && y >= list.top - 4 && y <= list.bottom + 4) continue;
         const e = document.elementFromPoint(x, y);
-        if (!e || e.closest('a, button, input, select, textarea, label, summary, [role], [tabindex], .search-wrap, .grid-card, header, nav')) continue;
+        if (!e || e.closest('a, button, input, select, textarea, label, summary, [role]:not([role="main"]), [tabindex], .search-wrap, .grid-card, header, nav')) continue;
         if (getComputedStyle(e).cursor === 'pointer') continue;
         return { x, y };
       }

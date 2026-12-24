@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 const H = require('./multi/helpers');
 
 /**
@@ -153,8 +154,8 @@ test('two buyers click Buy on the same listing at once: one gets it, the other p
   const t = await H.tradeForListing(winner, target.id);
   expect(t).toBeTruthy();
   const row = await H.tradeRow(atlas, t.id);
-  atlas.page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(await answer(atlas.page, 'Cancel trade')).toMatch(/^Cancel this trade\? The buyer will be refunded\./);
   await expect.poll(async () => (await H.trade(atlas, t.id)).state).toBe('CANCELLED');
   expect(await H.balanceCents(winner)).toBe(rp.ok ? p0 : g0);
   expect(await H.balanceCents(atlas)).toBe(a0);
@@ -170,28 +171,25 @@ test('Pixel cannot resell what has not arrived; once it has, he lists it and Gho
   expect(buy.ok, JSON.stringify(buy.body)).toBeTruthy();
   const pending = await H.tradeForListing(pixel, open.id);
 
-  // The sell page offers his platform inventory; the unreceived copy is refused.
-  const page = pixel.page;
-  const listFromInventory = async (listingId, price) => {
-    await page.goto('/sell');
-    await page.getByRole('button', { name: /Platform Inventory/i }).click();
-    const card = page.locator(`.inventory-item[data-listing-id="${listingId}"]`);
-    await expect(card).toBeVisible({ timeout: 10_000 });
-    await card.click();
-    await page.getByRole('textbox', { name: 'Asking price' }).fill(price);
-    await page.getByRole('button', { name: 'List for Sale' }).click();
-  };
-  await listFromInventory(open.id, '9.99');
-  await expect(page.getByText(/once you have received it/)).toBeVisible({ timeout: 8_000 });
-  const stillMine = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
-  expect(stillMine).toContain(open.id);
+  // A copy on its way or already in his Steam inventory is not held by
+  // SkinBox, so the Platform Inventory lists neither of them.
+  const held = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
+  expect(held).not.toContain(open.id);
+  expect(held).not.toContain(state.boughtListingId);
+
+  // Listing the unreceived copy is refused by the server too.
+  const early = await H.call(pixel, 'POST', '/api/listings/sell', { listingId: open.id, price: '9.99' });
+  expect(early.ok).toBe(false);
+  expect(JSON.stringify(early.body)).toMatch(/once you have received it/);
 
   // Atlas cancels that one (refund), and Pixel resells the copy he DID receive.
   await H.call(atlas, 'POST', `/api/trades/${pending.id}/cancel`, { reason: 'e2e' });
   expect((await H.trade(pixel, pending.id)).state).toBe('CANCELLED');
 
   const resalePrice = 2345; // cents
-  await listFromInventory(state.boughtListingId, (resalePrice / 100).toFixed(2));
+  const relist = await H.call(pixel, 'POST', '/api/listings/sell',
+    { listingId: state.boughtListingId, price: (resalePrice / 100).toFixed(2) });
+  expect(relist.ok, JSON.stringify(relist.body)).toBeTruthy();
   const findResale = async () => ((await H.call(pixel, 'GET', '/api/listings/my-stall')).body || [])
     .find((l) => l.status === 'ACTIVE' && H.cents(l.price) === resalePrice
       && (l.item?.id ?? l.itemId) === state.boughtItemId);
@@ -483,10 +481,8 @@ test('Atlas takes a listing down from My Stall and it goes back to his inventory
   await ap.goto('/me/stall');
   const row = ap.locator(`[data-listing-id="${l.id}"]`).first();
   await expect(row).toBeVisible({ timeout: 10_000 });
-  ap.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: /✕|Cancel listing|Remove/ }).first().click();
-  const confirm = ap.getByRole('button', { name: /^(Yes|Confirm|Cancel listing|Remove listing|Delist)/ });
-  if (await confirm.count()) await confirm.last().click();
+  await answer(ap, 'Remove listing');
   await expect.poll(async () => (await H.call(ghost, 'GET', `/api/listings/${l.id}`)).body?.status).not.toBe('ACTIVE');
   const inv = (await H.call(atlas, 'GET', '/api/listings/inventory')).body.map((x) => x.id);
   expect(inv).toContain(l.id);

@@ -1,427 +1,420 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.model.Item
+import com.sboxmarket.model.SteamPricePoint
+import com.sboxmarket.model.SteamSyncState
 import com.sboxmarket.repository.ItemRepository
+import com.sboxmarket.repository.SteamPricePointRepository
+import com.sboxmarket.repository.SteamSyncStateRepository
+import com.sboxmarket.repository.WatchlistItemRepository
 import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.GZIPInputStream
 
 /**
- * Fetches live prices directly from the Steam Community Market
- * priceoverview endpoint. Replaces SCMM-sourced prices with the
- * actual lowest_price and median_price from Steam itself.
+ * Follows live Steam Community Market prices, one item at a time.
  *
- * Endpoint: GET https://steamcommunity.com/market/priceoverview/
- *   ?country=US&currency=1&appid=590830&market_hash_name=ITEM_NAME
+ * Steam only answers one item per request (market/priceoverview) and blocks an
+ * address that asks too fast, so requests are the scarce thing. Every tick asks
+ * for the single item that is most overdue for its own refresh interval:
+ * listed, watched, recently viewed and pricey items come round every 30 to 60
+ * minutes, dead ones a few times a day (see {@link #refreshInterval}).
  *
- * Rate limit: Steam allows ~1 req/s on this endpoint. We throttle
- * to 1.5s between calls so a full 80-item catalogue takes ~2 minutes.
- * Runs every 15 minutes on its own scheduler thread.
+ * Progress lives in the item rows (steam_checked_at) and the rate-limit pause
+ * in steam_sync_state, so a restart, a sleeping host or a 429 resumes at the
+ * most overdue item instead of starting over.
+ *
+ * It writes the Steam columns of an item and steam_price_history. It never
+ * writes a listing's price or Item.lowestPrice, which are SkinBox's own.
+ * {@link SteamPriceRules} decides what a quote is worth.
  */
 @Service
 @Slf4j
 class SteamMarketPriceService {
 
     static final String SBOX_APP_ID = '590830'
-    // 30 minutes between sync cycles. Previous value (15 min) caused too-frequent
-    // retries during Steam IP bans — each 429 retry resets Steam's cooldown timer,
-    // extending the ban indefinitely. 30 min gives Steam enough breathing room
-    // while still keeping prices reasonably fresh. 80 items × 8s = ~11 min per
-    // full sync, well within the 30-min window.
-    static final long SYNC_INTERVAL_MS = 30L * 60L * 1000L
+
+    static final long MINUTE_MS = 60_000L
+    static final long HOUR_MS   = 60L * MINUTE_MS
+
+    /** Refresh interval of the hottest items. */
+    static final long SYNC_INTERVAL_MS = 30L * MINUTE_MS
+
+    /** Steam 429'd every pace faster than one request per 8s. */
+    static final long REQUEST_GAP_MS    = 10_000L
+    static final long REQUEST_JITTER_MS = 4_000L
+
+    /** First pause after a 429; doubles for each one in a row. */
+    static final long BLOCK_BASE_MS = 15L * MINUTE_MS
+    static final long BLOCK_MAX_MS  = 12L * HOUR_MS
+    /** Retry-After is honoured in full up to this. */
+    static final long RETRY_AFTER_MAX_MS = 48L * HOUR_MS
+
+    /** The queue is rebuilt this often so new listings and views count, and at
+     *  most once a minute while nothing is due. */
+    static final long PLAN_TTL_MS   = 5L * MINUTE_MS
+    static final long PLAN_IDLE_MS  = MINUTE_MS
+
+    static final long VIEW_WINDOW_MS   = 24L * HOUR_MS
+    static final int  VIEW_MAX_KEYS    = 5_000
+    static final BigDecimal HIGH_VALUE = new BigDecimal('10.00')
+
+    /** "Not listed" answers in a row before a known price is dropped. */
+    static final int MISSES_BEFORE_DROP = 3
+
+    static final int HISTORY_DAYS = 400
 
     @Autowired ItemRepository itemRepository
-    @Autowired(required = false) PriceHistoryService priceHistoryService
+    @Autowired(required = false) SteamPricePointRepository pointRepository
+    @Autowired(required = false) SteamSyncStateRepository stateRepository
+    @Autowired(required = false) WatchlistItemRepository watchlistItemRepository
 
-    /** Off by default (owner's call, 2026-10-15): SkinBox's seed prices
-     *  are settled, and this sync would overwrite unlisted items' prices
-     *  and add price_history rows from an outside feed. Turn it on with
-     *  STEAM_PRICE_SYNC_ENABLED=true (app.steam-price-sync.enabled in
-     *  application.yml). The public demo pins it off as well. */
+    /** On in the prod and demo profiles, off for local runs and CI
+     *  (STEAM_PRICE_SYNC_ENABLED, app.steam-price-sync.enabled). */
     @Value('${app.steam-price-sync.enabled:false}')
     boolean steamSyncEnabled = false
 
-    /** Last-run telemetry (batch 396). Populated at the end of every sync
-     *  pass so the admin Health tab can render "last sync 4 min ago,
-     *  updated 79/80 · next scheduled in 26 min" without tailing the
-     *  server log. Volatile so the read from the HTTP worker thread
-     *  observes writes from the scheduler thread. All zeros until the
-     *  first pass lands. Exposed via `getLastRunSummary()`. */
-    private volatile long lastRunStartedAt = 0L
-    private volatile long lastRunFinishedAt = 0L
-    private volatile int  lastRunUpdated    = 0
-    private volatile int  lastRunSkipped    = 0
-    private volatile int  lastRunFailed     = 0
-    private volatile int  lastRunRateLimited = 0
-    private volatile int  lastRunTotal      = 0
-    /** True when the last sync hit the 5-consecutive-429 circuit breaker
-     *  and aborted before processing every item. Surfaces in the admin
-     *  Health tab so ops can distinguish "all 80 synced cleanly" from
-     *  "Steam IP-banned us mid-sync, only 7 of 80 cleared". */
-    private volatile boolean lastRunAborted = false
+    /** One request in flight, ever: the scheduler and the admin button share it. */
+    private final AtomicBoolean syncRunning = new AtomicBoolean(false)
 
-    /** Single-flight guard. The @Scheduled tick (every 30 min) runs for
-     *  ~11 min in steady state; AdminController.syncPrices spawns
-     *  syncPricesFromSteam() in a bare `new Thread(...)` on demand. If
-     *  an admin clicks "Sync prices" while the scheduled tick is mid-run
-     *  (~37% of every 30-min window), or rapid-clicks the button, two
-     *  threads execute syncPricesFromSteam() concurrently and:
-     *    • Burn through Steam's 1 req/s priceoverview ceiling — both
-     *      threads independently throttle at 8s/item, but together they
-     *      fire 2 req per 8s on the same IP. Steam's per-IP cooldown
-     *      kicks in and BOTH threads start 429-burning. The circuit
-     *      breaker (`consecutive429s`) is a per-invocation LOCAL
-     *      variable, so each thread counts only ITS OWN 429s — the
-     *      5-strike abort fires later than designed and we burn more of
-     *      Steam's cooldown budget than the breaker meant to allow.
-     *      Result: IP ban, the price feed this service exists to keep
-     *      fresh stops updating.
-     *    • Race on `itemRepository.save(item)` for the same Item
-     *      instance loaded by both threads' `itemRepository.findAll()`
-     *      — whichever commits second wins, the other thread's price
-     *      update is silently lost.
-     *    • Stomp the `lastRun*` volatile telemetry; the admin Health
-     *      tab observes garbled numbers (e.g. updated=0 while
-     *      finishedAt is fresh, because thread B's `lastRunUpdated = 0`
-     *      lands after thread A's `lastRunFinishedAt = …`).
-     *
-     *  compareAndSet(false, true) ensures only one body runs at a time.
-     *  Concurrent callers log + return immediately — no queue, because
-     *  the admin's intent ("kick off a sync NOW") is already satisfied
-     *  by the in-flight one and the next scheduled tick is at most
-     *  30 min away. `finally` always clears the flag so a throw inside
-     *  the body can't permanently lock out future ticks. */
-    private final java.util.concurrent.atomic.AtomicBoolean syncRunning =
-        new java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Item ids still to ask for, most overdue first. */
+    private final Deque<Long> plan = new ArrayDeque<>()
+    private long planBuiltAt = 0L
+    private volatile boolean refreshAllListed = false
 
-    // 90-second initial delay (batch 376). Previously 10 minutes, chosen
-    // to let Steam's cooldown expire if we were mid-429-burst. BUT a
-    // typical deploy / CI restart / grind redeploy happens more often
-    // than 10 min, so the sync NEVER fired on short-lived containers —
-    // the effect was 0 rows in price_history despite a reachable Steam
-    // endpoint. 90s is long enough for Spring Boot + HikariCP + Flyway
-    // to finish, short enough to always fire before the next redeploy.
-    // The existing 5-consecutive-429 circuit breaker already handles
-    // the cooldown-window case the 10-min delay was trying to guard
-    // against.
-    // NOT @Transactional — the outer method runs for ~11 min (80 items
-    // × 8s throttle). Wrapping it in one transaction means nothing
-    // commits until the whole sync finishes, and any exception rolls
-    // the entire batch back. Each individual save() inside the loop
-    // runs in its own auto-commit transaction (Spring Data JPA default)
-    // so partial progress is durable even if a later item fails.
-    @Scheduled(fixedDelay = SYNC_INTERVAL_MS, initialDelay = 90L * 1000L)
+    private volatile long nextRequestAt = 0L
+    private volatile SteamSyncState state = null
+
+    private final ConcurrentHashMap<Long, Long> lastViewedAt = new ConcurrentHashMap<>()
+    /** itemId -> [failures in a row, not before]. Keeps one bad name from
+     *  sitting at the head of the queue. */
+    private final Map<Long, List<Long>> failures = [:]
+    private int consecutiveErrors = 0
+
+    // Counters since boot for the admin Health tab.
+    private volatile long startedAt = 0L
+    private volatile long lastAnswerAt = 0L
+    private volatile int updated = 0, skipped = 0, failed = 0, rateLimited = 0, total = 0
+
+    /** Replaced in specs. */
+    protected long now() { System.currentTimeMillis() }
+
+    /** An item page was opened: for a day it is refreshed more often. */
+    void noteViewed(Long itemId) {
+        if (!steamSyncEnabled || itemId == null) return
+        lastViewedAt.put(itemId, now())
+        if (lastViewedAt.size() > VIEW_MAX_KEYS) {
+            long cutoff = lastViewedAt.values().sort()[lastViewedAt.size().intdiv(2)]
+            lastViewedAt.entrySet().removeIf { it.value < cutoff }
+        }
+    }
+
+    /** Admin "Run sync now": every listed item is due again, at the normal pace. */
+    void requestRefresh() { refreshAllListed = true }
+
+    /**
+     * Wakes every 3 seconds; asks Steam for at most one item, and only when the
+     * request gap has passed and no rate-limit pause is running.
+     */
+    @Scheduled(fixedDelay = 3_000L, initialDelay = 20_000L)
     void syncPricesFromSteam() {
         if (!steamSyncEnabled) return
-        // Single-flight guard — see the syncRunning docstring. The
-        // fixedDelay @Scheduled already serialises THE SCHEDULER's own
-        // ticks per-method; the CAS only ever loses to a manual /
-        // admin-button-triggered invocation racing a mid-run tick.
-        // Concurrent callers return immediately so we never have two
-        // threads hammering Steam's 1 req/s ceiling.
-        if (!syncRunning.compareAndSet(false, true)) {
-            log.info("Steam Market price sync skipped — another sync already in flight")
-            return
-        }
+        if (!syncRunning.compareAndSet(false, true)) return
         try {
-            syncPricesFromSteamBody()
+            syncNextItem()
+        } catch (Exception e) {
+            nextRequestAt = now() + MINUTE_MS
+            log.warn("Steam price sync tick failed: ${e.message}")
         } finally {
-            // Always release — a throw inside the body must not
-            // permanently lock out future ticks.
             syncRunning.set(false)
         }
     }
 
-    /** Inner body of {@link #syncPricesFromSteam} — kept package-private
-     *  so a spec can call it directly to exercise the loop without
-     *  going through the single-flight guard. Production callers MUST
-     *  go through the outer method so the guard fires. */
-    void syncPricesFromSteamBody() {
-        def items = itemRepository.findAll()
-        if (items.isEmpty()) return
+    /** One step of the follower. Returns the item asked for, or null. */
+    Long syncNextItem() {
+        long at = now()
+        if (at < nextRequestAt || at < loadState().blockedUntil) return null
+        Long itemId = nextDueItem(at)
+        if (itemId == null) return null
+        def item = itemRepository.findById(itemId).orElse(null)
+        if (!item?.name) return null
 
-        lastRunStartedAt = System.currentTimeMillis()
-        lastRunTotal = items.size()
-        int updated = 0, failed = 0, skipped = 0, rateLimited = 0, consecutive429s = 0
-        log.info("Steam Market price sync starting — ${items.size()} items")
-
-        boolean aborted = false
-        for (def item : items) {
-            if (!item.name) { skipped++; continue }
-
-            // Circuit breaker: if Steam has 429'd us 5 times in a row,
-            // stop this sync cycle entirely and wait for the next one.
-            // Continuing to loop just wastes 30s × N in sleep with no
-            // progress and fills the log with warnings.
-            if (consecutive429s >= 5) {
-                log.warn("Steam Market: 5 consecutive 429s — aborting sync, will retry next cycle")
-                aborted = true
-                break
-            }
-
-            try {
-                def prices = fetchSteamPrice(item.name, consecutive429s)
-                // A 429 is the ONLY condition that arms the circuit
-                // breaker. "No data" (item not on Steam market / transient
-                // non-200) is an expected, non-rate-limited outcome — it
-                // must NOT increment consecutive429s, otherwise 5 unlisted
-                // items in a row would falsely abort the whole sweep.
-                if (prices?.rateLimited) {
-                    consecutive429s++
-                    rateLimited++
-                    // fetchSteamPrice already slept the long 429 backoff;
-                    // skip the loop's 8s throttle. But if that backoff was
-                    // cut short by an interrupt (graceful shutdown), honour
-                    // it now rather than firing another HTTP round-trip.
-                    if (Thread.currentThread().isInterrupted()) break
-                    continue
-                }
-                consecutive429s = 0  // a non-429 fetch (any data) resets the counter
-
-                def lowestPrice = prices?.lowest
-                def medianPrice = prices?.median
-
-                // Use lowest_price as the primary, fall back to median
-                def bestPrice = lowestPrice ?: medianPrice
-                if (bestPrice != null && bestPrice > BigDecimal.ZERO) {
-                    // Re-read the row first. The loop's list was loaded up to
-                    // ~10 minutes ago (8s throttle per item) and save() writes
-                    // every column, so the stale copy would undo sales, views
-                    // and listings that landed meanwhile — and an item listed
-                    // since would still read as unlisted below.
-                    def fresh = item.id != null ? itemRepository.findById(item.id) : null
-                    def current = (fresh != null) ? fresh.orElse(null) : item
-                    if (current == null) { skipped++; continue }
-                    item = current
-                    applyPriceUpdate(item, lowestPrice, bestPrice)
-
-                    itemRepository.save(item)
-                    // Only stamp price_history when we actually adopted the
-                    // Steam-market price as the platform floor — i.e. the
-                    // item is NOT currently listed on sboxmarket. For LISTED
-                    // items, applyPriceUpdate intentionally preserves
-                    // `item.lowestPrice` (the authoritative platform floor
-                    // owned by ListingService.updateItemFloorPrice), and
-                    // recording Steam's `bestPrice` here anyway forks the
-                    // sparkline away from what the grid card actually shows:
-                    // the chart trends down to Steam-market 3.00 while the
-                    // card still reads platform-floor 5.00. Worse, every
-                    // 30-min sync stamps a fresh history row with Steam's
-                    // (usually lower) market price, so the chart's "latest"
-                    // point converges to a number the user can never click
-                    // through to. Skipping the record() for listed items
-                    // keeps price_history a faithful log of what the
-                    // platform actually quoted. Listed-item history is fed
-                    // separately by PurchaseService.record() (actual sales)
-                    // and BidService.record() (auction settles), both of
-                    // which write the true platform price.
-                    if (!item.isListed) {
-                        priceHistoryService?.record(item, bestPrice)
-                    }
-                    updated++
-                } else {
-                    skipped++
-                }
-            } catch (Exception e) {
-                log.debug("Steam price fetch failed for '${item.name}': ${e.message}")
-                failed++
-            }
-
-            // Throttle: 8s between requests. Steam's priceoverview
-            // enforces a hard per-IP limit. Previous values (1.5s, 3s,
-            // 5s) all triggered 429s under real traffic. 8s = ~7.5
-            // req/min, safely below the observed limit. 80 items =
-            // ~11 min per full sync, well within the 15-min cycle.
-            try { Thread.sleep(8000L) }
-            catch (InterruptedException ie) {
-                Thread.currentThread().interrupt()
-                break
-            }
+        if (startedAt == 0L) startedAt = at
+        nextRequestAt = at + REQUEST_GAP_MS + ThreadLocalRandom.current().nextLong(REQUEST_JITTER_MS)
+        Map quote
+        try {
+            quote = fetchSteamPrice(item.name)
+        } catch (Exception e) {
+            log.debug("Steam price fetch failed for '${item.name}': ${e.message}")
+            quote = [error: true]
         }
+        at = now()
 
-        lastRunFinishedAt = System.currentTimeMillis()
-        lastRunUpdated = updated
-        lastRunSkipped = skipped
-        lastRunFailed  = failed
-        lastRunRateLimited = rateLimited
-        lastRunAborted = aborted
-        log.info("Steam Market price sync done — updated=$updated skipped=$skipped " +
-                 "rateLimited=$rateLimited failed=$failed aborted=$aborted")
+        if (quote.rateLimited) {
+            // This item goes first again once the pause is over.
+            plan.addFirst(itemId)
+            pauseForRateLimit(quote.retryAfterMs as Long, at)
+            return itemId
+        }
+        if (quote.error) {
+            noteFailure(itemId, at)
+            return itemId
+        }
+        failures.remove(itemId)
+        consecutiveErrors = 0
+        if (state.consecutiveBlocks > 0) saveState(0L, 0, at)
+        lastAnswerAt = at
+        applyQuote(item, quote, at)
+        itemId
     }
 
-    /** Snapshot of the most recent sync run. Consumed by the admin Health
-     *  tab so ops can see freshness + next-scheduled without tailing logs.
-     *  Returns null-fielded map when no sync has completed yet since
-     *  boot — the UI hides the stats in that case. */
+    // ── What to ask for next ─────────────────────────────────────────
+
+    /** How often this item deserves one of our requests. */
+    static long refreshInterval(Item item, boolean watched, boolean viewed) {
+        // Steam had nothing for it: look again twice a day if it is on sale here.
+        if (item.steamStatus == SteamPriceRules.NOT_LISTED) return (item.isListed ? 12L : 24L) * HOUR_MS
+        def value = [item.lowestPrice, item.steamReference].findAll { it != null }.max()
+        int points = (item.isListed ? 3 : 0) + (watched ? 2 : 0) + (viewed ? 2 : 0) +
+                     (value != null && value >= HIGH_VALUE ? 1 : 0)
+        if (points >= 4) return SYNC_INTERVAL_MS
+        if (points >= 3) return HOUR_MS
+        if (points >= 1) return 3L * HOUR_MS
+        8L * HOUR_MS
+    }
+
+    /**
+     * Due items, most overdue first, measured in units of each item's own
+     * interval. After a long sleep everything is overdue, and the short
+     * intervals of what visitors can see put exactly those first, oldest ahead.
+     */
+    List<Long> buildPlan(Collection<Item> items, Set<Long> watched, long at, boolean forceListed = false) {
+        // Locals: a closure cannot see a private field from a subclass (a Spy).
+        def viewedAt = lastViewedAt
+        def failed = failures
+        items.findAll { it?.id != null && it.name }
+            .collect { item ->
+                boolean viewed = (viewedAt.get(item.id) ?: 0L) > at - VIEW_WINDOW_MS
+                long interval = refreshInterval(item, watched.contains(item.id), viewed)
+                // Never asked: as if last asked at the epoch, so the shortest
+                // interval still wins between two of them.
+                long age = at - (item.steamCheckedAt ?: 0L)
+                boolean forced = forceListed && item.isListed && age > REQUEST_GAP_MS
+                [id: item.id, overdue: (double) age / interval, forced: forced]
+            }
+            .findAll { (it.forced || it.overdue >= 1.0d) && at >= (failed[it.id]?.get(1) ?: 0L) }
+            .sort { a, b -> b.overdue <=> a.overdue ?: a.id <=> b.id }
+            *.id
+    }
+
+    private Long nextDueItem(long at) {
+        boolean force = refreshAllListed
+        if (force || at - planBuiltAt >= (plan.isEmpty() ? PLAN_IDLE_MS : PLAN_TTL_MS)) {
+            refreshAllListed = false
+            planBuiltAt = at
+            def items = itemRepository.findAll()
+            total = items.size()
+            def watched = new HashSet<Long>()
+            watchlistItemRepository?.findTopWatchedItemIds(PageRequest.of(0, 1000))?.each { watched << (it[0] as Long) }
+            plan.clear()
+            plan.addAll(buildPlan(items, watched, at, force))
+        }
+        plan.pollFirst()
+    }
+
+    // ── What to do with the answer ───────────────────────────────────
+
+    void applyQuote(Item item, Map quote, long at) {
+        BigDecimal lowest = quote.lowest as BigDecimal
+        BigDecimal median = quote.median as BigDecimal
+        Integer volume = quote.volume as Integer
+        if (lowest == null && median == null) {
+            // Steam answers "no" now and then for items it does sell, so a known
+            // price survives a few of those. It is not re-stamped, so it still
+            // goes out of date on time.
+            int misses = (item.steamMisses ?: 0) + 1
+            if (item.steamReference != null && misses < MISSES_BEFORE_DROP) {
+                itemRepository.updateSteamMiss(item.id, misses, at)
+            } else {
+                itemRepository.updateSteamQuote(item.id, null, null, null, null, SteamPriceRules.NOT_LISTED, 0, at)
+            }
+            skipped++
+            return
+        }
+
+        long today = Math.floorDiv(at, SteamPricePoint.DAY_MS)
+        def past = pointRepository?.findSince(item.id, today - 40) ?: []
+        BigDecimal reference = SteamPriceRules.reference(lowest, median, volume, past, at)
+        itemRepository.updateSteamQuote(item.id, reference, lowest, median, volume,
+            reference == null ? SteamPriceRules.ASK_ONLY : SteamPriceRules.PRICED,
+            SteamPriceRules.change30d(reference, past, at), at)
+
+        if (pointRepository != null) {
+            try {
+                def point = past.find { it.utcDay == today } ?: new SteamPricePoint(itemId: item.id, utcDay: today)
+                point.reference = reference
+                point.lowest = lowest
+                // Keep the day's last real sale figures if this answer had none.
+                point.median = median ?: point.median
+                point.volume = volume
+                point.recordedAt = at
+                pointRepository.save(point)
+            } catch (Exception e) {
+                log.warn("Steam price history not saved for item ${item.id}: ${e.message}")
+            }
+        }
+        updated++
+    }
+
+    private void noteFailure(Long itemId, long at) {
+        failed++
+        long n = (failures[itemId]?.get(0) ?: 0L) + 1L
+        failures[itemId] = [n, at + Math.min(6L * HOUR_MS, 10L * MINUTE_MS * (1L << Math.min(6L, n - 1L)))]
+        // Steam itself is down or we cannot reach it: stop burning through the list.
+        if (++consecutiveErrors >= 5) {
+            consecutiveErrors = 0
+            nextRequestAt = at + 15L * MINUTE_MS
+        }
+    }
+
+    // ── Rate limit ───────────────────────────────────────────────────
+
+    /** Doubling pause, or Steam's own Retry-After when that is longer, plus up
+     *  to 25% so restarts and neighbours do not line up. */
+    static long blockDuration(int consecutive, Long retryAfterMs, double jitter) {
+        long backoff = Math.min(BLOCK_MAX_MS, BLOCK_BASE_MS * (1L << Math.min(10, Math.max(0, consecutive - 1))))
+        long asked = Math.min(RETRY_AFTER_MAX_MS, Math.max(0L, retryAfterMs ?: 0L))
+        long base = Math.max(backoff, asked)
+        base + (long) (base * 0.25d * jitter)
+    }
+
+    private void pauseForRateLimit(Long retryAfterMs, long at) {
+        rateLimited++
+        int n = (loadState().consecutiveBlocks ?: 0) + 1
+        long pause = blockDuration(n, retryAfterMs, ThreadLocalRandom.current().nextDouble())
+        saveState(at + pause, n, at)
+        log.warn("Steam Market rate-limited us (${n} in a row), pausing ${pause.intdiv(MINUTE_MS)} min")
+    }
+
+    private SteamSyncState loadState() {
+        if (state == null) {
+            state = stateRepository?.findById(SteamSyncState.SINGLETON_ID)?.orElse(null) ?: new SteamSyncState()
+        }
+        state
+    }
+
+    private void saveState(long blockedUntil, int consecutive, long at) {
+        state = new SteamSyncState(blockedUntil: blockedUntil, consecutiveBlocks: consecutive, updatedAt: at)
+        try { stateRepository?.save(state) }
+        catch (Exception e) { log.warn("Steam sync pause not saved: ${e.message}") }
+    }
+
+    /** Counters since boot, in the shape the admin Health tab and the
+     *  price-refresh-status endpoint read. `finishedAt` is Steam's last answer. */
     Map getLastRunSummary() {
-        def nextAt = lastRunFinishedAt > 0 ? lastRunFinishedAt + SYNC_INTERVAL_MS : 0L
+        long blockedUntil = (state?.blockedUntil ?: 0L) as long
+        boolean blocked = blockedUntil > now()
         [
-            startedAt:    lastRunStartedAt,
-            finishedAt:   lastRunFinishedAt,
-            durationMs:   lastRunFinishedAt > 0 && lastRunStartedAt > 0
-                              ? (lastRunFinishedAt - lastRunStartedAt) : 0L,
-            updated:      lastRunUpdated,
-            skipped:      lastRunSkipped,
-            failed:       lastRunFailed,
-            rateLimited:  lastRunRateLimited,
-            total:        lastRunTotal,
-            aborted:      lastRunAborted,
-            nextRunAt:    nextAt,
+            enabled:      steamSyncEnabled,
+            startedAt:    startedAt,
+            finishedAt:   lastAnswerAt,
+            durationMs:   0L,
+            updated:      updated,
+            skipped:      skipped,
+            failed:       failed,
+            rateLimited:  rateLimited,
+            total:        total,
+            aborted:      blocked,
+            blockedUntil: blocked ? blockedUntil : 0L,
+            nextRunAt:    startedAt == 0L ? 0L : Math.max(nextRequestAt, blockedUntil),
             intervalMs:   SYNC_INTERVAL_MS
         ]
     }
 
-    /**
-     * Apply a fetched Steam-market price to the given Item without
-     * persisting (caller owns the save) — extracted from the sync
-     * loop so the guard rules are unit-testable. Rules:
-     *
-     *   1. `lowestPrice` is ONLY overwritten when the item is NOT
-     *      currently listed on sboxmarket. When a user has a live
-     *      listing, `ListingService.updateItemFloorPrice` is the
-     *      authoritative source of truth — clobbering it with
-     *      Steam's (usually lower) market floor drifts the grid
-     *      card away from the real cheapest listing and surprises
-     *      buyers at click-through.
-     *   2. `steamPrice` (the "Steam reference" rendered on cards, the
-     *      buy modal and the discount badges) is ALWAYS refreshed with
-     *      the live Steam-market quote (lowest_price, median fallback).
-     *      It used to be written only-when-empty so an SCMM retail
-     *      originalPrice could win — but the SCMM scheduled sync is
-     *      retired, and catalogue seeding fabricates
-     *      `steamPrice = lowestPrice × 1.20` (SeedService), so the
-     *      only-when-empty guard froze that fake value forever: item
-     *      'Lunar Jacket 2026' kept showing a $8.16 reference
-     *      (6.80 × 1.2 from seed day) while Steam's live lowest was
-     *      $6.05. Live Steam data is the entire point of this service;
-     *      it wins. Items with no Steam-market listing keep whatever
-     *      reference they have (this method is only called when a
-     *      positive bestPrice was fetched).
-     *   3. `trendPercent` only ticks when we actually wrote a new
-     *      floor (unlisted item case). For listed items, trend is
-     *      driven by platform listings, not Steam-market wiggle.
-     *
-     * Package-scope (no modifier) so specs in the same package can
-     * call directly without reflection.
-     */
-    void applyPriceUpdate(com.sboxmarket.model.Item item, BigDecimal lowestPrice, BigDecimal bestPrice) {
-        def oldPrice = item.lowestPrice
-        if (!item.isListed) {
-            item.lowestPrice = bestPrice
-        }
-        // Always refresh the Steam reference with the live quote —
-        // bestPrice is lowest_price with median_price fallback, already
-        // validated > 0 by the caller. The defensive guard keeps a
-        // direct (spec / future) caller from nulling a real reference.
-        if (bestPrice != null && bestPrice > BigDecimal.ZERO) {
-            item.steamPrice = bestPrice
-        }
-        if (!item.isListed && oldPrice != null && oldPrice > BigDecimal.ZERO) {
-            // Explicit scale + rounding — a bare BigDecimal `/` throws
-            // ArithmeticException("Non-terminating decimal expansion")
-            // whenever the quotient doesn't terminate (e.g. a $3.00 → $4.00
-            // move = 1/3). That was silently failing every such item's
-            // price-sync for good.
-            def change = (bestPrice - oldPrice).divide(oldPrice, 6, java.math.RoundingMode.HALF_UP)
-            item.trendPercent = Math.max(-99,
-                Math.min(99, Math.round(change * 100) as int))
-        }
+    @Scheduled(fixedDelay = 86_400_000L, initialDelay = 600_000L)
+    void pruneOldHistory() {
+        if (!steamSyncEnabled) return
+        try { pointRepository?.deleteBeforeDay(Math.floorDiv(now(), SteamPricePoint.DAY_MS) - HISTORY_DAYS) }
+        catch (Exception e) { log.warn("Steam price history prune failed: ${e.message}") }
     }
 
+    // ── Talking to Steam ─────────────────────────────────────────────
+
     /**
-     * Fetch the current lowest and median price for an item from
-     * Steam's public priceoverview endpoint.
-     *
-     * Returns a status-bearing Map so the caller can tell *why* a fetch
-     * produced no price — this distinction is load-bearing for the
-     * circuit breaker:
-     *   • [rateLimited: true]                  — Steam 429'd us; the
-     *     caller MUST count this toward the consecutive-429 breaker.
-     *   • [lowest: null, median: null]         — endpoint reached but the
-     *     item simply isn't on the Steam Community Market, or Steam
-     *     returned a transient non-200 / `success:false`. This is NOT
-     *     rate-limiting and must NOT trip the breaker — for an s&box
-     *     catalogue most items legitimately have no Steam-market listing,
-     *     so treating "no data" as a 429 would abort every sync the
-     *     moment 5 unlisted items landed back-to-back.
-     *   • [lowest: <bd>, median: <bd>]         — a real price (one or
-     *     both fields may still be null if only one side parsed).
-     *
-     * `consecutive429s` is the count of immediately-prior 429s in this
-     * sync — the backoff doubles for each (30s, 60s, 120s, 240s, 480s)
-     * so Steam's per-IP cooldown actually clears before the next probe.
-     * Previous static 30s wait was too short — Steam often takes 1-2
-     * minutes to reset a flagged IP, and we'd just keep getting 429
-     * after 429 until the 5-strikes circuit breaker fired.
+     * Ask Steam for one item. Returns one of:
+     *   [lowest:, median:, volume:]            a clear answer; all null = not listed
+     *   [rateLimited: true, retryAfterMs:]     429 or 403: stop asking
+     *   [error: true]                          no usable answer; try later
      */
-    Map fetchSteamPrice(String marketHashName, int consecutive429s = 0) {
-        // Spaces — and Steam item names are FULL of them ("AK-47 | Redline
-        // (Field-Tested)") — must be %20, not '+'. URLEncoder.encode uses
-        // application/x-www-form-urlencoded rules where space is '+',
-        // which most Steam endpoints tolerate but the canonical query-string
-        // form is %20. Matches the extension's encodeURIComponent path
-        // (extension/content.js line 103) so server-side and browser-side
-        // requests for the same item always produce byte-identical URLs —
-        // any future cache key keyed on URL therefore agrees.
+    Map fetchSteamPrice(String marketHashName) {
+        // %20, not '+': the canonical form, and what the extension sends.
         def encoded = URLEncoder.encode(marketHashName, 'UTF-8').replace('+', '%20')
         def url = "https://steamcommunity.com/market/priceoverview/?country=US&currency=1&appid=${SBOX_APP_ID}&market_hash_name=${encoded}"
-
         HttpURLConnection conn = null
         try {
             conn = (HttpURLConnection) new URL(url).openConnection()
             conn.setRequestProperty('User-Agent', 'SkinBox/1.0 (+https://skinbox.market)')
             conn.setRequestProperty('Accept', 'application/json')
+            conn.setRequestProperty('Accept-Encoding', 'gzip')
             conn.connectTimeout = 8000
             conn.readTimeout = 10000
             conn.instanceFollowRedirects = false
-
             int status = conn.responseCode
-            if (status == 429) {
-                // Exponential backoff: 30s base, doubles per consecutive 429.
-                // Capped at 8 minutes — past that we should just abort this
-                // sync via the outer circuit breaker.
-                long backoffMs = Math.min(480_000L, 30_000L * (1L << Math.min(4, consecutive429s)))
-                // Honour a Retry-After hint if Steam sent one — backing off
-                // for LESS than Steam asked just earns another 429 on the
-                // next probe (and extends the IP cooldown). Header may be
-                // a delta-seconds integer or an HTTP-date; we only act on
-                // the simple integer form (Steam never sends HTTP-date here).
-                // Bound by [our-exponential, 8min] so a hostile or buggy
-                // upstream "Retry-After: 86400" can't park the sync thread
-                // for a day.
-                def retryAfter = conn.getHeaderField('Retry-After')
-                if (retryAfter?.isInteger()) {
-                    long hinted = retryAfter.toLong() * 1000L
-                    if (hinted > backoffMs) backoffMs = Math.min(480_000L, hinted)
-                }
-                log.warn("Steam Market rate-limited (429) — backing off ${(backoffMs / 1000) as long}s (consecutive=${consecutive429s + 1})")
-                try { Thread.sleep(backoffMs) }
-                catch (InterruptedException ie) { Thread.currentThread().interrupt() }
-                return [rateLimited: true]
-            }
-            // Any other non-200 (5xx, redirect, etc.) is a transient
-            // endpoint hiccup, NOT a rate-limit — return "no data" so the
-            // 429 circuit breaker isn't tripped by a brief Steam outage.
-            if (status != 200) return [lowest: null, median: null]
-
-            def body = conn.inputStream.getText('UTF-8')
-            def json = new JsonSlurper().parseText(body)
-            // success:false means the item isn't on the Steam market —
-            // a normal, expected outcome, not a failure or a rate-limit.
-            if (!json || json.success != true) return [lowest: null, median: null]
-
-            return [
-                lowest: parseSteamPrice(json.lowest_price),
-                median: parseSteamPrice(json.median_price)
-            ]
+            def stream = status >= 400 ? conn.errorStream : conn.inputStream
+            return interpret(status, stream?.readNBytes(65_536), conn.getHeaderField('Retry-After'), now())
         } finally {
-            // Drain + release the socket so keep-alive can reuse it and a
-            // long-lived scheduler doesn't slowly leak connections.
-            try { conn?.disconnect() } catch (Exception ignored) {}
+            conn?.disconnect()
         }
+    }
+
+    /** Turns a raw Steam response into the map {@link #fetchSteamPrice} returns. */
+    static Map interpret(int status, byte[] raw, String retryAfter, long at) {
+        if (status == 429 || status == 403) {
+            return [rateLimited: true, retryAfterMs: parseRetryAfter(retryAfter, at)]
+        }
+        def json = null
+        try { json = new JsonSlurper().parseText(decode(raw)) } catch (Exception ignored) { }
+        if (!(json instanceof Map)) return [error: true]
+        // An item name Steam does not sell answers {"success":false}, with a
+        // 200 or a 500 depending on the day.
+        if (json.success == false && (status == 200 || status == 500)) return [lowest: null, median: null, volume: null]
+        if (status != 200 || json.success != true) return [error: true]
+        def digits = json.volume?.toString()?.replaceAll(/\D/, '')
+        [
+            lowest: parseSteamPrice(json.lowest_price as String),
+            median: parseSteamPrice(json.median_price as String),
+            volume: digits && digits.length() < 10 ? digits as Integer : null
+        ]
+    }
+
+    /** Steam sends gzip bodies even to clients that never asked for one. */
+    private static String decode(byte[] raw) {
+        if (raw == null) return ''
+        if (raw.length > 2 && raw[0] == (byte) 0x1f && raw[1] == (byte) 0x8b) {
+            raw = new GZIPInputStream(new ByteArrayInputStream(raw)).readNBytes(65_536)
+        }
+        new String(raw, 'UTF-8')
+    }
+
+    /** Seconds or an HTTP date; null when absent or unreadable. */
+    static Long parseRetryAfter(String header, long at) {
+        def v = header?.trim()
+        if (!v) return null
+        if (v ==~ /\d{1,9}/) return v.toLong() * 1000L
+        try {
+            return Math.max(0L, ZonedDateTime.parse(v, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - at)
+        } catch (Exception ignored) { null }
     }
 
     private static BigDecimal parseSteamPrice(String raw) {

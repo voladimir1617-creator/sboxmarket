@@ -83,7 +83,7 @@ test('admin trade chat: failed load is not "No messages in this trade"', async (
   await page.route('**/api/admin/trades**', (r) => r.fulfill(json([T])));
   await page.route('**/api/trades/41/messages', (r) => r.fulfill(json({ error: 'boom' }, 500)));
   await page.goto('/admin?tab=trades');
-  await page.getByRole('button', { name: '💬 Chat' }).click();
+  await page.getByRole('button', { name: 'Chat' }).click();
   await expect(page.getByRole('alert').filter({ hasText: /couldn.t load this chat/i })).toBeVisible();
   await expect(page.getByText('No messages in this trade.')).toHaveCount(0);
 });

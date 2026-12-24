@@ -7,9 +7,9 @@ import org.yaml.snakeyaml.Yaml
 import spock.lang.Specification
 
 /**
- * The Steam price sync is opt-in (owner's call, 2026-10-15): seed prices
- * are settled, so nothing should rewrite them from Steam unless an
- * operator sets STEAM_PRICE_SYNC_ENABLED=true.
+ * The Steam price follower runs on the prod and demo sites and nowhere else:
+ * local runs, tests and CI must never call Steam unless
+ * STEAM_PRICE_SYNC_ENABLED=true says so.
  */
 class SteamPriceSyncDefaultOffSpec extends Specification {
 
@@ -30,6 +30,18 @@ class SteamPriceSyncDefaultOffSpec extends Specification {
 
         then:
         app.'steam-price-sync'.enabled == '${STEAM_PRICE_SYNC_ENABLED:false}'
+    }
+
+    def "the #profile profile follows live Steam prices by default"() {
+        when:
+        def text = getClass().getResourceAsStream("/application-${profile}.yml").text
+        def app = new Yaml().loadAll(text).findAll { it instanceof Map }.find { it.app }.app
+
+        then:
+        app.'steam-price-sync'.enabled == '${STEAM_PRICE_SYNC_ENABLED:true}'
+
+        where:
+        profile << ['prod', 'demo']
     }
 
     def "a service left at its default never touches the item repository"() {

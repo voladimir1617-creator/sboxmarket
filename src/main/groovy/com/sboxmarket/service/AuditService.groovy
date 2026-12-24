@@ -153,12 +153,14 @@ class AuditService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        def tt = new TransactionTemplate(transactionManager)
-                        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                        tt.executeWithoutResult { work() }
-                    } catch (Exception e) {
-                        log.warn("Deferred best-effort write failed: ${e.message}")
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            def tt = new TransactionTemplate(transactionManager)
+                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                            tt.executeWithoutResult { work() }
+                        } catch (Exception e) {
+                            log.warn("Deferred best-effort write failed: ${e.message}")
+                        }
                     }
                 }
             })

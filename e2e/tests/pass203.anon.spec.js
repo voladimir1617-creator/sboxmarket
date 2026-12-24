@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 203.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -36,8 +37,8 @@ const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // Real jar for reads; every write is stubbed, so no server data changes.
 // `read(path, req)` may answer a GET the seed has no data for.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
+  await confirmAll(page);
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {

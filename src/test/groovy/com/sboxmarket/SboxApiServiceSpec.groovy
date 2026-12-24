@@ -77,7 +77,7 @@ class SboxApiServiceSpec extends Specification {
         saved.find { it.name == 'Mystery' }.category     == 'Accessories'
     }
 
-    def "syncFromScmm converts cents to dollars on buyNowPrice and originalPrice"() {
+    def "syncFromScmm converts buyNowPrice cents to dollars and never fills the Steam price"() {
         given:
         stubRemote([[name: 'X', itemType: 'Hat', buyNowPrice: 1234, originalPrice: 2000]])
         itemRepository.findAll() >> []
@@ -89,7 +89,7 @@ class SboxApiServiceSpec extends Specification {
 
         then:
         saved.lowestPrice == new BigDecimal("12.34")
-        saved.steamPrice  == new BigDecimal("20.00")
+        saved.steamPrice  == null   // SCMM's store price is not a Steam Market quote
     }
 
     def "syncFromScmm upserts by exact name — doesn't duplicate on rerun"() {
@@ -238,8 +238,6 @@ class SboxApiServiceSpec extends Specification {
         noExceptionThrown()
         result.created == 1
         saved.lowestPrice == new BigDecimal('5.00')
-        // Elvis fallback: unparseable retail-reference defaults to the floor.
-        saved.steamPrice  == new BigDecimal('5.00')
     }
 
     def "syncFromScmm survives non-numeric supply / supplyTotalKnown / subscriptions"() {
@@ -277,7 +275,7 @@ class SboxApiServiceSpec extends Specification {
         then:
         noExceptionThrown()
         saved.lowestPrice == new BigDecimal('14.99')
-        saved.steamPrice  == new BigDecimal('20.00')
+        saved.steamPrice  == null
         saved.supply      == 7
     }
 
@@ -410,50 +408,25 @@ class SboxApiServiceSpec extends Specification {
 
     // ── existing item update guards ───────────────────────────────
 
-    def "syncFromScmm preserves an existing Item.steamPrice when SCMM reports equal-to-floor (batch 637)"() {
-        // The "equal-to-floor" path was the bug: SCMM reports both
-        // buyNowPrice and originalPrice as the same number when the
-        // item is not on active sale, which would otherwise clobber a
-        // legitimate higher steamPrice with a flat reference. Pin the
-        // guard so that fix can't regress.
+    def "syncFromScmm leaves an existing Steam price alone, whatever SCMM reports"() {
         given:
         def existing = new Item(
             id: 1L, name: 'Wizard Hat', category: 'Hats',
             steamPrice: new BigDecimal('10.00'),
             lowestPrice: new BigDecimal('5.00')
         )
-        stubRemote([[name: 'Wizard Hat', itemType: 'Hat',
-                     buyNowPrice: 700, originalPrice: 700]])
+        stubRemote([[name: 'Wizard Hat', itemType: 'Hat', buyNowPrice: 300, originalPrice: original]])
         itemRepository.findAll() >> [existing]
         itemRepository.save(_) >> { args -> args[0] }
 
         when:
         service.syncFromScmm()
 
-        then: 'steamPrice (10) survives the equal-to-floor sync (7 == 7)'
-        existing.steamPrice == new BigDecimal('10.00')
-    }
+        then:
+        existing.steamPrice  == new BigDecimal('10.00')
+        existing.lowestPrice == new BigDecimal('5.00')
 
-    def "syncFromScmm WILL bump steamPrice when SCMM reports a HIGHER retail-reference than the floor"() {
-        // The complement to the guard above: when steamPrice <= price
-        // wins for the existing row, the new higher reference is
-        // accepted — otherwise the discount chip never gets an
-        // accurate retail anchor for items SCMM marks down.
-        given:
-        def existing = new Item(
-            id: 2L, name: 'Top Hat', category: 'Hats',
-            steamPrice: new BigDecimal('5.00'),
-            lowestPrice: new BigDecimal('3.00')
-        )
-        stubRemote([[name: 'Top Hat', itemType: 'Hat',
-                     buyNowPrice: 300, originalPrice: 800]])
-        itemRepository.findAll() >> [existing]
-        itemRepository.save(_) >> { args -> args[0] }
-
-        when:
-        service.syncFromScmm()
-
-        then: 'steamPrice (5) jumps to the new retail reference (8) because 8 > 3'
-        existing.steamPrice == new BigDecimal('8.00')
+        where:
+        original << [300, 1500]
     }
 }

@@ -116,6 +116,9 @@ function snapshotScroll() {
       if (first !== undefined) scrollByUrl.delete(first);
     }
     scrollByUrl.set(key, top);
+  } else {
+    // Left at the top: forget the place an earlier visit was left at.
+    scrollByUrl.delete(key);
   }
 }
 function restoreScrollFor(key) {

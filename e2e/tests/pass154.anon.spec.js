@@ -71,12 +71,12 @@ test.describe('pass154k · Loadout Lab (real jar)', () => {
     expect(snap).toMatch(/\d favorites?/);
   });
 
-  test('the missing-loadout notice link is named without its arrow', async ({ page }) => {
+  test('the missing-loadout page has a plainly named way to the public loadouts', async ({ page }) => {
     await consent(page);
     await noWrites(page);
     await page.goto(`${base}/loadout/999999`);
     await expect(page.getByText(/Loadout #999999 doesn.t exist/)).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Browse all public loadouts', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Browse public loadouts', exact: true })).toBeVisible();
   });
 });
 

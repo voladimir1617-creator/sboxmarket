@@ -93,8 +93,9 @@ admin:
 app:
   # Render sets RENDER_EXTERNAL_URL to https://<name>.onrender.com.
   public-url: ${APP_PUBLIC_URL:${RENDER_EXTERNAL_URL:http://localhost:${server.port}}}
+  # Follow live Steam prices (SteamMarketPriceService), one item at a time.
   steam-price-sync:
-    enabled: false
+    enabled: ${STEAM_PRICE_SYNC_ENABLED:true}
   unsubscribe:
     secret: ${APP_UNSUBSCRIBE_SECRET:}
 

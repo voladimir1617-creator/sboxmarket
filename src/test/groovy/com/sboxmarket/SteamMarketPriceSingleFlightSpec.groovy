@@ -1,38 +1,26 @@
 package com.sboxmarket
 
 import com.sboxmarket.repository.ItemRepository
-import com.sboxmarket.service.PriceHistoryService
 import com.sboxmarket.service.SteamMarketPriceService
 import spock.lang.Specification
 
 /**
- * Single-flight contract for SteamMarketPriceService.syncPricesFromSteam.
- *
- * The scheduled tick takes ~11 min (80 items × 8s throttle); the manual
- * admin-button path spawns syncPricesFromSteam() in a bare `new Thread`
- * (AdminController.syncPrices). If an admin clicks during a tick — or
- * rapid-clicks — pre-fix two threads would walk the same item set
- * concurrently and:
- *   • exceed Steam's 1 req/s priceoverview ceiling (IP-ban risk)
- *   • race on per-item Item.save() (lost updates)
- *   • stomp the `lastRun*` volatile telemetry on the admin Health tab
- *
- * The CAS guard ensures only one body runs at a time; a concurrent
- * caller short-circuits with a log line instead of queueing — the
- * admin's intent ("kick off a sync NOW") is already satisfied by the
- * in-flight one, and the next scheduled tick is at most 30 min away.
+ * One request to Steam at a time, whoever asks: a second caller of
+ * syncPricesFromSteam returns at once while a tick is running, and the guard
+ * is always released, also when the tick throws.
  */
 class SteamMarketPriceSingleFlightSpec extends Specification {
 
     ItemRepository      itemRepository      = Mock()
-    PriceHistoryService priceHistoryService = Mock()
+
+    /** Each look at the clock is an hour later, so every tick re-plans. */
+    static class HourlyClock extends SteamMarketPriceService {
+        long clock = 1_798_000_000_000L
+        protected synchronized long now() { clock += 3_600_000L }
+    }
 
     SteamMarketPriceService newService() {
-        new SteamMarketPriceService(
-            itemRepository:      itemRepository,
-            priceHistoryService: priceHistoryService,
-            steamSyncEnabled:    true
-        )
+        new HourlyClock(itemRepository: itemRepository, steamSyncEnabled: true)
     }
 
     def "a concurrent caller short-circuits when a sync is already running"() {

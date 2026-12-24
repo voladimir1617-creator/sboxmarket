@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 72.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const conflict = (code, message) => json({ code, message }, 409);
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }

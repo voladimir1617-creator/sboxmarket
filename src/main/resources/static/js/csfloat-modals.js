@@ -4,9 +4,11 @@
 // Every modal follows the same pattern as ./modals.js — narrow prop surface,
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
+import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
+import { AccountPage } from './account-nav.js';
 import { navigate, paths, followInternalLink } from './router.js';
 import {
   fetchDatabase, fetchBuyOrders, fetchBuyOrdersWithTotal, createBuyOrder, deleteBuyOrder, pauseBuyOrder, resumeBuyOrder, fetchBuyOrderProjectedPosition,
@@ -465,8 +467,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        page now goes straight from header into the search controls. */
     h('div', { className: 'db-controls' },
       h('input', {
-        className: 'price-input', style: { flex: 1, minWidth: 180 },
-        placeholder: 'Search items…', value: searchInput,
+        className: 'price-input', placeholder: 'Search items…', value: searchInput,
         ref: searchRef,
         onChange: e => setSearchInput(e.target.value),
         type: 'search', enterKeyHint: 'search',
@@ -479,30 +480,20 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       h('select', { className: 'sort-select', value: sort, onChange: e => setSort(e.target.value), 'aria-label': 'Sort catalogue by' },
         SORTS.map(s => h('option', { key: s.v, value: s.v }, s.l))),
       h('label', {
-        style: {
-          display: 'inline-flex', alignItems: 'center', gap: 6,
-          padding: '6px 12px', borderRadius: 8,
-          border: '1px solid var(--border)',
-          background: listedOnly ? 'var(--accent-dim)' : 'transparent',
-          color: listedOnly ? 'var(--accent)' : 'var(--text-secondary)',
-          fontSize: 12, fontWeight: 600, cursor: 'pointer', userSelect: 'none'
-        },
+        className: 'db-listed',
         title: 'Only show items that have at least one active listing right now'
       },
         h('input', {
           type: 'checkbox',
           checked: listedOnly,
-          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); },
-          style: { margin: 0 }
-        }),
+          onChange: e => { listedFromUrlRef.current = false; setListedOnly(e.target.checked); } }),
         'Listed only'
       ),
       // Batch 558 — price range inputs. Backed by the new
       // minPrice/maxPrice query params. Sized narrow so they sit
       // alongside the other filters without stealing row width.
       h('input', {
-        className: 'price-input', style: { width: 90 },
-        type: 'text', min: '0', max: '100000', step: '0.01',
+        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
         inputMode: 'decimal',
         // Currency-aware placeholder so a CAD/EUR/etc. user sees
         // "CA$ Min" / "€ Min" — matches the marketplace price-range
@@ -513,8 +504,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         title: 'Minimum floor price (blank = no lower bound)'
       }),
       h('input', {
-        className: 'price-input', style: { width: 90 },
-        type: 'text', min: '0', max: '100000', step: '0.01',
+        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
         inputMode: 'decimal',
         placeholder: `${currencySymbol()} Max`, value: maxPrice,
         onChange: e => setMaxPrice(e.target.value),
@@ -544,23 +534,23 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           h('table', { className: 'db-table' },
             h('tbody', null,
               Array.from({ length: 10 }).map((_, i) => h('tr', { key: 'skl-' + i, className: 'db-row' },
-                h('td', { className: 'db-rank' }, h('div', { className: 'skeleton-line', style: { width: 28, height: 12 } })),
+                h('td', { className: 'db-rank' }, h('div', { className: 'skeleton-line is-s' })),
                 h('td', null,
                   h('div', { className: 'db-item-cell' },
-                    h('div', { className: 'db-thumb skeleton-thumb', style: { width: 48, height: 48 } }),
-                    h('div', { style: { flex: 1 } },
-                      h('div', { className: 'skeleton-line', style: { width: '60%', height: 14, marginBottom: 6 } }),
-                      h('div', { className: 'skeleton-line', style: { width: '30%', height: 10 } })
+                    h('div', { className: 'db-thumb skeleton-thumb plate' }),
+                    h('div', { className: 'dk-grow' },
+                      h('div', { className: 'skeleton-line is-l' }),
+                      h('div', { className: 'skeleton-line is-s' })
                     )
                   )
                 ),
-                h('td', null, h('div', { className: 'skeleton-line', style: { width: 60, height: 12 } })),
-                h('td', null, h('div', { className: 'skeleton-line', style: { width: 70, height: 18, borderRadius: 8 } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 40, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 36, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 36, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'right' }, h('div', { className: 'skeleton-line', style: { width: 60, height: 12, marginLeft: 'auto' } })),
-                h('td', { className: 'center' }, h('div', { className: 'skeleton-line', style: { width: 24, height: 24, borderRadius: 8, margin: '0 auto' } }))
+                h('td', null, h('div', { className: 'skeleton-line' })),
+                h('td', null, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'right' }, h('div', { className: 'skeleton-line' })),
+                h('td', { className: 'center db-row-star-cell' }, h('div', { className: 'skeleton-line' }))
               ))
             )
           )
@@ -568,7 +558,6 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       : loadErr
       ? h('div', {
           className: 'empty-state',
-          style: { padding: '32px 16px', textAlign: 'center' },
           role: 'alert'
         },
           h('div', { className: 'empty-state-icon', 'aria-hidden': 'true' },
@@ -594,9 +583,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           const hasFilters = !!dbQ || category !== 'All' || rarity !== 'All' ||
                              listedOnly || minPrice || maxPrice;
           return h('div', {
-            className: 'empty-state',
-            style: { padding: '32px 16px', textAlign: 'center' }
-          },
+            className: 'empty-state' },
             /* Boss QA cycle 11 micro-polish — replaced bare "—" glyph with
                a branded line-art illustration of a magnifying glass over
                three database rows. Tied to the database topic (rows + a
@@ -627,8 +614,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                 : 'The item catalogue is still syncing. Check back in a minute.'),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
+                className: 'btn btn-ghost btn-sm',
                 onClick: () => {
                   // Batch 972 — clear both input (visible) + debounced
                   // value so the text field also empties instantly.
@@ -689,7 +675,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               h('td', null,
                 h('div', { className: 'db-item-cell' },
                   // alt '': the link beside it names the item; the row read the name twice.
-                  h('div', { className: 'db-thumb' }, h(ItemImage, { item, alt: '', variant: 'mini' })),
+                  h('div', { className: 'db-thumb plate' }, h(ItemImage, { item, alt: '', variant: 'mini' })),
                   h('div', null,
                     h('a', {
                       className: 'db-name',
@@ -705,6 +691,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         pickItem(item);
                       }
                     }, highlightMatch(item.name || '', dbQ)),
+                    // A phone hides the category and rarity columns.
+                    h('div', { className: 'db-phone-sub', 'aria-hidden': 'true' }, `${item.category} · ${item.rarity === 'Off-Market' ? 'Scarce' : item.rarity}`)
                   )
                 )
               ),
@@ -719,7 +707,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               h('td', { className: 'right db-mono accent' },
                 (parseFloat(item.lowestPrice) || 0) > 0
                   ? fmt(item.lowestPrice)
-                  : h('span', { style: { color: 'var(--ink-4)' }, title: 'No listings right now' },
+                  : h('span', { className: 'dk-sub', title: 'No listings right now' },
                       h('span', { 'aria-hidden': true }, '—'),
                       h('span', { className: 'visually-hidden' }, 'No listings right now'))),
               (() => {
@@ -735,18 +723,11 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                    density doesn't change. */
                 return h('td', { className: 'center db-row-star-cell', onClick: (e) => e.stopPropagation() },
                   h('button', {
-                    className: 'btn btn-ghost db-row-star',
-                    style: {
-                      padding: 0, fontSize: 15, lineHeight: 1, borderRadius: 8,
-                      color: isStarred ? '#fbbf24' : 'var(--text-muted)',
-                      background: 'transparent',
-                      border: '1px solid var(--border)',
-                      transition: 'transform 100ms ease, color 140ms ease, border-color 140ms ease'
-                    },
+                    className: 'btn btn-ghost db-row-star' + (isStarred ? ' on' : ''),
                     title: label,
                     'aria-label': label,
                     onClick: (e) => toggleStar(item, e)
-                  }, isStarred ? '★' : '☆')
+                  }, isStarred ? '♥' : '♡')
                 );
               })()
             ))
@@ -764,7 +745,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       role: 'group',
       'aria-label': 'Rarity tier legend'
     },
-      h('span', { className: 'cf-rarity-legend-label' }, 'Rarity:'),
+      h('span', { className: 'cf-rarity-legend-label' }, 'Rarity'),
       [
         // `v` is the data value used for filtering; `label` is the display
         // name. 'Off-Market' shows as "Scarce" so the legend matches the
@@ -801,7 +782,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        every Next/Prev click (totalPages stays stable across the fetch). */
     !loadErr && totalPages > 1 && h('div', { className: 'db-pager', ref: pagerRef },
       h('button', { className: 'btn btn-ghost', disabled: page === 0, onClick: () => { if (page <= 1) pagerEdgeRef.current = 'next'; pagerScrollRef.current = true; setPage(p => Math.max(0, p - 1)); } }, '← Prev'),
-      h('span', { style: { fontSize: 12, color: 'var(--text-muted)' } }, `${page + 1} of ${totalPages}`),
+      h('span', { className: 'dk-sub' }, `${page + 1} of ${totalPages}`),
       h('button', { className: 'btn btn-ghost', disabled: page + 1 >= totalPages, onClick: () => { if (page + 2 >= totalPages) pagerEdgeRef.current = 'prev'; pagerScrollRef.current = true; setPage(p => p + 1); } }, 'Next →')
     )
   );
@@ -938,7 +919,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   // it fills Buy Now listings only, at the listing's price, and charges
   // the wallet at fill time.
   if (!me) return h(InfoModal, { title: 'Buy Orders', onClose },
-    h('p', { className: 'buy-orders-explainer', style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 14px', textAlign: 'center' } },
+    h('p', { className: 'buy-orders-explainer' },
       'Set a standing "pay up to $X" on any item and SkinBox buys the next matching Buy Now listing from your wallet. No money is held while it waits.'),
     h(SignInNeededEmptyState, { what: 'and manage your buy orders' }));
 
@@ -1037,7 +1018,12 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     const o = (orders || []).find(x => x.id === id);
     const itemLabel = o?.itemName || 'item';
     if (cancelInFlight.has(id)) return;
-    if (!confirm(`Cancel buy order for "${itemLabel}"? Any remaining quantity is freed.`)) return;
+    if (!await askConfirm({
+      title: `Cancel buy order for "${itemLabel}"?`, body: 'Any remaining quantity is freed.',
+      amount: o?.maxPrice != null ? { label: 'Your max price', value: fmt(o.maxPrice) } : null,
+      confirmLabel: 'Cancel buy order', cancelLabel: 'Keep buy order', danger: true
+    })) return;
+    if (cancelInFlight.has(id)) return;
     cancelInFlight.add(id);
     try {
       const res = await deleteBuyOrder(id);
@@ -1094,25 +1080,16 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   const visibleOrderCount = orderStatusFilter === 'ALL'
     ? ((orders && orders.length) || 0)
     : ((orders || []).filter(o => (o.status || '').toUpperCase() === orderStatusFilter).length);
-  return h(InfoModal, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose },
+  return h(AccountPage, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose, active: 'buyorders' },
     tradeUrlMissing && h('div', {
-      style: {
-        margin: '0 0 14px', padding: '10px 14px',
-        background: 'rgba(250,204,21,0.08)',
-        border: '1px solid rgba(250,204,21,0.35)',
-        borderRadius: 8, color: '#fde68a',
-        fontSize: 13, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 12, flexWrap: 'wrap'
-      }
+      className: 'acct-note warn', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
     },
       h('span', null,
         h('strong', null, 'Steam trade URL needed'),
         ' — a buy order auto-purchases on match; sellers can\'t ship without your URL.'),
       h('a', {
         href: '/profile',
-        className: 'btn btn-accent',
-        style: { padding: '6px 14px', fontSize: 12, textDecoration: 'none' },
+        className: 'btn btn-accent btn-sm',
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
       }, 'Open Profile')
     ),
@@ -1141,7 +1118,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         }),
         h('div', { className: 'buyorder-picker' },
           filteredPool.length === 0
-            ? h('div', { style: { padding: 12, fontSize: 12, color: poolErr ? 'var(--red)' : 'var(--text-muted)' } },
+            ? h('div', { style: { padding: 12, fontSize: 13, color: poolErr ? 'var(--red)' : 'var(--text-muted)' } },
                 poolErr
                   ? "Couldn't load items — check your connection and reopen this form."
                   : 'No matches.')
@@ -1150,7 +1127,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 onClick: () => { setPicked(it); setMaxPrice(suggestedMax(it)); },
                 role: 'button',
                 tabIndex: 0,
-                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity} · floor ${fmt(it.lowestPrice)}`,
+                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · floor ${fmt(it.lowestPrice)}`,
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -1162,9 +1139,9 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 h('div', { className: 'db-thumb', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
-                  h('div', { style: { fontSize: 10, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
+                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + (it.rarity === 'Off-Market' ? 'Scarce' : it.rarity))
                 ),
-                h('div', { style: { fontSize: 12, fontWeight: 700, color: (parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)'), fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+                h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--ink)' : 'var(--text-muted)' } },
                   parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
               ))
         )
@@ -1175,14 +1152,13 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         h('div', { className: 'buyorder-picked' },
           h('div', { className: 'db-thumb', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: { fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
-              ? h('strong', { style: { color: 'var(--accent)' } }, fmtUsd(picked.lowestPrice))
+            h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
+              ? h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
           !preselectedItem && h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 10px', fontSize: 11, border: '1px solid var(--border)' },
+            className: 'btn btn-ghost btn-sm',
             onClick: () => { setPicked(null); setMaxPrice(''); }
           }, 'Change')
         ),
@@ -1192,14 +1168,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           'aria-label': 'Maximum price per item',
           value: maxPrice, onChange: e => setMaxPrice(e.target.value),
           placeholder: picked.lowestPrice ? (parseFloat(picked.lowestPrice) * 0.9).toFixed(2) : '0.00' }),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 } },
+        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           'When a listing for this item drops to or below your max, it is auto-purchased from your wallet.'),
         // White.market sells orders on not-yet-listed skins as a feature;
         // ours already allow it, so say so where the buyer sees "no
         // active listings" above and might think the order is pointless.
         !(parseFloat(picked.lowestPrice) > 0) && h('div', {
           'data-testid': 'buyorder-unlisted-note',
-          style: { fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }
+          style: { fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }
         }, 'Nobody is selling this yet. Your order waits and fills the moment a Buy Now listing at or under your max appears.'),
         // Projected queue-position chip. Previews where this order
         // would land under the engine's priority (maxPrice DESC,
@@ -1209,18 +1185,13 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         // are invalid.
         projectedPos != null && (() => {
           const cls = projectedPos <= 1 ? 'var(--green)'
-                   :  projectedPos <= 3 ? '#fbbf24'
+                   :  projectedPos <= 3 ? 'var(--warn)'
                    :                      'var(--text-muted)';
           const tip = projectedPos === 1
             ? 'At this price you would be first in line — the next matching listing fills your order.'
             : `${projectedPos - 1} other buyer${projectedPos - 1 === 1 ? ' is' : 's are'} already bidding at least this much for this item. Raise your max to jump the queue.`;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '6px 10px', borderRadius: 6, fontSize: 11,
-              fontWeight: 700, color: cls,
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              display: 'inline-block'
-            },
+            className: 'acct-note', style: { display: 'inline-block' },
             title: tip
           }, 'At this price · #' + projectedPos + ' in queue');
         })(),
@@ -1247,20 +1218,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           const bal  = parseFloat(wallet.balance) || 0;
           if (bal >= need) return null;
           return h('div', {
-            style: {
-              marginTop: 8, padding: '8px 12px', borderRadius: 6,
-              fontSize: 11, lineHeight: 1.5,
-              color: 'var(--red)',
-              background: 'var(--red-dim)',
-              border: '1px solid rgba(248,113,113,0.35)'
-            },
+            className: 'acct-note bad',
             title: 'The buy-order match engine skips orders whose buyer can\'t cover the max × qty at match time.'
           },
             h('strong', null, 'Wallet short · '),
             `This order could charge up to ${fmt(need)} (${fmt(max)} × ${q}), but your wallet has ${fmt(bal)}. `,
             h('a', {
               href: '/wallet',
-              style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' },
+              style: { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' },
               onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
             }, `Deposit ${fmt(need - bal)} →`)
           );
@@ -1275,11 +1240,11 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       /* Audit fix — fetchBuyOrdersWithTotal() rejected. Without this
          branch `orders` stayed null and the skeleton below shimmered
          forever. Surface a real error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' }, role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', style: { padding: '32px 16px' }, role: 'alert' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load buy orders"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+          h('div', { className: 'empty-state-sub' },
             'Your buy orders failed to load. Check your connection and try again.'),
           // The error goes away once the orders load; move on past it.
           h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget); load(); } }, 'Retry')
@@ -1300,15 +1265,15 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               h('div', { className: 'skeleton-line', style: { width: 70, height: 14, marginBottom: 6, marginLeft: 'auto' } }),
               h('div', { className: 'skeleton-line', style: { width: 50, height: 11, marginLeft: 'auto' } })
             ),
-            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 6 } })
+            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 'var(--r-sm)' } })
           ))
         )
       : orders.length === 0
-        ? h('div', { className: 'empty-inline' },
+        ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
-            h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { className: 'empty-state-title' },
               'No buy orders yet'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 16px' } },
+            h('div', { className: 'empty-state-sub' },
               'Set a standing "pay up to $X for this item" order and the matching engine auto-buys the next listing that drops to your max. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
             // Batch 901 — inline CTA. Previous copy instructed users to
             // click an item and use "+ Create Buy Order" — buried in
@@ -1318,12 +1283,10 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
               h('button', {
                 className: 'btn btn-accent',
-                style: { padding: '8px 18px', fontSize: 13 },
                 onClick: () => setCreating(true)
               }, '+ Create your first buy order'),
               h('a', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '8px 18px', fontSize: 13, textDecoration: 'none' },
                 href: '/'
               }, 'Browse items →')
             ))
@@ -1335,20 +1298,14 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           // historical orders so they know older rows still exist
           // server-side (queryable via CSV export).
           ordersTotal != null && orders.length > 0 && ordersTotal > orders.length && h('div', {
-            style: {
-              margin: '0 0 12px', padding: '10px 14px', fontSize: 12,
-              background: 'rgba(30,165,255,0.08)',
-              border: '1px solid var(--accent-border)',
-              borderRadius: 8, color: 'var(--text-secondary)',
-              display: 'flex', alignItems: 'center', gap: 10
-            },
+            className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 },
             title: 'Server caps the list at 300 rows. Older orders stay on file — use ⇣ CSV for the full history.'
           },
             h('span', null,
               'Showing most recent ',
               h('strong', { style: { color: 'var(--text-primary)' } }, orders.length),
               ' of ',
-              h('strong', { style: { color: 'var(--accent)' } }, ordersTotal),
+              h('strong', { style: { color: 'var(--ink)' } }, ordersTotal),
               ' buy orders.')
           ),
           // Status filter chips — only shown when there's something
@@ -1375,7 +1332,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
               ? orders
               : orders.filter(o => (o.status || '').toUpperCase() === orderStatusFilter);
             if (filtered.length === 0) {
-              return h('div', { className: 'empty-inline' },
+              return h('div', { className: 'empty-inline acct-empty' },
                 h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
                 h('div', { style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
                   `No ${orderStatusFilter.toLowerCase()} orders`),
@@ -1387,7 +1344,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }
             return h('div', { className: 'buyorder-list' },
               filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
-              h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { className: 'buyorder-main' },
                 h('div', { className: 'buyorder-title' },
                   o.itemName || ('Any ' + (o.category || 'item'))
                 ),
@@ -1396,7 +1353,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   ' · Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity
                 )
               ),
-              h('div', { style: { textAlign: 'right', marginRight: 14 } },
+              h('div', { className: 'buyorder-price' },
                 h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
                 h('div', { className: `buyorder-status ${o.status}` },
                   o.status === 'ACTIVE'    ? 'Active'
@@ -1411,8 +1368,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   : ((o.status || '').charAt(0) + (o.status || '').slice(1).toLowerCase()))
               ),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)', padding: '7px 14px', fontSize: 12, marginRight: 6 },
+                className: 'btn btn-ghost btn-sm',
                 onClick: () => togglePause(o),
                 // Every row's buttons otherwise read the same to a screen reader.
                 'aria-label': `${o.status === 'PAUSED' ? 'Resume' : 'Pause'} buy order for ${o.itemName || 'item'}`,
@@ -1421,8 +1377,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   : 'Stop this order from buying without deleting it. Resume it any time.'
               }, o.status === 'PAUSED' ? 'Resume' : 'Pause'),
               (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '7px 14px', fontSize: 12 },
+                className: 'btn btn-danger btn-sm',
                 'aria-label': `Cancel buy order for ${o.itemName || 'item'}`,
                 onClick: () => cancel(o.id)
               }, 'Cancel')
@@ -1633,11 +1588,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // Deep-link: /loadout/:id lands here with `loadoutId` set. Jump
   // straight to the view tab with the right row loaded instead of
   // dumping the user on discover. Ignored when id is missing.
-  // B1 Boss-QA — when the requested id doesn't exist, fall through
-  // to the lowest available public loadout instead of a dead-end
-  // "not found" panel. Boss test path /loadout/1 always renders
-  // SOMETHING valuable now, even on an installation where ids 1
-  // and 2 were taken by deleted user loadouts.
+  // An id that doesn't exist (or is private) says so; it never opens
+  // another loadout under that address.
   const [deepRetry, setDeepRetry] = useState(0);
   // Back / Forward (or Clone) to another loadout keeps this page mounted:
   // drop the last one so its name, favorites and buttons don't stand in
@@ -1657,52 +1609,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     (async () => {
      // Audit fix — the first fetchLoadout() below was un-caught: a
      // network reject escaped this IIFE and left `viewing` at null,
-     // spinning forever. Wrap the whole body so any throw falls
-     // through to the __notFound sentinel, which renders a friendly
-     // panel with a "Browse public loadouts" escape.
+     // spinning forever.
      try {
       const data = await fetchLoadout(loadoutId, { strict: true });
       if (!alive) return;
-      if (data) {
-        // Backend now serves a server-side fallback for missing/private
-        // ids: the response carries `redirectedFrom: <originalId>` plus
-        // the resolved fallback loadout. Normalise to the same
-        // `__redirectedFrom` flag the JS-side recovery uses (line ~810)
-        // so the "Loadout #N doesn't exist" banner renders. Without
-        // this, the user lands on a different loadout silently — the
-        // URL still says /loadout/9999999 but the page shows id=3 with
-        // no explanation. Presence of `redirectedFrom` in the payload
-        // is itself the signal that a redirect happened (the API only
-        // sets it on the fallback path).
-        const apiRedirected = data.redirectedFrom != null
-          ? Number(data.redirectedFrom)
-          : null;
-        setViewing(apiRedirected != null
-          ? { ...data, __redirectedFrom: apiRedirected }
-          : data);
-        setTab('view');
-        return;
-      }
-      // Try a recovery fallback to the lowest-id public loadout so
-      // the page renders something useful instead of bouncing the
-      // user out to Discover.
-      try {
-        const pub = await fetchPublicLoadouts('');
-        const fallback = Array.isArray(pub) && pub.length > 0
-          ? pub.slice().sort((a, b) => (a.id || 0) - (b.id || 0))[0]
-          : null;
-        if (!alive) return;
-        if (fallback?.id) {
-          const fresh = await fetchLoadout(fallback.id);
-          if (!alive) return;
-          if (fresh) {
-            setViewing({ ...fresh, __redirectedFrom: String(loadoutId) });
-            setTab('view');
-            return;
-          }
-        }
-      } catch (_) {}
-      setViewing({ __notFound: true });
+      setViewing(data || { __notFound: true });
       setTab('view');
      } catch (_) {
       // The first fetchLoadout throws only when the load failed (a real
@@ -1733,7 +1644,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   })());
   useEffect(() => {
     const back = slotBackRef.current;
-    if (!back || !viewing || !viewing.loadout || viewing.__redirectedFrom != null) return;
+    if (!back || !viewing || !viewing.loadout) return;
     slotBackRef.current = null;
     // Used up, as the list's card place is: a reload, or Back here from the
     // list later, jumped down to that slot again and focused its item.
@@ -1750,14 +1661,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // Name the browser tab after the open loadout, like item and stall pages
   // do. The route-level title is a generic "Loadout · SkinBox", which
   // replaced the loadout's name the server put in the page title.
-  // `== null`: /loadout/0 redirects too, and 0 is falsy.
-  const viewingName = tab === 'view' && viewing && viewing.__redirectedFrom == null ? viewing.loadout?.name : null;
+  const viewingName = tab === 'view' && viewing ? viewing.loadout?.name : null;
   // Re-read in place (it went private or was deleted, or the re-read failed):
   // the tab still named the loadout that is no longer on screen.
   const viewTitle = tab !== 'view' || !viewing ? null
     : viewing.__error ? `Couldn't load loadout · ${BRAND.name}`
     : viewingName ? `${viewingName} · ${BRAND.name} Loadout`
-    : viewing.__redirectedFrom != null ? `Loadout · ${BRAND.name}` : null;
+    : viewing.__notFound ? `Loadout not found · ${BRAND.name}` : null;
   useEffect(() => {
     if (!viewTitle) return;
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -2114,8 +2024,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       viewing.loadout?.visibility !== 'PRIVATE' ? 'its share link' : ''
     ].filter(Boolean);
     const gone = losses.length === 0 ? ''
-      : ' Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
-    if (!confirm(`Delete "${name}"?\n\nThis can't be undone.${gone}`)) return;
+      : 'Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
+    if (!await askConfirm({
+      title: `Delete "${name}"?`, body: ["This can't be undone.", gone].filter(Boolean).join(' '),
+      confirmLabel: 'Delete loadout', cancelLabel: 'Keep loadout', danger: true
+    })) return;
+    if (deleteInFlight.has(id)) return;
     deleteInFlight.add(id);
     try { await deleteOnce(id, name); } finally { deleteInFlight.delete(id); }
   };
@@ -2150,27 +2064,21 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   }
   if (tab === 'view' && viewing && viewing.__error) {
     return h(InfoModal, { title: 'Loadout', onClose },
-      h('div', { className: 'empty-inline', role: 'alert', style: { padding: '32px 16px' } },
-        h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, "Couldn't load this loadout"),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+      h('div', { className: 'empty-inline empty-state', role: 'alert'},
+        h('h2', { className: 'empty-state-title' }, "Couldn't load this loadout"),
+        h('div', { className: 'empty-state-sub' },
           'Check your connection and try again.'),
         h('button', { className: 'btn btn-accent', 'data-loadout-retry': '', onClick: () => { deepRetryFocusRef.current = true; setViewing(null); setDeepRetry(n => n + 1); } }, 'Retry')
       )
     );
   }
   if (tab === 'view' && viewing && viewing.__notFound) {
-    // Reflect the not-found state in the page title too so browser tab +
-    // history don't read as a generic "Loadout · SkinBox" placeholder.
-    try {
-      const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
-      document.title = currentPrefix + `Loadout not found · ${BRAND.name}`;
-    } catch (_) {}
     return h(InfoModal, { title: 'Loadout', onClose },
-      h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
-        h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
-        h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Loadout not found'),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
-          "This loadout doesn't exist, was deleted, or is private. Try Discover to browse public sets."),
+      h('div', { className: 'empty-inline empty-state' },
+        h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'search_off', size: 38 })),
+        h('h2', { className: 'empty-state-title' }, 'Loadout not found'),
+        h('div', { className: 'empty-state-sub' },
+          `Loadout #${loadoutId ?? viewingIdRef.current ?? ''} doesn't exist or is private.`.replace('# ', ' ')),
         h('button', { className: 'btn btn-accent', onClick: () => {
           // Discover with its tab focused; opened at /loadout/:id, leave that
           // URL too, as Back does, or the address bar and the browser tab
@@ -2190,35 +2098,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // isn't flagged __notFound must not crash the page with `.map of undefined`.
     // Mirrors the Array.isArray(viewing?.slots) guards used elsewhere here.
     const slotsBySlot = Object.fromEntries((Array.isArray(viewing.slots) ? viewing.slots : []).map(s => [s.slot, s]));
-    const redirectedFrom = viewing.__redirectedFrom;
 
     return h(InfoModal, { title: viewing.loadout.name, onClose },
-      // B1 Boss-QA — when /loadout/{missingId} silently redirected to
-      // a real public loadout, surface the redirect so the URL bar
-      // doesn't lie about what's on screen.
-      // != null: /loadout/0 redirects too; `0 && …` rendered a bare "0" and no notice.
-      redirectedFrom != null && h('div', {
-        style: {
-          padding: '10px 14px', marginBottom: 14, borderRadius: 8,
-          background: 'rgba(30,165,255,0.08)',
-          border: '1px solid rgba(30,165,255,0.30)',
-          color: 'var(--text-secondary)',
-          fontSize: 12, lineHeight: 1.5
-        }
-      },
-        // The server answers a private id the same way as a missing one, so
-        // say both: an owner who signed out was told their loadout was gone.
-        h('strong', { style: { color: 'var(--text-primary)' } },
-          `Loadout #${redirectedFrom} doesn't exist or is private`),
-        ' — showing the lowest-id public loadout instead. ',
-        h('a', {
-          href: '/loadout',
-          // Lands on Discover with its tab focused, as "Browse public loadouts" does, not <body>.
-          onClick: (e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) loadoutReturn = { tab: 'discover', id: null }; },
-          style: { color: 'var(--accent)', textDecoration: 'none', fontWeight: 700 }
-        }, 'Browse all public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
-      ),
-      h('div', { className: 'loadout-action-row', style: { display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' } },
+      h('div', { className: 'loadout-action-row' },
         h('button', { className: 'btn btn-ghost', onClick: () => {
           // Back to the tab the loadout was opened from, focused on its card.
           const backTab = (me && loadoutListTab) || (isOwner ? 'mine' : 'discover');
@@ -2227,10 +2109,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           // A loadout opened at /loadout/:id: leave its URL too, or a reload reopens it.
           if (loadoutId) navigate(backTab === 'discover' ? loadoutsDiscoverPath() : paths.loadouts());
         } }, '← Back'),
-        h('div', { className: 'loadout-action-spacer', style: { flex: 1, minWidth: 0 } }),
-        h('div', { style: { color: 'var(--text-muted)', fontSize: 12, alignSelf: 'center', whiteSpace: 'nowrap', minWidth: 0 } },
+        h('div', { className: 'loadout-action-spacer' }),
+        h('div', { className: 'loadout-by' },
           // A blank (U+3164-only) Steam name read "By ㅤ"; name no one then.
-          'By ', h('strong', { style: { color: 'var(--text-secondary)', whiteSpace: 'normal', overflowWrap: 'anywhere' } }, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
+          'By ', h('strong', null, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
           // "6 favorites", not "red heart 6".
           ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
@@ -2257,13 +2139,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           }
         }, '⎘ Clone'),
         !isOwner && !me && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           // Boss QA cycle 3 C3-6 — shorter label so the loadout-header
           // button row doesn't word-wrap to two lines on a 390px viewport.
           title: 'Sign in with Steam to clone this loadout',
-          onClick: () => signInWithSteam(),
-          style: { whiteSpace: 'nowrap' }
-        }, 'Sign in to clone'),
+          onClick: () => signInWithSteam()}, 'Sign in to clone'),
         !isOwner && me && h('button', {
           className: `btn ${viewing.favorited ? 'btn-accent' : 'btn-ghost'}`,
           'aria-pressed': !!viewing.favorited,
@@ -2302,11 +2182,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         }, viewing.favorited ? '♥ Favorited' : '♡ Favorite'),
         // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           title: 'Sign in with Steam to favorite this loadout',
-          onClick: () => signInWithSteam(),
-          style: { whiteSpace: 'nowrap' }
-        }, 'Sign in to favorite'),
+          onClick: () => signInWithSteam()}, 'Sign in to favorite'),
         isOwner && h('button', {
           className: 'btn btn-ghost',
           ref: renameBtnRef,
@@ -2355,22 +2233,21 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             } finally { dropBusy('vis:' + id); }
           }
         }, viewing.loadout.visibility === 'PUBLIC' ? 'Public' : 'Private'),
-        isOwner && h('button', { className: 'btn btn-ghost', style: { color: 'var(--red)', border: '1px solid rgba(248,113,113,0.3)' }, onClick: handleDelete }, 'Delete'),
+        isOwner && h('button', { className: 'btn btn-ghost btn-danger', onClick: handleDelete }, 'Delete'),
         // Admin takedown — wires /api/admin/loadouts/{id} DELETE for TOS
         // violations (PII in descriptions, harassment in names, etc). The
         // owner is notified + the action is audited server-side. Hidden
         // from the owner themselves (they already have a Delete button)
         // and from non-staff viewers.
         !isOwner && me && me.role === 'ADMIN' && h('button', {
-          className: 'btn btn-ghost',
-          style: { color: 'var(--red)', border: '1px solid rgba(248,113,113,0.4)' },
+          className: 'btn btn-ghost btn-danger',
           'aria-haspopup': 'dialog',
           'aria-expanded': adminRemoveDraft !== null,
           title: 'Admin override — remove this loadout for TOS violation. Owner is notified.',
           onClick: () => setAdminRemoveDraft(adminRemoveDraft === null ? 'Violates the community guidelines' : null)
         }, 'Admin remove')
       ),
-      adminRemoveDraft !== null && h('div', { style: { marginTop: 10 } },
+      adminRemoveDraft !== null && h('div', null,
         h(ReasonDrawer, {
           title: 'Remove this loadout',
           hint: 'Reason is sent to the owner and logged in the audit trail.',
@@ -2407,11 +2284,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
-          className: 'price-input',
+          className: 'price-input is-budget',
           placeholder: `Max budget · ${fmt(10000)}`,
           value: budget,
           onChange: e => setBudget(e.target.value),
-          style: { width: 170 },
           // inputMode/title clarifies the currency — a typed `$` is stripped
           // before parse so the user can paste a price chip from /wallet.
           inputMode: 'decimal',
@@ -2427,26 +2303,20 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           'aria-disabled': generatingLoadout ? 'true' : undefined,
           title: 'Auto-fill unlocked slots with the cheapest active listing per category, capped at the budget. Locked slots are preserved.'
         }, generatingLoadout ? 'Generating…' : 'Generate'),
-        h('div', { style: { color: 'var(--text-muted)', fontSize: 12, marginLeft: 'auto' } },
-          'Total Value · ',
-          h('strong', { style: { color: 'var(--accent)' } }, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+        h('div', { className: 'loadout-total' },
+          'Total value ',
+          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
         )
       ),
       // Batch 833 — inline rename panel. Replaces window.prompt.
       isOwner && renaming && h('div', {
         // Escape backs out from Save and Cancel as it does from the box.
         onKeyDown: e => { if (e.key === 'Escape' && !renameBusyRef.current) setRenaming(false); },
-        style: {
-          display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
-          padding: '10px 14px', marginBottom: 10, borderRadius: 8,
-          background: 'rgba(30,165,255,0.06)',
-          border: '1px solid var(--accent-border)'
-        }
-      },
-        h('span', { style: { fontSize: 11, color: 'var(--text-muted)' } }, 'Rename:'),
+        className: 'dk-note' },
+        h('span', { className: 'dk-label' }, 'Rename:'),
         h('input', {
           ref: renameInputRef,
-          className: 'price-input',
+          className: 'price-input dk-grow',
           'aria-label': 'New loadout name',
           value: renameDraft,
           // The server keeps 80 characters (TextSanitizer.LIMIT_SHORT).
@@ -2491,13 +2361,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               if (!renameBusyRef.current) setRenaming(false);
             }
           },
-          style: { flex: 1, minWidth: 200 },
           autoFocus: true,
           placeholder: 'Loadout name…'
         }),
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '4px 12px', fontSize: 11 },
+          className: 'btn btn-accent btn-sm',
           // aria-disabled while saving keeps focus here on a refusal; the latch ignores clicks.
           // An invisible-only change saves the same name: nothing to save.
           disabled: looksBlank(renameDraft) || savedLoadoutName(renameDraft) === viewing.loadout.name,
@@ -2530,8 +2398,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           }
         }, renameBusy ? 'Saving…' : 'Save'),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           disabled: renameBusy,
           onClick: () => setRenaming(false)
         }, 'Cancel')
@@ -2544,49 +2411,29 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           return h('div', { key: slotName, className: 'loadout-slot', role: 'group', 'aria-labelledby': 'loadout-slot-' + slotName },
             h('div', { className: 'loadout-slot-label', id: 'loadout-slot-' + slotName }, slotName),
             s && s.itemId
-              ? h('div', {
-                  className: 'loadout-slot-filled',
-                  // position: relative anchors the slot's absolute lock button
-                  // here; without it every slot's lock stacked in one spot at
-                  // the top of the page.
-                  style: s.locked ? {
-                    position: 'relative',
-                    borderColor: 'var(--accent)',
-                    boxShadow: 'inset 0 0 0 1px rgba(30,165,255,0.35)'
-                  } : { position: 'relative' }
-                },
+              ? h('div', { className: 'loadout-slot-filled' + (s.locked ? ' is-locked' : '') },
                   // Real product thumbnail when the backend has one,
                   // emoji glyph as fallback. Backend now decorates each
                   // slot with itemImageUrl + itemAccentColor by joining
                   // through to the Item table at read time.
-                  s.itemImageUrl && !brokenImgs.has(s.itemImageUrl)
+                  h('div', { className: 'loadout-slot-plate plate' }, s.itemImageUrl && !brokenImgs.has(s.itemImageUrl)
                     ? h('img', {
                         src: s.itemImageUrl,
                         // The item's name link sits right under it.
                         alt: '',
-                        className: 'loadout-slot-img',
+                        className: 'loadout-slot-img item-img',
                         loading: 'lazy',
                         // Steam CDN 403s hotlinked (cross-origin Referer) requests —
                         // strip the referrer so the thumbnail loads; hide a genuinely
                         // broken img rather than show the broken-image glyph.
                         referrerPolicy: 'no-referrer',
-                        onError: () => markBrokenImg(s.itemImageUrl),
-                        style: {
-                          width: 96, height: 96, objectFit: 'contain',
-                          background: s.itemAccentColor ? `${s.itemAccentColor}33` : 'rgba(255,255,255,0.04)',
-                          borderRadius: 8,
-                          padding: 6,
-                          margin: '0 auto 6px',
-                          display: 'block'
-                        }
-                      })
-                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, s.itemEmoji || '—'),
+                        onError: () => markBrokenImg(s.itemImageUrl)})
+                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, s.itemEmoji || '—')),
                   // The name opens the item, so a visitor can go and buy
                   // what the loadout wears (the share card promises it).
-                  h('div', { className: 'loadout-slot-name', style: { overflowWrap: 'anywhere' } },
+                  h('div', { className: 'loadout-slot-name' },
                     h('a', {
                       href: paths.item(s.itemId),
-                      style: { color: 'inherit', textDecoration: 'none' },
                       onClick: (e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
                         e.preventDefault();
@@ -2619,22 +2466,16 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     title: s.locked
                       ? 'Locked — Generate will skip this slot. Click to unlock.'
                       : 'Lock this slot so Generate keeps it.',
-                    'aria-label': s.locked ? `Unlock ${slotName} slot` : `Lock ${slotName} slot`,
-                    style: {
-                      position: 'absolute', top: 4, right: 26,
-                      width: 18, height: 18, padding: 0,
-                      border: 'none', background: 'transparent',
-                      cursor: 'pointer', fontSize: 11, lineHeight: 1,
-                      color: s.locked ? 'var(--accent)' : 'var(--text-muted)',
-                      opacity: s.locked ? 1 : 0.55
-                    }
-                  }, h(MaterialIcon, { name: s.locked ? 'lock' : 'lock_open', size: 14 })),
+                    'aria-label': s.locked ? `Unlock ${slotName} slot` : `Lock ${slotName} slot`}, h(MaterialIcon, { name: s.locked ? 'lock' : 'lock_open', size: 14 })),
                   isOwner && h('button', { className: 'loadout-slot-clear', onClick: () => handleSlot(slotName, null), title: 'Clear', 'aria-label': `Clear ${slotName} slot` }, '✕')
                 )
               : h('div', { className: 'loadout-slot-empty' },
                   isOwner
-                    ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, allItems, poolErr, poolLoaded, onPick: (id) => handleSlot(slotName, id) })
-                    : h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'empty')
+                    ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, poolErr, poolLoaded,
+                        // One item, one slot (the server refuses a repeat).
+                        allItems: allItems.filter(it => !SLOT_NAMES.some(n => slotsBySlot[n]?.itemId === it.id)),
+                        onPick: (id) => handleSlot(slotName, id) })
+                    : h('span', { className: 'dk-sub' }, 'empty')
                 )
           );
         })
@@ -2670,7 +2511,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       };
       // Only the tabs sit in the tablist; + Create is a plain button beside them.
       return h('div', { className: 'loadout-tabs' },
-        h('div', { role: 'tablist', 'aria-label': 'Loadout sections', style: { display: 'contents' } },
+        h('div', { role: 'tablist', 'aria-label': 'Loadout sections', className: 'loadout-tabset' },
         TABS.map(id => h('button', {
           key: id,
           id: 'loadout-tab-' + id,
@@ -2686,7 +2527,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           onClick: () => setTab(id),
           onKeyDown: onKey
         }, labels[id]))),
-        h('div', { style: { flex: 1 } }),
+        h('div', { className: 'dk-grow' }),
         // Cancel drops the typed name, as Escape does; + Create reopened it still filled in.
         me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { createOpenerRef.current = null; if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
@@ -2694,28 +2535,26 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Signed out (in another tab too): + Create is gone, so is its box.
     // Wraps like the rename box: on a phone the full-width Create button
     // squeezed the name box to a sliver.
-    me && creating && h('div', { style: { marginBottom: 14, display: 'flex', gap: 10, flexWrap: 'wrap' },
+    me && creating && h('div', { className: 'loadout-create',
       // Escape from the Create button backs out as it does from the box.
       onKeyDown: e => { if (e.key === 'Escape') { setCreating(false); setNewName(''); } } },
       // Same 80-character cap as rename (the server cuts longer names), and
       // Enter creates like it renames.
-      h('input', { ref: newNameRef, className: 'price-input', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
+      h('input', { ref: newNameRef, className: 'price-input dk-grow', 'aria-label': 'New loadout name', placeholder: 'Loadout name…', value: newName, maxLength: 80, autoFocus: true,
         onChange: e => setNewName(e.target.value),
         // Escape backs out like the rename box does; stopPropagation keeps the
         // page-level Escape from closing the whole loadout view.
         onKeyDown: e => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); handleCreate(); }
           else if (e.key === 'Escape') { e.stopPropagation(); setCreating(false); setNewName(''); }
-        },
-        style: { flex: 1, minWidth: 200 } }),
+        }}),
       h('button', { className: 'btn btn-accent', onClick: handleCreate, disabled: looksBlank(newName) }, 'Create')
     ),
     tab === 'discover' && h('input', {
       ref: discoverSearchRef,
-      className: 'price-input',
+      className: 'price-input loadout-search',
       placeholder: 'Search loadouts…',
       'aria-label': 'Search public loadouts',
-      style: { width: '100%', marginBottom: 14 },
       value: searchInput,
       onChange: e => setSearchInput(e.target.value),
       // Escape clears the search, as it does in the Database, Help and FAQ boxes.
@@ -2730,18 +2569,24 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       /* Audit fix — fetchPublicLoadouts/fetchMyLoadouts rejected. Without
          this branch `list` stayed null and the spinner below spun
          forever. Surface an error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', role: 'alert' },
-          h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+      ? h('div', { className: 'empty-inline empty-state', role: 'alert' },
+          h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'error_outline', size: 38 })),
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load loadouts"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
+          h('div', { className: 'empty-state-sub' },
             'This list failed to load. Check your connection and try again.'),
           h('button', { ref: listRetryRef, className: 'btn btn-accent', onClick: (e) => {
             listRetryReqRef.current = e.currentTarget.contains(document.activeElement) ? listReqId.current + 1 : 0;
             focusPastOnUnmount(e.currentTarget, '.loadout-tabs [role="tab"][aria-selected="true"]'); load();
           } }, 'Retry'))
       : list === null
-      ? h('div', { className: 'spinner' })
+      // The cards' own size, so the page does not move when they arrive.
+      ? h('div', { className: 'loadout-loading', role: 'status', 'aria-label': 'Loading loadouts' },
+          [0, 1, 2, 3].map(i => h('div', { key: i, className: 'skeleton-card', 'aria-hidden': 'true' },
+            h('div', { className: 'skeleton-thumb' }),
+            h('div', { className: 'skeleton-body' },
+              h('div', { className: 'skeleton-line skeleton-line-md' }),
+              h('div', { className: 'skeleton-line skeleton-line-sm' })))))
       : list.length === 0
         ? (() => {
             // Batch 868 — distinguish "search matched nothing" from
@@ -2751,13 +2596,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // The search box and its filter belong to Discover only.
             const searching = tab === 'discover' && loadoutQuery(search).length > 0;
             if (searching) {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'search_off', size: 38 })),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No loadouts match "', h('strong', null, loadoutQuery(search)), '".'),
                 h('button', {
-                  className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)' },
+                  className: 'btn btn-ghost btn-sm',
                   // The button goes away with the no-match state; keep focus in the search box.
                   onClick: () => { setSearchInput(''); setSearch(''); discoverSearchRef.current?.focus(); }
                 }, 'Clear search'));
@@ -2768,22 +2612,20 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // up to the toolbar. Matches the empty-state pattern from
             // batches 900-902 / 914 across the app.
             if (tab === 'mine') {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'checkroom', size: 26 })),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'checkroom', size: 38 })),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No loadouts yet'),
-                h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+                h('div', { className: 'empty-state-sub' },
                   "Build a named head-to-toe set from the catalogue — try mixing a hat + shirt + shoes — and publish it so other s&box players can copy-buy."),
-                h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+                h('div', { className: 'empty-state-actions' },
                   h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     // Already open: go to the name box instead of doing nothing.
                     onClick: (e) => { createOpenerRef.current = e.currentTarget; if (creating) newNameRef.current?.focus(); else setCreating(true); }
                   }, '＋ Create my first loadout'),
                   h('button', {
                     className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', padding: '10px 18px' },
                     onClick: focusDiscoverTab,
                     title: 'See what other builders have shared — good inspiration for your first loadout.'
                   }, 'Browse Discover')
@@ -2791,15 +2633,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               );
             }
             if (tab === 'favorites') {
-              return h('div', { className: 'empty-inline' },
-                h('div', { className: 'empty-icon', 'aria-hidden': 'true' }, '❤'),
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+              return h('div', { className: 'empty-inline empty-state' },
+                h('div', { className: 'empty-icon empty-state-icon', 'aria-hidden': 'true' }, '❤'),
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No favorites yet'),
-                h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+                h('div', { className: 'empty-state-sub' },
                   "Hit the ❤ on any public loadout and it shows up here. Great for bookmarking sets you want to copy-buy later."),
                 h('button', {
                   className: 'btn btn-accent',
-                  style: { padding: '10px 18px', fontWeight: 700 },
                   onClick: focusDiscoverTab
                 }, 'Browse public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
               );
@@ -2807,16 +2648,15 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             // Default: Discover tab with zero public loadouts — rare path
             // (only fires on an empty platform) but worth an explicit CTA
             // for signed-in users so the first mover has a clear jump-in.
-            return h('div', { className: 'empty-inline' },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'public', size: 26 })),
-              h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            return h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'public', size: 38 })),
+              h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                 'No public loadouts yet'),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 400, margin: '0 auto 14px', lineHeight: 1.55 } },
+              h('div', { className: 'empty-state-sub' },
                 "Be the first to share. Build a set, flip it public, and it'll land here for every visitor to browse."),
               me
                 ? h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     // + Create's box already open: go to its name box, as
                     // "Create my first loadout" does, not drop focus to <body>.
                     onClick: () => { setTab('mine'); if (creating) newNameRef.current?.focus(); else setCreating(true); }
@@ -2826,7 +2666,6 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                    mover instead of bouncing. */
                 : h('button', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 18px', fontWeight: 700 },
                     onClick: () => signInWithSteam()
                   }, 'Sign in to create a loadout')
             );
@@ -2848,7 +2687,6 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               h('div', { className: 'loadout-card-name', title: l.name || undefined },
                 h('a', {
                   href: '/loadout/' + l.id,
-                  style: { color: 'inherit', textDecoration: 'none' },
                   'aria-label': `Open loadout ${l.name}${l.ownerName ? ' by ' + l.ownerName : ''} (${l.favorites} favorite${l.favorites === 1 ? '' : 's'}, ${fmt(l.totalValue)})`,
                   onClick: (e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) { e.stopPropagation(); return; }
@@ -2869,14 +2707,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
               // previewItems is decorated server-side; absent on any legacy
               // payload, in which case the strip self-hides.
               Array.isArray(l.previewItems) && l.previewItems.length > 0 && h('div', { className: 'loadout-card-preview' },
-                l.previewItems.slice(0, 8).map((pi, idx) => h('div', {
+                l.previewItems.slice(0, 4).map((pi, idx) => h('div', {
                   key: 'lcp-' + l.id + '-' + idx,
                   className: 'loadout-card-preview-tile',
                   title: (pi.itemName || pi.slot || '') + (pi.currentPrice != null
                     ? ' · ' + (parseFloat(pi.currentPrice) > 0 ? fmt(pi.currentPrice) : 'Not listed')
-                    : (pi.snapshotPrice != null ? ' · ' + fmt(pi.snapshotPrice) : '')),
-                  style: pi.accentColor ? { borderColor: pi.accentColor } : null
-                },
+                    : (pi.snapshotPrice != null ? ' · ' + fmt(pi.snapshotPrice) : ''))},
                   pi.imageUrl && !brokenImgs.has(pi.imageUrl)
                     ? h('img', { className: 'loadout-card-preview-img', src: pi.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => markBrokenImg(pi.imageUrl) })
                     : h('span', { className: 'loadout-card-preview-emoji', 'aria-hidden': 'true' }, pi.itemEmoji || '◆')
@@ -2931,10 +2767,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                       await navigator.clipboard.writeText(url);
                       toast('Loadout link copied.', 'ok');
                     } else {
-                      window.prompt('Copy this loadout link:', url);
+                      askCopy('Copy this loadout link', url);
                     }
                   } catch (_) {
-                    window.prompt('Copy this loadout link:', url);
+                    askCopy('Copy this loadout link', url);
                   }
                 }
               }, h(MaterialIcon, { name: 'content_copy', size: 16 }))
@@ -3020,8 +2856,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
       // Escape closes JUST the picker (matches the rename drawer). stopPropagation
       // keeps the InfoModal's document-level Escape from closing the whole
       // /loadout page when the user only meant to back out of item-pick.
-      onKeyDown: e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } },
-      style: { width: '100%', marginBottom: 6 } }),
+      onKeyDown: e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }}),
     h('div', { className: 'loadout-picker-list' },
       // Audit fix — when the catalogue pool fetch failed, `allItems` is
       // empty for every slot. Without a hint the list rendered blank and
@@ -3030,8 +2865,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
       // when the filter empties the list; it holds nothing (and takes no
       // space) while items show.
       h('div', { role: 'status' }, filtered.length === 0 && h('div', {
-        style: { padding: 10, fontSize: 11, color: poolErr ? 'var(--red)' : 'var(--text-muted)' }
-      },
+        className: 'loadout-picker-note' + (poolErr ? ' dk-bad' : '') },
         poolErr
           ? "Couldn't load items — check your connection and reopen the loadout."
           : poolLoaded ? 'No items match.' : 'Loading items…')),
@@ -3050,14 +2884,14 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
           }
         }
       },
-        h('span', { style: { fontSize: 16 } }, ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—'),
-        h('span', { style: { fontSize: 12, flex: 1, minWidth: 0 } }, it.name),
-        h('span', { style: { fontSize: 11, color: (parseFloat(it.lowestPrice) > 0 ? 'var(--accent)' : 'var(--text-muted)'), fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+        h('span', { className: 'loadout-picker-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: it, alt: '', variant: 'mini' })),
+        h('span', { className: 'loadout-picker-name' }, it.name),
+        h('span', null,
           parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
       ))
     ),
     // Every open picker has one; name the slot so they don't all read "Cancel".
-    h('button', { className: 'loadout-add-btn', style: { marginTop: 6 }, 'aria-label': `Cancel adding to the ${slot} slot`, onClick: () => setOpen(false) }, 'Cancel')
+    h('button', { className: 'loadout-add-btn', 'aria-label': `Cancel adding to the ${slot} slot`, onClick: () => setOpen(false) }, 'Cancel')
   );
 }
 
@@ -3317,7 +3151,7 @@ export function NotificationsModal({ onClose, me }) {
       load();
       return;
     }
-    if (!confirm('Delete every read notification? Unread rows stay.')) return;
+    if (!await askConfirm({ title: 'Delete every read notification?', body: 'Unread rows stay.', confirmLabel: 'Delete read', cancelLabel: 'Keep them', danger: true })) return;
     // Pre-fix: full-view "Clear read" was silent. The endpoint already
     // returns `{deleted: N}`; surface it like the filtered branch does.
     const res = await clearReadNotifications();
@@ -3470,26 +3304,20 @@ export function NotificationsModal({ onClose, me }) {
   if (!me) return h(InfoModal, { title: 'Notifications', onClose },
     h(SignInNeededEmptyState, { what: 'your notifications' }));
 
-  return h(InfoModal, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose },
+  return h(AccountPage, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose, active: 'notifications' },
     // Batch 769 — muted-kinds banner. When the user has muted specific
     // notification categories via Settings, surface a concise "X types
     // muted · manage" line so they're not confused about a quiet bell
     // or missing events. Hidden when nothing is muted.
     mutedSet.size > 0 && h('div', {
-      style: {
-        marginBottom: 10, padding: '8px 12px', fontSize: 11,
-        background: 'rgba(96,165,250,0.08)',
-        border: '1px solid rgba(96,165,250,0.25)',
-        borderRadius: 8, color: 'var(--text-secondary)',
-        display: 'flex', alignItems: 'center', gap: 10
-      }
+      className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 }
     },
       h('span', null,
         h('strong', null, `${mutedSet.size} notification type${mutedSet.size === 1 ? '' : 's'} muted`),
         ' — muted rows are hidden from this view.'),
       h('a', {
         href: paths.settings ? paths.settings() : '/settings',
-        style: { marginLeft: 'auto', color: 'var(--accent)', fontWeight: 700, textDecoration: 'none', fontSize: 11 }
+        style: { marginLeft: 'auto', color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'none', fontSize: 13 }
       }, 'Manage', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
     // Named groups: both rows start with an "All" toggle.
@@ -3505,8 +3333,7 @@ export function NotificationsModal({ onClose, me }) {
         const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleUnread = filterActive ? groups.flatMap(g => g.items).filter(n => !n.read).length : 0;
         return h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           ref: markAllRef,
           onClick: clear,
           title: filterActive
@@ -3525,8 +3352,7 @@ export function NotificationsModal({ onClose, me }) {
         const filterActive = (filter === 'UNREAD') || (typeFilter !== 'ALL') || (searchQ.length > 0) || mutedSet.size > 0;
         const visibleRead = filterActive ? groups.flatMap(g => g.items).filter(n => n.read).length : 0;
         return h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: clearRead,
           title: filterActive
             ? 'Only the read notifications currently visible on the page will be deleted. Clear filters to clean up everything.'
@@ -3541,7 +3367,7 @@ export function NotificationsModal({ onClose, me }) {
     (data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
       h('input', {
         className: 'price-input',
-        style: { width: '100%', fontSize: 12 },
+        style: { width: '100%', fontSize: 13 },
         'aria-label': 'Search notifications',
         placeholder: 'Search notifications…',
         value: search,
@@ -3587,11 +3413,11 @@ export function NotificationsModal({ onClose, me }) {
          the empty `data` fell through to the "all caught up / Quiet so
          far" empty state, so a failure read as success. Show a real
          error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline', role: 'alert' },
+      ? h('div', { className: 'empty-inline acct-empty', role: 'alert' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             "Couldn't load notifications"),
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 14px' } },
+          h('div', { className: 'empty-state-sub' },
             'Your notification feed failed to load. Check your connection and try again.'),
           // Show the loading rows while it retries, not "Quiet so far".
           h('button', { className: 'btn btn-accent', ref: retryRef, onClick: () => { retryFocusRef.current = true; setLoading(true); load(); } }, 'Retry'))
@@ -3637,20 +3463,19 @@ export function NotificationsModal({ onClose, me }) {
             // other-type rows can still match, and "No notifications match"
             // read as if none did.
             const scope = [filter === 'UNREAD' ? 'unread' : '', typeFilter !== 'ALL' ? typeFilter.toLowerCase() : ''].filter(Boolean).join(' ');
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'search_off', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10, overflowWrap: 'anywhere' } },
                 `No ${scope ? scope + ' ' : ''}notifications match "`, h('strong', null, search.trim()), '".'),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 // The button goes away with this state; keep focus in the
                 // search box (or on the All filter if the box goes too).
                 onClick: () => { setSearch(''); (data.items.length > 5 || searchKept ? searchRef : allBtnRef).current?.focus(); }
               }, 'Clear search'));
           }
           if (filter === 'UNREAD') {
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon', 'aria-hidden': 'true' }, '✓'),
               // Under a type filter there may be unread rows of other types.
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
@@ -3659,31 +3484,29 @@ export function NotificationsModal({ onClose, me }) {
                   : "You're all caught up — no unread notifications.")),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 onClick: () => { setFilter('ALL'); allBtnRef.current?.focus(); }
               }, 'Show all'));
           }
           if (typeFilter !== 'ALL') {
-            return h('div', { className: 'empty-inline' },
+            return h('div', { className: 'empty-inline acct-empty' },
               h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
               h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
                 typeMutedLine || `No ${typeFilter.toLowerCase()} notifications in this view.`),
               h('button', {
                 className: 'btn btn-ghost',
-                style: { border: '1px solid var(--border)' },
                 onClick: () => { setTypeFilter('ALL'); (data.items.length > 3 || chipsKept ? allChipRef : allBtnRef).current?.focus(); }
               }, 'Clear type filter'));
           }
-          return h('div', { className: 'empty-inline' },
+          return h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'notifications_off', size: 26 })),
             // Every loaded row is a muted type: the feed is not empty.
-            h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+            h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
               data.items.length > 0 ? 'Only muted notifications' : 'Quiet so far'),
-            h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 16px', lineHeight: 1.55 } },
+            h('div', { className: 'empty-state-sub' },
               data.items.length > 0 ? 'Every notification you have is a type you muted. Unmute types in Settings to see them here.' : "Every trade move, bid update, offer, price-alert hit, and seller-follow ping lands here. List an item, place a bid, or watchlist something — the first notification shows up the moment it happens."),
             h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-              h('a', { className: 'btn btn-accent', href: '/market', style: { padding: '10px 18px', fontWeight: 700 } }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
-              h('a', { className: 'btn btn-ghost', href: '/watchlist', style: { border: '1px solid var(--border)', padding: '10px 18px' } }, 'Open watchlist')
+              h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
+              h('a', { className: 'btn btn-ghost', href: '/watchlist' }, 'Open watchlist')
             )
           );
         })()
@@ -3733,11 +3556,7 @@ export function NotificationsModal({ onClose, me }) {
               // flips to show what the click will DO, not the current
               // state: 📥 for mark-unread.
               n.read && h('button', {
-                className: 'btn btn-ghost',
-                style: {
-                  padding: '4px 8px', fontSize: 13, opacity: 0.45,
-                  border: '1px solid transparent', marginLeft: 4
-                },
+                className: 'btn btn-ghost notif-feed-act',
                 title: 'Mark as unread',
                 // Name the row: every row's buttons otherwise read the same.
                 // ...and its body, like the row's open control: two rows
@@ -3772,11 +3591,7 @@ export function NotificationsModal({ onClose, me }) {
               // tiny ✕ with generous padding. stopPropagation so the
               // outer row's open() doesn't fire.
               h('button', {
-                className: 'btn btn-ghost',
-                style: {
-                  padding: '4px 8px', fontSize: 14, opacity: 0.45,
-                  border: '1px solid transparent', marginLeft: 4
-                },
+                className: 'btn btn-ghost notif-feed-act',
                 title: 'Delete this notification',
                 'aria-label': `Delete this notification: ${n.title || 'notification'}${n.body ? '. ' + n.body : ''}`,
                 onClick: async (e) => {
@@ -3813,12 +3628,7 @@ export function NotificationsModal({ onClose, me }) {
     // The server sends the newest 100 rows and keeps up to 500, so a full
     // page used to end mid-feed with nothing saying older ones exist.
     !loadErr && count > 0 && data.items.length >= 100 && h('div', {
-      style: {
-        padding: '8px 12px', marginTop: 12, fontSize: 12,
-        color: 'var(--text-muted)',
-        background: 'var(--bg-elevated, rgba(255,255,255,0.02))',
-        border: '1px solid var(--border)', borderRadius: 6
-      }
+      className: 'acct-note'
     }, `Showing your ${data.items.length} most recent notifications. Clear or delete read ones to see older ones.`)
   );
 }
@@ -3915,13 +3725,13 @@ function kindIcon(kind) {
     ITEM_PURCHASED: '⇄', TRADE_VERIFIED: '✓', TRADE_OPENED: '⇄',
     TRADE_ACCEPTED: '✓', TRADE_SENT: '→', TRADE_CANCELLED: '✕',
     TRADE_DISPUTED: '⚠', TRADE_REQUESTED: '⇄',
-    TRADE_MESSAGE: '"', TRADE_SELLER_NUDGE: '!', TRADE_SLOW_SELLER: '…',
+    TRADE_MESSAGE: '✉', TRADE_SELLER_NUDGE: '!', TRADE_SLOW_SELLER: '…',
     // Auctions ◆
     AUCTION_WON: '✓', AUCTION_SOLD: '$', AUCTION_LOST: '✕',
     AUCTION_OUTBID: '↑', AUCTION_ENDING: '◐', AUCTION_CANCELLED: '✕',
     AUCTION_EXPIRED_NO_BIDS: '—',
     // Offers ⇆
-    OFFER_RECEIVED: '"', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
+    OFFER_RECEIVED: '✉', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
     // Buy orders ↗
     BUY_ORDER_FILLED: '↗', BUY_ORDER_EXPIRED: '—', LISTING_MATCH: '↗',
     // Wallet $
@@ -3935,16 +3745,16 @@ function kindIcon(kind) {
     CART_ITEM_SOLD: '$', FRAUD_SIGNAL_HIGH: '⚠',
     SELLER_FOLLOWED: '+',
     BUY_ORDER_ON_YOUR_ITEM: '↗', LISTING_UNDERCUT: '↓',
-    WELCOME: '★', ADMIN_BROADCAST: '!', ADMIN_MESSAGE: '"',
+    WELCOME: '★', ADMIN_BROADCAST: '!', ADMIN_MESSAGE: '✉',
     LOADOUT_DELETED: '✕',
     ACCOUNT_BANNED: '⚠', ACCOUNT_UNBANNED: '↩',
     STEAM_INVENTORY: '⇄',
-    SUPPORT_REPLY: '"', TICKET_AUTO_RESOLVED: '—',
+    SUPPORT_REPLY: '✉', TICKET_AUTO_RESOLVED: '—',
     LISTING_REMOVED: '⚠',
     REPORT_ACTIONED: '⚠', REPORT_REVIEWED: '◦',
     WATCHLIST_PRICE_DROP: '↓', NEW_LISTING_FROM_SELLER: '+', PRICE_DROPPED: '↓',
     // Reviews ★
-    REVIEW_RECEIVED: '★', REVIEW_REMINDER: '★', REVIEW_REPLIED: '"',
+    REVIEW_RECEIVED: '★', REVIEW_REMINDER: '★', REVIEW_REPLIED: '✉',
     REVIEW_UPDATED: '★', REVIEW_DELETED: '✕',
     // Staff
     ADMIN_GRANTED: '+', ADMIN_REVOKED: '↓',
@@ -4056,8 +3866,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             return {
               ...fresh,
               currentBid:        prev.currentBid,
-              currentBidderId:   prev.currentBidderId,
-              currentBidderName: prev.currentBidderName,
               bidCount:          prev.bidCount,
               expiresAt:         keepExpires,
               status:            prev.status ?? fresh.status,
@@ -4125,8 +3933,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
               return {
                 ...base,
                 currentBid:        data.currentBid != null ? data.currentBid : base?.currentBid,
-                currentBidderId:   data.currentBidderId   ?? base?.currentBidderId,
-                currentBidderName: data.currentBidderName ?? base?.currentBidderName,
                 bidCount:          data.bidCount          ?? base?.bidCount,
                 expiresAt:         nextExpires,
                 status:            data.status            ?? base?.status,
@@ -4303,7 +4109,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   // banner so the bidder knows whether they're currently winning, losing,
   // or yet to bid. Anti-sniping soft-close is server-side; this panel
   // just surfaces the state.
-  // The listing payload never carries currentBidderId (redacted
+  // The listing payload never says who is on top (redacted
   // server-side), so read "am I on top" from the viewer's own bid rows:
   // the leader's live row is WINNING, and the winner's row reads WON.
   const viewerIsTop = !!me && history.some(b =>
@@ -4368,9 +4174,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   })();
   const stopAutoBid = async () => {
     if (!yourActiveAutoBidId || cancellingCap) return;
-    if (!confirm(viewerIsTop
-      ? `Stop auto-raising on this auction? Your current bid (${fmt(view.currentBid || view.price)}) stays live.`
-      : 'Stop auto-raising on this auction? Bids you already placed stay as they are.')) return;
+    if (!await askConfirm({
+      title: 'Stop auto-raising on this auction?',
+      body: viewerIsTop
+        ? `Your current bid (${fmt(view.currentBid || view.price)}) stays live.`
+        : 'Bids you already placed stay as they are.',
+      confirmLabel: 'Stop auto-raising', cancelLabel: 'Keep auto-raising', danger: true
+    })) return;
     setCancellingCap(true);
     try {
       const { cancelAutoBid } = await import('./api.js');
@@ -4404,8 +4214,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       className: 'auction-status-banner winning',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '✓'),
-      h('span', null,
+            h('span', null,
         h('strong', null, "You're the top bidder — "),
         'staying on top is automatic if you set an auto-bid cap.'
       )
@@ -4414,8 +4223,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       className: 'auction-status-banner losing',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '↑'),
-      h('span', null,
+            h('span', null,
         h('strong', null, 'You were outbid — '),
         `min next bid is ${fmt(minNext)}.`
       )
@@ -4425,8 +4233,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // second bid triggered anti-snipe). Flashes for ~8s then
     // auto-hides.
     extensionActive && h('div', {
-      className: 'auction-status-banner',
-      style: { background: 'rgba(251,191,36,0.15)', border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24' },
+      className: 'auction-status-banner losing',
       // Batch 904 — aria-live announcement. A bidder using a screen
       // reader who is camping the last 30s needs to hear that the
       // anti-snipe rule fired and the auction just got extended —
@@ -4438,8 +4245,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       'aria-live': 'polite',
       'aria-atomic': 'true'
     },
-      h('span', { className: 'auction-status-icon' }, '⏱'),
-      h('span', null,
+            h('span', null,
         h('strong', null, 'Auction extended — '),
         'a last-second bid tripped the anti-snipe rule; new close time is above.'
       )
@@ -4450,17 +4256,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // no-bids). This banner makes the outcome human-readable so the
     // bidder doesn't have to parse the mute "Ended" label.
     ended && h('div', {
-      className: 'auction-status-banner',
-      style: auctionHadBids && !settling && wonRow
-        ? (viewerWon
-            ? { background: 'rgba(34,197,94,0.15)', border: '1px solid rgba(34,197,94,0.4)', color: 'var(--green)' }
-            : { background: 'rgba(148,163,184,0.1)', border: '1px solid var(--border)', color: 'var(--text-secondary)' })
-        : { background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24' }
+      className: 'auction-status-banner' + (viewerWon && !settling ? ' winning' : '')
     },
-      h('span', { className: 'auction-status-icon' },
-        (!auctionHadBids || settling || !wonRow) ? '…' :
-        viewerWon ? '✓' : '!'),
-      h('span', { style: { flex: 1 } },
+            h('span', null,
         settling
           ? h('span', null,
               h('strong', null, 'Auction ended — settling. '),
@@ -4479,7 +4277,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
                 'Paid ', fmt(wonRow.amount), ' — open Profile → Trades to confirm.')
             : h('span', null,
                 h('strong', null, 'Auction ended. '),
-                (view.currentBidderName || 'A bidder') + ' won at ' + fmt(wonRow.amount) + '.')
+                'Another bidder won at ' + fmt(wonRow.amount) + '.')
       )
     ),
     h('div', { className: 'auction-header' },
@@ -4494,22 +4292,21 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         // exactly; the $0.05 increment applies to subsequent bids only —
         // see the minNext fix dated 2026-05-20).
         h('div', { className: 'auction-label' },
-          (view.bidCount > 0 || view.currentBid != null) ? 'CURRENT BID' : 'STARTING BID'),
+          (view.bidCount > 0 || view.currentBid != null) ? 'Current bid' : 'Starting bid'),
         h('div', { className: 'auction-bid' }, fmt(view.currentBid || view.price)),
-        view.currentBidderName && h('div', { className: 'auction-bidder' },
-          viewerIsTop ? 'by you' : ('by ' + view.currentBidderName)),
+        // The leader is never named: only the viewer's own lead is theirs to see.
+        viewerIsTop && h('div', { className: 'auction-bidder' }, 'by you'),
         // 0-bid hint — explicit "be the first to bid" so the bidder
         // understands the displayed amount is the seller's reserve, not
         // an existing bid to beat.
         !ended && (view.bidCount === 0 && view.currentBid == null) && h('div', {
           className: 'auction-bidder',
-          style: { marginTop: 4, fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: 0.3 },
           // Display copy — convert through fmt() so a CAD/EUR/etc. viewer
           // sees the minimum-next-bid in their selected currency. The bid
           // input below still takes USD (matches deposit-preset pattern),
           // so this header label is a pure display read.
           title: `No bids yet — be the first to bid. Minimum is ${fmt(parseFloat(minNext))}.`
-        }, '○ No bids yet · min ', fmt(parseFloat(minNext))),
+        }, 'No bids yet · minimum ', fmt(parseFloat(minNext))),
         // Batch 643 — "Last bid Xm ago" activity chip. Surfaces the
         // temperature of the auction without forcing the viewer to
         // scroll to the Bid History section. `history[0]` is the most
@@ -4521,20 +4318,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           const since = now - history[0].createdAt;
           const quiet = since > 30 * 60_000;
           return h('div', {
-            className: 'auction-bidder',
-            style: {
-              marginTop: 4, fontSize: 10, fontWeight: 700,
-              color: quiet ? 'var(--text-muted)' : '#22c55e',
-              letterSpacing: 0.3
-            },
+            className: 'auction-bidder' + (quiet ? '' : ' is-up'),
             title: quiet
               ? 'No recent bidding activity — this auction may be sleeping.'
               : 'Bidding active — someone placed a bid recently.'
-          }, (quiet ? '○ ' : '● '), 'Last bid ', timeAgo(history[0].createdAt));
+          }, 'Last bid ', timeAgo(history[0].createdAt));
         })()
       ),
-      h('div', { style: { textAlign: 'right' } },
-        h('div', { className: 'auction-label' }, ended ? 'STATUS' : 'TIME LEFT'),
+      h('div', { className: 'auction-clock' },
+        h('div', { className: 'auction-label' }, ended ? 'Status' : 'Time left'),
         h('div', { className: `auction-timer ${remaining < 60_000 ? 'urgent' : ''}` }, fmtTime(remaining))
       )
     ),
@@ -4544,11 +4336,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // current bid moves, so the displayed value won't match their cap).
     yourAutoCap != null && !ended && h('div', {
       className: 'auction-status-banner',
-      style: { background: 'rgba(30,165,255,0.12)', border: '1px solid rgba(30,165,255,0.4)', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 8 },
       title: 'The proxy-bidder will auto-raise your bid up to this cap whenever someone outbids you.'
     },
-      h('span', { className: 'auction-status-icon' }, 'ⓘ'),
-      h('span', { style: { flex: 1 } },
+            h('span', null,
         h('strong', null, 'Your auto-bid cap · '),
         fmt(yourAutoCap),
         ' — we\'ll keep you on top up to this amount while your wallet covers it.',
@@ -4559,11 +4349,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           ' · ',
           h('a', {
             href: '#',
-            style: {
-              color: 'var(--text-muted)', textDecoration: 'underline',
-              fontSize: 11, cursor: cancellingCap ? 'wait' : 'pointer',
-              opacity: cancellingCap ? 0.5 : 1
-            },
+            className: 'is-quiet-link',
             onClick: (e) => { e.preventDefault(); if (!cancellingCap) stopAutoBid(); },
             title: 'Stop the proxy-bidder from auto-raising this bid. Your current bid amount stays.'
           }, cancellingCap ? 'stopping…' : 'cancel')
@@ -4580,12 +4366,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     !ended && view.buyNowPrice != null && parseFloat(view.buyNowPrice) > 0 &&
       !(view.currentBid != null && parseFloat(view.currentBid) >= parseFloat(view.buyNowPrice)) &&
       (!me || me.id !== view.sellerUserId) && h('div', {
-        className: 'auction-status-banner',
-        style: { background: 'rgba(34,197,94,0.10)', border: '1px solid rgba(34,197,94,0.35)',
-                 color: 'var(--green)', display: 'flex', alignItems: 'center', gap: 10 }
+        className: 'auction-status-banner'
       },
-        h('span', { className: 'auction-status-icon' }, '↗'),
-        h('span', { style: { flex: 1 } },
+                h('span', null,
           h('strong', null, 'Buy Now · ', fmt(view.buyNowPrice)),
           ' — skip the auction and settle instantly.'),
         // Anonymous viewers see the Buy Now price + a sign-in CTA rather
@@ -4596,24 +4379,25 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         !me
           ? h('button', {
               className: 'buy-btn',
-              style: { padding: '8px 14px', background: 'var(--green)', color: '#0b0f1a', fontWeight: 800 },
               onClick: () => signInWithSteam()
             }, 'Sign in to buy')
           : (() => {
           const hasTradeUrl = !!(me && me.tradeUrl && String(me.tradeUrl).trim());
           return h('button', {
             className: 'buy-btn',
-            style: { padding: '8px 14px', background: 'var(--green)', color: '#0b0f1a', fontWeight: 800,
-                     opacity: hasTradeUrl ? 1 : 0.55, cursor: hasTradeUrl ? 'pointer' : 'not-allowed' },
             disabled: busy || !hasTradeUrl,
             title: hasTradeUrl ? '' : 'Add your Steam trade URL in Profile before using Buy Now',
             onClick: async () => {
               if (!hasTradeUrl) return;
-              if (!confirm(`Buy Now at ${fmt(view.buyNowPrice)}? Closes the auction instantly and transfers the item to you.`)) return;
+              if (busyRef.current) return;
+              if (!await askConfirm({
+                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: 'Closes the auction instantly and transfers the item to you.',
+                amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice) },
+                confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
+              })) return;
               // Synchronous re-entrancy latch — mirror the bid submit (line ~2805).
-              // The blocking confirm() above already serialises clicks, but latch
-              // anyway so every money submit in this component is guarded the same
-              // way. busyRef auto-resets via the per-render sync after setBusy(false).
+              // Checked after the question too: a bid may have started since.
+              // busyRef auto-resets via the per-render sync after setBusy(false).
               if (busyRef.current) return;
               busyRef.current = true;
               setBusy(true);
@@ -4657,23 +4441,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // already gated on trade URL, but a banner explains WHY so the
     // bidder understands and jumps to fix it. Only shown to signed-in
     // users (not-signed-in sees a Sign-in CTA below instead).
-    !ended && me && me.id !== view.sellerUserId && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', {
-      style: {
-        marginBottom: 10, padding: '8px 12px', borderRadius: 8,
-        background: 'rgba(250,204,21,0.1)',
-        border: '1px solid rgba(250,204,21,0.4)',
-        color: '#fde68a', fontSize: 11, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'
-      }
-    },
-      h('span', null, '⚠ '),
-      h('span', { style: { flex: 1 } },
+    !ended && me && me.id !== view.sellerUserId && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', { className: 'item-note is-warn' },
+      h('span', null,
         h('strong', null, 'Steam trade URL needed '),
         '— required so the seller can ship if you win.'),
       h('a', {
-        href: '/profile',
-        style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline', fontSize: 11 }
-      }, 'Fix in Profile →')
+        href: '/profile', className: 'btn btn-sm'
+      }, 'Open Profile')
     ),
     // No bid form on your own auction — the server refuses seller bids.
     !ended && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
@@ -4686,13 +4460,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars',
-        placeholder: 'Auto-bid cap, USD (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
+        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid. Min button just echoes the minimum, +$0.50 / +$5 add to
       // it, +10% is percentage-based for higher-value auctions where
       // flat increments feel stingy. All pre-fill the amount input so
       // the user can still tweak before hitting Place Bid.
-      h('div', { className: 'price-suggest-row', style: { marginTop: 6 } },
+      h('div', { className: 'price-suggest-row' },
         (() => {
           const base = parseFloat(minNext) || 0;
           if (!(base > 0)) return null;
@@ -4731,19 +4505,14 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         const bal = parseFloat(wallet.balance) || 0;
         if (!(commit > 0) || bal >= commit) return null;
         return h('div', {
-          style: {
-            marginTop: 6, padding: '8px 10px', borderRadius: 6,
-            background: 'var(--red-dim)', border: '1px solid rgba(248,113,113,0.35)',
-            color: 'var(--red)', fontSize: 11, lineHeight: 1.5
-          },
+          className: 'item-note is-bad',
           title: 'The server requires your wallet to cover the higher of bid / auto-bid cap at placeBid time.'
         },
-          h('strong', null, 'Wallet short · '),
-          `need ${fmt(commit)} to honor this bid; you have ${fmt(bal)}. `,
+          h('span', null, h('strong', null, 'Wallet short. '),
+          `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}.`),
           h('a', {
-            href: '/wallet',
-            style: { color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' }
-          }, `Deposit ${fmt(commit - bal)} →`)
+            href: '/wallet', className: 'btn btn-sm'
+          }, `Deposit ${fmt(commit - bal)}`)
         );
       })(),
       // Same anon-aware pattern as batches 144/145: swap the submit for
@@ -4772,15 +4541,14 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           })()
     ),
     history.length > 0 && h('div', { className: 'auction-history' },
-      h('h3', { className: 'modal-section-title', style: { marginTop: 16 } },
-        h('div', { className: 'section-title-dot' }),
+      h('h3', { className: 'auction-history-title' },
         `Bid History (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),
       // Progression sparkline — lets a viewer see the climb at a glance.
       // The history list is amount-DESC; rebuild a time-ordered copy for
       // the chart so the line reads left-to-right from first bid to last.
       // Only render with 3+ bids; 2 points is just a diagonal line.
       (() => {
-        if (history.length < 3) return null;
+        if (history.length < 3 || !showAllHistory) return null;
         const timeOrdered = [...history].sort((a, b) => a.createdAt - b.createdAt);
         const chartData = timeOrdered.map(b => ({
           price: parseFloat(b.amount),
@@ -4789,35 +4557,28 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         }));
         // <section>, not <div>: `.auction-history > div` is the bidder-row
         // grid, which squeezed this chart into a 56px column.
-        return h('section', {
-          style: { marginTop: 10, marginBottom: 10, padding: '10px 12px 6px',
-            border: '1px solid var(--border)', borderRadius: 8, background: 'rgba(255,255,255,0.02)' }
-        },
-          h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, letterSpacing: 0.4, textTransform: 'uppercase' } },
+        return h('section', { className: 'auction-progress' },
+          h('div', { className: 'item-sub' },
             'Bid progression'),
           h(Sparkline, { data: chartData, color: 'var(--up)', height: 90 })
         );
       })(),
-      (showAllHistory ? history : history.slice(0, 8)).map(b => {
+      (showAllHistory ? history : history.slice(0, 4)).map(b => {
         const isMine = me && b.bidderUserId && b.bidderUserId === me.id;
         return h('div', { key: b.id, className: `auction-history-row${isMine ? ' you' : ''}` },
           h('div', { className: 'auction-history-bidder' },
             isMine ? 'You' : (b.bidderName || 'anon'),
             isMine && h('span', { className: 'auction-history-you-tag' }, 'YOU')
           ),
-          h('div', { className: 'auction-history-kind' }, b.kind),
+          h('div', { className: 'auction-history-kind' }, b.kind === 'AUTO' ? 'auto-bid' : ''),
           h('div', { className: 'auction-history-amt' }, fmt(b.amount)),
           h('div', { className: 'auction-history-time' }, timeAgo(b.createdAt))
         );
       }),
-      history.length > 8 && h('button', {
-        className: 'btn btn-ghost',
-        style: {
-          width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-          border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-        },
+      history.length > 4 && h('button', {
+        className: 'btn btn-ghost item-more',
         onClick: () => setShowAllHistory(v => !v)
-      }, showAllHistory ? '↑ Collapse' : `↓ Show all ${history.length} bids`)
+      }, showAllHistory ? 'Collapse' : `Show all ${history.length} bids`)
     )
   );
 }

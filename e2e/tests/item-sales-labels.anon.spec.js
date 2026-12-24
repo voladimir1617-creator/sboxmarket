@@ -33,15 +33,15 @@ test('the recent-sales heading says the sales are on SkinBox', async ({ page }) 
   await expect(page.getByRole('heading', { name: /^Recent sales on SkinBox \(\d+\)$/ })).toBeVisible({ timeout: 15_000 });
 });
 
-test('once the Steam price sync has quoted an item, the chart names both sources', async ({ page }) => {
+test('once Steam has quoted an item, the chart says its sales are ours and dates the Steam price', async ({ page }) => {
   // The item page builds the item from its listings.
   await page.route('**/api/listings/item/12', async (r) => {
     const resp = await r.fetch();
     const rows = await resp.json();
-    await r.fulfill({ response: resp, json: rows.map((l) => ({ ...l, item: { ...l.item, steamPrice: 0.52 } })) });
+    await r.fulfill({ response: resp, json: rows.map((l) => ({ ...l, item: { ...l.item, steamPrice: 0.52, steamStatus: 'PRICED', steamUpdatedAt: Date.now() - 5 * 60000 } })) });
   });
   await page.goto('/item/12');
-  await expect(page.getByText('Prices: sales on SkinBox, and the Steam Market price on days nobody listed this item here.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Prices: sales on SkinBox. Steam $0.52 · updated 5m ago.')).toBeVisible({ timeout: 15_000 });
 });
 
 test('with no Steam quote the chart carries no Steam source line', async ({ page }) => {

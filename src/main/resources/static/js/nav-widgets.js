@@ -715,7 +715,7 @@ export function NotificationBell({ me }) {
         items[e.key === 'ArrowDown' || e.key === 'Home' ? 0 : items.length - 1].focus();
       }
     },
-      h(MaterialIcon, { name: 'notifications', size: 20, fill: unread > 0, color: unread > 0 ? '#fbbf24' : null }),
+      h(MaterialIcon, { name: 'notifications', size: 20, fill: unread > 0 }),
       // Cap the visible badge at `99+` — `.nav-icon-badge` is a fixed
       // 16px pill, so a raw 3-4 digit count overflows and distorts it.
       // Matches NavOffersBadge (app.js) and the document.title prefix,
@@ -786,19 +786,17 @@ export function NotificationBell({ me }) {
                 fullState === 'ok' ? (mutedOnly ? 'Only muted notifications. Unmute types in Settings to see them here.' : "You're all caught up.") : fullState === 'error' ? "Couldn't load notifications." : 'Loading…',
                 // Retry leaves with the error; focus goes back to the bell.
                 fullState === 'error' && h('div', null, h('button', {
-                  className: 'btn btn-ghost',
-                  style: { marginTop: 8, border: '1px solid var(--border)', padding: '4px 12px', fontSize: 12 },
+                  className: 'btn btn-ghost btn-sm',
                   onClick: () => { wrapRef.current?.querySelector('button')?.focus(); setFullState('idle'); setOpenTick(t => t + 1); }
                 }, 'Retry')))
-            : h('div', { className: 'notif-empty', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', padding: '14px 12px' } },
-                h('div', { style: { fontSize: 12, color: 'var(--text-secondary)' } },
+            : h('div', { className: 'notif-empty' },
+                h('div', null,
                   'Sign in with Steam to see your notifications.'),
                 // The panel is a menu: as its one item, the arrow keys from the
                 // bell reach it (they did nothing while it was a plain button).
                 h('button', {
                   className: 'btn btn-accent',
                   role: 'menuitem',
-                  style: { padding: '6px 14px', fontSize: 12 },
                   onClick: () => { signInWithSteam(); }
                 }, 'Sign in with Steam')
               ))
@@ -829,9 +827,9 @@ export function NotificationBell({ me }) {
             },
               h('div', { className: 'notif-icon' }, KIND_ICONS[n.kind] || '•'),
               // A long link or code in the text wraps instead of running past the row's edge.
-              h('div', { className: 'notif-text', style: { overflowWrap: 'anywhere' } },
-                n.title,
-                n.body && h('div', { dir: 'auto', style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } }, n.body),
+              h('div', { className: 'notif-text' },
+                h('div', { className: 'notif-title' }, n.title),
+                n.body && h('div', { dir: 'auto', className: 'notif-body' }, n.body),
                 // The exact time on hover, as in the support thread: "3d ago" alone could not be checked.
                 h('div', { className: 'notif-time' }, Number(n.createdAt) > 0
                   ? h('time', { dateTime: new Date(Number(n.createdAt)).toISOString(), title: new Date(Number(n.createdAt)).toLocaleString() }, timeAgo(n.createdAt))
@@ -845,7 +843,7 @@ export function NotificationBell({ me }) {
             // escape hatch to the richer view.
             h('a', {
               key: '__viewAll',
-              className: 'notif-item',
+              className: 'notif-item notif-all',
               // Batch 1071 — keep the real href so middle-click / open-in-
               // new-tab still work, but intercept the plain click to route
               // through the SPA router instead of triggering a full page
@@ -867,12 +865,6 @@ export function NotificationBell({ me }) {
                   setOpen(false);
                   go(paths.notifications());
                 }
-              },
-              style: {
-                justifyContent: 'center',
-                borderTop: '1px solid var(--border)',
-                fontSize: 12, color: 'var(--accent)',
-                fontWeight: 600, textDecoration: 'none'
               }
               // No count: the bell loads at most 12 rows (100 with mutes,
               // the server's cap), so any number here understated the total.

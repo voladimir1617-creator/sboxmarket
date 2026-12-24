@@ -34,12 +34,8 @@ async function useJar(page, { read = () => null, write = () => json({ ok: true }
   });
 }
 const signIn = (page, id) => page.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/`);
-// What the server answers for a loadout that went private: the lowest-id
-// public one, marked as a redirect from the id asked for.
-async function wentPrivate(r, id) {
-  const res = await r.fetch({ url: `${JAR}/api/loadouts/999999` });
-  return json({ ...(await res.json()), redirectedFrom: id });
-}
+// What the server answers for a loadout that went private.
+const wentPrivate = (r, id) => json({ notFound: true, id });
 // A loadout user 3 owns (stubbed read).
 const OWNED = { loadout: { id: 92311, ownerUserId: 3, ownerName: 'PixelPusher', name: 'Night set', visibility: 'PRIVATE', favorites: 0, totalValue: 0 }, slots: [], favorited: false, currentTotal: 0 };
 
@@ -108,7 +104,7 @@ test.describe('pass231b · Loadout Lab editor (real jar, writes stubbed)', () =>
     const filter = page.getByRole('textbox', { name: 'Filter Hats items' });
     const first = page.locator('.loadout-picker-item').first();
     await expect(first).toBeVisible({ timeout: 15_000 });
-    const itemName = (await first.locator('span').nth(1).innerText()).trim();
+    const itemName = (await first.locator('.loadout-picker-name').innerText()).trim();
     await filter.fill(itemName + '​');
     await expect(page.locator('.loadout-picker-item', { hasText: itemName }).first()).toBeVisible();
     await expect(page.getByText('No items match.')).toHaveCount(0);

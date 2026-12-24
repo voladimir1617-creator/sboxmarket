@@ -16,6 +16,11 @@ test('the footer badge states no TLS version', async ({ page }) => {
   const badge = page.locator('footer.site-footer .trust-badge');
   await expect(badge).toBeVisible({ timeout: 15_000 });
   await expect(badge).not.toContainText('TLS');
+  // Nor claims about signing, prices or sellers that nobody can check.
+  await expect(badge).toContainText('Payments held in escrow');
+  const footer = page.locator('footer.site-footer');
+  await expect(footer).not.toContainText(/webhook/i);
+  await expect(footer).not.toContainText(/real-time prices|verified sellers/i);
 });
 
 test('the Help Center answers "How do I avoid scams?" and claims no signed writes', async ({ page }) => {

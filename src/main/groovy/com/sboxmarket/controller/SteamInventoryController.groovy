@@ -199,6 +199,10 @@ class SteamInventoryController {
             listingRepository.findLiveAssetIdsBySeller(uid,
                 ['ACTIVE', com.sboxmarket.service.SteamEscrowService.STATUS_PENDING_ESCROW]) ?: []
         )
+        // Sold and not sent yet: the copy still shows in Steam, but it is
+        // somebody else's. createListing refuses it with ALREADY_SOLD.
+        Set<String> soldAssetIds = new HashSet<String>(
+            listingService?.tradeRepository?.findUndeliveredAssetIdsBySeller(uid) ?: [])
         def enriched = grouped.values().collect { g ->
             def s = g.first as Map
             def existing = catalogue[(s.name ?: '').toString().toLowerCase()]
@@ -210,7 +214,7 @@ class SteamInventoryController {
             // on sale here. Both conditions are what POST /api/steam/list
             // checks, in that order, so this is the same question asked early
             // enough to be useful.
-            List<String> listableIds = tradableIds.findAll { !liveAssetIds.contains(it) }
+            List<String> listableIds = tradableIds.findAll { !liveAssetIds.contains(it) && !soldAssetIds.contains(it) }
             [
                 // Prefer a copy that can actually be listed. Falling back to a
                 // tradable-but-listed id keeps the old behaviour for a stack
@@ -229,7 +233,8 @@ class SteamInventoryController {
                 // here rather than discovered by the seller on submit.
                 // null when at least one copy is listable.
                 unlistableReason: listableIds.isEmpty()
-                    ? (tradableIds.isEmpty() ? 'NOT_TRADABLE' : 'ALREADY_LISTED')
+                    ? (tradableIds.isEmpty() ? 'NOT_TRADABLE'
+                        : (listedIds.isEmpty() ? 'ALREADY_SOLD' : 'ALREADY_LISTED'))
                     : null,
                 name:        s.name,
                 type:        s.type,
@@ -615,6 +620,7 @@ class SteamInventoryController {
             itemId:       item.id,
             price:        saved.price,
             status:       saved.status,
+            hidden:       Boolean.TRUE.equals(saved.hidden),
             escrowPending: (steamEscrowService?.escrowEnabled ?: false),
             // False when the bot could not send the deposit offer (e.g. the
             // skin had already left his Steam inventory), so the seller is not

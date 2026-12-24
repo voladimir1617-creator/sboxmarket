@@ -49,6 +49,7 @@ class PurchaseService {
     @Autowired(required = false) ListingFloorRefreshService listingFloorRefreshService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) EmailService emailService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy OfferService offerService
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamBotReconcileService steamBotReconcileService
     /** Optional so unit tests that build the service with `new
@@ -81,12 +82,14 @@ class PurchaseService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        def tt = new TransactionTemplate(transactionManager)
-                        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                        tt.executeWithoutResult { work() }
-                    } catch (Exception e) {
-                        log.warn("Deferred best-effort write failed: ${e.message}")
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            def tt = new TransactionTemplate(transactionManager)
+                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                            tt.executeWithoutResult { work() }
+                        } catch (Exception e) {
+                            log.warn("Deferred best-effort write failed: ${e.message}")
+                        }
                     }
                 }
             })
@@ -237,6 +240,11 @@ class PurchaseService {
                     "Set your Steam trade URL in Profile before buying — the seller needs it to send you the item.")
             }
             _resolvedSellerUser = steamUserRepository?.findById(listing.sellerUserId)?.orElse(null)
+            // The ban cascade cancels ACTIVE listings; one still waiting on its
+            // Steam deposit went live afterwards and could be bought.
+            if (Boolean.TRUE.equals(_resolvedSellerUser?.banned)) {
+                throw new ListingNotAvailableException(listingId)
+            }
             _resolvedSellerWallet = _resolvedSellerUser ?
                 walletRepository.findByUsername("steam_${_resolvedSellerUser.steamId64}") : null
             if (_resolvedSellerWallet == null) {
@@ -306,6 +314,13 @@ class PurchaseService {
         }
 
         // Record transaction on buyer side
+        // The listing is gone: every offer still open on it is dead. After
+        // commit, so acceptOffer (which calls this) has already settled the
+        // offer it accepted.
+        if (offerService != null) {
+            deferOrRun { offerService.closeOffersOnSoldListing(listingId, buyerUserId) }
+        }
+
         def buyerTx = new Transaction(
             walletId       : buyerWalletId,
             type           : 'PURCHASE',
@@ -313,7 +328,7 @@ class PurchaseService {
             amount         : listing.price,
             currency       : buyerWallet.currency,
             stripeReference: 'wallet',
-            description    : "Bought ${listing.item.name} from ${listing.sellerName}",
+            description    : "Bought ${listing.item.name} from ${listing.sellerUserId == null ? AnonymousShopService.HOUSE_LABEL : listing.sellerName}",
             listingId      : listing.id
         )
         transactionRepository.save(buyerTx)

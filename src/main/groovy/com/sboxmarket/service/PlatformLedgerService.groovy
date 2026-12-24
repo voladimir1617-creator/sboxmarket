@@ -430,6 +430,13 @@ class PlatformLedgerService {
         result
     }
 
+    /** Escrow the platform keeps when a trade is cancelled after its
+     *  protection claim already paid the buyer: it replaces that payout. */
+    Transaction postProtectionEscrowKept(BigDecimal price, Long tradeId, Long listingId) {
+        credit(TYPE_PROTECTION_REVERSAL, price, 'trade_protection',
+            "Escrow kept on trade #${tradeId}: the buyer was already paid by Trade Protection".toString(), listingId)
+    }
+
     /** Book a Trade Protection claim paid to a buyer as a cost. */
     Transaction postProtectionPayout(BigDecimal amount, Long tradeId, Long listingId) {
         debit(TYPE_PROTECTION_PAYOUT, amount, 'trade_protection',
@@ -800,7 +807,10 @@ class PlatformLedgerService {
         if (amount == null) return null
         def scaled = (amount as BigDecimal).setScale(2, RoundingMode.HALF_UP)
         if (scaled <= BigDecimal.ZERO) return null
-        def wallet = treasury()
+        // Every fee, claim and premium lands on this one row. Queue for it
+        // instead of racing its @Version: two buyers confirming unrelated
+        // trades at once used to make one of them fail.
+        def wallet = walletRepository.findByUsernameForUpdate(TREASURY_USERNAME) ?: treasury()
         if (wallet == null) {
             // Never silently drop revenue. A missing treasury on a REVENUE
             // posting is a wiring failure worth failing loudly for; the cost
@@ -874,10 +884,12 @@ class PlatformLedgerService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        runIsolatedWithRetry(work)
-                    } catch (Exception e) {
-                        log.error("Deferred platform-ledger posting failed — margin understated by this row: ${e.message}", e)
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            runIsolatedWithRetry(work)
+                        } catch (Exception e) {
+                            log.error("Deferred platform-ledger posting failed — margin understated by this row: ${e.message}", e)
+                        }
                     }
                 }
             })

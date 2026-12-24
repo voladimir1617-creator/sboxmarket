@@ -12,8 +12,8 @@ export const BRAND = Object.freeze({
   // to use an image file instead.
   logoUrl: null,
   // Primary button and link colour, and its hover/pressed shade.
-  accent: '#237bff',
-  accentDark: '#1668e6',
+  accent: '#2b66f0',
+  accentDark: '#1f55d6',
 });
 
 // Push the colours into the stylesheet. A plain :root rule, so the theme

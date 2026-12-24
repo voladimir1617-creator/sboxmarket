@@ -157,7 +157,9 @@ class TradeProtectionService {
         //     codebase uses so the existing 403 handler renders the ban
         //     reason verbatim.
         banGuard?.assertNotBanned(buyerUserId)
-        def trade = tradeRepository.findById(tradeId)
+        // Locked: a cancel or mark-sent landing between this check and our commit
+        // used to sell cover on a trade that could no longer be protected.
+        def trade = tradeRepository.findByIdForUpdate(tradeId) ?: tradeRepository.findById(tradeId)
             .orElseThrow { new NotFoundException("Trade", tradeId) }
         if (trade.buyerUserId == null || trade.buyerUserId != buyerUserId) {
             throw new ForbiddenException("Only the buyer can protect this trade")

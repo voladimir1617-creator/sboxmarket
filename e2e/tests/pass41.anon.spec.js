@@ -40,13 +40,11 @@ test.describe('defect pass 41', () => {
     await page.goto('/market');
     const card = page.locator('.grid-card').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
-    // The card's buttons (cart, heart, magnifier) come just before its name link in tab order.
+    // The card's buttons (heart, cart) come just before its name link in tab order.
     await card.locator('.grid-card-link').focus();
     await page.keyboard.press('Shift+Tab');
     const focused = page.locator('.grid-card :focus');
     await expect(focused).toHaveCount(1);
-    await expect.poll(() => focused.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
-    await page.keyboard.press('Shift+Tab');
     await expect.poll(() => focused.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
     await page.keyboard.press('Shift+Tab');
     await expect.poll(() => focused.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');

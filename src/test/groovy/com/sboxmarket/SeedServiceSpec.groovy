@@ -135,12 +135,11 @@ class SeedServiceSpec extends Specification {
         loadoutRepository.count() >> 5L
         // self-heal + name-prune scans see the existing curated loadouts
         loadoutRepository.findAll() >> publicLoadoutFixtureRows()
-        // The per-item price-history + recent-sales seeds iterate the live
-        // catalogue; on a populated restart both must be no-ops. findAll
+        // The per-item recent-sales seed iterates the live catalogue; on a
+        // populated restart it must be a no-op. findAll
         // returns the existing items, and each item already has a SOLD row
         // (recent-sales) so seedPerItemSales hits its idempotent skip path
-        // and writes nothing. (priceHistoryRepository is null on this
-        // subject, so seedPriceHistory short-circuits before any query.)
+        // and writes nothing.
         itemRepository.findAll() >> existingCatalogueRows()
         listingRepository.findRecentSalesForItem(_, _) >> [new Listing(status: 'SOLD')]
 
@@ -398,6 +397,7 @@ class SeedServiceSpec extends Specification {
         saved.every { it.status == 'ACTIVE' }
         saved.every { it.listingType in ['BUY_NOW', 'AUCTION'] }
         saved.every { it.hidden == false }
+        saved.every { it.condition == '' }           // s&box items have no wear levels
         saved.every { it.sellerUserId == null }      // system / launch-seed rows
         saved.every { it.sellerName != null && !it.sellerName.isEmpty() }
         and: "AUCTION rows always have an expiry in the future and a non-null bid count"
@@ -438,89 +438,10 @@ class SeedServiceSpec extends Specification {
         0 * listingRepository.save(_)
     }
 
-    // ── seeded price-history sanity ──────────────────────────────────
+    // ── no invented price history ────────────────────────────────────
 
-    def "price-history seed plants a multi-day per-item series with scale-2 positive prices spanning >30 days"() {
-        given: "a fresh boot — priced catalogue, no existing history"
-        walletRepository.count() >> 1L
-        // skip the catalogue/listing/sales seeds so we isolate the history seed
-        itemRepository.count() >> 3L
-        listingRepository.count() >> 80L
-        listingRepository.countAllSold() >> 6L
-        listingRepository.findRecentSalesForItem(_, _) >> [new Listing(status: 'SOLD')]
-        loadoutRepository.findAll() >> []
-        def items = (1L..3L).collect { id ->
-            new Item(id: id, name: "Item${id}", category: 'Hats', rarity: 'Standard',
-                     lowestPrice: new BigDecimal("5.00"), steamPrice: new BigDecimal("6.00"))
-        }
-        itemRepository.findAll() >> items
-        List<PriceHistory> saved = []
-        // Identity-aware save (like JPA): a brand-new row is appended once;
-        // the final-pin step re-saves an already-managed row, which must NOT
-        // create a duplicate. So `saved` ends up holding exactly the distinct
-        // rows — one per seeded day.
-        priceHistoryRepository.save(_) >> { PriceHistory p ->
-            if (!saved.any { it.is(p) }) { p.id = (saved.size() + 1L); saved << p }
-            p
-        }
-        // findLatestByItem is called TWICE per item: once as the per-item
-        // idempotency gate (must be empty so the item gets seeded), then
-        // once at the end to pin the final point to the floor. A stateful
-        // stub keyed on what's been saved for that item models both: empty
-        // until the first row for the item lands, then the most-recent row.
-        priceHistoryRepository.findLatestByItem(_) >> { Long itemId ->
-            def rows = saved.findAll { it.item?.id == itemId }
-            rows.isEmpty() ? Optional.empty() : Optional.of(rows.last())
-        }
-
-        when:
-        serviceWithHistory.seed()
-
-        then: "a dense per-item series was written (one point per day across the window)"
-        // 90 days × 3 items = 270 points.
-        saved.size() == 3 * 90
-        and: "every point is a positive, currency-clean BigDecimal"
-        saved.every { it.price != null && it.price.scale() == 2 && it.price > BigDecimal.ZERO }
-        and: "every point carries an epoch-ms recordedAt and a non-null day label"
-        saved.every { it.recordedAt != null && it.recordedAt > 0L }
-        saved.every { it.dayLabel != null && !it.dayLabel.isEmpty() }
-        and: "the series spans more than 30 days so the 30-day delta + range chips compute"
-        long spanMs = saved*.recordedAt.max() - saved*.recordedAt.min()
-        spanMs > 30L * 86_400_000L
-        and: "volume is a non-negative daily trade count"
-        saved.every { it.volume != null && it.volume >= 0 }
-        and: "each item's newest point lands on its reconciled floor (chart right edge == card price)"
-        items.every { item ->
-            def rows = saved.findAll { it.item.is(item) }.sort { it.recordedAt }
-            rows.last().price == item.lowestPrice.setScale(2, java.math.RoundingMode.HALF_UP)
-        }
-    }
-
-    def "price-history seed is idempotent per item — skips an item that already has history"() {
+    def "seeding writes no price history: the chart shows only sales and quotes that happened"() {
         given:
-        walletRepository.count() >> 1L
-        itemRepository.count() >> 3L
-        listingRepository.count() >> 80L
-        listingRepository.countAllSold() >> 6L
-        listingRepository.findRecentSalesForItem(_, _) >> [new Listing(status: 'SOLD')]
-        loadoutRepository.findAll() >> []
-        itemRepository.findAll() >> [
-            new Item(id: 1L, name: 'A', category: 'Hats', rarity: 'Standard',
-                     lowestPrice: new BigDecimal("4.00"), steamPrice: new BigDecimal("4.80"))
-        ]
-        // The item already has a latest history row -> skip path, no writes.
-        priceHistoryRepository.findLatestByItem(_) >> Optional.of(
-            new PriceHistory(price: new BigDecimal("4.00"), dayLabel: 'y'))
-
-        when:
-        serviceWithHistory.seed()
-
-        then:
-        0 * priceHistoryRepository.save(_)
-    }
-
-    def "price-history seed is inert when the optional repository bean is absent"() {
-        given: "the bare subject (priceHistoryRepository null, like required=false)"
         walletRepository.count() >> 1L
         itemRepository.count() >> 3L
         listingRepository.count() >> 80L
@@ -530,11 +451,22 @@ class SeedServiceSpec extends Specification {
         itemRepository.findAll() >> existingCatalogueRows()
 
         when:
-        service.seed()    // bare subject — priceHistoryRepository is null
+        serviceWithHistory.seed()
 
-        then: "no NPE, and nothing is written to the (absent) history repo"
-        noExceptionThrown()
+        then:
         0 * priceHistoryRepository.save(_)
+    }
+
+    def "demo asks start from recorded Steam prices, the lower of ask and median"() {
+        when:
+        def prices = SeedService.observedSteamPrices()
+
+        then:
+        prices.size() == 38
+        prices['Grand Ball Gown'] == new BigDecimal('0.80')   // ask 2.87, median 0.80
+        prices['WW1 Helmet'] == new BigDecimal('0.48')        // ask only
+        !prices.containsKey('Denim Jeans')                    // never seen on the Steam market
+        prices.values().every { it > BigDecimal.ZERO }
     }
 
     // ── seeded per-item recent-sales sanity ──────────────────────────
@@ -767,10 +699,46 @@ class SeedServiceSpec extends Specification {
         and: "each loadout got the full 8-slot set"
         savedSlots.size() == 5 * 8
         savedSlots.every { it.slot in ['Hats','Jackets','Shirts','Pants','Gloves','Boots','Accessories','Wild'] }
+        and: "no loadout holds one item twice"
+        savedSlots.findAll { it.itemId != null }.groupBy { it.loadoutId }.values().every { slots ->
+            slots*.itemId.toUnique().size() == slots.size()
+        }
         and: "filled slots reference a seeded item (referential integrity)"
         savedSlots.findAll { it.itemId != null }.every { slot ->
             items.any { it.id == slot.itemId }
         }
+    }
+
+    def "a curated loadout an older seed left with one item in two slots gets another item in the second"() {
+        given:
+        walletRepository.count() >> 1L
+        listingRepository.count() >> 80L
+        listingRepository.countAllSold() >> 6L
+        listingRepository.findRecentSalesForItem(_, _) >> [new Listing(status: 'SOLD')]
+        def items = (1L..4L).collect { id ->
+            new Item(id: id, name: "Cat${id}", category: 'Hats', rarity: 'Standard', lowestPrice: new BigDecimal(id))
+        }
+        itemRepository.count() >> 4L
+        itemRepository.findAll() >> items
+        def seeded = new Loadout(id: 9L, ownerUserId: -100L, name: 'Plague Doctor', visibility: 'PUBLIC')
+        def users  = new Loadout(id: 10L, ownerUserId: 5L, name: 'Mine', visibility: 'PUBLIC')
+        loadoutRepository.findAll() >> [seeded, users]
+        def hats = new LoadoutSlot(loadoutId: 9L, slot: 'Hats', itemId: 3L, snapshotPrice: 3.00G)
+        def wild = new LoadoutSlot(loadoutId: 9L, slot: 'Wild', itemId: 3L, snapshotPrice: 3.00G)
+        def own  = [new LoadoutSlot(loadoutId: 10L, slot: 'Hats', itemId: 3L), new LoadoutSlot(loadoutId: 10L, slot: 'Wild', itemId: 3L)]
+        loadoutSlotRepository.findByLoadout(9L) >> [hats, wild]
+        loadoutSlotRepository.findByLoadout(10L) >> own
+
+        when:
+        service.seed()
+
+        then: 'the neighbour in price takes the second slot, and the total follows'
+        hats.itemId == 3L
+        wild.itemId == 4L
+        wild.itemName == 'Cat4'
+        seeded.totalValue == 7.00G
+        and: "a member's own loadout is left alone"
+        own*.itemId == [3L, 3L]
     }
 
     // ── seller-avatar initials helper (initialsFor) ──────────────────

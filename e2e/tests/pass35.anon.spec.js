@@ -107,6 +107,8 @@ test.describe('defect pass 35', () => {
 
   test('rejecting an offer updates the nav Offers badge at once', async ({ page }) => {
     let pending = 1;
+    // The cookie banner has its own Reject button.
+    await page.addInitScript(() => { try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {} });
     await signedIn(page);
     await page.route('**/api/offers/counts', (r) => r.fulfill({
       status: 200, contentType: 'application/json',
@@ -123,11 +125,10 @@ test.describe('defect pass 35', () => {
     await page.route('**/api/offers/5/reject', (r) => { pending = 0; return r.fulfill({
       status: 200, contentType: 'application/json', body: JSON.stringify({ id: 5, status: 'REJECTED' }),
     }); });
-    page.on('dialog', (d) => d.accept());
     await page.goto('/offers');
     const badge = page.locator('a.nav-icon-btn[href="/offers"]');
     await expect(badge).toHaveAttribute('aria-label', 'Offers (1 pending)', { timeout: 20_000 });
-    await page.getByRole('button', { name: 'Reject', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Reject', exact: true }).click();
     await page.getByRole('button', { name: 'Reject offer' }).click();
     await expect(badge).toHaveAttribute('aria-label', 'Offers', { timeout: 5_000 });
   });

@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 122.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -33,6 +34,9 @@ const devLogin = (page, userId = 1) => page.request.get(`${base}/api/auth/steam/
 
 // The submit sits on Cancel's row (same top edge) at its own width.
 async function expectRowButtons(dlg, submitName) {
+  // The drawer slides up as it opens; measure once it has stopped.
+  await expect(dlg).toBeVisible();
+  await expect.poll(() => dlg.evaluate((el) => el.getAnimations({ subtree: true }).concat(el.parentElement.getAnimations()).filter((a) => a.playState === 'running').length)).toBe(0);
   const submit = await dlg.getByRole('button', { name: submitName }).boundingBox();
   const cancel = await dlg.getByRole('button', { name: 'Cancel', exact: true }).boundingBox();
   expect(Math.abs(submit.y - cancel.y)).toBeLessThanOrEqual(2);

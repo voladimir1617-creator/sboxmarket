@@ -24,17 +24,39 @@ test.describe('on a phone', () => {
     await expect(page.locator('.csfloat-home-preview-tail')).toBeVisible({ timeout: 10_000 });
     expect(Math.abs((await top(tiles)) - before)).toBeLessThan(2);
   });
+
+  // The strip fills from whichever of two reads lands first. With the full
+  // list first, two copies of one skin clashed and their cards stayed behind
+  // when the featured ones came: 8 cards, a row too many, 339px lower.
+  test('home strip keeps six cards when the featured read lands last', async ({ page }) => {
+    let featured = false;
+    await page.route(/\/api\/listings\?.*limit=8/, async (route) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      await route.continue();
+      featured = true;
+    });
+    await page.goto('/');
+    const cards = page.locator('.csfloat-home-preview .grid-card');
+    await expect(cards).toHaveCount(6, { timeout: 15_000 });
+    const before = await top(page.locator('.csfloat-home-tiles'));
+    expect(featured, 'the full list came first').toBe(false);
+    await expect.poll(() => featured, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(500);
+    await expect(cards).toHaveCount(6);
+    expect(Math.abs((await top(page.locator('.csfloat-home-tiles'))) - before)).toBeLessThan(2);
+  });
 });
 
-// The LIVE TAPE bar used to be inserted above the market when recent sales
-// arrived, dropping the whole page 32px.
-test('market keeps the live tape\'s place while recent sales load', async ({ page }) => {
+// A bar of sales used to be inserted above the market when recent sales
+// arrived, dropping the whole page 32px. Recent sales now sit under the grid,
+// so the toolbar and listings must stay put when they load.
+test('the market stays put while recent sales load', async ({ page }) => {
   await hold(page, /\/api\/listings\/recent-sales/);
   await page.goto('/market');
   const main = page.locator('main#main');
   await expect(main).toBeVisible({ timeout: 15_000 });
   const before = await top(main);
-  await expect(page.locator('.pulse .pulse-stream')).toBeAttached({ timeout: 10_000 });
+  await expect(page.locator('.ticker-item').first()).toBeAttached({ timeout: 10_000 });
   expect(Math.abs((await top(main)) - before)).toBeLessThan(2);
 });
 

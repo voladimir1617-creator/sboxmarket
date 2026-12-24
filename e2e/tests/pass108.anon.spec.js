@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer, question, confirmAll } = require('./ask');
 
 // Defect pass 108.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -149,26 +150,21 @@ test.describe('CSR ticket queue', () => {
 test.describe('My Stall cancel all', () => {
   test('the confirm counts only the listings it will cancel and does not offer a single cancel for bid-locked auctions (real app)', async ({ page }) => {
     await realApi(page, 2);
-    const confirms = [];
-    await page.addInitScript(() => { window.__confirms = []; window.confirm = (m) => { window.__confirms.push(m); return false; }; });
     await page.goto('/me/stall');
     const res = await page.request.get(`${JAR}/api/listings/my-stall`);
     const rows = await res.json();
     const kept = rows.filter((l) => l.listingType === 'AUCTION' && (l.bidCount || 0) > 0).length;
     const n = rows.length - kept;
     await page.getByRole('button', { name: '✕ Cancel all', exact: true }).click();
-    confirms.push(...await page.evaluate(() => window.__confirms));
-    expect(confirms).toHaveLength(1);
-    expect(confirms[0]).not.toMatch(/cancel those individually/);
-    expect(confirms[0]).toMatch(kept > 0 ? new RegExp(`^Cancel ${n} of your ${rows.length} active listings`) : new RegExp(`^Cancel all ${rows.length} active listings`));
+    const said = await answer(page, 'Keep listings');
+    expect(said).not.toMatch(/cancel those individually/);
+    expect(said).toMatch(kept > 0 ? new RegExp(`^Cancel ${n} of your ${rows.length} active listings`) : new RegExp(`^Cancel all ${rows.length} active listings`));
   });
 
   test('with only bid-locked auctions left it says there is nothing to cancel instead of asking to cancel them', async ({ page }) => {
     await signedIn(page);
     const auction = (id) => ({ id, price: 5, listingType: 'AUCTION', bidCount: 3, currentBid: 6, expiresAt: Date.now() + 86400000, status: 'ACTIVE', hidden: false, item: { id: 100 + id, name: `Bid Hat ${id}`, category: 'Hats', rarity: 'Standard' } });
-    let deletes = 0, asked = 0;
-    await page.exposeFunction('__asked', () => { asked += 1; });
-    await page.addInitScript(() => { window.confirm = () => { window.__asked(); return true; }; });
+    let deletes = 0;
     await page.route('**/api/listings/my-stall', (r) => {
       if (r.request().method() === 'DELETE') { deletes += 1; return r.fulfill(json({ cancelled: 0, skippedAuctions: 2, failed: 0 })); }
       return r.fulfill(json([auction(1), auction(2)]));
@@ -176,7 +172,7 @@ test.describe('My Stall cancel all', () => {
     await page.goto('/me/stall');
     await page.getByRole('button', { name: '✕ Cancel all', exact: true }).click();
     await expect(page.locator('#sb-toast-host')).toContainText(/Nothing to cancel/);
-    expect(asked).toBe(0);
+    await expect(question(page)).toHaveCount(0);
     expect(deletes).toBe(0);
   });
 });

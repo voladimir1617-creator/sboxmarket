@@ -176,14 +176,19 @@ class DefectPassEightSpec extends Specification {
         watchlistItemRepo.findExistingItemIds(u.id, [987_654_321L]).isEmpty()
     }
 
-    def "an auction with bids counts at its current bid in the item floor"() {
+    def "an auction with bids counts at its current bid in the item floor, until someone sells at a fixed price"() {
         given:
         def it = item('50.00')
         listing(it, '1.00', [listingType: 'AUCTION', currentBid: new BigDecimal('50.00')])
-        listing(it, '60.00')
 
         expect:
         listingRepo.minPriceForItem(it.id) == new BigDecimal('50.00')
+
+        when: "a 50 dollar bid is not a price anyone can buy at; the Buy Now listing is"
+        listing(it, '60.00')
+
+        then:
+        listingRepo.minPriceForItem(it.id) == new BigDecimal('60.00')
     }
 
     def "relisting below an alert target fires the alert right away"() {

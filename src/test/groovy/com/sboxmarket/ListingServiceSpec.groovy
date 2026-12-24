@@ -531,7 +531,8 @@ class ListingServiceSpec extends Specification {
     def "findTopDeals forwards a capped page request to the repo"() {
         given:
         org.springframework.data.domain.Pageable seen = null
-        listingRepository.findTopDeals(_) >> { args -> seen = args[0]; [listingFor(id: 1L)] }
+        Long freshSince = null
+        listingRepository.findTopDeals(_, _) >> { args -> freshSince = args[0]; seen = args[1]; [listingFor(id: 1L)] }
 
         when:
         def rows = service.findTopDeals(12)
@@ -539,6 +540,7 @@ class ListingServiceSpec extends Specification {
         then:
         seen != null
         seen.pageSize == 12
+        Math.abs(System.currentTimeMillis() - com.sboxmarket.service.SteamPriceRules.STALE_AFTER_MS - freshSince) < 5_000L
         rows.size() == 1
     }
 

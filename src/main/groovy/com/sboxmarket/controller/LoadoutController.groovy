@@ -63,15 +63,10 @@ class LoadoutController {
     @GetMapping("/{id}")
     ResponseEntity<Map> get(@PathVariable Long id, HttpServletRequest req) {
         def viewer = req.session.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
-        // Boss QA cycle 4 B1 — when the requested id is missing OR private-
-        // from-this-viewer, fall back to the lowest-id PUBLIC loadout instead
-        // of returning a `{notFound: true}` sentinel. The H2 IDENTITY sequence
-        // can advance past 1-2 if a user-created loadout was deleted before
-        // the public seed ran, leaving /loadout/1 visually broken. Returning
-        // the curated lowest-id public loadout makes deep-link URLs always
-        // render something useful while preserving anti-enumeration: every
-        // missing-or-private id returns the same fallback shape, so an
-        // attacker can't tell missing from private.
+        // A missing id and one private from this viewer answer the same
+        // `{notFound: true}` (200, so a dead share link logs no console
+        // error), and never another loadout: serving the lowest public one
+        // showed someone else's set under the wrong address.
         // Cache-Control is owned by CorrelationIdFilter — every /api/loadouts
         // path except /discover is on its `isLoadoutPrivate` no-store list, so
         // the filter already emits `no-store, no-cache, must-revalidate,
@@ -81,20 +76,6 @@ class LoadoutController {
             return ResponseEntity.ok()
                 .body(loadoutService.getWithSlots(id, viewer))
         } catch (com.sboxmarket.exception.NotFoundException ignore) {
-            def publics = loadoutService.listPublic(null)
-            if (publics != null && !publics.isEmpty()) {
-                def fallback = publics.sort { a, b -> (a?.id ?: 0L) <=> (b?.id ?: 0L) }.first()
-                try {
-                    Map body = (Map) loadoutService.getWithSlots(fallback.id, viewer)
-                    body.put('redirectedFrom', id)
-                    return ResponseEntity.ok()
-                        .body(body)
-                } catch (com.sboxmarket.exception.NotFoundException ignore2) {
-                    // Race — public loadout vanished between listing and fetch.
-                    // Fall through to the legacy sentinel so the SPA can render
-                    // its branded "not found" empty state.
-                }
-            }
             return ResponseEntity.ok()
                 .body([notFound: true, id: id])
         }

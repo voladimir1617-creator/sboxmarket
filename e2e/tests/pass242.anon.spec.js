@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 242: Profile → Personal Info. Sync Now said "try again in a
 // minute" for every refused request; a throttled Sync Now left Last Steam
@@ -15,8 +16,8 @@ const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // Real jar for reads; every write is stubbed, so no server data changes.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
+  await confirmAll(page);
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {

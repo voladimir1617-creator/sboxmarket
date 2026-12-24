@@ -32,7 +32,7 @@ async function csrf(ctx) {
   const c = (await ctx.cookies(base)).find((x) => x.name === 'sbox_csrf');
   return c ? c.value : '';
 }
-const look = (loc) => loc.evaluate((e) => getComputedStyle(e).boxShadow + '|' + getComputedStyle(e).outlineStyle);
+const look = (loc) => loc.evaluate((e) => getComputedStyle(e).outlineWidth + '|' + getComputedStyle(e).outlineStyle);
 // The tab's look without and with keyboard focus (after its 120ms transition).
 async function ringDelta(page, loc) {
   await loc.evaluate((e) => e.blur());
@@ -60,13 +60,13 @@ test.describe('pass111 tab focus rings (real jar)', () => {
     const r = await ringDelta(page, tab);
     expect(r.fv).toBe(true);
     expect(r.after).not.toBe(r.before);
-    expect(r.after).toMatch(/0px 0px 0px 2px/);
+    expect(r.after).toMatch(/\|solid$/);
     // Arrow keys move the selection and focus together; the new tab is ringed too.
     await page.keyboard.press('ArrowRight');
     const next = page.getByRole('tab', { name: /^Listings/ });
     await expect(next).toBeFocused();
     await page.waitForTimeout(300);
-    expect(await look(next)).toMatch(/0px 0px 0px 2px/);
+    expect(await look(next)).toMatch(/\|solid$/);
   });
 });
 
@@ -81,7 +81,7 @@ test.describe('pass111 tab focus rings (stubbed)', () => {
     await expect(tab).toBeVisible();
     const r = await ringDelta(page, tab);
     expect(r.fv).toBe(true);
-    expect(r.after).toMatch(/0px 0px 0px 2px/);
+    expect(r.after).toMatch(/\|solid$/);
   });
 });
 

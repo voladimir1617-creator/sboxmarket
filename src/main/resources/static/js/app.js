@@ -1,7 +1,8 @@
 // Top-level App component + ErrorBoundary.
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
+import { AskHost, askConfirm, askCopy } from './ask.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -11,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders
 } from './api.js';
 import { ItemImage, MaterialIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge } from './primitives.js';
-import { GridCard, ListingRow, VERIFIED_SELLER_RULE } from './cards.js?v=30';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=31';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, fmtDelay } from './dialog-a11y.js';
@@ -26,7 +27,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=511'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=513'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -72,16 +73,12 @@ function itemPageSkeleton() {
       'data-testid': 'item-skeleton',
       style: { minHeight: '100vh' }
     },
-      h('div', { className: 'modal-header' },
-        h('div', { className: 'modal-preview' },
-          h('div', { className: 'skeleton-thumb', style: { width: '100%', height: '100%', minHeight: 280 } })),
-        h('div', null,
-          h('div', { className: 'skeleton-line skeleton-line-sm', style: { width: '40%' } }),
-          h('div', { className: 'skeleton-line skeleton-line-xl', style: { width: '70%', marginTop: 14 } }),
-          h('div', { className: 'skeleton-line skeleton-line-xl', style: { width: '30%', marginTop: 18 } }),
-          h('div', { className: 'skeleton-line', style: { width: '100%', height: 40, marginTop: 18 } }),
-          h('div', { className: 'skeleton-line skeleton-line-md', style: { width: '85%', marginTop: 18 } }),
-          h('div', { className: 'skeleton-line skeleton-line-md', style: { width: '60%' } })))));
+      h('div', { className: 'item-skel item-skel-crumb' }),
+      h('div', { className: 'item-layout' },
+        h('div', { className: 'plate modal-preview' }),
+        h('div', { className: 'item-panel', 'aria-hidden': true },
+          ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
+            h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
 }
 const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton);
 const WalletModal = lazyRouteModal('WalletModal');
@@ -143,7 +140,7 @@ function LazyStaffPanel({ which, me, onClose }) {
 }
 import { HelpModal } from './help-modal.js';
 import { InfoModal, markAuthKnown } from './info-modal.js';
-import { useRoute, navigate, paths, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
+import { useRoute, navigate, paths, parsePath, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
 
 // ── Pending trade reminder — surfaces a slim banner whenever the signed-in
 // user has a trade sitting in a state where they're the actor and the
@@ -162,6 +159,44 @@ function cleanPriceParam(raw) {
   const n = parseMoneyInput(t);
   if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
   return String(Math.round(n * 100) / 100);
+}
+
+// One price bound of the market filter. The box reads and takes the currency
+// the cards show; `value` stays the USD text the rest of the page works with.
+// The typed text is kept while it is still what `value` came from, so
+// "5," or "5.0" isn't rewritten under the cursor.
+function PriceBound({ side, value, onChange }) {
+  const code = currencyCode();
+  const [typed, setTyped] = useState(null);
+  const shown = typed && typed.usd === value && typed.code === code ? typed.text : usdBoundToLocal(value);
+  return h('input', {
+    className: 'price-input', placeholder: `${currencySymbol()} ${side === 'min' ? 'Min' : 'Max'}`,
+    value: shown,
+    onChange: e => {
+      const text = e.target.value;
+      const usd = localBoundToUsd(text, side);
+      setTyped({ text, usd, code });
+      onChange(usd);
+    },
+    'aria-label': `${side === 'min' ? 'Minimum' : 'Maximum'} price filter (${code})`, inputMode: 'decimal'
+  });
+}
+// Quick price ranges, in round numbers of the currency shown.
+function priceSteps() {
+  const code = currencyCode();
+  const [a, b, c] = code === 'JPY' ? [300, 750, 1500] : code === 'BRL' ? [10, 25, 50] : [2, 5, 10];
+  const sym = currencySymbol();
+  const unit = code === 'JPY' ? 1 : 0.01;
+  const show = (n) => sym + n.toLocaleString('en-US', { minimumFractionDigits: code === 'JPY' ? 0 : 2 });
+  const usd = (n, side) => localBoundToUsd(String(+n.toFixed(2)), side);
+  // The server filter is inclusive (>= min, <= max), so the strict "<" and
+  // ">" chips stop one step short: max=2 put a $2.00 item under "<$2" too.
+  return [
+    { min: '',                   max: usd(a - unit, 'max'), label: `<${show(a)}` },
+    { min: usd(a, 'min'),        max: usd(b - unit, 'max'), label: `${show(a)}–${show(b)}` },
+    { min: usd(b, 'min'),        max: usd(c, 'max'),        label: `${show(b)}–${show(c)}` },
+    { min: usd(c + unit, 'min'), max: '',                   label: `>${show(c)}` }
+  ];
 }
 
 // Search-box text -> the query the grid runs. Outer spaces are dropped and
@@ -274,34 +309,22 @@ function StaffAccessDeniedModal({ what, onClose }) {
     onClose && onClose();
   };
   return h('div', { className: 'modal-backdrop', onClick: handleBackdropClick },
-    h('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'staff-denied-title', onClick: (e) => { e.stopPropagation(); followInternalLink(e); }, style: { maxWidth: 440, textAlign: 'center', padding: '32px 24px' } },
-      h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' } },
-        h(MaterialIcon, { name: 'lock', size: 40, color: 'var(--text-muted)' })),
-      h('h1', { id: 'staff-denied-title', style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' } }, 'Staff access only'),
-      h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18, lineHeight: 1.55 } },
+    h('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'staff-denied-title', onClick: (e) => { e.stopPropagation(); followInternalLink(e); } },
+      h('h1', { id: 'staff-denied-title', className: 'info-modal-header' }, 'Staff access only'),
+      h('p', { className: 'info-lead' },
         'You need a staff role to open ', what, '. If you think this is a mistake, reach out via ',
         h('a', {
           href: '/support',
           // navigate() alone: onClose pushes /market first, so Back would skip
           // this page.
           onClick: followInternalLink,
-          style: { color: 'var(--accent)' }
+          className: 'info-link'
         }, 'Support'),
         '.'
       ),
-      /* In full-page-mode the parent .modal expands to 1280px which made
-         this CTA absurdly wide. Constrain to its natural width + center. */
       h('a', {
         className: 'btn btn-accent',
-        href: '/market',
-        style: {
-          display: 'inline-flex',
-          width: 'auto',
-          minWidth: '220px',
-          maxWidth: '280px',
-          margin: '0 auto',
-          padding: '10px 22px'
-        }
+        href: '/market'
       }, 'Back to marketplace')
     )
   );
@@ -449,11 +472,11 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     } finally { stallReviewInFlight.delete(review.id); setBusy(false); }
   };
   // Buyer-side delete for their own reviews. Only shown to the review's
-  // author (server still enforces fromUserId == caller). A simple
-  // confirm() is deliberate here — a full modal would out-scope the row.
+  // author (server still enforces fromUserId == caller).
   const onDelete = async () => {
     if (stallReviewInFlight.has(review.id)) return;
-    if (!confirm('Delete this review? This cannot be undone.')) return;
+    if (!await askConfirm({ title: 'Delete this review?', body: 'This cannot be undone.', confirmLabel: 'Delete review', cancelLabel: 'Keep review', danger: true })) return;
+    if (stallReviewInFlight.has(review.id)) return;
     stallReviewInFlight.add(review.id);
     setBusy(true); setErr('');
     try {
@@ -467,20 +490,16 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   };
   return h('div', { className: 'stall-review', role: 'listitem', ref: rowRef },
     // Wraps on a phone: a long reviewer name ran under the date.
-    h('div', { className: 'stall-review-head', style: { flexWrap: 'wrap' } },
+    h('div', { className: 'stall-review-head' },
       h('span', { className: 'stall-review-stars', role: 'img', 'aria-label': `${review.rating} out of 5 stars` }, '★'.repeat(review.rating) + '☆'.repeat(5 - review.rating)),
-      h('span', { className: 'stall-review-from', style: { minWidth: 0, overflowWrap: 'anywhere' } }, fromName),
+      h('span', { className: 'stall-review-from' }, fromName),
       // Every review is anchored to a VERIFIED trade (ReviewService
       // enforces `trade.state == 'VERIFIED'`), so every row on the stall
       // page can advertise the badge. Mirrors Amazon's "Verified
       // Purchase" — tells future buyers the feedback comes from a real
       // transaction, not a sockpuppet. Tooltip explains the guarantee.
       h('span', {
-        style: {
-          fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 4,
-          background: 'rgba(34,197,94,0.12)', color: '#22c55e',
-          border: '1px solid rgba(34,197,94,0.35)', letterSpacing: 0.3
-        },
+        className: 'stall-review-verified',
         title: `Every review on ${BRAND.name} is tied to a completed trade — this person actually bought from this seller.`
       }, 'Verified buyer'),
       h('span', { className: 'stall-review-time' },
@@ -490,7 +509,6 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         // to know a review was rewritten (a 5★ that started as 1★
         // carries very different signal than a 5★ fresh-take).
         review.editedAt && h('span', {
-          style: { marginLeft: 6, fontSize: 10, fontStyle: 'italic', color: 'var(--text-muted)' },
           title: 'Last edited ' + new Date(review.editedAt).toLocaleString()
         }, ' · edited')
       ),
@@ -507,13 +525,6 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         disabled: !canVote,
         'aria-pressed': canVote ? hasVoted : undefined,
         'aria-disabled': voteBusy || undefined,
-        style: {
-          marginLeft: 8, padding: '2px 8px', fontSize: 12, fontWeight: 700,
-          borderRadius: 8, border: '1px solid var(--border)',
-          background: hasVoted ? 'rgba(35,123,255,0.15)' : 'transparent',
-          color: hasVoted ? 'var(--accent)' : 'var(--text-muted)',
-          cursor: canVote ? (voteBusy ? 'wait' : 'pointer') : 'default'
-        },
         title: !me
           ? 'Sign in to mark reviews as helpful'
           : isAuthor
@@ -525,18 +536,17 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         'aria-label': `Helpful · ${helpfulCount} · review by ${fromName}`
       }, hasVoted ? 'Helpful · ' : 'Helpful · ', helpfulCount)
     ),
-    review.itemName && h('div', { className: 'stall-review-item', style: { overflowWrap: 'anywhere' } }, '↳ ' + review.itemName),
+    review.itemName && h('div', { className: 'stall-review-item' }, '↳ ' + review.itemName),
     review.comment && h('div', { className: 'stall-review-body', dir: 'auto' }, review.comment),
     review.sellerReply && !editing && h('div', { className: 'stall-review-reply' },
       h('span', { className: 'stall-review-reply-label' }, 'Seller response'),
-      h('div', { className: 'stall-review-reply-body', dir: 'auto', style: { overflowWrap: 'anywhere' } }, review.sellerReply)
+      h('div', { className: 'stall-review-reply-body', dir: 'auto'}, review.sellerReply)
     ),
     // The server refuses reply edits 72h after the review (ReviewService
     // REPLY_EDIT_WINDOW_MS); past that the buttons only led to an error.
-    isOwner && !editing && replyWindowOpen && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
+    isOwner && !editing && replyWindowOpen && h('div', { className: 'stall-review-actions' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-sm',
         ref: replyBtnRef,
         // Every row's button otherwise read the same "Reply".
         'aria-label': `${review.sellerReply ? 'Edit reply' : 'Reply'} to ${fromName}'s review`,
@@ -544,16 +554,14 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         onClick: () => { setDraft(review.sellerReply || ''); setErr(''); setEditing(true); }
       }, review.sellerReply ? '✎ Edit reply' : '↩ Reply'),
       review.sellerReply && h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-danger btn-sm',
         'aria-label': `Remove reply to ${fromName}'s review`,
         onClick: () => submit(true)
       }, 'Remove reply')
     ),
-    isAuthor && !editing && h('div', { style: { marginTop: 8, display: 'flex', gap: 8 } },
+    isAuthor && !editing && h('div', { className: 'stall-review-actions' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '4px 10px', fontSize: 11 },
+        className: 'btn btn-ghost btn-danger btn-sm',
         'aria-disabled': busy || undefined,
         onClick: onDelete,
         title: 'Permanently delete your review'
@@ -565,15 +573,10 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     // that bypasses the self-only check + pings the buyer with the
     // staff-supplied reason.
     me && me.role === 'ADMIN' && !isAuthor && !isOwner && !editing && h('div', {
-      style: { marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }
-    },
-      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+      className: 'stall-review-actions' },
+      h('div', null,
         h('button', {
-          className: 'btn btn-ghost',
-          style: {
-            border: '1px solid rgba(251,191,36,0.4)', color: '#fbbf24',
-            padding: '4px 10px', fontSize: 11
-          },
+          className: 'btn btn-ghost btn-sm',
           disabled: busy,
           'aria-haspopup': 'dialog',
           'aria-expanded': adminRemoveDraft !== null,
@@ -616,15 +619,10 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     // endpoint with a pre-filled body so staff sees the review id +
     // excerpt inline.
     me && !isAuthor && !isOwner && !editing && h('div', {
-      style: { marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }
-    },
-      h('div', { style: { display: 'flex', gap: 6 } },
+      className: 'stall-review-actions' },
+      h('div', null,
         h('button', {
-          className: 'btn btn-ghost',
-          style: {
-            border: '1px solid rgba(248,113,113,0.25)', color: 'var(--text-muted)',
-            padding: '3px 10px', fontSize: 11
-          },
+          className: 'btn btn-ghost btn-sm stall-review-report',
           'aria-haspopup': 'dialog',
           'aria-expanded': reportDraft !== null,
           'aria-controls': `review-report-drawer-${review.id}`,
@@ -677,7 +675,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     ),
     // Shown to everyone who can act on the row: a failed admin remove or
     // reply removal used to set this and show nothing.
-    !editing && err && h('div', { className: 'wallet-error', role: 'alert', style: { marginTop: 6 } }, err),
+    !editing && err && h('div', { className: 'wallet-error', role: 'alert'}, err),
     // Escape from Cancel or Post reply closes the editor too; the box handles its own.
     isOwner && editing && h('div', { className: 'stall-review-reply-edit', onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } } } },
       h('textarea', {
@@ -692,8 +690,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         autoFocus: true,
         onKeyDown: e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }
       }),
-      h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
-        h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
+      h('div', { className: 'dk-actions' },
+        h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } }, 'Cancel'),
         // Empty: disabled, so it looks off; busy: aria-disabled, so a refusal keeps focus here.
         h('button', { className: 'btn btn-accent', disabled: !draft.trim(), 'aria-disabled': busy || undefined, onClick: () => { if (draft.trim()) submit(false); } }, busy ? 'Saving…' : 'Post reply')
       ),
@@ -773,15 +771,11 @@ function EmailVerifyNag({ me, onVerified }) {
     h('span', { className: 'announce-banner-icon', 'aria-hidden': 'true' }, '✉'),
     h('div', { className: 'announce-banner-text' },
       'Your email ', h('strong', null, me.email), ' is not confirmed yet. ',
-      h('a', { href: paths.profile(), style: { color: 'inherit', textDecoration: 'underline', fontWeight: 700 } }, 'Confirm it'),
+      h('a', { href: paths.profile() }, 'Confirm it'),
       ' to enable withdrawals and 2FA recovery.'
     ),
     h('button', {
-      className: 'btn btn-ghost',
-      style: {
-        marginLeft: 10, padding: '4px 10px', fontSize: 11,
-        border: '1px solid currentColor', opacity: resendState === 'busy' ? 0.6 : 1
-      },
+      className: 'btn btn-ghost btn-sm',
       // aria-disabled keeps keyboard focus here while it sends; doResend's latch ignores clicks.
       'aria-disabled': resendState === 'busy' || undefined,
       onClick: doResend,
@@ -968,7 +962,6 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
   return h('div', {
     ref: wrapRef,
     className: 'nav-cart-wrap',
-    style: { position: 'relative', display: 'inline-block' },
     onMouseEnter: () => { cancelClose(); setOpen(true); },
     onMouseLeave: scheduleClose,
     // Focus opens the preview, so focus leaving must close it: a keyboard
@@ -997,7 +990,7 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
         setOpen(false);
       }
     },
-      h(MaterialIcon, { name: 'shopping_cart', size: 20, fill: cartCount > 0, color: cartCount > 0 ? 'var(--accent)' : 'var(--text-secondary)' }),
+      h(MaterialIcon, { name: 'shopping_cart', size: 20, fill: cartCount > 0 }),
       cartCount > 0 && h('div', { className: 'nav-icon-badge' }, cartCount > 99 ? '99+' : cartCount)
     ),
     open && h('div', {
@@ -1005,17 +998,7 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
       role: 'dialog',
       'aria-label': 'Cart preview',
       onMouseEnter: cancelClose,
-      onMouseLeave: scheduleClose,
-      // The 127-rule .csfloat-cart-popover-container chrome in design.css
-      // controls bg, border, br=12, pad=20, w=370, max-h=680 via !important —
-      // these inline styles only handle positioning (which the design CSS
-      // intentionally leaves to the consumer because csfloat uses an Angular
-      // CDK overlay pane). Anchored to the icon's right edge so the panel
-      // hugs the viewport edge cleanly at standard nav widths.
-      style: {
-        position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 1200,
-        display: 'flex', flexDirection: 'column'
-      }
+      onMouseLeave: scheduleClose
     },
       cartCount === 0
         ? h('div', { className: 'csfloat-cart-empty' },
@@ -1025,34 +1008,19 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
             h('div', { className: 'csfloat-cart-empty-msg' }, 'Your cart is empty'),
             h('div', { className: 'csfloat-cart-empty-sub' }, 'Browse the marketplace to add listings.'),
             h('button', {
-              className: 'csfloat-cart-empty-cta',
+              className: 'btn btn-accent csfloat-cart-empty-cta',
               onClick: () => { setOpen(false); navigate(paths.market()); }
             }, 'Browse marketplace')
           )
         : h(React.Fragment, null,
             h('div', {
-              className: 'content',
-              style: { flex: 1, overflowY: 'auto', minHeight: 0, marginBottom: 12 }
+              className: 'content'
             },
               cart.slice(0, 6).map(it => h('div', { className: 'item', key: it.id },
                 h('div', { className: 'main-row' },
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 } },
-                    h('div', {
-                      style: {
-                        width: 32, height: 32, flexShrink: 0, borderRadius: 4, overflow: 'hidden',
-                        background: 'rgba(255,255,255,0.04)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }
-                    }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
-                    h('span', {
-                      style: {
-                        fontSize: 13, fontWeight: 500, color: '#fff',
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                      }
-                    }, it.name || 'Listing')
-                  ),
-                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                    h('span', { style: { fontSize: 13, fontWeight: 600, color: '#fff' } }, fmtMoney(it.price)),
+                  h('div', { className: 'mini-thumb plate' }, it.thumb && h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, alt: '', variant: 'mini' })),
+                  h('span', { className: 'cart-mini-name' }, it.name || 'Listing'),
+                  h('span', { className: 'cart-mini-price' }, fmtMoney(it.price)),
                     h('button', {
                       className: 'remove',
                       onClick: (e) => {
@@ -1073,34 +1041,23 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
                         });
                       },
                       title: 'Remove from cart',
-                      'aria-label': `Remove ${it.name || 'item'} from cart`,
-                      style: {
-                        background: 'transparent', border: 0, color: 'rgba(255,255,255,0.55)',
-                        cursor: 'pointer', padding: 2, fontSize: 14, lineHeight: 1
-                      }
+                      'aria-label': `Remove ${it.name || 'item'} from cart`
                     }, '✕')
-                  )
                 )
               )),
-              cart.length > 6 && h('div', {
-                style: { fontSize: 11, color: 'rgba(255,255,255,0.55)', padding: '6px 0 0', textAlign: 'center' }
-              }, `+${cart.length - 6} more`)
+              cart.length > 6 && h('div', { className: 'cart-mini-more' }, `+${cart.length - 6} more`)
             ),
             h('div', { className: 'footer' },
-              h('div', {
-                style: {
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  fontSize: 13, color: '#fff', marginBottom: 4
-                }
-              },
-                h('span', { style: { color: 'rgba(255,255,255,0.65)' } }, 'Subtotal'),
+              h('div', { className: 'cart-mini-total' },
+                h('span', null, 'Subtotal'),
                 h('strong', null, fmtMoney(total))
               ),
               h('button', {
-                className: 'primary',
+                className: 'btn btn-accent primary',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'Checkout'),
               h('button', {
+                className: 'btn btn-ghost',
                 onClick: () => { setOpen(false); onOpenCart(); }
               }, 'View cart')
             )
@@ -1143,7 +1100,7 @@ function NavOffersBadge() {
     title: count > 0 ? `${count} offer${count === 1 ? '' : 's'} awaiting` : 'Offers',
     'aria-label': count > 0 ? `Offers (${count} pending)` : 'Offers'
   },
-    h(MaterialIcon, { name: 'price_check', size: 18 }),
+    h(MaterialIcon, { name: 'forum', size: 20, fill: count > 0 }),
     count > 0 && h('div', { className: 'nav-icon-badge' }, count > 99 ? '99+' : count)
   );
 }
@@ -1152,7 +1109,7 @@ function NavOffersBadge() {
 // selection. Click toggles a panel that lists options with a flag glyph,
 // code, full name, and a "Soon" badge for ones not yet wired. Closes on
 // outside click + Escape. Active option is highlighted.
-function NavPicker({ label, ariaLabel, options, onSelect }) {
+function NavPicker({ label, note, ariaLabel, options, onSelect }) {
   const [open, setOpen] = useState(false);
   const ref = React.useRef(null);
   // Stable id so the trigger's aria-controls points at the panel —
@@ -1198,13 +1155,13 @@ function NavPicker({ label, ariaLabel, options, onSelect }) {
       ref: chipRef,
       // The name sits on the button itself; on the role-less wrapper div
       // screen readers never announced it.
-      'aria-label': ariaLabel ? `${ariaLabel}: ${label}` : undefined,
+      'aria-label': ariaLabel ? `${ariaLabel}: ${label}${note ? ' ' + note : ''}` : undefined,
       onClick: () => setOpen(o => !o),
       'aria-haspopup': 'listbox',
       'aria-expanded': open,
       'aria-controls': panelId
     },
-      h('span', { className: 'nav-picker-label' }, label),
+      h('span', { className: 'nav-picker-label' }, label, note && h('span', { className: 'nav-picker-name' }, ' ' + note)),
       h('span', { className: 'nav-picker-caret', 'aria-hidden': true }, '▾')
     ),
     open && h('div', { className: 'nav-picker-panel', id: panelId, role: 'listbox' },
@@ -1287,7 +1244,7 @@ function ShortcutsOverlay({ onClose }) {
       h('div', { className: 'shortcuts-title', id: 'shortcuts-title' }, 'Keyboard Shortcuts'),
       // Scrolls inside the panel when the list is taller than the screen
       // (a phone): the dialog cannot scroll, so the title and Close were cut off.
-      h('div', { ref: gridRef, className: 'shortcuts-grid', style: { maxHeight: 'calc(96vh - 120px)', overflowY: 'auto' } },
+      h('div', { ref: gridRef, className: 'shortcuts-grid' },
         [
           ['/',       'Focus search'],
           ['⌘/Ctrl+K','Focus search (works from anywhere)'],
@@ -1314,7 +1271,7 @@ function ShortcutsOverlay({ onClose }) {
           h('kbd', null, k), h('span', null, d)
         ))
       ),
-      h('button', { className: 'btn btn-ghost', style: { marginTop: 14, border: '1px solid var(--border)' }, onClick: onClose }, 'Close')
+      h('button', { className: 'btn btn-ghost', onClick: onClose }, 'Close')
     )
   );
 }
@@ -1495,7 +1452,6 @@ function TopSellersRail() {
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'top-sellers-rail', 'aria-label': 'Top sellers this week' },
     h('h2', { className: 'top-sellers-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Top sellers · this week'),
       h('span', { className: 'top-sellers-count' }, `${rows.length} active`)
     ),
@@ -1693,7 +1649,7 @@ function FindSellerBar() {
             s.verified && h('span', {
               title: VERIFIED_SELLER_RULE,
               style: {
-                background: 'var(--cta, #237bff)', color: '#fff',
+                background: 'var(--cta, #2b66f0)', color: '#fff',
                 fontSize: 10, fontWeight: 700, padding: '1px 5px',
                 borderRadius: 8, letterSpacing: 0.2, lineHeight: 1.2
               }
@@ -1788,7 +1744,6 @@ function MostWatchedRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'just-listed-rail' },
     h('h2', { className: 'just-listed-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Most watched right now'),
       h('span', { className: 'just-listed-count' }, `${rows.length} popular`)
     ),
@@ -1894,7 +1849,6 @@ function PopularNowRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas,
   if (!rows || rows.length === 0) return null;
   return h('section', { className: 'just-listed-rail', 'aria-label': 'Popular right now', 'data-testid': 'market-empty-popular' },
     h('h2', { className: 'just-listed-head' },
-      h('span', { className: 'section-title-dot' }),
       h('span', null, 'Popular right now')
     ),
     h('div', { className: 'just-listed-track' },
@@ -2012,11 +1966,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     return h('div', {
       // Escape from Cancel or Save closes the editor too; the box handles its own.
       onKeyDown: (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) cancel(); } },
-      style: {
-        margin: '12px 0 4px', padding: 12, borderRadius: 8,
-        background: 'var(--bg-elevated)', border: '1px solid var(--border)'
-      }
-    },
+      className: 'stall-bio is-edit' },
       h('textarea', {
         value: draft,
         maxLength: CAP,
@@ -2045,27 +1995,18 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
             cancel();
           }
         },
-        placeholder: 'Tell buyers how you trade — response times, preferred payment flow, anything that helps set expectations. Plain text, 500 chars. Ctrl+Enter to save.',
-        style: {
-          width: '100%', minHeight: 80, padding: '8px 10px',
-          background: 'var(--bg-input)', color: 'var(--text-primary)',
-          border: '1px solid var(--border)', borderRadius: 8,
-          fontFamily: 'inherit', fontSize: 13, resize: 'vertical'
-        }
-      }),
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' } },
-        h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+        placeholder: 'Tell buyers how you trade — response times, preferred payment flow, anything that helps set expectations. Plain text, 500 chars. Ctrl+Enter to save.' }),
+      h('div', { className: 'dk-actions' },
+        h('span', { className: 'dk-sub' },
           `${draft.length} / ${CAP}`),
-        err && h('span', { id: 'stall-bio-err', role: 'alert', style: { fontSize: 10, color: 'var(--red)', fontWeight: 700 } }, err),
-        h('div', { style: { flex: 1 } }),
+        err && h('span', { id: 'stall-bio-err', role: 'alert', className: 'dk-bad' }, err),
+        h('div', { className: 'dk-grow' }),
         h('button', {
-          className: 'btn btn-ghost',
-          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 12 },
+          className: 'btn btn-ghost btn-sm',
           disabled: busy, onClick: cancel
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-accent',
-          style: { padding: '6px 14px', fontSize: 12 },
+          className: 'btn btn-accent btn-sm',
           // aria-disabled keeps focus on a failed save; save() ignores in-flight clicks and an unchanged bio.
           'aria-disabled': (busy || bioUnchanged) || undefined, onClick: save
         }, busy ? 'Saving…' : 'Save')
@@ -2074,11 +2015,9 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   }
   if (!bio && canEdit) {
     return h('div', {
-      style: { margin: '10px 0 0', fontSize: 12, color: 'var(--text-muted)' }
-    },
+      className: 'stall-bio-add' },
       h('button', {
-        className: 'btn btn-ghost',
-        style: { border: '1px dashed var(--border)', padding: '6px 12px', fontSize: 11, opacity: 0.7 },
+        className: 'btn btn-ghost btn-sm',
         ref: editBtnRef,
         onClick: startEdit,
         title: 'Add a short bio for buyers visiting your stall'
@@ -2086,20 +2025,12 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     );
   }
   return h('div', {
-    style: {
-      margin: '12px 0 4px', padding: 12, borderRadius: 8,
-      background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-      fontSize: 13, color: 'var(--text-secondary)',
-      whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-      display: 'flex', gap: 10, alignItems: 'flex-start'
-    }
-  },
+    className: 'stall-bio' },
     // Auto-linkify URLs in the bio (batch 442) — sellers often paste a
     // Discord/Twitter/Steam-group contact link.
-    h('div', { dir: 'auto', style: { flex: 1 } }, linkifyText(bio, 'biolnk', true)),
+    h('div', { dir: 'auto', className: 'dk-grow' }, linkifyText(bio, 'biolnk', true)),
     canEdit && h('button', {
-      className: 'btn btn-ghost',
-      style: { flexShrink: 0, padding: '4px 10px', fontSize: 11, border: '1px solid var(--border)' },
+      className: 'btn btn-ghost btn-sm',
       ref: editBtnRef,
       onClick: startEdit,
       title: 'Edit your stall bio'
@@ -2151,7 +2082,6 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
     return () => { mq.removeEventListener ? mq.removeEventListener('change', on) : mq.removeListener(on); };
   }, []);
   const toItem = (r) => ({ id: r.itemId, name: r.itemName, imageUrl: r.itemImageUrl, iconEmoji: r.iconEmoji, accentColor: r.accentColor, category: r.category, rarity: r.rarity });
-  const MONO = "'Roboto Mono', 'JetBrains Mono', monospace";
   const narrowed = !!(String(search || '').trim() || (category && category !== 'All') || (rarity && rarity !== 'All'));
 
   return h('div', { 'data-testid': 'market-buy-orders' },
@@ -2159,11 +2089,11 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
       rows === null ? 'Loading buy orders…'
         : rows === false ? 'Buy orders unavailable'
         : h('span', null,
-            h('strong', null, shown.length), shown.length === 1 ? ' item buyers want' : ' items buyers want',
+            h('strong', null, shown.length), shown.length === 1 ? ' item with an open buy order' : ' items with open buy orders',
             category && category !== 'All' && h('span', null, ' in ', h('strong', null, category)),
             search && h('span', null, ' matching ', h('strong', null, `"${search}"`)))
     ),
-    h('div', { style: { margin: '0 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 } },
+    h('p', { className: 'results-note' },
       'The best open buy order for each item. A Buy Now listing at or under that price fills the order at the listing’s price. Buyers are never named.'),
     rows === null
       ? h('div', { className: 'listing-grid' },
@@ -2188,7 +2118,7 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
                 ? h('button', { className: 'btn btn-accent', onClick: () => navigate(paths.buyorders()) }, 'Create a new order')
                 : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in to place one')))
           : narrow
-            ? h('div', { style: { background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10 } },
+            ? h('div', { className: 'order-list' },
                 shown.map((r, i) => {
                   const orders = Number(r.orders) || 0;
                   const wanted = Number(r.quantity) || 0;
@@ -2199,19 +2129,16 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
                       if (e.button === 1 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                       e.preventDefault(); open(r.itemId);
                     },
-                    style: {
-                      display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px',
-                      borderTop: i === 0 ? 0 : '1px solid var(--border)', color: 'inherit', textDecoration: 'none'
-                    }
+                    className: 'order-row'
                   },
-                    h('div', { style: { width: 44, height: 44, flexShrink: 0 } }, h(ItemImage, { item: toItem(r), variant: 'thumb' })),
-                    h('div', { style: { flex: 1, minWidth: 0 } },
-                      h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: r.itemName }, r.itemName),
-                      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 2 } },
+                    h('div', { className: 'item-thumb plate' }, h(ItemImage, { item: toItem(r), variant: 'thumb' })),
+                    h('div', { className: 'item-info' },
+                      h('div', { className: 'item-name', title: r.itemName }, r.itemName),
+                      h('div', { className: 'item-sub' },
                         `${orders} ${orders === 1 ? 'order' : 'orders'} · ${wanted} wanted`)),
-                    h('div', { style: { textAlign: 'right', flexShrink: 0 } },
-                      h('div', { style: { fontFamily: MONO, fontWeight: 700, color: 'var(--accent)', fontSize: 14 } }, fmt(r.bestPrice)),
-                      h('div', { style: { fontSize: 10, color: 'var(--text-muted)', marginTop: 2 } },
+                    h('div', { className: 'right' },
+                      h('div', { className: 'price-val' }, fmt(r.bestPrice)),
+                      h('div', { className: 'item-sub' },
                         r.lowestListing != null ? `Lowest Buy Now ${fmt(r.lowestListing)}` : 'No Buy Now listing')));
                 }))
           : h('div', null,
@@ -2233,7 +2160,7 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
                     return h('tr', { key: r.itemId, 'data-testid': 'market-buy-order-row', onClick: () => open(r.itemId) },
                       h('td', null,
                         h('div', { className: 'item-cell' },
-                          h('div', { className: 'item-thumb' }, h(ItemImage, { item, variant: 'thumb' })),
+                          h('div', { className: 'item-thumb plate' }, h(ItemImage, { item, variant: 'thumb' })),
                           h('div', { className: 'item-info' },
                             h('div', { className: 'item-name' },
                               h('a', {
@@ -2250,13 +2177,12 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
                       h('td', null, h(RarityBadge, { rarity: r.rarity })),
                       h('td', { className: 'center' }, orders),
                       h('td', { className: 'center' }, Number(r.quantity) || 0),
-                      h('td', { className: 'right', style: { fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontWeight: 700, color: 'var(--accent)' } }, fmt(r.bestPrice)),
-                      h('td', { className: 'right', style: { fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", color: 'var(--text-muted)', whiteSpace: 'nowrap' } },
+                      h('td', { className: 'right price-val' }, fmt(r.bestPrice)),
+                      h('td', { className: 'right cell-quiet' },
                         r.lowestListing != null ? fmt(r.lowestListing) : 'None'),
                       h('td', { className: 'center' },
                         h('button', {
-                          className: 'btn btn-ghost',
-                          style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11 },
+                          className: 'btn btn-ghost btn-sm',
                           onClick: (e) => { e.stopPropagation(); open(r.itemId); },
                           'aria-label': `View ${r.itemName}`
                         }, 'View')));
@@ -2505,108 +2431,6 @@ function Icon({ name, size }) {
   }, paths[name] || null);
 }
 
-// Batch 1068 — Market pulse ticker. Scrolling live-tape tape of the most
-// recent sold listings across the marketplace. Mirrors the operator's
-// template `.pulse` strip (chrome.jsx lines 89–112). Public endpoint,
-// anonymous-friendly. Silent when there are no recent sales (fresh
-// install) so we don't show an empty tape. Polls every 45s.
-function MarketPulse() {
-  // null until the first answer: the bar's frame holds its 32px meanwhile,
-  // so the market below doesn't drop when the tape arrives.
-  const [rows, setRows] = useState(null);
-  const trackRef = React.useRef(null);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const r = await fetch('/api/listings/recent-sales?limit=14');
-        if (!r.ok) { if (alive) setRows(prev => prev ?? []); return; }
-        const data = await r.json();
-        if (alive) setRows(Array.isArray(data) ? data : []);
-      } catch (_) { if (alive) setRows(prev => prev ?? []); }
-    };
-    load();
-    const id = setInterval(() => { if (!document.hidden) load(); }, 45000);
-    return () => { alive = false; clearInterval(id); };
-  }, []);
-  // Marquee visibility-clipping — owner-QA layout-audit flagged the
-  // .pulse-track children as "overflowing-elements" on /market because
-  // the marquee is a long horizontal strip wider than the viewport and
-  // getBoundingClientRect doesn't honour the .pulse-stream parent's
-  // `overflow: hidden` clipping.
-  //
-  // Fix: tag pulse-items currently outside (or partially outside) the
-  // viewport with `visibility: hidden` via rAF-driven scan. The audit's
-  // `visible()` filter skips visibility:hidden so they're treated as
-  // not present. Items fully inside the viewport stay visible to users.
-  // The pulse-stream's mask-image gradient already fades the edges so
-  // items popping in/out at the boundary isn't visually jarring.
-  useEffect(() => {
-    if (!rows || rows.length === 0) return;
-    const track = trackRef.current;
-    if (!track) return;
-    let raf = 0;
-    const tick = () => {
-      const vw = window.innerWidth;
-      for (const child of track.children) {
-        const r = child.getBoundingClientRect();
-        // Hide unless fully inside viewport (with a tiny 1px slack to
-        // avoid flicker on subpixel edges). Items popping in/out at the
-        // edges of the marquee window get covered by the pulse-stream
-        // mask-image gradient.
-        const fullyInside = r.left >= -1 && r.right <= vw + 1;
-        const want = fullyInside ? '' : 'hidden';
-        if (child.style.visibility !== want) child.style.visibility = want;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [rows]);
-  if (rows === null) return h('div', { className: 'pulse', 'aria-busy': 'true', style: { height: 32 } },
-    h('span', { className: 'pulse-led' }),
-    h('span', { style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'LIVE TAPE'));
-  if (rows.length === 0) return null;
-  // Duplicate the row list so the css keyframe (`pulse-scroll`) can
-  // loop seamlessly — by the time the first copy scrolls past, the
-  // second copy is positioned to pick up without a visible seam.
-  const doubled = [...rows, ...rows];
-  // /api/listings/recent-sales returns the sale price in `price`, not
-  // `soldPrice` — reading the wrong field zeroed every row, so the "24H
-  // vol" chip was permanently hidden by the `vol24 > 0` guard below.
-  // Mirror the same `price ?? soldPrice` fallback the pulse rows use.
-  // Accumulate in integer CENTS so float drift can't push the 24h-vol chip off
-  // the server's exact BigDecimal sum across a rounding boundary. (audit)
-  // The feed is the latest sales of any age, so only rows sold in the last
-  // 24 hours count toward the "24H" chip.
-  const dayAgo = Date.now() - 86_400_000;
-  const vol24 = rows.filter(r => Number(r.soldAt) >= dayAgo)
-    .reduce((acc, r) => acc + Math.round((parseFloat(r.price ?? r.soldPrice) || 0) * 100), 0) / 100;
-  return h('div', { className: 'pulse', style: { height: 32 } },
-    h('span', { className: 'pulse-led' }),
-    h('span', { style: { fontWeight: 500, color: 'var(--ink-2)' } }, 'LIVE TAPE'),
-    h('div', { className: 'pulse-stream' },
-      h('div', { className: 'pulse-track', ref: trackRef },
-        doubled.map((r, i) => h('span', { key: i, className: 'pulse-item' },
-          h('span', { className: 'dot' }),
-          h('b', null, r.itemName || r.name || 'Item'),
-          /* The /api/listings/recent-sales endpoint returns the sale price
-             in the `price` field (not `soldPrice`) — keep the legacy field
-             as a fallback in case the API ever changes. */
-          h('span', { className: 'up' }, fmt(parseFloat(r.price ?? r.soldPrice) || 0)),
-          h('span', { style: { color: 'var(--ink-4)' } }, ' · ' + (r.sellerName || r.sellerDisplayName || 'seller'))
-        ))
-      )
-    ),
-    /* Hide the 24h volume chip when there's no recorded volume — "$0 vol"
-       reads like a broken stat instead of legitimate idle marketplace. */
-    vol24 > 0 && h('span', { style: { color: 'var(--ink-4)' } }, '24H · ',
-      h('b', { style: { color: 'var(--ink-2)' } }, fmt(vol24)),
-      ' vol'
-    )
-  );
-}
-
 // ── Following feed — fresh listings from sellers the signed-in user
 // follows. Silent for anonymous viewers and for users who follow
 // nobody yet. Re-polls every 90s since it's personalised and we
@@ -2698,9 +2522,13 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
     if (blocked === null || busy) return;
     if (!blocked) {
       const who = sellerName ? `@${sellerName}` : 'this seller';
-      const ok = confirm(`Block ${who}?\n\nTheir listings will be hidden from your grid, ` +
-        "you'll stop receiving offers from them, and they'll stop appearing in your following " +
-        "feed. Reversible at any time from Profile → Personal.");
+      const ok = await askConfirm({
+        title: `Block ${who}?`,
+        body: 'Their listings will be hidden from your grid, ' +
+          "you'll stop receiving offers from them, and they'll stop appearing in your following " +
+          'feed. Reversible at any time from Profile → Personal.',
+        confirmLabel: 'Block seller', cancelLabel: "Don't block", danger: true
+      });
       if (!ok) return;
     }
     setBusy(true);
@@ -2731,11 +2559,8 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
   };
   if (blocked === null) return null; // render nothing until we know
   return h('button', {
-    className: 'stall-share-btn',
+    className: 'stall-share-btn' + (blocked ? ' is-blocked' : ' is-quiet'),
     'data-block-seller': '',
-    style: blocked
-      ? { border: '1px solid var(--red)', color: 'var(--red)', opacity: 0.9 }
-      : { border: '1px solid var(--border)', opacity: 0.7 },
     // aria-disabled keeps keyboard focus on the button while it saves; the latch ignores clicks.
     'aria-disabled': busy || undefined,
     onClick: toggle,
@@ -2823,21 +2648,17 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
       onClick: () => { setStatus(null); setReloadKey(k => k + 1); }
     }, 'Retry follow status');
   }
-  const cls = status.following ? 'stall-share-btn' : 'stall-share-btn';
-  const style = status.following
-    ? { border: '1px solid var(--border)', opacity: 0.75 }
-    : { border: '1px solid var(--accent-border)', color: 'var(--accent)' };
+  const cls = 'stall-share-btn' + (status.following ? ' is-following' : ' is-primary');
   return h('button', {
     // aria-disabled keeps keyboard focus on the button while it saves; the latch ignores clicks.
-    className: cls, style, 'aria-disabled': busy || undefined, onClick: toggle,
+    className: cls, 'aria-disabled': busy || undefined, onClick: toggle,
     title: status.following ? 'Click to unfollow' : 'Get notified when this seller lists something new'
   },
     h('span', { className: 'stall-share-icon' }, status.following ? '✓' : '+'),
     status.following ? 'Following' : 'Follow',
     // The number alone read as "Follow · 3"; say what it counts.
     status.followerCount > 0 && h('span', {
-      style: { marginLeft: 6, fontSize: 10, opacity: 0.7 }
-    }, ` · ${Number(status.followerCount).toLocaleString()}`,
+      className: 'dk-sub' }, ` · ${Number(status.followerCount).toLocaleString()}`,
       h('span', { className: 'visually-hidden' }, status.followerCount === 1 ? ' follower' : ' followers'))
   );
 }
@@ -2945,18 +2766,12 @@ function ContactSellerButton({ seller }) {
       role: 'dialog',
       'aria-modal': 'false',
       'aria-labelledby': 'contact-seller-drawer-title',
-      style: {
-        width: '100%', marginTop: 10, padding: 14,
-        background: 'var(--bg-elevated, #1a1c20)',
-        border: '1px solid var(--border)', borderRadius: 8
-      }
-    },
+      className: 'stall-contact' },
       h('div', {
         id: 'contact-seller-drawer-title',
         // A long unbroken seller name wraps instead of running out of the drawer.
-        style: { fontSize: 13, fontWeight: 700, marginBottom: 6, overflowWrap: 'anywhere' }
-      }, sellerShownName(seller.displayName) ? 'Contact @' + seller.displayName : 'Contact this seller'),
-      h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 } },
+        className: 'dk-note-title' }, sellerShownName(seller.displayName) ? 'Contact @' + seller.displayName : 'Contact this seller'),
+      h('div', { className: 'dk-hint' },
         'Goes through our support team — we don\'t share your email with the seller. They\'ll reply through /support.'),
       h('textarea', {
         ref: textareaRef,
@@ -2968,29 +2783,19 @@ function ContactSellerButton({ seller }) {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
         },
         rows: 5,
-        'aria-label': 'Message to support about this seller',
-        style: {
-          width: '100%', padding: '8px 10px', fontSize: 13,
-          background: 'var(--bg, #0f1115)', color: 'var(--text)',
-          border: '1px solid var(--border)', borderRadius: 4,
-          resize: 'vertical', fontFamily: 'inherit'
-        }
-      }),
+        'aria-label': 'Message to support about this seller' }),
       h('div', {
-        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }
-      },
-        h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+        className: 'dk-actions' },
+        h('span', { className: 'dk-sub' },
           `${body.trim().length}/${maxBody} · Ctrl+Enter to send`),
-        h('div', { style: { display: 'flex', gap: 6 } },
+        h('div', { className: 'dk-row' },
           h('button', {
-            className: 'btn btn-ghost',
-            style: { padding: '6px 14px', fontSize: 12 },
+            className: 'btn btn-ghost btn-sm',
             onClick: () => { close(); setBody(''); },
             disabled: busy
           }, 'Cancel'),
           h('button', {
-            className: 'btn btn-primary',
-            style: { padding: '6px 14px', fontSize: 12 },
+            className: 'btn btn-primary btn-sm',
             // aria-disabled keeps focus on Send when the ticket fails; submit ignores empty or in-flight sends.
             'aria-disabled': (busy || !body.trim()) || undefined,
             onClick: submit
@@ -3043,10 +2848,10 @@ function ShareStallButton({ userId, sellerName, showToast }) {
         // Same words as My Stall's and Profile's Copy stall link.
         showToast && showToast('Stall link copied.', 'ok');
       } else {
-        window.prompt('Copy this link:', url);
+        askCopy('Copy this link', url);
       }
     } catch (_) {
-      window.prompt('Copy this link:', url);
+      askCopy('Copy this link', url);
     }
   };
   return h('button', {
@@ -3125,7 +2930,7 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice, steamPrice: item.steamPrice,
+          lowestPrice: item.lowestPrice,
           viewedAt: c.viewedAt || Date.now()   // preserve original viewedAt for sort stability
         };
       }).filter(Boolean);
@@ -3145,7 +2950,6 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
   if (visible.length < 4) return null;
   return h('section', { className: 'recently-viewed', 'aria-label': 'Recently viewed items' },
     h('h2', { className: 'recently-viewed-head' },
-      h('span', { className: 'section-title-dot' }),
       'Recently viewed',
       h('button', {
         className: 'recently-viewed-clear',
@@ -3223,7 +3027,7 @@ function RecentlyViewedPills({ kind, privacy }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice, steamPrice: item.steamPrice,
+          lowestPrice: item.lowestPrice,
           viewedAt: c.viewedAt || Date.now()
         };
       }).filter(Boolean);
@@ -3238,20 +3042,10 @@ function RecentlyViewedPills({ kind, privacy }) {
   // not "anticlockwise gapped circle arrow Try one of these instead".
   const heading = kind === 'recovery'
     ? [h('span', { key: 'g', 'aria-hidden': 'true' }, '⟲ '), 'Try one of these instead']
-    : '⟲ Recently viewed';
-  const wrapStyle = kind === 'recovery'
-    ? { marginTop: 30, position: 'relative', zIndex: 1 }
-    : { marginTop: 28 };
-  return h('div', { style: wrapStyle },
-    h('h2', {
-      style: {
-        fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase',
-        letterSpacing: 0.5, fontWeight: 700, margin: '0 0 10px', textAlign: 'center'
-      }
-    }, heading),
-    h('div', {
-      style: { display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }
-    },
+    : 'Recently viewed';
+  return h('div', { className: 'recent-pills' },
+    h('h2', null, heading),
+    h('div', { className: 'recent-pills-row' },
       rows.map(it => {
         // Unlisted items have lowestPrice 0 (not null); treat as no-price so the
         // pill omits it rather than rendering "$0.00" (reads as free).
@@ -3260,25 +3054,17 @@ function RecentlyViewedPills({ kind, privacy }) {
           key: 'rv-pill-' + it.id,
           href: '/item/' + it.id,
           'data-nf-return': kind === 'recovery' ? 'item-' + String(it.id).replace(/[^0-9]/g, '') : undefined,
-          style: {
-            display: 'flex', alignItems: 'center', gap: 8,
-            padding: '6px 12px', borderRadius: 999,
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border)',
-            textDecoration: 'none', color: 'var(--text-primary)',
-            fontSize: 12, fontWeight: 600
-          },
+          className: 'recent-pill',
           title: it.name + (priceVal != null ? ' · ' + (privacy ? '$•••••' : fmt(priceVal)) : '')
         },
           it.imageUrl && h('img', {
             src: it.imageUrl, alt: '',
             // Steam's CDN refuses hotlinks with a referrer; a dead image goes, the name follows.
             referrerPolicy: 'no-referrer',
-            onError: (e) => { e.currentTarget.style.display = 'none'; },
-            style: { width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }
+            onError: (e) => { e.currentTarget.style.display = 'none'; }
           }),
-          h('span', { style: { maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, it.name),
-          priceVal != null && h('span', { style: { color: 'var(--accent)', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } }, privacy ? '$•••••' : fmt(priceVal))
+          h('span', { className: 'recent-pill-name' }, it.name),
+          priceVal != null && h('span', { className: 'recent-pill-price' }, privacy ? '$•••••' : fmt(priceVal))
         );
       })
     )
@@ -3319,27 +3105,19 @@ export class ErrorBoundary extends React.Component {
       // id="main": the static "Skip to main content" link's target, which
       // the crashed App no longer renders.
       return h('div', {
-        id: 'main', role: 'main',
-        style: {
-          padding: '48px 32px', maxWidth: 560, margin: '60px auto',
-          background: 'var(--bg-card, #111827)', border: '1px solid var(--border, #1f2937)',
-          borderRadius: 14, color: 'var(--text-primary, #e5e7eb)',
-          fontFamily: "'Roboto', system-ui, -apple-system, sans-serif", fontSize: 15, lineHeight: 1.55,
-          textAlign: 'center', boxShadow: '0 8px 28px rgba(0,0,0,0.35)'
-        }
+        id: 'main', role: 'main', className: 'crash-page'
       },
-        h('div', { style: { fontSize: 44, marginBottom: 10 }, 'aria-hidden': 'true' }, '—'),
-        h('h1', { style: { fontSize: 22, fontWeight: 800, margin: '0 0 8px', color: 'var(--text-primary, #e5e7eb)' } },
-          'Maintenance in progress'),
-        h('p', { style: { color: 'var(--text-secondary, #9ca3af)', margin: '0 0 24px' } },
-          `${BRAND.name} is undergoing a brief maintenance window. Try refreshing the page, or come back in a few minutes — your wallet, listings and trades are safe.`),
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+        h('h1', null,
+          'Something went wrong'),
+        h('p', null,
+          'This page hit an unexpected error. Reload it to try again. If you were buying or selling, check Trades and Wallet before you repeat it.'),
+        h('div', { className: 'crash-actions' },
           h('button', {
-            style: { padding: '10px 22px', background: 'var(--accent, #1ea5ff)', color: '#051018', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 14 },
+            className: 'btn btn-accent',
             onClick: () => location.reload()
           }, 'Reload page'),
           h('button', {
-            style: { padding: '10px 22px', background: 'transparent', color: 'var(--text-primary, #e5e7eb)', border: '1px solid var(--border, #374151)', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 14 },
+            className: 'btn btn-ghost',
             onClick: () => { location.href = '/'; }
           }, 'Go to home'),
           h('a', {
@@ -3348,25 +3126,17 @@ export class ErrorBoundary extends React.Component {
             // show /support (the URL changed and nothing else did); keep the
             // click from the document interceptor and let the browser load it.
             onClick: (e) => e.stopPropagation(),
-            style: { padding: '10px 22px', background: 'transparent', color: 'var(--text-primary, #e5e7eb)', border: '1px solid var(--border, #374151)', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 14, textDecoration: 'none', display: 'inline-block' }
+            className: 'btn btn-ghost'
           }, 'Contact support')
         ),
-        h('div', { style: { marginTop: 28, fontSize: 12, color: 'var(--text-muted, #6b7280)' } },
+        h('div', { className: 'crash-details' },
           h('button', {
-            style: { background: 'none', border: 'none', color: 'var(--text-muted, #6b7280)', cursor: 'pointer', fontSize: 12, textDecoration: 'underline', padding: 0 },
+            className: 'link-btn',
             'aria-expanded': this.state.showDetails,
             onClick: () => this.setState({ showDetails: !this.state.showDetails })
           }, this.state.showDetails ? 'Hide technical details' : 'Show technical details')
         ),
-        this.state.showDetails && h('pre', {
-          style: {
-            whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-            background: 'rgba(0,0,0,0.35)', padding: 14, borderRadius: 8,
-            marginTop: 14, textAlign: 'left', fontSize: 11,
-            fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", color: 'var(--text-muted, #9ca3af)',
-            maxHeight: 260, overflow: 'auto'
-          }
-        }, stack)
+        this.state.showDetails && h('pre', { className: 'crash-stack' }, stack)
       );
     }
     return this.props.children;
@@ -3428,19 +3198,6 @@ function BackToTopButton() {
       if (layout && layout.scrollTop > 0) layout.scrollTo({ top: 0, behavior });
       else window.scrollTo({ top: 0, behavior });
     },
-    style: {
-      position: 'fixed', right: 24, bottom: 24,
-      width: 42, height: 42, borderRadius: 21,
-      background: 'var(--bg-page-2)',
-      border: '1px solid var(--border-light)',
-      color: 'var(--accent)',
-      fontSize: 20, fontWeight: 700,
-      cursor: 'pointer',
-      boxShadow: '0 6px 20px rgba(0,0,0,0.35), 0 0 0 1px rgba(77,200,255,0.06)',
-      zIndex: 40,
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      lineHeight: 1
-    }
   }, h(MaterialIcon, { name: 'arrow_upward', size: 20 }));
 }
 
@@ -3540,27 +3297,7 @@ function CookieBanner() {
       onMouseEnter: () => setHovered(true),
       onFocus: () => setHovered(true),
       onClick: () => { setCollapsed(false); setHovered(false); },
-      style: {
-        // Boss QA cycle 3 C3-5 — moved to bottom-right so the pill
-        // doesn't sit on top of the sticky modal-actions bar (item /
-        // wallet / settings) or the High Contrast toggle in /settings
-        // on mobile. Right edge is consistently free of fixed UI.
-        position: 'fixed', right: 16, bottom: 16,
-        width: 40, height: 40,
-        padding: 0, margin: 0,
-        background: 'var(--bg-1)',
-        border: '1px solid var(--line-2)',
-        borderRadius: '50%',
-        color: 'var(--ink-2)',
-        fontSize: 18, lineHeight: 1,
-        boxShadow: '0 4px 12px rgba(0,0,0,0.32)',
-        cursor: 'pointer',
-        zIndex: 150,
-        display: 'grid', placeItems: 'center',
-        animation: 'cookie-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) 1',
-        backdropFilter: 'blur(8px) saturate(140%)',
-        WebkitBackdropFilter: 'blur(8px) saturate(140%)'
-      }
+      className: 'cookie-pill'
     },
       // Inline SVG cookie — the self-hosted Material Symbols subset does NOT
       // include the `cookie` glyph (verified: the ligature falls back to the
@@ -3580,46 +3317,20 @@ function CookieBanner() {
     role: 'region',
     'aria-label': 'Cookie consent',
     onMouseLeave: () => { if (collapsed) setHovered(false); },
-    style: {
-      /* Tighter, less intrusive cookie banner — was 14px padding + 13px
-         text + 720px wide which dominated the bottom of every page. Now
-         compact: 10/14 padding, 12px text, 480px max. Boss QA cycle 3
-         C3-5 — moved to bottom-RIGHT so it doesn't cover the sticky
-         modal-actions or settings toggles in the bottom-left of mobile
-         viewports. */
-      position: 'fixed', right: 16, bottom: 16,
-      maxWidth: 480,
-      padding: '10px 14px',
-      background: 'var(--bg-1)',
-      border: '1px solid var(--line-2)',
-      borderRadius: 10,
-      color: 'var(--ink)',
-      fontSize: 12, lineHeight: 1.45,
-      boxShadow: '0 8px 24px rgba(0,0,0,0.4), 0 1px 0 rgba(255,255,255,0.04) inset',
-      zIndex: 150,
-      display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10,
-      justifyContent: 'space-between',
-      backdropFilter: 'blur(8px) saturate(140%)',
-      WebkitBackdropFilter: 'blur(8px) saturate(140%)'
-    }
+    className: 'cookie-banner'
   },
-    h('div', { style: { flex: '1 1 240px', minWidth: 200, color: 'var(--ink-3)' } },
-      h('span', { style: { fontWeight: 600, color: 'var(--ink)' } }, 'Cookies'),
+    h('div', { className: 'cookie-banner-text' },
+      h('strong', null, 'Cookies'),
       ' · essential only, no tracking. ',
-      h('a', {
-        href: '/legal/cookies.html',
-        style: { color: 'var(--ink-2)', textDecoration: 'underline', textDecorationColor: 'var(--line-2)', textUnderlineOffset: '3px' }
-      }, 'Policy')
+      h('a', { href: '/legal/cookies.html' }, 'Policy')
     ),
-    h('div', { style: { display: 'flex', gap: 6, flexShrink: 0 } },
+    h('div', { className: 'cookie-banner-actions' },
       h('button', {
-        className: 'btn-ghost',
-        style: { padding: '5px 10px', fontSize: 11, height: 28 },
+        className: 'btn btn-ghost btn-sm',
         onClick: () => decide('rejected')
       }, 'Reject'),
       h('button', {
-        className: 'btn-accent',
-        style: { padding: '5px 12px', fontSize: 11, height: 28 },
+        className: 'btn btn-accent btn-sm',
         onClick: () => decide('accepted')
       }, 'Accept')
     )
@@ -3700,15 +3411,13 @@ export function SiteFooter() {
           h('span', { className: 'nav-logo-text' }, BRAND.name)
         ),
         h('p', { className: 'site-footer-tag' },
-          'The s&box skin marketplace. Real-time prices, verified sellers, and escrowed trades — built for the Workshop community.'),
+          'The s&box skin marketplace. Buy from other players and from SkinBox, with your payment held until the item is yours.'),
         h('div', { className: 'site-footer-badges' },
           // No "Powered by stripe" badge until real Stripe keys are in: the
           // site processes no payments in test mode (revert-at-go-live list).
           h('span', { className: 'trust-badge' },
             h(MaterialIcon, { name: 'lock', size: 12 }),
-            // No TLS version here: that is set by whichever host serves the site,
-            // and nothing is deployed yet.
-            ' Webhook-signed'
+            ' Payments held in escrow'
           )
         )
       ),
@@ -3761,7 +3470,7 @@ export function SiteFooter() {
     h('div', { className: 'site-footer-bottom' },
       h('div', { className: 'site-footer-copy' },
         '© ', new Date().getFullYear(), ` ${BRAND.name} · Not affiliated with Facepunch Studios. s&box is a trademark of Facepunch Ltd.`,
-        version && h('span', { style: { color: 'var(--ink-3)', marginLeft: 10 } }, ' · v', version)),
+        version && h('span', null, ' · v', version)),
       h('div', { className: 'site-footer-socials', 'aria-label': 'Community' },
         // Boss QA cycle 2 N1 — "coming soon" Discord/X buttons removed.
         // A live marketplace doesn't ship disabled-with-tooltip social
@@ -3783,8 +3492,8 @@ export function SiteFooter() {
           const code = (() => { try { return localStorage.getItem('sb_currency') || 'USD'; } catch { return 'USD'; } })();
           return code === 'USD'
             ? h('span', null, 'All prices in USD')
-            : h('span', { title: 'Display values converted from USD using a static FX table; the underlying transaction currency is USD.' },
-                `Prices shown in ${code} · stored as USD`);
+            : h('span', { title: 'Converted from US dollars at a fixed rate, so the figure is a guide. You pay in US dollars.' },
+                `Prices in ${code} are approx. You pay in USD`);
         })(),
         h('span', { className: 'dot' }, '·'),
         // No processor is wired until go-live: deposits, purchases and
@@ -3974,16 +3683,11 @@ function SaveSearchDrawer({ initial, onCancel, onSave }) {
     role: 'dialog',
     'aria-modal': 'false',
     'aria-labelledby': 'save-search-drawer-title',
-    style: {
-      width: '100%', marginTop: 6, padding: '10px 12px',
-      background: 'var(--bg-elevated, #1a1c20)',
-      border: '1px solid var(--border)', borderRadius: 8,
-      display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center'
-    }
+    className: 'save-search'
   },
     h('span', {
       id: 'save-search-drawer-title',
-      style: { fontSize: 11, opacity: 0.8, marginRight: 4 }
+      className: 'save-search-title'
     }, 'Name this preset'),
     h('input', {
       ref: inputRef,
@@ -3995,28 +3699,33 @@ function SaveSearchDrawer({ initial, onCancel, onSave }) {
       onKeyDown: (e) => {
         if (e.key === 'Enter' && canSave && !e.nativeEvent.isComposing) { e.preventDefault(); onSave(trimmed); }
       },
-      'aria-label': 'Saved search name',
-      style: {
-        flex: '1 1 220px', minWidth: 180,
-        padding: '6px 10px', fontSize: 12,
-        background: 'var(--bg, #0f1115)', color: 'var(--text)',
-        border: '1px solid var(--border)', borderRadius: 4
-      }
+      'aria-label': 'Saved search name'
     }),
-    h('span', { style: { fontSize: 10, opacity: 0.55 } },
+    h('span', { className: 'save-search-count' },
       `${trimmed.length}/60`),
     h('button', {
       className: 'btn btn-ghost',
-      style: { padding: '6px 12px', fontSize: 11 },
       onClick: onCancel
     }, 'Cancel'),
     h('button', {
       className: 'btn btn-primary',
-      style: { padding: '6px 12px', fontSize: 11 },
       disabled: !canSave,
       onClick: () => onSave(trimmed)
     }, 'Save')
   );
+}
+
+// One card per item for the home strip: listings hold one row per copy, and two
+// copies of a skin showed twice with clashing keys, leaving stale cards behind.
+function cheapestPerItem(rows) {
+  const byItem = new Map();
+  for (const l of rows) {
+    const id = l?.item?.id;
+    if (id == null) continue;
+    const prev = byItem.get(id);
+    if (!prev || parseFloat(l.price) < parseFloat(prev.price)) byItem.set(id, l);
+  }
+  return rows.filter(l => l?.item?.id != null && byItem.get(l.item.id) === l);
 }
 
 export function App() {
@@ -4226,18 +3935,7 @@ export function App() {
         // The endpoint returns either a bare array or `{ items, total, ... }`
         // when paginated. Accept both shapes.
         const items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : null);
-        // One card per item: the endpoint returns one row per listing, so
-        // two copies of the same skin showed twice with clashing keys.
-        if (items && items.length > 0) {
-          const byItem = new Map();
-          for (const l of items) {
-            const id = l?.item?.id;
-            if (id == null) continue;
-            const prev = byItem.get(id);
-            if (!prev || parseFloat(l.price) < parseFloat(prev.price)) byItem.set(id, l);
-          }
-          setHomeFeatured(items.filter(l => l?.item?.id != null && byItem.get(l.item.id) === l));
-        }
+        if (items && items.length > 0) setHomeFeatured(cheapestPerItem(items));
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
       .catch(() => { homeReadRef.current = 'idle'; });
@@ -4437,7 +4135,7 @@ export function App() {
       minDiscountPct > 0 ? `≥${minDiscountPct}% off` : (dealsOnly ? 'Deals' : null),
       newOnly ? 'New' : null,
       affordableOnly ? 'Affordable' : null,
-      (minPrice || maxPrice) ? `$${minPrice || 0}–${maxPrice || '∞'}` : null
+      (minPrice || maxPrice) ? `${currencySymbol()}${usdBoundToLocal(minPrice) || 0}–${usdBoundToLocal(maxPrice) || '∞'}` : null
     ].filter(Boolean).join(' · ') || 'Untitled';
     setSaveSearchDraft(defaultName);
   };
@@ -4447,9 +4145,15 @@ export function App() {
     // Same exact-name match as SavedSearchService.upsert: the server
     // replaces that preset's filters, so do the same here (after asking)
     // instead of listing a second one with the same name.
-    const existing = savedSearches.find(s => (s.name || '') === name.slice(0, 60));
-    if (existing && !confirm(`Replace saved search "${existing.name}" with the current filters?`)) return;
-    if (!existing && savedSearches.length >= 10) {
+    const sameName = () => savedSearchesRef.current.find(s => (s.name || '') === name.slice(0, 60));
+    const match = sameName();
+    if (match && !await askConfirm({
+      title: `Replace saved search "${match.name}" with the current filters?`,
+      confirmLabel: 'Replace search', cancelLabel: 'Keep the old one'
+    })) return;
+    // Read again: the list may have changed while the question was open.
+    const existing = match && sameName();
+    if (!existing && savedSearchesRef.current.length >= 10) {
       showToast('Saved-search slot limit (10) reached — delete one first.', 'err');
       setSaveSearchDraft(null);
       return;
@@ -4466,8 +4170,8 @@ export function App() {
       savedAt: Date.now()
     };
     persistSavedSearches(existing
-      ? [entry, ...savedSearches.filter(s => s !== existing)]
-      : [entry, ...savedSearches]);
+      ? [entry, ...savedSearchesRef.current.filter(s => s !== existing)]
+      : [entry, ...savedSearchesRef.current]);
     setSaveSearchDraft(null);
     // Batch 912 — name the saved preset + hint at the match-alert behaviour.
     // New users don't know saved searches auto-fire notifications when a
@@ -4523,7 +4227,11 @@ export function App() {
     setListingTypeFilter(validTypes.includes(s.listingType) ? s.listingType : 'ALL');
   };
   const deleteSavedSearch = async (id) => {
-    if (!confirm('Delete this saved search?')) return;
+    const name = savedSearchesRef.current.find(s => s.id === id)?.name;
+    if (!await askConfirm({
+      title: 'Delete this saved search?', body: name ? `"${name}"` : '',
+      confirmLabel: 'Delete search', cancelLabel: 'Keep search', danger: true
+    })) return;
     const prev = savedSearchesRef.current;
     const target = prev.find(s => s.id === id);
     persistSavedSearches(prev.filter(s => s.id !== id));
@@ -4558,8 +4266,11 @@ export function App() {
   // signed-in users, with a revert if the API rejects.
   const deleteAllSavedSearchesHandler = async () => {
     if (savedSearches.length === 0) return;
-    if (!confirm(`Delete all ${savedSearches.length} saved search${savedSearches.length === 1 ? '' : 'es'}? This cannot be undone.`)) return;
-    const prev = savedSearches;
+    if (!await askConfirm({
+      title: `Delete all ${savedSearches.length} saved search${savedSearches.length === 1 ? '' : 'es'}?`, body: 'This cannot be undone.',
+      confirmLabel: 'Delete all', cancelLabel: 'Keep them', danger: true
+    })) return;
+    const prev = savedSearchesRef.current;
     persistSavedSearches([]);
     // Signed out the list just went with no word; say so as the signed-in path does.
     if (!me) { showToast(`Cleared ${prev.length} saved search${prev.length === 1 ? '' : 'es'}.`, 'ok'); return; }
@@ -4915,7 +4626,6 @@ export function App() {
   const [signinOpen, setSigninOpen]     = useState(false);
 
   // layout
-  const [heroTab, setHeroTab]           = useState('topDeals');
   const [feeInput, setFeeInput]         = useState('100');
 
   // "Preselected" item the BuyOrdersModal uses when opened from ItemModal.
@@ -5504,7 +5214,6 @@ export function App() {
           itemId:     l.item?.id ?? it.itemId,
           name:       l.item?.name ?? it.name,
           price:      l.price ?? it.price,
-          steamPrice: l.item?.steamPrice ?? it.steamPrice,
           thumb:      l.item?.imageUrl ?? l.item?.thumb ?? it.thumb,
           sellerName:   l.sellerName   ?? it.sellerName,
           // null is a real answer (a SkinBox listing); `??` dropped it.
@@ -5566,7 +5275,6 @@ export function App() {
         // "saved $X vs Steam" without re-fetching the catalogue on
         // every render. Falls back to null when the catalogue has no
         // Steam Market data yet (new item, pre-sync).
-        steamPrice: listing.item?.steamPrice ?? null,
         thumb:      listing.item?.imageUrl || null,
         // Seller snapshot so the cart row can link to their stall
         // without a round-trip. sellerUserId is null for system
@@ -5607,15 +5315,26 @@ export function App() {
       })();
     }
   };
-  // Total Steam-reference price for every cart row that has a
-  // steamPrice snapshot. Saves = max(0, steamTotal - cartTotal).
-  const cartSteamTotal = useMemo(() => cart.reduce((s, it) => {
-    const sp = parseFloat(it.steamPrice);
-    return s + (isFinite(sp) && sp > 0 ? sp : parseFloat(it.price) || 0);
-  }, 0), [cart]);
-  // Same fresh-price total as the Subtotal row, so a seller's mid-session
-  // price edit can't leave "Savings" quoting the old, cheaper price.
-  const cartSavings = Math.max(0, Math.round((cartSteamTotal - cartTotal) * 100) / 100);
+  // Steam prices for the cart are looked up on /cart, never kept in the saved
+  // row: a price remembered from the day the item was added went stale there
+  // and still counted as a saving. No live Steam price, no saving claimed.
+  const [cartItems, setCartItems] = useState({});
+  const cartItemIds = cart.map(it => it.itemId).filter(Boolean).join(',');
+  useEffect(() => {
+    if (routeName !== 'cart' || !cartItemIds) { setCartItems({}); return; }
+    let alive = true;
+    fetchItemsByIds(cartItemIds.split(',')).then(items => {
+      if (!alive || !Array.isArray(items)) return;
+      setCartItems(Object.fromEntries(items.filter(x => x && x.id != null).map(x => [String(x.id), x])));
+    }).catch(() => { /* no Steam line, no saving */ });
+    return () => { alive = false; };
+  }, [routeName, cartItemIds]);
+  const cartSavings = useMemo(() => Math.max(0, cart.reduce((sum, it) => {
+    const steam = parseFloat(cartItems[String(it.itemId)]?.steamPrice);
+    const fresh = cartFreshness?.[it.id];
+    const price = parseFloat(fresh && fresh.active && fresh.price != null ? fresh.price : it.price);
+    return steam > 0 && Number.isFinite(price) ? sum + Math.round(steam * 100) - Math.round(price * 100) : sum;
+  }, 0) / 100), [cart, cartItems, cartFreshness]);
   const removeFromCart = (id) => {
     setCart(c => c.filter(x => x.id !== id));
     if (me) {
@@ -5627,12 +5346,16 @@ export function App() {
       })();
     }
   };
-  const clearCart = () => {
+  const clearCart = async (btn) => {
     // Confirm before blowing away a non-trivial cart. Misclicks on the
     // Clear button used to silently wipe 10+ listings the buyer had
     // carefully curated; a quick yes/no prompt costs nothing on the
     // happy path and saves the user a lot of pain on the mistake path.
-    if (cart.length >= 2 && !confirm(`Clear ${cart.length} item${cart.length === 1 ? '' : 's'} from your cart?`)) return;
+    if (cart.length >= 2 && !await askConfirm({
+      title: `Clear ${cart.length} item${cart.length === 1 ? '' : 's'} from your cart?`,
+      confirmLabel: 'Clear cart', cancelLabel: 'Keep cart', danger: true
+    })) return;
+    if (btn) focusPastOnUnmount(btn, '.empty-inline a.btn[href="/market"]');
     setCart([]);
     if (me) {
       (async () => {
@@ -5725,6 +5448,10 @@ export function App() {
         // Price-changed failures get a distinct toast so users know to
         // refresh instead of wondering what "failed" meant. Falls back
         // to the generic count-toast when the failures are mixed.
+        // House items open no trade: without this the buyer landed on
+        // Trades with fewer rows than items bought and no word on the rest.
+        const boughtIds = new Set(res.results.filter(r => r.status === 'OK').map(r => r.listingId));
+        const house = cart.filter(x => boughtIds.has(x.id) && x.sellerUserId === null).length;
         // Rows another buyer won (or the seller pulled) mid-checkout. Name
         // the reason: "1 failed" alone left the buyer retrying a dead row.
         const gone = failedRows.filter(r => r.code === 'LISTING_NOT_AVAILABLE' || r.code === 'NOT_FOUND');
@@ -5733,7 +5460,7 @@ export function App() {
         } else if (gone.length > 0 && gone.length === fail) {
           showToast(`${ok > 0 ? `Bought ${ok} item${ok === 1 ? '' : 's'} · ` : ''}${gone.length === 1 ? '1 item was' : `${gone.length} items were`} sold to someone else or removed. Nothing was charged for ${gone.length === 1 ? 'it' : 'them'}.`, 'err');
         } else {
-          showToast(`Bought ${ok} item${ok === 1 ? '' : 's'}${fail > 0 ? ` · ${fail} failed` : ''}`, fail > 0 ? 'err' : 'ok');
+          showToast(`Bought ${ok} item${ok === 1 ? '' : 's'}${house === 0 ? '' : house === ok ? ' · now in your Platform Inventory (Sell page)' : ` · ${house} now in your Platform Inventory (Sell page)`}${fail > 0 ? ` · ${fail} failed` : ''}`, fail > 0 ? 'err' : 'ok');
         }
         setCart(c => c.filter(x => failedIds.has(x.id)));
         // The freshness probe only re-runs when the cart's ids change, and a
@@ -5789,10 +5516,9 @@ export function App() {
           navigate(paths.wallet());
           return;
         }
-        // Every successful cart row opens a trade — route straight to
-        // the Trades tab so the user sees the escrow state machine
-        // instead of landing on the Personal tab and having to switch.
-        if (failedIds.size === 0) navigate('/profile/trades');
+        // A seller's item opens a trade, so go straight to the Trades tab.
+        // A cart of only SkinBox-held items opens none: go to where they are.
+        if (failedIds.size === 0) navigate(ok > 0 && house === ok ? '/sell?source=internal' : '/profile/trades');
       } else {
         showToast('Checkout failed', 'err');
       }
@@ -5935,7 +5661,6 @@ export function App() {
             itemId:     null,
             name:       'Loading…',
             price:      null,
-            steamPrice: null,
             thumb:      null
           });
         });
@@ -6111,7 +5836,9 @@ export function App() {
       const [w, tx] = await Promise.all([fetchWallet(), fetchTransactions()]);
       if (seq !== walletSeqRef.current) return;
       setWallet(w);
-      setTransactions(Array.isArray(tx) ? tx : []);
+      // A failed refresh keeps the rows already read; the first read that
+      // fails leaves its .error flag, so the pages can say so.
+      setTransactions(prev => (Array.isArray(tx) ? (tx.error && prev.length > 0 ? prev : tx) : []));
     } catch (e) {
       console.error('loadWallet failed:', e);
       if (seq !== walletSeqRef.current) return;
@@ -6589,6 +6316,8 @@ export function App() {
     // filters, no URL-sync. URL-sync only runs on /market so the home
     // URL stays clean (`/` instead of `/?sort=…`).
     if (routeName !== 'market') return;
+    // Back can land before this runs: never put the market's filters on another page's address.
+    if (parsePath(window.location.pathname).name !== 'market') return;
     const qs = new URLSearchParams();
     if (search)                    qs.set('q', search);
     if (sort && sort !== 'price_desc') qs.set('sort', sort);
@@ -6865,7 +6594,7 @@ export function App() {
             const minimal = { id: item.id, name: item.name, category: item.category,
               rarity: item.rarity, imageUrl: item.imageUrl, iconEmoji: item.iconEmoji,
               accentColor: item.accentColor, lowestPrice: item.lowestPrice,
-              steamPrice: item.steamPrice, viewedAt: Date.now() };
+              viewedAt: Date.now() };
             const deduped = [minimal, ...prev.filter(x => x.id !== item.id)].slice(0, 12);
             localStorage.setItem('sb_recently_viewed', JSON.stringify(deduped));
           } catch (_) {}
@@ -7263,29 +6992,6 @@ export function App() {
       .slice(0, 8);
   }, [listings]);
 
-  // CSFloat-style hero tabs: Top Deals (biggest vs-store discount), Newest
-  // (most recently listed), Unique Items (auctions / no-bid listings).
-  // We intentionally do NOT show "top gainers/losers" — this is a marketplace,
-  // not a stock exchange. Trend data stays as a small ▲/▼ inside cards only.
-  const heroTabs = useMemo(() => {
-    const uniqByItem = {};
-    listings.filter(l => l?.item).forEach(l => {
-      if (!uniqByItem[l.item.id] || l.price < uniqByItem[l.item.id].price) uniqByItem[l.item.id] = l;
-    });
-    const pool = Object.values(uniqByItem);
-    const topDeals = [...pool]
-      .filter(l => l.item.steamPrice && parseFloat(l.item.steamPrice) > parseFloat(l.price))
-      .sort((a, b) => {
-        const da = 1 - parseFloat(a.price) / parseFloat(a.item.steamPrice);
-        const db = 1 - parseFloat(b.price) / parseFloat(b.item.steamPrice);
-        return db - da;
-      })
-      .slice(0, 8);
-    const newest = [...pool].sort((a, b) => (b.listedAt || 0) - (a.listedAt || 0)).slice(0, 8);
-    const unique = [...pool].filter(l => l.listingType === 'AUCTION').slice(0, 8);
-    return { topDeals, newest, unique };
-  }, [listings]);
-
   // Live-sales ticker — real SOLD rows from /api/listings/recent-sales.
   // Previously this used ACTIVE listings with synthetic "Xm ago" labels,
   // which was misleading (the ticker claimed "LIVE SALES" but showed
@@ -7450,6 +7156,9 @@ export function App() {
     className: `site-root ${isFullPage ? 'full-page-mode' : ''}`
   },
     /* Chat removed — was placeholder with fake messages */
+
+    /* The site's one confirm / question box. Leaving the page or changing account cancels it. */
+    h(AskHost, { scope: `${me?.id ?? ''}|${route.path}` }),
 
     /* Sitewide ops announcement — one row at a time, dismissible. */
     h(AnnouncementBanner, null),
@@ -7632,6 +7341,8 @@ export function App() {
             } catch (_) {}
             return 'USD';
           })(),
+          // Every converted price on the page is at a fixed rate.
+          note: currencyCode() === 'USD' ? null : 'approx.',
           ariaLabel: 'Currency selector',
           options: [
             { code: 'USD', flag: '$',  name: 'US Dollar',         active: true },
@@ -7707,9 +7418,9 @@ export function App() {
                 : 'Open wallet · Ctrl-click to toggle privacy',
             style: { position: 'relative' }
           },
-            h('div', { className: 'wallet-btn-icon' }, low ? '!' : currencySymbol()),
+            h('div', { className: 'wallet-btn-icon', 'aria-hidden': 'true' }, low ? '+' : currencySymbol()),
             h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.1 } },
-              h('span', { className: 'wallet-btn-label' }, low ? 'Top up' : 'Balance'),
+              h('span', { className: 'wallet-btn-label' }, 'Balance'),
               h('span', { className: 'wallet-btn-amt' }, privacy ? '$•••••' : fmt(wallet.balance))
             ),
             pendingDot && h('span', {
@@ -7816,15 +7527,7 @@ export function App() {
                 // caps to '99+'. Absolute-positioned on the avatar so it
                 // survives the chip-layout without shoving the name.
                 pendingActions && pendingActions.total > 0 && h('span', {
-                  className: 'pending-actions-badge',
-                  style: {
-                    position: 'absolute', top: -4, right: -4,
-                    minWidth: 16, height: 16, padding: '0 4px',
-                    borderRadius: 8, background: 'var(--red)', color: '#0b0f1a',
-                    fontSize: 10, fontWeight: 900, lineHeight: '16px',
-                    textAlign: 'center', border: '2px solid var(--bg-primary)',
-                    boxShadow: '0 1px 4px rgba(248,113,113,0.5)'
-                  }
+                  className: 'pending-actions-badge'
                 }, pendingActions.total > 99 ? '99+' : pendingActions.total)
               ),
               h('span', { className: 'user-chip-name', title: chipName }, chipName),
@@ -7860,8 +7563,7 @@ export function App() {
                   pendingActions && ((pendingActions.sellerTrades || 0) + (pendingActions.buyerTrades || 0) + (pendingActions.disputedTrades || 0) + (pendingActions.unreadChat || 0) + (pendingActions.pendingReviews || 0)) > 0 &&
                     h('span', {
                       className: 'filter-count',
-                      style: { marginLeft: 'auto', background: 'var(--red)', color: '#0b0f1a', fontWeight: 800 },
-                      title: [
+                                            title: [
                         (pendingActions.unreadChat || 0) > 0 ? `${pendingActions.unreadChat} unread chat` : null,
                         (pendingActions.pendingReviews || 0) > 0 ? `${pendingActions.pendingReviews} trade${pendingActions.pendingReviews === 1 ? '' : 's'} to review` : null
                       ].filter(Boolean).join(' · ') || null
@@ -7877,8 +7579,7 @@ export function App() {
                   // their own outgoing offers are waiting on the other party.
                   pendingActions && ((pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0)) > 0 &&
                     h('span', {
-                      className: 'filter-count',
-                      style: { marginLeft: 'auto', background: 'var(--red)', color: '#0b0f1a', fontWeight: 800 }
+                      className: 'filter-count'
                     }, (pendingActions.incomingOffers || 0) + (pendingActions.offerCounters || 0))
                 ),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.buyorders(),     onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'bolt', size: 18, fill: true, color: 'var(--ink-2)' }), 'Buy Orders'),
@@ -7946,328 +7647,6 @@ export function App() {
       )
     ),
 
-    /* Batch 1068 — live-tape pulse ticker directly under the nav.
-       Scrolling list of the most recent sold listings sitewide. The
-       component hides itself on empty-state installs so fresh boots
-       don't show a motionless bar. */
-    /* CSFloat-1:1: hide the live-tape ticker on the home (`/`) page so
-       the marketing hero reads clean. The ticker still shows on /market
-       and other browse surfaces — it's a "live activity" signal that's
-       valuable when shopping but visual noise on the landing. */
-    !isFullPage && routeName !== 'home' && h(MarketPulse, null),
-
-    /* HERO removed — /market is grid-only per design memory rule
-       "no skin rails on /market". The marketing hero + 3-card stack
-       was making the page feel like a landing page, not a marketplace.
-       CSFloat goes straight from nav → category strip → grid; we match. */
-    false && (!meLoaded
-      ? h('section', { className: 'hero px-hero', style: { visibility: 'hidden' } },
-          h('div', { className: 'hero-inner px-hero-inner' },
-            h('div', { className: 'hero-text px-hero-text' },
-              h('h1', { className: 'px-h1' }, ' '),
-              h('p', null, ' ')
-            )
-          )
-        )
-      : h('section', { className: 'hero px-hero csfloat-hero' },
-          h('div', { className: 'hero-inner px-hero-inner csfloat-hero-inner' },
-            h('div', { className: 'hero-text px-hero-text' },
-              me
-                ? h('h1', { className: 'px-h1' }, 'Welcome back, ',
-                    h('span', { className: 'px-accent-word' }, me.displayName || 'Player'),
-                    '.')
-                : h('h1', { className: 'px-h1' },
-                    'Revolutionize Your s&box Trading Experience with ',
-                    h('span', { className: 'px-accent-word' }, BRAND.name)),
-              h('p', { className: 'px-lede' },
-                me
-                  ? 'Your wallet, your stall, your watchlist — picked up right where you left off.'
-                  : `${BRAND.name} is a marketplace for s&box cosmetics. Price history, verified sellers, escrowed trades.`
-              ),
-              h('div', { className: 'hero-actions px-hero-actions csfloat-hero-actions' },
-                h('a', {
-                  className: 'px-btn px-btn-primary px-btn-lg csfloat-hero-cta',
-                  href: paths.market()
-                },
-                  h(MaterialIcon, { name: 'storefront', size: 18 }),
-                  h('span', null, 'Marketplace')
-                ),
-                h('a', {
-                  className: 'px-btn px-btn-lg csfloat-hero-cta-ghost',
-                  href: paths.database()
-                },
-                  h(MaterialIcon, { name: 'database', size: 18 }),
-                  h('span', null, 'Database')
-                )
-              )
-            ),
-            /* Angled product-card stack on the right — mirrors csfloat.com's
-               hero. Uses the three cheapest BUY_NOW listings as real
-               content. Pure visual: clicks fall through to the layout. */
-            (() => {
-              const stackItems = (listings || [])
-                .filter(l => l && (l.item || l.itemId != null))
-                .filter(l => (parseFloat(l.price) || 0) > 0)
-                .slice(0, 3);
-              if (!stackItems.length) return null;
-              return h('div', { className: 'csfloat-hero-stack' },
-                stackItems.map((l, i) => {
-                  const it = l.item || { id: l.itemId, name: l.itemName, category: l.category, imageUrl: l.imageUrl };
-                  const price = parseFloat(l.price) || 0;
-                  const ref = parseFloat(it.steamRefPrice || it.steamPrice) || 0;
-                  const disc = ref > 0 && ref > price ? Math.round(((ref - price) / ref) * 100) : 0;
-                  const rarity = (it.rarity || 'Standard').toLowerCase().replace(/[^a-z]/g, '');
-                  const heroViews = parseInt(it.viewCount, 10) || 0;
-                  /* Shadow cards (i>0) are decorative — render as a plain
-                     div with pointer-events disabled so a stray click on the
-                     peek-out edges doesn't navigate to a hidden item. Only
-                     the prominent foreground card stays clickable. */
-                  const Tag = i === 0 ? 'a' : 'div';
-                  return h(Tag, {
-                    key: l.id || i,
-                    className: `csfloat-hero-stack-card pos-${i} rarity-${rarity}`,
-                    ...(i === 0 ? { href: paths.item(it.id) } : { 'aria-hidden': true, style: { pointerEvents: 'none' } })
-                  },
-                    h('div', { className: 'csfloat-hero-stack-head' },
-                      h('div', { className: 'csfloat-hero-stack-name' },
-                        String(it.name || 'Item').slice(0, 26)),
-                      /* CSFloat-1:1: subtitle line shows wear/condition in
-                         orange (their "StatTrak™ Factory New"). For s&box the
-                         equivalent is the rarity tier — render in the orange
-                         wear color on the prominent card. Shadow cards keep
-                         the muted category-style sub. */
-                      h('div', { className: 'csfloat-hero-stack-sub' },
-                        i === 0
-                          ? h(React.Fragment, null,
-                              h('span', { className: 'csfloat-hero-stack-wear' },
-                                (it.rarity || 'Standard')),
-                              h('span', { className: 'csfloat-hero-stack-cat' },
-                                ' ' + (it.category || 'Cosmetic'))
-                            )
-                          : (it.category || 'Cosmetic')
-                      )
-                    ),
-                    h('div', { className: 'csfloat-hero-stack-img' },
-                      h(ItemImage, { item: it, variant: 'card' }),
-                      /* CSFloat-1:1: every card in the stack shows a view-count
-                         chip (each shadow card has its own `👁 N`). Was only
-                         on the prominent card before. */
-                      heroViews > 0 && h('span', { className: 'csfloat-band-card-views' },
-                        h(MaterialIcon, { name: 'visibility', size: 11 }),
-                        heroViews > 999 ? Math.round(heroViews / 100) / 10 + 'k' : heroViews
-                      ),
-                      /* CSFloat-1:1: a small magnifying-glass zoom button sits
-                         in the bottom-right of every card image. On csfloat it
-                         opens a quick-zoom modal — here it's a visual cue that
-                         the image is inspectable (the card itself is clickable). */
-                      h('span', { className: 'csfloat-hero-stack-zoom', 'aria-hidden': true },
-                        h(MaterialIcon, { name: 'search', size: 14 })
-                      )
-                    ),
-                    h('div', { className: 'csfloat-hero-stack-foot' },
-                      h('span', { className: 'csfloat-hero-stack-price' },
-                        fmt(price)),
-                      /* CSFloat shows a small green `$` chip next to the price
-                         to indicate USD-denominated. Our prices are always USD
-                         but the visual cue helps anchor the column. */
-                      currencySymbol() === '$' && h('span', { className: 'csfloat-hero-stack-currency' }, '$'),
-                      disc > 0 && h('span', { className: 'csfloat-hero-stack-disc' },
-                        '−' + disc + '%')
-                    ),
-                    /* Boss QA H1/I1/S5 — float gradient bar + synthetic
-                       float decimal removed. There is no float / wear /
-                       condition mechanic on s&box items, so the red→green
-                       bar was CS chrome leaking into a non-CS marketplace.
-                       The fake "0.024478055537 (#345)" decimal was equally
-                       misleading. Listing id surfaces in the meta row only. */
-                    /* CSFloat-1:1: online-status row on the prominent card.
-                       Data-honesty fix (fabricated-stats audit): this row used
-                       to hardcode "Online" + an unconditional verified check +
-                       a "Trade keys" count that was really the view count with
-                       a pure-fiction '672' fallback. Now it reads REAL signals:
-                       presence from sellerLastSeenAt (PresenceFilter bumps it
-                       on every authed request; absent → honestly Offline, dot
-                       only renders when online since its CSS is hard-green),
-                       verified from sellerReviewCount >= 5 (same rule as
-                       GridCard). The fake keys chip is gone — views already
-                       show on the image overlay with an eye glyph. */
-                    i === 0 && (() => {
-                      const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
-                      const isOnline = l.sellerLastSeenAt
-                        ? (Date.now() - Number(l.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
-                        : false;
-                      // The server applies the stall's ✓ rule (10+ sales, rating 4+ or none).
-                      const isVerified = l.sellerVerified === true;
-                      return h('div', { className: 'csfloat-hero-stack-online' },
-                        isOnline && h('span', { className: 'csfloat-hero-stack-online-dot' }),
-                        // Presence is the signal; an offline seller shows nothing.
-                        isOnline && h('span', { className: 'csfloat-hero-stack-online-text' }, 'Online'),
-                        isVerified && h('span', { className: 'csfloat-hero-stack-verified', 'aria-label': 'Verified seller', title: VERIFIED_SELLER_RULE },
-                          h(MaterialIcon, { name: 'verified', size: 13 })
-                        )
-                      );
-                    })(),
-                    /* csfloat-style action row on the prominent card only.
-                       Click on the card already navigates to /item/{id} so
-                       these are visual mocks of csfloat's "Buy now / Bargain". */
-                    i === 0 && h('div', { className: 'csfloat-hero-stack-actions' },
-                      h('span', { className: 'csfloat-hero-stack-btn primary' }, 'Buy now'),
-                      h('span', { className: 'csfloat-hero-stack-btn ghost' }, 'Bargain'),
-                      /* csfloat ships a 3rd cart-icon-only square button next
-                         to Buy now / Bargain. Visual mock — click on the card
-                         already navigates to /item/{id}. */
-                      h('span', { className: 'csfloat-hero-stack-btn ghost cart', 'aria-label': 'Add to cart' },
-                        h(Icon, { name: 'cart', size: 14 }))
-                    )
-                  );
-                })
-              );
-            })()
-          )
-        )),
-
-    /* Top Deals / Newest / Unique band removed — /market is grid-only.
-       CSFloat puts category tabs immediately above the grid with no
-       featured carousel rail; we now match. */
-    false && (() => {
-      if (!listings || !listings.length) return null;
-      const sorted = listings.filter(l => l && (l.item || l.itemId != null) && (parseFloat(l.price) || 0) > 0);
-      /* steamRefPrice never exists on item — API returns steamPrice. The
-         old sort always computed `price - price = 0` so byDeal was a no-op
-         and Top Deals was just whatever order listings came in. Fall back
-         through steamPrice so the sort actually surfaces real deals. */
-      const byDeal = [...sorted].sort((a, b) => {
-        const aRef = parseFloat(a.item?.steamRefPrice || a.item?.steamPrice) || 0;
-        const bRef = parseFloat(b.item?.steamRefPrice || b.item?.steamPrice) || 0;
-        const ad = aRef > 0 ? aRef - (parseFloat(a.price) || 0) : 0;
-        const bd = bRef > 0 ? bRef - (parseFloat(b.price) || 0) : 0;
-        return bd - ad;
-      });
-      const byNewest = [...sorted].sort((a, b) => {
-        const at = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const bt = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return bt - at;
-      });
-      /* Rarity is on the item, not the listing — `l.rarity` was always
-         undefined so the filter only matched on the supply<100 branch.
-         Resulting "Unique Items" was identical to Newest. */
-      const byUnique = [...sorted].filter(l => {
-        const r = l.item?.rarity || l.rarity;
-        const supply = l.item?.supply || 99999;
-        return r === 'Limited' || r === 'Off-Market' || supply < 100;
-      });
-      const tabs = [
-        { key: 'topDeals', label: 'Top Deals', items: byDeal },
-        { key: 'newest',   label: 'Newest Items', items: byNewest },
-        { key: 'unique',   label: 'Unique Items', items: byUnique.length ? byUnique : sorted }
-      ];
-      const active = tabs.find(t => t.key === heroTab) || tabs[0];
-      const featured = active.items.slice(0, 8);
-      return h('section', { className: 'csfloat-band' },
-        h('div', { className: 'csfloat-band-inner' },
-          h('div', { className: 'csfloat-band-tabs' },
-            tabs.map(t => h('button', {
-              key: t.key,
-              className: `csfloat-band-tab ${heroTab === t.key ? 'active' : ''}`,
-              onClick: () => setHeroTab(t.key)
-            }, t.label))
-          ),
-          h('a', { className: 'csfloat-band-link', href: paths.market() },
-            'Visit Marketplace ',
-            h(MaterialIcon, { name: 'arrow_forward', size: 16 })
-          )
-        ),
-        h('div', { className: 'csfloat-band-row-wrap' },
-          h('button', {
-            className: 'csfloat-band-arrow left',
-            onClick: (e) => { const r = e.currentTarget.parentElement.querySelector('.csfloat-band-row'); if (r) r.scrollBy({ left: -240 }); },
-            'aria-label': 'Scroll left'
-          }, h(MaterialIcon, { name: 'chevron_left', size: 18 })),
-          h('button', {
-            className: 'csfloat-band-arrow right',
-            onClick: (e) => { const r = e.currentTarget.parentElement.querySelector('.csfloat-band-row'); if (r) r.scrollBy({ left: 240 }); },
-            'aria-label': 'Scroll right'
-          }, h(MaterialIcon, { name: 'chevron_right', size: 18 })),
-        h('div', { className: 'csfloat-band-row' },
-          featured.map((l, i) => {
-            const it = l.item || { id: l.itemId, name: l.itemName, category: l.category, imageUrl: l.imageUrl };
-            const price = parseFloat(l.price) || 0;
-            /* API returns `steamPrice` on item — `steamRefPrice` was a
-               legacy/never-existed field, so disc was always 0 and the
-               green delta chip never rendered. Fall back through both. */
-            const ref = parseFloat(it.steamRefPrice || it.steamPrice) || 0;
-            /* Boss QA cycle 2 N4 — bumped from ≥5% to ≥10%. With seed
-               data hovering at 7-8% under Steam, every card kept showing
-               the same chip and it stopped reading as a real deal. 10%
-               matches the marketplace's "Top Deals" filter threshold so
-               what's chipped here matches what's surfaced there. */
-            const discRaw = ref > price && ref > 0 ? Math.round(((ref - price) / ref) * 100) : 0;
-            const disc = discRaw >= 10 ? discRaw : 0;
-            const views = parseInt(it.viewCount, 10) || 0;
-            return h('a', {
-              key: l.id || i,
-              className: 'csfloat-band-card',
-              href: paths.item(it.id)
-            },
-              h('div', { className: 'csfloat-band-card-head' },
-                h('div', { className: 'csfloat-band-card-name' }, String(it.name || 'Item').slice(0, 24)),
-                /* CSFloat-1:1: orange italic wear + muted category — same
-                   wear-line treatment as the hero stack and main grid cards. */
-                h('div', { className: 'csfloat-band-card-sub' },
-                  h('span', { className: 'csfloat-band-card-wear' }, it.rarity === 'Off-Market' ? 'Scarce' : (it.rarity || 'Standard')),
-                  h('span', { className: 'csfloat-band-card-cat' }, ' ' + (it.category || 'Cosmetic'))
-                )
-              ),
-              h('div', { className: 'csfloat-band-card-img' },
-                h(ItemImage, { item: it, variant: 'card' }),
-                /* csfloat-style view count overlay in top-right of card image */
-                views > 0 && h('span', { className: 'csfloat-band-card-views' },
-                  h(MaterialIcon, { name: 'visibility', size: 11 }),
-                  views > 999 ? Math.round(views / 100) / 10 + 'k' : views
-                ),
-                /* CSFloat-1:1: magnifier zoom button in image bottom-right.
-                   Same affordance as the hero card — visual cue that the
-                   image is inspectable. */
-                h('span', { className: 'csfloat-band-card-zoom', 'aria-hidden': true },
-                  h(MaterialIcon, { name: 'search', size: 12 })
-                )
-              ),
-              h('div', { className: 'csfloat-band-card-foot' },
-                h('span', { className: 'csfloat-band-card-price' }, fmt(price)),
-                /* CSFloat-1:1: green `$` USD chip next to the price — same
-                   visual cue as the hero card's currency marker. */
-                currencySymbol() === '$' && h('span', { className: 'csfloat-band-card-currency' }, '$'),
-                disc > 0 && h('span', { className: 'csfloat-band-card-disc' }, '−' + disc + '%')
-              ),
-              /* Listing-id meta row. Data-honesty fix (fabricated-stats
-                 audit): this used to render a hash-derived 12-decimal
-                 "float value" — the SAME fake decimal Boss QA H1/I1/S5
-                 already removed from the hero stack as misleading (s&box
-                 items have no float/wear mechanic). Only the real listing
-                 id remains, matching the hero's "id in the meta row only"
-                 resolution. */
-              h('div', { className: 'csfloat-band-card-floatmeta' },
-                '#' + (l.id || it.id || 0)
-              ),
-              /* CSFloat-1:1: per-card listed-time row at the bottom of the
-                 band card. CSFloat shows "Expires in 03:05:46:04" on each
-                 card; we substitute "Listed Xd ago" for our buy-now flow. */
-              l.listedAt && h('div', { className: 'csfloat-band-card-listed' },
-                'Listed ' + (() => {
-                  const ageMs = Date.now() - new Date(l.listedAt).getTime();
-                  if (ageMs < 60 * 1000) return 'just now';
-                  if (ageMs < 60 * 60 * 1000) return Math.round(ageMs / 60000) + 'm ago';
-                  if (ageMs < 24 * 60 * 60 * 1000) return Math.round(ageMs / 3600000) + 'h ago';
-                  return Math.round(ageMs / 86400000) + 'd ago';
-                })()
-              )
-            );
-          })
-        )
-        )
-      );
-    })(),
-
     /* CSFloat-1:1 — category subnav strip above the grid. Mirrors
        csfloat.com's Rifles/Pistols/SMGs/... horizontal tab row. */
     /* CSFloat-1:1 home-page hero — only on the bare `/` route. Mirrors
@@ -8307,114 +7686,33 @@ export function App() {
             )
           )
         ),
+        // A shop window: three live listings on studio plates, one large and
+        // two small, every one a real link to its item.
         h('div', { className: 'csfloat-home-hero-art' },
-          /* CSFloat-1:1 stacked-card cluster. Three cards layered with
-             progressively offset transforms, matching csfloat's hero
-             "depth" effect. Top card is the live featured listing
-             (clickable); the two behind are decorative shadows of the
-             next two listings (or generic stubs when the pool is small). */
           (() => {
-            // Use the stable home-featured cache (captured on first load,
-            // immune to user filter changes) so the hero card never blanks.
-            // The front card reads "Buy now" at one price, so an auction (whose
-            // `price` is only its starting bid) never leads; it can sit behind.
-            const heroAll = ((homeFeatured && homeFeatured.length) ? homeFeatured : listings) || [];
-            const heroPool = [...heroAll.filter(l => l?.listingType !== 'AUCTION'), ...heroAll.filter(l => l?.listingType === 'AUCTION')];
-            const top = heroPool && heroPool[0] && heroPool[0].item ? heroPool[0] : null;
-            const mid = heroPool && heroPool[1] && heroPool[1].item ? heroPool[1] : null;
-            const bot = heroPool && heroPool[2] && heroPool[2].item ? heroPool[2] : null;
-            return h('div', { className: 'csfloat-home-hero-stack' },
-              bot && h('div', { className: 'csfloat-home-hero-feature-card stack-back', 'aria-hidden': 'true' },
-                h('div', { className: 'csfloat-home-hero-feature-img' }, h(ItemImage, { item: bot.item, variant: 'card' }))
-              ),
-              mid && h('div', { className: 'csfloat-home-hero-feature-card stack-mid', 'aria-hidden': 'true' },
-                h('div', { className: 'csfloat-home-hero-feature-img' }, h(ItemImage, { item: mid.item, variant: 'card' }))
-              ),
-              top ? h('a', {
+            // homeFeatured is captured on first load, so a filter change never
+            // blanks the window. An auction's `price` is only its starting bid,
+            // so buy-now listings come first.
+            const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : listings) || []).filter(l => l && l.item);
+            const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
+            return h('div', { className: 'hero-window' },
+              ...picks.map(l => h('a', {
+                key: 'hero-' + l.id,
                 className: 'csfloat-home-hero-feature',
-                href: '/item/' + top.item.id,
+                href: '/item/' + l.item.id,
                 onClick: followInternalLink,
-                'aria-label': `Open ${top.item.name} detail page`
+                'aria-label': `Open ${l.item.name} detail page`
               },
-                h('div', { className: 'csfloat-home-hero-feature-card stack-front' },
-                  /* CSFloat-1:1 — title block at top of the hero card.
-                     Item name in white, rarity in warm italic underneath,
-                     mirrors csfloat's "AK-47 | Case Hardened" + italic
-                     "StatTrak™ Factory New" line. */
-                  h('div', { className: 'csfloat-home-hero-feature-title' },
-                    h('div', { className: 'csfloat-home-hero-feature-name top', title: top.item.name }, top.item.name),
-                    h('div', { className: 'csfloat-home-hero-feature-wear ' + ((top.item.rarity || '').toLowerCase().replace(/[^a-z]/g, '')) }, top.item.rarity === 'Off-Market' ? 'Scarce' : (top.item.rarity || 'Standard'))
-                  ),
-                  h('div', { className: 'csfloat-home-hero-feature-img' },
-                    h(ItemImage, { item: top.item, variant: 'card' }),
-                    /* Magnifier zoom cue mirrors csfloat hero. Decorative
-                       only — the card's <a> handles navigation. */
-                    h('div', { className: 'csfloat-home-hero-feature-zoom', 'aria-hidden': 'true' },
-                      h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' },
-                        h('circle', { cx: 11, cy: 11, r: 7 }),
-                        h('line', { x1: 21, y1: 21, x2: 16.65, y2: 16.65 })
-                      )
-                    )
-                  ),
-                  /* Status row mirrors csfloat hero card — online indicator
-                     + verified check + view count. Data-honesty fix
-                     (fabricated-stats audit): presence is REAL only —
-                     sellerLastSeenAt within 15 min, honestly Offline when
-                     absent (the old id-hash fallback faked ~40% Online);
-                     the view count is the item's real lifetime viewCount
-                     (was `100 + seed % 700` — pure fiction), hidden at 0;
-                     the verified check now requires sellerReviewCount >= 5
-                     (same rule as GridCard) instead of always rendering. */
-                  (() => {
-                    const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
-                    const isOnline = top.sellerLastSeenAt
-                      ? (Date.now() - Number(top.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
-                      : false;
-                    const views = parseInt(top.item?.viewCount, 10) || 0;
-                    // The server applies the stall's ✓ rule (10+ sales, rating 4+ or none).
-                    const isVerified = top.sellerVerified === true;
-                    return h('div', { className: 'csfloat-home-hero-feature-statusrow' },
-                      // Presence is the signal; an offline seller shows nothing.
-                      isOnline && h('span', { className: 'csfloat-home-hero-feature-dot online' }),
-                      isOnline && 'Online',
-                      isVerified && h('span', { className: 'csfloat-home-hero-feature-verified', title: VERIFIED_SELLER_RULE },
-                        h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
-                          h('path', { d: 'M12 2L3 7v6c0 5 3.8 9.4 9 11 5.2-1.6 9-6 9-11V7l-9-5zm-1.4 14.6L7 13l1.4-1.4 2.2 2.2 4.6-4.6L16.6 11l-6 5.6z' })
-                        )
-                      ),
-                      views > 0 && h('span', { className: 'csfloat-home-hero-feature-views', title: `${views.toLocaleString()} lifetime item-detail opens` },
-                        h('svg', { width: 11, height: 11, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, 'aria-hidden': true },
-                          h('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
-                          h('circle', { cx: 12, cy: 12, r: 3 })
-                        ),
-                        ' ', views
-                      )
-                    );
-                  })(),
-                  h('div', { className: 'csfloat-home-hero-feature-meta' },
-                    h('div', { className: 'csfloat-home-hero-feature-price' }, fmt((top.listingType === 'AUCTION' && top.currentBid != null ? top.currentBid : top.price) || 0),
-                      currencySymbol() === '$' && h('span', { className: 'csfloat-home-hero-feature-usd', 'aria-hidden': 'true' }, '$')
-                    )
-                  ),
-                  /* CSFloat-1:1: action button row on hero card. Buy now /
-                     Bargain / cart-add — mirrors csfloat's hero card button
-                     trio. The whole card is a link to /item/X; these
-                     buttons stop propagation and route to the same
-                     destination (or open the cart for the +cart button)
-                     so the row reads like real chrome. */
-                  h('div', { className: 'csfloat-home-hero-feature-actions', 'aria-hidden': 'true' },
-                    h('span', { className: 'csfloat-home-hero-feature-btn primary' }, 'Buy now'),
-                    h('span', { className: 'csfloat-home-hero-feature-btn ghost' }, 'Bargain'),
-                    h('span', { className: 'csfloat-home-hero-feature-btn icon' },
-                      h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' },
-                        h('circle', { cx: 9, cy: 21, r: 1 }),
-                        h('circle', { cx: 20, cy: 21, r: 1 }),
-                        h('path', { d: 'M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6' })
-                      )
-                    )
-                  )
+                h('div', { className: 'plate' }, h(ItemImage, { item: l.item, variant: 'card' })),
+                h('div', { className: 'hero-tag' },
+                  h('span', { className: 'csfloat-home-hero-feature-name', title: l.item.name }, l.item.name),
+                  // The server applies the stall's verified rule.
+                  l.sellerVerified === true && h('span', { className: 'csfloat-home-hero-feature-verified', role: 'img', 'aria-label': 'Verified seller', title: VERIFIED_SELLER_RULE },
+                    h(MaterialIcon, { name: 'verified', size: 16 })),
+                  h('span', { className: 'csfloat-home-hero-feature-price' }, fmt((l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0))
                 )
-              ) : h('div', { className: 'csfloat-home-hero-feature-stub stack-front' })
+              )),
+              ...Array.from({ length: 3 - picks.length }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' }, h('div', { className: 'plate' })))
             );
           })()
         )
@@ -8468,8 +7766,8 @@ export function App() {
     ),
     // Named for what the links are: they open the marketplace, they are not tabs.
     routeName === 'home' && h('section', { className: 'csfloat-home-rail', 'aria-label': 'Browse the marketplace' },
-      h('h2', { className: 'visually-hidden' }, 'Browse the marketplace'),
       h('div', { className: 'csfloat-home-rail-inner' },
+        h('h2', { className: 'csfloat-home-rail-title' }, 'On the market now'),
         h('nav', { className: 'csfloat-home-rail-tabs', 'aria-label': 'Featured marketplace views' },
           [
             { key: 'deals',   label: 'Top Deals',    href: '/market?sort=discount&discount=10' },
@@ -8547,8 +7845,8 @@ export function App() {
        with a "View all →" tail card. The full layout still renders
        below for users who want to keep browsing without navigating. */
     /* While the first listings load, the strip keeps its place with an
-       empty row one card tall, so the tiles below don't jump down 460px
-       when the cards arrive. */
+       placeholder cards, so the tiles below don't jump when the real
+       ones arrive. */
     routeName === 'home' && (homeFeatured.length > 0 || listings.length > 0 || loading) && h('section', { className: 'csfloat-home-preview', 'aria-label': 'Featured listings preview', 'aria-busy': (homeFeatured.length === 0 && listings.length === 0) ? 'true' : undefined },
       h('h2', { className: 'visually-hidden' }, 'Featured listings preview'),
       h('div', { className: 'csfloat-home-preview-inner' },
@@ -8558,7 +7856,15 @@ export function App() {
            ARIA's allowed-role mapping for <a href>, so the parent failed
            aria-required-children. The section already carries an aria-label, so
            screen readers still announce the region; the cards stay links. */
-        h('div', { className: 'csfloat-home-preview-row', style: (homeFeatured.length === 0 && listings.length === 0) ? { minHeight: 410 } : undefined },
+        h('div', { className: 'csfloat-home-preview-row', 'aria-hidden': (homeFeatured.length === 0 && listings.length === 0) ? 'true' : undefined },
+          (homeFeatured.length === 0 && listings.length === 0) && [
+            ...Array.from({ length: 6 }).map((_, i) => h('div', { key: 'sk-' + i, className: 'skeleton-card' },
+              h('div', { className: 'skeleton-thumb' }),
+              h('div', { className: 'skeleton-body' },
+                h('div', { className: 'skeleton-line med' }),
+                h('div', { className: 'skeleton-line short' })))),
+            h('div', { key: 'sk-tail', className: 'csfloat-home-preview-hold' })
+          ],
           /* Boss QA — home featured rail now reuses the canonical /market
              GridCard component (same as the cart "On the market now" rail,
              cards.js GridCard) so the featured tiles inherit every grid-card
@@ -8571,7 +7877,7 @@ export function App() {
              marketing surface; only this preview rail is aligned. GridCard is a
              flex column with no fixed width, so it fills each
              `grid-auto-columns: minmax(180px,1fr)` track in the scroller cleanly. */
-          ((homeFeatured.length > 0) ? homeFeatured : listings).slice(0, 6).map((l) => {
+          ((homeFeatured.length > 0) ? homeFeatured : cheapestPerItem(listings)).slice(0, 6).map((l) => {
             if (!l || !l.item) return null;
             return h(GridCard, {
               key: 'home-feat-' + l.item.id,
@@ -8613,29 +7919,42 @@ export function App() {
        / StatTrak / Souvenirs since those are CS-only. The third tile's
        custody wording comes from `custody` (server-resolved), because
        whether we hold the items depends on STEAM_BOT_BASE_URL. */
-    routeName === 'home' && h('section', { className: 'csfloat-home-tiles', 'aria-label': `How ${BRAND.name} trades work` },
-      h('h2', { className: 'visually-hidden' }, `How ${BRAND.name} trades work`),
+    routeName === 'home' && h('section', { className: 'csfloat-home-tiles', 'aria-labelledby': 'home-tiles-title' },
+      h('h2', { className: 'visually-hidden', id: 'home-tiles-title' }, `How ${BRAND.name} trades work`),
       h('div', { className: 'csfloat-home-tiles-inner' },
-        h('div', { className: 'csfloat-home-tile' },
-          h('div', { className: 'csfloat-home-tile-icon' },
-            h(MaterialIcon, { name: 'gavel', size: 22 })
-          ),
-          h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Live Auctions'),
-          h('div', { className: 'csfloat-home-tile-blurb' },
-            'Bid in real time on rare s&box items. A bid in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times.')
+        h('div', { className: 'csfloat-home-tile is-lead' },
+          // A real auction from the loaded listings, the one ending soonest;
+          // with none running, the tile is its words alone.
+          (() => {
+            const now = Date.now();
+            const pool = [...(homeFeatured || []), ...(listings || [])]
+              .filter(l => l && l.item && l.listingType === 'AUCTION' && Number(l.expiresAt) > now)
+              .sort((a, b) => a.expiresAt - b.expiresAt);
+            const l = pool[0];
+            if (!l) return null;
+            const bids = Number(l.bidCount) || 0;
+            return h('a', { className: 'home-auction', href: '/item/' + l.item.id, onClick: followInternalLink, 'aria-label': `Open the auction for ${l.item.name}` },
+              h('div', { className: 'plate' },
+                h(ItemImage, { item: l.item, alt: '', variant: 'card' }),
+                h(AuctionCountdown, { expiresAt: l.expiresAt })),
+              h('div', { className: 'home-auction-line' },
+                h('span', { className: 'home-auction-name' }, l.item.name),
+                h('span', { className: 'home-auction-price' }, fmt((bids > 0 && l.currentBid != null ? l.currentBid : l.price) || 0)),
+                h('span', { className: 'home-auction-bids' }, bids > 0 ? `${bids} bid${bids === 1 ? '' : 's'}` : 'No bids yet')));
+          })(),
+          h('div', { className: 'csfloat-home-tile-copy' },
+            h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Live Auctions'),
+            h('div', { className: 'csfloat-home-tile-blurb' },
+              'Bid in real time on rare s&box items. A bid in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times.'),
+            h('a', { className: 'csfloat-home-tile-link', href: '/market?type=AUCTION', 'data-home-return': 'tile-auctions', onClick: followHomeLink('tile-auctions') }, 'See live auctions')
+          )
         ),
         h('div', { className: 'csfloat-home-tile' },
-          h('div', { className: 'csfloat-home-tile-icon' },
-            h(MaterialIcon, { name: 'sell', size: 22 })
-          ),
           h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Bargain Engine'),
           h('div', { className: 'csfloat-home-tile-blurb' },
             'Send or counter offers without ever leaving the listing. No DMs, no haggling threads, just price moves.')
         ),
         h('div', { className: 'csfloat-home-tile' },
-          h('div', { className: 'csfloat-home-tile-icon' },
-            h(MaterialIcon, { name: 'shield', size: 22 })
-          ),
           h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, custody.tileTitle),
           h('div', { className: 'csfloat-home-tile-blurb' }, custody.tileBlurb)
         )
@@ -8659,9 +7978,7 @@ export function App() {
             { icon: 'verified',       label: 'Delivery confirmed', sub: 'You confirm receipt, or our bot sees the offer accepted.' },
             { icon: 'paid',           label: 'Funds released',     sub: 'Seller paid, buyer keeps the item.' }
           ].map((s, i) => h('li', { key: s.icon, className: 'csfloat-home-journey-step' },
-            h('span', { className: 'csfloat-home-journey-step-icon' },
-              h(MaterialIcon, { name: s.icon, size: 16 })
-            ),
+            h('span', { className: 'csfloat-home-journey-step-icon', 'aria-hidden': 'true' }, i + 1),
             h('div', { className: 'csfloat-home-journey-step-body' },
               h('div', { className: 'csfloat-home-journey-step-label' }, s.label),
               h('div', { className: 'csfloat-home-journey-step-sub' }, s.sub)
@@ -8703,16 +8020,10 @@ export function App() {
           className: 'csfloat-home-faq-more',
           href: paths.faq(),
           'data-home-return': 'faq-more',
-          onClick: followHomeLink('faq-more'),
-          style: {
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            marginTop: 18, fontSize: 13, fontWeight: 600,
-            color: 'var(--text-secondary)', textDecoration: 'none',
-            padding: '6px 0', alignSelf: 'flex-start'
-          }
+          onClick: followHomeLink('faq-more')
         },
           'View full FAQ',
-          h('span', { 'aria-hidden': 'true', style: { transform: 'translateY(-1px)' } }, ' →')
+          h('span', { 'aria-hidden': 'true' }, ' →')
         )
       )
     ),
@@ -8728,7 +8039,10 @@ export function App() {
           className: `csfloat-subnav-tab ${category === c ? 'active' : ''}`,
           onClick: () => setCategory(c),
           'aria-pressed': category === c
-        }, c))
+        }, c,
+          // Silent on empty or still-loading buckets; the name stays the category alone.
+          c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c])
+        ))
       )
     ),
 
@@ -8749,224 +8063,6 @@ export function App() {
         },
         'aria-hidden': 'true'
       }),
-      /* Floating "Filters" FAB — fixed bottom-right pill, visible only at
-         mobile breakpoints via CSS. Mirror of csfloat's mobile filter
-         affordance: tap reveals the sidebar as a slide-up overlay. */
-      !isFullPage && routeName !== 'home' && h('button', {
-        type: 'button',
-        className: 'mobile-filters-fab',
-        onClick: () => setMobileFiltersOpen(o => !o),
-        // Shift+Tab from here left the open drawer for the page under it.
-        // A dialog opened over the drawer ("?") hands focus back on closing.
-        onBlur: (e) => { const to = e.relatedTarget; if (mobileFiltersOpen && to && !to.closest?.('aside.sidebar') && !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false); },
-        'aria-label': mobileFiltersOpen ? 'Close filters' : 'Open filters',
-        'aria-expanded': mobileFiltersOpen
-      },
-        h(MaterialIcon, { name: mobileFiltersOpen ? 'close' : 'tune', size: 18 }),
-        h('span', null, mobileFiltersOpen ? 'Close' : 'Filters')
-      ),
-      h('aside', {
-        className: 'sidebar' + (mobileFiltersOpen ? ' mobile-drawer-open' : ''),
-        'aria-label': 'Filters',
-        // Tabbing out of the open phone drawer put focus on the page hidden
-        // under its backdrop; close it, as the bell and pickers do. Not for a
-        // dialog opened over it (the "?" shortcuts): closing that hands focus
-        // back to the filter it came from, which the closed drawer had hidden.
-        onBlur: (e) => {
-          const to = e.relatedTarget;
-          if (mobileFiltersOpen && to && !e.currentTarget.contains(to) && !to.closest?.('.mobile-filters-fab') &&
-            !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false);
-        }
-      },
-        // Batch 935 — sidebar filter sections use role=radiogroup +
-        // role=radio + aria-checked. Each category / rarity row is a
-        // mutually-exclusive selector (one wins, the others unwind),
-        // which is exactly the radio-group semantic. Prior code was
-        // clickable <div>s: not in tab order, not announced as a
-        // selector, keyboard users couldn't filter at all.
-        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-category' },
-          h('summary', { className: 'filter-title', id: 'filter-title-category' }, 'Category'),
-          // A <details> takes no role, so the group is a box-less wrapper
-          // inside it. One Tab stop (the checked option); arrows move the choice.
-          h('div', { role: 'radiogroup', 'aria-label': 'Category filter', style: { display: 'contents' } },
-          CATEGORIES.map((c, i) =>
-            h('div', {
-              key: c,
-              className: `filter-option ${category === c ? 'selected' : ''}`,
-              role: 'radio',
-              'aria-checked': category === c,
-              tabIndex: category === c ? 0 : -1,
-              onClick: () => setCategory(c),
-              onKeyDown: (e) => {
-                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCategory(c); return; }
-                // Alt+Left / Alt+Right is the browser's Back / Forward; it changed the filter instead.
-                if (e.altKey || e.ctrlKey || e.metaKey) return;
-                const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
-                  : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
-                const next = e.key === 'Home' ? 0 : e.key === 'End' ? CATEGORIES.length - 1
-                  : step ? (i + step + CATEGORIES.length) % CATEGORIES.length : null;
-                if (next == null) return;
-                e.preventDefault();
-                setCategory(CATEGORIES[next]);
-                const opts = e.currentTarget.parentElement.querySelectorAll('[role="radio"]');
-                if (opts[next]) opts[next].focus();
-              }
-            },
-              c,
-              // Batch 1068 — only render the count chip when > 0. Showing
-              // "Hats 0 · Jackets 0 · Shirts 0 · …" on a narrowly-filtered
-              // view read as broken; empty categories are silent now so
-              // the active one's count stands out cleanly.
-              c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count' }, catCounts[c])
-            )
-          )
-          )
-        ),
-        h('div', { className: 'filter-divider' }),
-        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-rarity' },
-          h('summary', { className: 'filter-title', id: 'filter-title-rarity' }, 'Rarity'),
-          // A <details> takes no role, so the group is a box-less wrapper
-          // inside it. One Tab stop (the checked option); arrows move the choice.
-          h('div', { role: 'radiogroup', 'aria-label': 'Rarity filter', style: { display: 'contents' } },
-          RARITIES.map((r, i) =>
-            h('div', {
-              key: r,
-              className: `filter-option ${rarity === r ? 'selected' : ''}`,
-              role: 'radio',
-              'aria-checked': rarity === r,
-              tabIndex: rarity === r ? 0 : -1,
-              onClick: () => setRarity(r),
-              onKeyDown: (e) => {
-                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRarity(r); return; }
-                // Alt+Left / Alt+Right is the browser's Back / Forward; it changed the filter instead.
-                if (e.altKey || e.ctrlKey || e.metaKey) return;
-                const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
-                  : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
-                const next = e.key === 'Home' ? 0 : e.key === 'End' ? RARITIES.length - 1
-                  : step ? (i + step + RARITIES.length) % RARITIES.length : null;
-                if (next == null) return;
-                e.preventDefault();
-                setRarity(RARITIES[next]);
-                const opts = e.currentTarget.parentElement.querySelectorAll('[role="radio"]');
-                if (opts[next]) opts[next].focus();
-              }
-            },
-              r !== 'All' && h('span', {
-                className: 'filter-dot',
-                style: {
-                  background: r === 'Limited' ? 'var(--limited-color)' : r === 'Off-Market' ? 'var(--offmarket-color)' : 'var(--standard-color)',
-                  color:      r === 'Limited' ? 'var(--limited-color)' : r === 'Off-Market' ? 'var(--offmarket-color)' : 'var(--standard-color)'
-                }
-              }),
-              // Same "Scarce" label as the rarity badge and the Database legend.
-              r === 'Off-Market' ? 'Scarce' : r,
-              // Match the category-chip pattern: silent on `All` (always full
-              // set), silent on a 0 bucket so the filter doesn't read as
-              // broken before any listings load. CSFloat shows counts to
-              // signal which buckets are populated.
-              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r])
-            )
-          )
-          )
-        ),
-        h('div', { className: 'filter-divider' }),
-        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
-          h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price Range'),
-          h('div', { className: 'price-inputs' },
-            // The currencySymbol() prefix ("$" / "CA$" / "€" etc.) keeps
-            // the placeholder readable in the operator's currency. Numeric
-            // VALUE the user types stays USD — the server filters on the
-            // raw USD-anchored amount so a "5" in the box always means
-            // "USD 5" regardless of display currency. (Matches the same
-            // anchor convention used by the price-range chips below.)
-            h('input', { className: 'price-input', placeholder: '$ Min', value: minPrice, onChange: e => setMinPrice(e.target.value), 'aria-label': 'Minimum price filter (USD-anchored)', inputMode: 'decimal' }),
-            h('input', { className: 'price-input', placeholder: '$ Max', value: maxPrice, onChange: e => setMaxPrice(e.target.value), 'aria-label': 'Maximum price filter (USD-anchored)', inputMode: 'decimal' })
-          ),
-          /* csfloat-style quick price chips. SBox prices cluster $1-$10 so the
-             ranges are scaled accordingly (csfloat uses <$10/$10-50/$50-250/>$250).
-             Backend filter ALWAYS uses USD numeric strings (min/max stay as
-             "2", "5", "10"); chip LABELS run through fmt() so they read in
-             the operator's selected currency (e.g. "<CA$2.74" when CAD). */
-          h('div', { className: 'price-chips' },
-            [
-              // The server filter is inclusive (>= min, <= max), so the
-              // strict "<" and ">" chips stop a cent short: max=2 put a
-              // $2.00 item under "<$2" as well as "$2–$5".
-              // Labelled in dollars: the boxes they fill are USD.
-              { min: '',      max: '1.99', fmt: (lo, hi) => '<$2.00' },
-              { min: '2',     max: '4.99', fmt: (lo, hi) => '$2.00–$5.00' },
-              { min: '5',     max: '10',   fmt: (lo, hi) => '$5.00–$10.00' },
-              { min: '10.01', max: '',     fmt: (lo, hi) => '>$10.00' }
-            ].map(chip => {
-              const label = chip.fmt();
-              const isActive = String(minPrice || '') === chip.min && String(maxPrice || '') === chip.max;
-              return h('button', {
-                key: chip.min + '-' + chip.max,
-                type: 'button',
-                className: `price-chip ${isActive ? 'active' : ''}`,
-                onClick: () => { setMinPrice(chip.min); setMaxPrice(chip.max); },
-                'aria-pressed': isActive
-              }, label);
-            })
-          )
-        ),
-        h('button', { className: 'btn-clear', disabled: !filtersActive, 'data-testid': 'sidebar-clear-filters',
-          // The button greys out once cleared, which drops focus to <body>;
-          // land on the first shown filter group's "All" option instead, or,
-          // with every option group folded shut, on the first group's toggle.
-          onClick: (e) => {
-            // A folded section's options keep their boxes; checkVisibility() sees them as hidden.
-            const shown = (sel) => Array.prototype.find.call(e.currentTarget.parentElement.querySelectorAll(sel),
-              el => (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0));
-            const all = shown('[role="radio"]') || shown('summary');
-            clearFilters();
-            all?.focus();
-          } }, 'Clear Filters'),
-        // Batch 766 — "Copy filtered URL" lets a user share the current
-        // filter/sort/price-range snapshot (e.g. "hats under $10, sorted
-        // by newest"). The URL already reflects active filters via
-        // batch 95's sync, so we just copy `window.location.href` with a
-        // brief visual confirmation. Batch 1068 — hidden on a bare
-        // market page with no filters active (the comment promised this
-        // but the guard was missing). No point offering to share an
-        // empty-filter default URL.
-        (search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice || minDiscountPct > 0 || sort !== 'price_desc' || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) && h('button', {
-          className: 'btn-clear',
-          style: { marginTop: 8 },
-          onClick: async (e) => {
-            const url = window.location.href;
-            const btn = e.currentTarget;
-            // A second click mid-flash would save "Copied" as the label.
-            const flash = () => {
-              if (btn.dataset.flashing) return;
-              btn.dataset.flashing = '1';
-              const prev = btn.textContent;
-              btn.textContent = 'Copied';
-              btn.style.color = 'var(--green)';
-              setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
-            };
-            try {
-              if (navigator.clipboard?.writeText) {
-                await navigator.clipboard.writeText(url);
-                flash();
-                // The flash alone is not read out.
-                showToast('Link copied to clipboard.', 'ok');
-              } else {
-                window.prompt('Copy this URL:', url);
-              }
-            } catch (_) { window.prompt('Copy this URL:', url); }
-          },
-          title: 'Copy the current marketplace URL — includes your active filters, sort, and price range so you can share or bookmark this exact view'
-        }, '⎘ Copy Filtered URL')
-      ),
-
-      // Batch 926 — was a nested <main> which is invalid HTML (the
-      // outer element at line ~4708 is the document's single <main>
-      // landmark). Changed to a semantically-neutral <div> with the
-      // same CSS class so screen readers see one main landmark, not
-      // two. Also adds `role="search"` to the search container below
-      // so assistive tech lists the search field in its landmark menu.
-      h('div', { className: 'main' },
         h('div', {
           className: 'toolbar',
           role: 'toolbar',
@@ -9131,8 +8227,7 @@ export function App() {
               // ✕ on each row. Only rendered when there are 2+ rows —
               // the per-row ✕ is cleaner for a single entry.
               h('div', {
-                className: 'search-suggest-heading',
-                style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' }
+                className: 'search-suggest-heading'
               },
                 h('span', null, 'Recent searches'),
                 recentSearches.length >= 2 && h('button', {
@@ -9144,7 +8239,6 @@ export function App() {
                     setRecentSearches([]);
                     try { localStorage.removeItem('sb_recent_searches'); } catch (_) {}
                   },
-                  style: { fontSize: 10, fontWeight: 700, opacity: 0.7 },
                   title: 'Forget every recent search on this device'
                 }, 'Clear all')
               ),
@@ -9165,7 +8259,7 @@ export function App() {
                 }
               },
                 h('span', { className: 'search-suggest-recent-icon', 'aria-hidden': 'true' }, '⟲'),
-                h('span', { style: { flex: 1, fontSize: 13 } }, q),
+                h('span', { className: 'search-suggest-name' }, q),
                 h('button', {
                   className: 'search-suggest-forget',
                   onClick: (e) => {
@@ -9218,7 +8312,7 @@ export function App() {
                   navigate(paths.item(item.id));
                 }
               },
-                h('div', { className: 'search-suggest-thumb' },
+                h('div', { className: 'search-suggest-thumb plate' },
                   item.imageUrl
                     // ItemImage swaps a broken image for the item glyph; a bare img left an empty box.
                     ? h(ItemImage, { item, alt: '', variant: 'mini' })
@@ -9237,7 +8331,7 @@ export function App() {
                   // which read as a free item.
                   (item.lowestPrice != null && parseFloat(item.lowestPrice) > 0)
                     ? fmt(item.lowestPrice)
-                    : h('span', { style: { color: 'var(--text-muted)', fontSize: 11 } }, 'Not listed')
+                    : h('span', { className: 'cell-quiet' }, 'Not listed')
                 )
               ))
             )
@@ -9275,62 +8369,6 @@ export function App() {
               }
             }
           }),
-          // Saved searches — dropdown of named filter presets. "Save current"
-          // prompts for a name and stashes the full filter state. Picking
-          // an entry re-applies every field in one click. Deliberately in
-          // the toolbar next to sort so the "save this view" concept is
-          // spatially close to the sort controls the user just touched.
-          h('div', { style: { display: 'flex', gap: 4, alignItems: 'center' } },
-            savedSearches.length > 0 && h('select', {
-              className: 'sort-select',
-              style: { maxWidth: 180 },
-              value: '',
-              onChange: (e) => {
-                const v = e.target.value;
-                if (!v) return;
-                // Deleting the last one (or all) removes this list; focus
-                // goes on to Save search instead of falling to <body>.
-                if (v.startsWith('del:')) focusPastOnUnmount(e.target);
-                if (v === 'del:all') {
-                  deleteAllSavedSearchesHandler();
-                } else if (v.startsWith('del:')) {
-                  deleteSavedSearch(parseInt(v.slice(4), 10));
-                } else {
-                  const s = savedSearches.find(x => x.id === parseInt(v, 10));
-                  if (s) applySavedSearch(s);
-                }
-                e.target.value = '';
-              },
-              'aria-label': 'Apply a saved search'
-            },
-              h('option', { value: '' }, `★ Saved (${savedSearches.length})`),
-              savedSearches.map(s => h('option', { key: s.id, value: s.id }, s.name)),
-              savedSearches.length > 0 && h('option', { disabled: true, value: '' }, '─── delete ───'),
-              savedSearches.map(s => h('option', { key: 'del-' + s.id, value: 'del:' + s.id }, '✕  ' + s.name)),
-              // "Clear all" shortcut — parity with watchlist + follows
-              // bulk-delete affordances (batch 354).
-              savedSearches.length > 1 && h('option', { key: 'del-all', value: 'del:all' }, '✕✕  Clear all')
-            ),
-            h('button', {
-              className: 'btn btn-ghost',
-              style: { border: '1px solid var(--border)', padding: '6px 12px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 },
-              onClick: openSaveSearchDrawer,
-              'aria-haspopup': 'dialog',
-              'aria-expanded': saveSearchDraft !== null,
-              'aria-controls': 'save-search-drawer',
-              title: 'Save the current filter combination as a named preset'
-            }, h(MaterialIcon, { name: 'bookmark_border', size: 14 }), 'Save search')
-          ),
-          // Inline save-search drawer — replaces the native `window.prompt`
-          // that used to gate naming. Renders directly under the toolbar
-          // with a live-updating draft name, Enter-to-save, and Esc-to-cancel.
-          saveSearchDraft !== null && h('div', { id: 'save-search-drawer' },
-            h(SaveSearchDrawer, {
-              initial: saveSearchDraft,
-              onCancel: () => setSaveSearchDraft(null),
-              onSave: (name) => commitSaveSearch(name)
-            })
-          ),
           // Listing-type toggle — three buttons, single active. Since
           // batch 137 the filter rides into SQL via ?listingType=… so
           // flipping a chip re-fetches only the matching type. The
@@ -9347,184 +8385,225 @@ export function App() {
                   onClick: () => { setMarketView('listings'); setListingTypeFilter(opt.id); },
                   'aria-pressed': on
                 }, opt.label);
-              })
+              }),
+            // What buyers will pay: swaps the grid for the public board of open
+            // buy orders; picking a listing type comes back.
+            h('button', {
+              className: `type-toggle-btn ${marketView === 'buyorders' ? 'active' : ''}`,
+              onClick: () => setMarketView(v => v === 'buyorders' ? 'listings' : 'buyorders'),
+              'aria-pressed': marketView === 'buyorders',
+              title: 'What buyers will pay: the best open buy order for each item'
+            }, 'Buy orders')
           ),
-          // Deal-hunter chip. Separated from the type toggle because
-          // it's orthogonal — you can stack "Auctions only" + "Deals only"
-          // to see undervalued auctions. Purely client-side filter.
+          h('div', { className: 'view-btns', role: 'group', 'aria-label': 'View mode' },
+            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
+            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
+          ),
+          // Last here so Tab from it enters the sheet; on wide screens the sidebar is
+          // in the page and this is hidden.
+      h('button', {
+        type: 'button',
+        className: 'mobile-filters-fab',
+        onClick: () => setMobileFiltersOpen(o => !o),
+        // Shift+Tab from here left the open drawer for the page under it.
+        // A dialog opened over the drawer ("?") hands focus back on closing.
+        onBlur: (e) => { const to = e.relatedTarget; if (mobileFiltersOpen && to && !to.closest?.('aside.sidebar') && !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false); },
+        'aria-label': mobileFiltersOpen ? 'Close filters' : 'Open filters',
+        'aria-expanded': mobileFiltersOpen
+      },
+        h(MaterialIcon, { name: mobileFiltersOpen ? 'close' : 'tune', size: 18 }),
+        h('span', null, mobileFiltersOpen ? 'Close filters' : 'Filters')
+      )
+        ),
+      h('aside', {
+        className: 'sidebar' + (mobileFiltersOpen ? ' mobile-drawer-open' : ''),
+        'aria-label': 'Filters',
+        // Tabbing out of the open phone drawer put focus on the page hidden
+        // under its backdrop; close it, as the bell and pickers do. Not for a
+        // dialog opened over it (the "?" shortcuts): closing that hands focus
+        // back to the filter it came from, which the closed drawer had hidden.
+        onBlur: (e) => {
+          const to = e.relatedTarget;
+          if (mobileFiltersOpen && to && !e.currentTarget.contains(to) && !to.closest?.('.mobile-filters-fab') &&
+            !to.closest?.('[role="dialog"][aria-modal="true"]')) setMobileFiltersOpen(false);
+        }
+      },
+        // Categories live in the strip above; one list of them is enough.
+        h('div', { className: 'filter-sheet-head', 'aria-hidden': 'true' }, 'Filters'),
+        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-quick' },
+          h('summary', { className: 'filter-title', id: 'filter-title-quick' }, 'Quick filters'),
           h('button', {
-            className: `deals-chip ${dealsOnly ? 'active' : ''}`,
+            className: `deals-chip filter-toggle ${dealsOnly ? 'active' : ''}`,
             onClick: () => setDealsOnly(d => !d),
             title: 'Only show listings priced below the Steam Market price',
             'aria-pressed': dealsOnly
-          }, '% Deals'),
-          // Batch 651 — min-discount chip strip. 0 = inactive (hidden
-          // state), other values narrow to listings ≥ that % off Steam.
-          // Sits right of the Deals chip so the eye flows "any deal →
-          // strong deal" naturally. Chip renders inline as a <select>
-          // because putting 5 buttons inline (Any / 10 / 20 / 30 / 50)
-          // would push the type toggle to a new row.
-          h('select', {
-            className: `sort-select discount-select`,
-            value: String(minDiscountPct),
-            onChange: e => setMinDiscountPct(parseInt(e.target.value, 10) || 0),
-            title: 'Only show listings with at least this much discount vs Steam Market',
-            'aria-label': 'Minimum discount % vs Steam Market price',
-            style: { padding: '6px 10px', fontSize: 11 }
-          },
-            h('option', { value: '0'  }, 'Any discount'),
-            h('option', { value: '5'  }, '≥ 5%  off'),
-            h('option', { value: '10' }, '≥ 10% off'),
-            h('option', { value: '20' }, '≥ 20% off'),
-            h('option', { value: '30' }, '≥ 30% off'),
-            h('option', { value: '50' }, '≥ 50% off')
-          ),
-          // New-in-24h chip. Pairs with Deals; stackable.
+          }, 'Deals below Steam'),
           h('button', {
-            className: `deals-chip new-chip ${newOnly ? 'active' : ''}`,
+            className: `deals-chip new-chip filter-toggle ${newOnly ? 'active' : ''}`,
             onClick: () => setNewOnly(n => !n),
             title: 'Only show listings posted in the last 24 hours',
             'aria-pressed': newOnly
-          }, 'New'),
-          // What buyers will pay: switches the grid for the public board of
-          // open buy orders. A view switch, not a listing filter, so it is
-          // its own chip after the quick filters; picking a type comes back.
-          h('button', {
-            className: `deals-chip ${marketView === 'buyorders' ? 'active' : ''}`,
-            onClick: () => setMarketView(v => v === 'buyorders' ? 'listings' : 'buyorders'),
-            'aria-pressed': marketView === 'buyorders',
-            title: 'What buyers will pay: the best open buy order for each item'
-          }, 'Buy orders'),
-          // Affordable-only chip (batch 367) — signed-in users can filter
-          // to listings under their wallet balance in one click. Hidden
-          // for anon viewers (no wallet, no comparison). Stackable with
-          // Deals + New + type filters.
+          }, 'New in 24 hours'),
+          // Signed in with a balance only: no wallet, no comparison.
           me && wallet && parseFloat(wallet.balance) > 0 && h('button', {
-            className: `deals-chip ${affordableOnly ? 'active' : ''}`,
+            className: `deals-chip filter-toggle ${affordableOnly ? 'active' : ''}`,
             onClick: () => setAffordableOnly(v => !v),
-            // Batch 994 — honour sb_privacy on the "💰 Under $X" chip.
-            // Previously leaked the user's balance on every marketplace
-            // render — defeats privacy mode (batch 991-993 masked the
-            // wallet surfaces; this was the last shoulder-surf vector on
-            // the browse page).
+            // Privacy mode masks the balance here as everywhere else.
             title: privacy
               ? 'Only show listings you can afford with your current wallet balance'
               : `Only show listings ≤ your wallet balance (${fmt(wallet.balance)})`,
             'aria-pressed': affordableOnly
           }, 'Under ', privacy ? '$•••••' : fmt(wallet.balance)),
-          // Batch 662 — "Hide my listings" chip. Only renders for a
-          // signed-in viewer AND only when the current listings pool
-          // actually contains at least one of their listings — an
-          // empty-handed seller gets no noisy toggle.
+          // Only when the loaded listings hold one of the viewer's own.
           me && listings.some(l => l?.sellerUserId === me.id) && h('button', {
-            className: `deals-chip ${hideMine ? 'active' : ''}`,
+            className: `deals-chip filter-toggle ${hideMine ? 'active' : ''}`,
             onClick: () => setHideMineP(!hideMine),
-            title: hideMine
-              ? 'Your listings are hidden — click to show them again'
-              : "Hide your own listings so you can size your prices against competitors",
+            title: hideMine ? 'Your listings are hidden — click to show them again' : 'Hide your own listings so you can size your prices against competitors',
             'aria-pressed': hideMine
-          }, hideMine ? 'Mine hidden' : 'Hide mine'),
-          /* CSFloat-1:1: quick-filter price chips (Under $5/$20/$50/Premium/
-             Limited only) removed from the toolbar. They duplicated the
-             sidebar's Price Range slider + Availability rarity filter. */
-          h('button', {
-            // Codex 17:28Z polish — `loading` flips on while load() runs.
-            // Add a `busy` class so CSS can spin the refresh icon, and
-            // disable the button while in-flight so a frustrated double-
-            // click doesn't queue two fetches. Also show a transient
-            // toast on completion so a user clicking Refresh on an
-            // already-fresh grid sees something happen instead of
-            // wondering whether the click registered.
-            className: 'toolbar-refresh' + (loading ? ' busy' : ''),
-            onClick: async () => {
-              if (loading || refreshInFlight.has('market')) return;
-              refreshInFlight.add('market');
-              let ok = false;
-              try { ok = await load(false); } finally { refreshInFlight.delete('market'); }
-              // A failed reload shows its own error; don't also say it worked.
-              if (ok) showToast('Listings refreshed.', 'ok');
-            },
-            // aria-disabled keeps focus on the button while it reloads; the click handler ignores it meanwhile.
-            'aria-disabled': loading || undefined,
-            'aria-label': loading ? 'Refreshing listings' : 'Refresh listings',
-            'aria-busy': loading ? 'true' : undefined,
-            title: loading ? 'Refreshing…' : 'Refresh listings'
-          }, h(Icon, { name: 'refresh-cw', size: 16 })),
-          h('div', { className: 'view-btns', role: 'group', 'aria-label': 'View mode' },
-            h('button', { className: `view-btn ${view === 'grid' ? 'active' : ''}`,  onClick: () => setView('grid'), 'aria-label': 'Grid view',  'aria-pressed': view === 'grid' },  h(Icon, { name: 'grid', size: 16 })),
-            h('button', { className: `view-btn ${view === 'table' ? 'active' : ''}`, onClick: () => setView('table'), 'aria-label': 'Table view', 'aria-pressed': view === 'table' }, h(Icon, { name: 'rows', size: 16 }))
+          }, 'Hide mine'),
+          h('select', {
+            className: 'sort-select discount-select',
+            value: String(minDiscountPct),
+            onChange: e => setMinDiscountPct(parseInt(e.target.value, 10) || 0),
+            title: 'Only show listings with at least this much discount vs Steam Market',
+            'aria-label': 'Minimum discount % vs Steam Market price'
+          },
+            h('option', { value: '0'  }, 'Any discount'),
+            h('option', { value: '5'  }, '5% off or more'),
+            h('option', { value: '10' }, '10% off or more'),
+            h('option', { value: '20' }, '20% off or more'),
+            h('option', { value: '30' }, '30% off or more'),
+            h('option', { value: '50' }, '50% off or more')
           )
         ),
-        // Active filter chips — visible whenever a non-default filter is set.
-        // CSFloat-1:1 — the toolbar quick-filters (listing type / Deals /
-        // New / Affordable) count too, so the row appears and stays
-        // complete when only a toolbar toggle is on.
-        // A price box holding "abc" or "-3" filters nothing (cleanPriceParam
-        // drops it), so it gets no chip claiming it does.
-        (search || category !== 'All' || rarity !== 'All' || cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
-         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) &&
-          // a11y: each chip describes a REMOVAL action — without an
-          // explicit aria-label a SR user just hears "Hats, X". The
-          // ' ✕' glyph is also wrapped with aria-hidden so the same
-          // SR doesn't read it twice ("Hats, X. Remove Hats filter, X").
-          h('div', { className: 'active-filters',
-            // A removed chip (or Clear all) unmounts; move focus to the chip
-            // now in its place, else the category strip's All tab.
-            onClick: (e) => {
-              const i = [...e.currentTarget.querySelectorAll('.filter-chip')].indexOf(e.target.closest('.filter-chip'));
-              if (i < 0) return;
-              setTimeout(() => {
-                if (document.activeElement && document.activeElement !== document.body) return;
-                const left = document.querySelectorAll('.active-filters .filter-chip');
-                (left[Math.min(i, left.length - 1)] || document.querySelector('.csfloat-subnav-tab'))?.focus();
-              }, 0);
-            } },
-            search && h('button', { className: 'filter-chip', onClick: () => { setSearchInput(''); setSearch(''); }, 'aria-label': `Remove search filter "${search}"` },
-              'search: ', h('strong', null, '"' + search + '"'), h('span', { 'aria-hidden': true }, ' ✕')),
-            category !== 'All' && h('button', { className: 'filter-chip', onClick: () => setCategory('All'), 'aria-label': `Remove category filter: ${category}` },
-              h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
-            rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
-              h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(minPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMinPrice(''), 'aria-label': `Remove minimum price filter $${minPrice}` },
-              '≥ $', h('strong', null, minPrice), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(maxPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMaxPrice(''), 'aria-label': `Remove maximum price filter $${maxPrice}` },
-              '≤ $', h('strong', null, maxPrice), h('span', { 'aria-hidden': true }, ' ✕')),
-            // Batch 651 — removable min-discount chip.
-            minDiscountPct > 0 && h('button', { className: 'filter-chip', onClick: () => setMinDiscountPct(0), 'aria-label': `Remove minimum discount filter: ${minDiscountPct}% off` },
-              '≥ ', h('strong', null, minDiscountPct + '%'), ' off', h('span', { 'aria-hidden': true }, ' ✕')),
-            // CSFloat-1:1 — toolbar quick-filters (listing type / Deals /
-            // New / Affordable) also get removable chips, so the chip row
-            // is a complete picture of what's narrowing the grid and each
-            // is individually clearable without hunting for its toggle.
-            listingTypeFilter !== 'ALL' && h('button', { className: 'filter-chip', onClick: () => setListingTypeFilter('ALL'), 'aria-label': `Remove listing-type filter: ${listingTypeFilter === 'AUCTION' ? 'Auctions only' : 'Buy-now only'}` },
-              h('strong', null, listingTypeFilter === 'AUCTION' ? 'Auctions only' : 'Buy-now only'), h('span', { 'aria-hidden': true }, ' ✕')),
-            dealsOnly && h('button', { className: 'filter-chip', onClick: () => setDealsOnly(false), 'aria-label': 'Remove Deals filter' },
-              h('strong', null, 'Deals'), h('span', { 'aria-hidden': true }, ' ✕')),
-            newOnly && h('button', { className: 'filter-chip', onClick: () => setNewOnly(false), 'aria-label': 'Remove New (last 24h) filter' },
-              h('strong', null, 'New'), h('span', { 'aria-hidden': true }, ' ✕')),
-            affordableOnly && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
-              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕')),
-            h('button', { className: 'filter-chip clear-all', onClick: clearFilters, 'aria-label': 'Clear all active filters' },
-              h('strong', null, 'Clear all'))
+        h('div', { className: 'filter-divider' }),
+        // Rarity is a radio group: one choice wins, arrows move it.
+        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-rarity' },
+          h('summary', { className: 'filter-title', id: 'filter-title-rarity' }, 'Rarity'),
+          // A <details> takes no role, so the group is a box-less wrapper
+          // inside it. One Tab stop (the checked option); arrows move the choice.
+          h('div', { role: 'radiogroup', 'aria-label': 'Rarity filter', style: { display: 'contents' } },
+          RARITIES.map((r, i) =>
+            h('div', {
+              key: r,
+              className: `filter-option ${rarity === r ? 'selected' : ''}`,
+              role: 'radio',
+              'aria-checked': rarity === r,
+              tabIndex: rarity === r ? 0 : -1,
+              onClick: () => setRarity(r),
+              onKeyDown: (e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRarity(r); return; }
+                // Alt+Left / Alt+Right is the browser's Back / Forward; it changed the filter instead.
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
+                const step = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1
+                  : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 0;
+                const next = e.key === 'Home' ? 0 : e.key === 'End' ? RARITIES.length - 1
+                  : step ? (i + step + RARITIES.length) % RARITIES.length : null;
+                if (next == null) return;
+                e.preventDefault();
+                setRarity(RARITIES[next]);
+                const opts = e.currentTarget.parentElement.querySelectorAll('[role="radio"]');
+                if (opts[next]) opts[next].focus();
+              }
+            },
+              r !== 'All' && h('span', {
+                className: 'filter-dot',
+                style: {
+                  background: r === 'Limited' ? 'var(--limited-color)' : r === 'Off-Market' ? 'var(--offmarket-color)' : 'var(--standard-color)',
+                  color:      r === 'Limited' ? 'var(--limited-color)' : r === 'Off-Market' ? 'var(--offmarket-color)' : 'var(--standard-color)'
+                }
+              }),
+              // Same "Scarce" label as the rarity badge and the Database legend.
+              r === 'Off-Market' ? 'Scarce' : r,
+              // Match the category-chip pattern: silent on `All` (always full
+              // set), silent on a 0 bucket so the filter doesn't read as
+              // broken before any listings load. CSFloat shows counts to
+              // signal which buckets are populated.
+              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r])
+            )
+          )
+          )
+        ),
+        h('div', { className: 'filter-divider' }),
+        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
+          h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price Range'),
+          h('div', { className: 'price-inputs' },
+            h(PriceBound, { side: 'min', value: minPrice, onChange: setMinPrice }),
+            h(PriceBound, { side: 'max', value: maxPrice, onChange: setMaxPrice })
           ),
-        // Marketplace-at-a-glance trust strip — defined long ago at line ~1364
-        // but never mounted. Surfaces 24h volume + 7d volume + sales count
-        // + auction count above the listing grid so every visitor sees
-        // real liquidity signal, not just the static "X listings found"
-        // count. Component handles its own empty-state guard so a fresh
-        // marketplace doesn't show "$0 traded".
-        // wave-147 csfloat-parity (swarm P0 #2 & #4): the 4-tile MarketStatsStrip
-        // band AND the standalone full-width PriceFreshnessChip row used to sit
-        // ABOVE the grid, burying listings far down the page — csfloat's /search
-        // fills the grid immediately under the toolbar. Both removed here so the
-        // grid rises to the top like a normal marketplace. (MarketStatsStrip stays
-        // defined for potential reuse as compact inline text later; the freshness
-        // chip now rides inside the results-meta row below instead of its own band.)
+          h('div', { className: 'price-chips' },
+            priceSteps().map(chip => {
+              const isActive = String(minPrice || '') === chip.min && String(maxPrice || '') === chip.max;
+              return h('button', {
+                key: chip.min + '-' + chip.max,
+                type: 'button',
+                className: `price-chip ${isActive ? 'active' : ''}`,
+                onClick: () => { setMinPrice(chip.min); setMaxPrice(chip.max); },
+                'aria-pressed': isActive
+              }, chip.label);
+            })
+          )
+        ),
+        h('button', { className: 'btn-clear', disabled: !filtersActive, 'data-testid': 'sidebar-clear-filters',
+          // The button greys out once cleared, which drops focus to <body>;
+          // land on the first shown filter group's "All" option instead, or,
+          // with every option group folded shut, on the first group's toggle.
+          onClick: (e) => {
+            // A folded section's options keep their boxes; checkVisibility() sees them as hidden.
+            const shown = (sel) => Array.prototype.find.call(e.currentTarget.parentElement.querySelectorAll(sel),
+              el => (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0));
+            const all = shown('[role="radio"]') || shown('details:has([role="radio"]) > summary');
+            clearFilters();
+            all?.focus();
+          } }, 'Clear Filters'),
+        // Batch 766 — "Copy filtered URL" lets a user share the current
+        // filter/sort/price-range snapshot (e.g. "hats under $10, sorted
+        // by newest"). The URL already reflects active filters via
+        // batch 95's sync, so we just copy `window.location.href` with a
+        // brief visual confirmation. Batch 1068 — hidden on a bare
+        // market page with no filters active (the comment promised this
+        // but the guard was missing). No point offering to share an
+        // empty-filter default URL.
+        (search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice || minDiscountPct > 0 || sort !== 'price_desc' || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) && h('button', {
+          className: 'btn-clear',
+          style: { marginTop: 8 },
+          onClick: async (e) => {
+            const url = window.location.href;
+            const btn = e.currentTarget;
+            // A second click mid-flash would save "Copied" as the label.
+            const flash = () => {
+              if (btn.dataset.flashing) return;
+              btn.dataset.flashing = '1';
+              const prev = btn.textContent;
+              btn.textContent = 'Copied';
+              btn.style.color = 'var(--green)';
+              setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
+            };
+            try {
+              if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(url);
+                flash();
+                // The flash alone is not read out.
+                showToast('Link copied to clipboard.', 'ok');
+              } else {
+                askCopy('Copy this URL', url);
+              }
+            } catch (_) { askCopy('Copy this URL', url); }
+          },
+          title: 'Copy the current marketplace URL — includes your active filters, sort, and price range so you can share or bookmark this exact view'
+        }, '⎘ Copy Filtered URL')
+      ),
+
+      // Batch 926 — was a nested <main> which is invalid HTML (the
+      // outer element at line ~4708 is the document's single <main>
+      // landmark). Changed to a semantically-neutral <div> with the
+      // same CSS class so screen readers see one main landmark, not
+      // two. Also adds `role="search"` to the search container below
+      // so assistive tech lists the search field in its landmark menu.
+      h('div', { className: 'main' },
         routeName === 'market' && h('h1', { className: 'visually-hidden', id: 'market-heading' }, category && category !== 'All' ? `Marketplace: ${category}` : 'Marketplace'),
-        marketView === 'buyorders'
-          ? h(MarketBuyOrdersBoard, { me, search, category, rarity, sort })
-          : h(React.Fragment, null,
-        h('div', {
+        h('div', { className: 'results-head' },
+        marketView !== 'buyorders' && h('div', {
           className: 'results-meta',
           // Batch 841 — a11y: announce result-count changes to screen
           // readers so they hear "41 listings found in Hats" when the
@@ -9581,6 +8660,139 @@ export function App() {
                   !loadError && search && h('span', null, ' matching ', h('strong', null, `"${search}"`))
                 )
         ),
+          // Saved searches — dropdown of named filter presets. "Save current"
+          // prompts for a name and stashes the full filter state. Picking
+          // an entry re-applies every field in one click. Deliberately in
+          // the toolbar next to sort so the "save this view" concept is
+          // spatially close to the sort controls the user just touched.
+          h('div', { className: 'results-actions' },
+            savedSearches.length > 0 && h('select', {
+              className: 'sort-select',
+              value: '',
+              onChange: (e) => {
+                const v = e.target.value;
+                if (!v) return;
+                // Deleting the last one (or all) removes this list; focus
+                // goes on to Save search instead of falling to <body>.
+                if (v.startsWith('del:')) focusPastOnUnmount(e.target);
+                if (v === 'del:all') {
+                  deleteAllSavedSearchesHandler();
+                } else if (v.startsWith('del:')) {
+                  deleteSavedSearch(parseInt(v.slice(4), 10));
+                } else {
+                  const s = savedSearches.find(x => x.id === parseInt(v, 10));
+                  if (s) applySavedSearch(s);
+                }
+                e.target.value = '';
+              },
+              'aria-label': 'Apply a saved search'
+            },
+              h('option', { value: '' }, `★ Saved (${savedSearches.length})`),
+              savedSearches.map(s => h('option', { key: s.id, value: s.id }, s.name)),
+              savedSearches.length > 0 && h('option', { disabled: true, value: '' }, '─── delete ───'),
+              savedSearches.map(s => h('option', { key: 'del-' + s.id, value: 'del:' + s.id }, '✕  ' + s.name)),
+              // "Clear all" shortcut — parity with watchlist + follows
+              // bulk-delete affordances (batch 354).
+              savedSearches.length > 1 && h('option', { key: 'del-all', value: 'del:all' }, '✕✕  Clear all')
+            ),
+            h('button', {
+              className: 'btn btn-ghost btn-sm',
+              onClick: openSaveSearchDrawer,
+              'aria-haspopup': 'dialog',
+              'aria-expanded': saveSearchDraft !== null,
+              'aria-controls': 'save-search-drawer',
+              title: 'Save the current filter combination as a named preset'
+            }, h(MaterialIcon, { name: 'bookmark_border', size: 16 }), 'Save search'),
+          h('button', {
+            // Codex 17:28Z polish — `loading` flips on while load() runs.
+            // Add a `busy` class so CSS can spin the refresh icon, and
+            // disable the button while in-flight so a frustrated double-
+            // click doesn't queue two fetches. Also show a transient
+            // toast on completion so a user clicking Refresh on an
+            // already-fresh grid sees something happen instead of
+            // wondering whether the click registered.
+            className: 'toolbar-refresh' + (loading ? ' busy' : ''),
+            onClick: async () => {
+              if (loading || refreshInFlight.has('market')) return;
+              refreshInFlight.add('market');
+              let ok = false;
+              try { ok = await load(false); } finally { refreshInFlight.delete('market'); }
+              // A failed reload shows its own error; don't also say it worked.
+              if (ok) showToast('Listings refreshed.', 'ok');
+            },
+            // aria-disabled keeps focus on the button while it reloads; the click handler ignores it meanwhile.
+            'aria-disabled': loading || undefined,
+            'aria-label': loading ? 'Refreshing listings' : 'Refresh listings',
+            'aria-busy': loading ? 'true' : undefined,
+            title: loading ? 'Refreshing…' : 'Refresh listings'
+          }, h(Icon, { name: 'refresh-cw', size: 16 }))
+          )
+        ),
+          // Inline save-search drawer — replaces the native `window.prompt`
+          // that used to gate naming. Renders directly under the toolbar
+          // with a live-updating draft name, Enter-to-save, and Esc-to-cancel.
+          saveSearchDraft !== null && h('div', { id: 'save-search-drawer' },
+            h(SaveSearchDrawer, {
+              initial: saveSearchDraft,
+              onCancel: () => setSaveSearchDraft(null),
+              onSave: (name) => commitSaveSearch(name)
+            })
+          ),
+        // Active filter chips — visible whenever a non-default filter is set.
+        // CSFloat-1:1 — the toolbar quick-filters (listing type / Deals /
+        // New / Affordable) count too, so the row appears and stays
+        // complete when only a toolbar toggle is on.
+        // A price box holding "abc" or "-3" filters nothing (cleanPriceParam
+        // drops it), so it gets no chip claiming it does.
+        (search || category !== 'All' || rarity !== 'All' || cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
+         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) &&
+          // a11y: each chip describes a REMOVAL action — without an
+          // explicit aria-label a SR user just hears "Hats, X". The
+          // ' ✕' glyph is also wrapped with aria-hidden so the same
+          // SR doesn't read it twice ("Hats, X. Remove Hats filter, X").
+          h('div', { className: 'active-filters',
+            // A removed chip (or Clear all) unmounts; move focus to the chip
+            // now in its place, else the category strip's All tab.
+            onClick: (e) => {
+              const i = [...e.currentTarget.querySelectorAll('.filter-chip')].indexOf(e.target.closest('.filter-chip'));
+              if (i < 0) return;
+              setTimeout(() => {
+                if (document.activeElement && document.activeElement !== document.body) return;
+                const left = document.querySelectorAll('.active-filters .filter-chip');
+                (left[Math.min(i, left.length - 1)] || document.querySelector('.csfloat-subnav-tab'))?.focus();
+              }, 0);
+            } },
+            search && h('button', { className: 'filter-chip', onClick: () => { setSearchInput(''); setSearch(''); }, 'aria-label': `Remove search filter "${search}"` },
+              'search: ', h('strong', null, '"' + search + '"'), h('span', { 'aria-hidden': true }, ' ✕')),
+            category !== 'All' && h('button', { className: 'filter-chip', onClick: () => setCategory('All'), 'aria-label': `Remove category filter: ${category}` },
+              h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
+            rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
+              h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(minPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMinPrice(''), 'aria-label': `Remove minimum price filter ${currencySymbol()}${usdBoundToLocal(minPrice)}` },
+              '≥ ' + currencySymbol(), h('strong', null, usdBoundToLocal(minPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(maxPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMaxPrice(''), 'aria-label': `Remove maximum price filter ${currencySymbol()}${usdBoundToLocal(maxPrice)}` },
+              '≤ ' + currencySymbol(), h('strong', null, usdBoundToLocal(maxPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
+            // Batch 651 — removable min-discount chip.
+            minDiscountPct > 0 && h('button', { className: 'filter-chip', onClick: () => setMinDiscountPct(0), 'aria-label': `Remove minimum discount filter: ${minDiscountPct}% off` },
+              '≥ ', h('strong', null, minDiscountPct + '%'), ' off', h('span', { 'aria-hidden': true }, ' ✕')),
+            // CSFloat-1:1 — toolbar quick-filters (listing type / Deals /
+            // New / Affordable) also get removable chips, so the chip row
+            // is a complete picture of what's narrowing the grid and each
+            // is individually clearable without hunting for its toggle.
+            listingTypeFilter !== 'ALL' && h('button', { className: 'filter-chip', onClick: () => setListingTypeFilter('ALL'), 'aria-label': `Remove listing-type filter: ${listingTypeFilter === 'AUCTION' ? 'Auctions only' : 'Buy-now only'}` },
+              h('strong', null, listingTypeFilter === 'AUCTION' ? 'Auctions only' : 'Buy-now only'), h('span', { 'aria-hidden': true }, ' ✕')),
+            dealsOnly && h('button', { className: 'filter-chip', onClick: () => setDealsOnly(false), 'aria-label': 'Remove Deals filter' },
+              h('strong', null, 'Deals'), h('span', { 'aria-hidden': true }, ' ✕')),
+            newOnly && h('button', { className: 'filter-chip', onClick: () => setNewOnly(false), 'aria-label': 'Remove New (last 24h) filter' },
+              h('strong', null, 'New'), h('span', { 'aria-hidden': true }, ' ✕')),
+            affordableOnly && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
+              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕')),
+            h('button', { className: 'filter-chip clear-all', onClick: clearFilters, 'aria-label': 'Clear all active filters' },
+              h('strong', null, 'Clear all'))
+          ),
+        marketView === 'buyorders'
+          ? h(MarketBuyOrdersBoard, { me, search, category, rarity, sort })
+          : h(React.Fragment, null,
         // STALE-RESULTS NOTICE. The empty-state below can only speak when
         // the grid is empty — but a failed refresh while rows are already
         // on screen is the quieter half of the same defect: the fetch for
@@ -9590,23 +8802,15 @@ export function App() {
         // either. This says so, without throwing away rows the user can
         // still browse.
         loadError && listings.length > 0 && h('div', {
-          className: 'empty-state-sub',
+          className: 'notice notice-err',
           'data-testid': 'market-stale-warning',
-          role: 'status',
-          style: {
-            display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-            margin: '0 0 12px', padding: '10px 14px', borderRadius: 8,
-            background: 'rgba(248,113,113,0.10)',
-            border: '1px solid rgba(248,113,113,0.35)',
-            color: '#fca5a5', textAlign: 'left'
-          }
+          role: 'status'
         },
           h(MaterialIcon, { name: 'cloud_off', size: 18 }),
-          h('span', { style: { flex: 1, minWidth: 180 } },
+          h('span', { className: 'notice-text' },
             "Couldn't refresh listings — these are the last results we loaded, so they may not match your current filters."),
           h('button', {
-            className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)', padding: '4px 14px' },
+            className: 'btn btn-ghost btn-sm',
             // Retry goes away with this line; keep focus on the category strip.
             onClick: () => { setLoadError(null); load(false); document.querySelector('.csfloat-subnav-tab')?.focus(); }
           }, 'Retry')
@@ -9727,7 +8931,6 @@ export function App() {
                     }, 'Retry'),
                     showClear && h('button', {
                       className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)' },
                       onClick: () => {
                         clearFilters();
                         setListingTypeFilter('ALL');
@@ -9741,7 +8944,6 @@ export function App() {
                     // page doesn't read a query from its URL, so no prefill.
                     !isError && hasQueryFilters && String(search || '').trim() && h('a', {
                       className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)' },
                       href: paths.buyorders(),
                       'data-testid': 'market-empty-buy-order'
                     }, '+ Create buy order'),
@@ -9772,7 +8974,7 @@ export function App() {
                 // page forward to matching rows instead of hitting a
                 // dead end.
                 dedupedListings.length === 0
-                  ? h('div', { className: 'empty-state', style: { padding: '40px 20px' } },
+                  ? h('div', { className: 'empty-state' },
                       h('div', { className: 'empty-state-icon' },
                         h(MaterialIcon, { name: 'search', size: 42 })
                       ),
@@ -9846,20 +9048,9 @@ export function App() {
                 // below the grid/table matches CSFloat's pattern — not
                 // infinite-scroll, so the user stays in control of when
                 // more rows load (saves mobile bandwidth).
-                hasMore && h('div', {
-                  style: {
-                    display: 'flex', justifyContent: 'center',
-                    margin: '24px 0 12px'
-                  }
-                },
+                hasMore && h('div', { className: 'load-more' },
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: {
-                      border: '1px solid var(--border)',
-                      padding: '10px 28px', fontSize: 13,
-                      opacity: loadingMore ? 0.6 : 1,
-                      cursor: loadingMore ? 'wait' : 'pointer'
-                    },
+                    className: 'btn btn-ghost btn-lg',
                     // aria-disabled keeps focus on the button while the page loads; loadMore ignores repeat clicks.
                     'aria-disabled': loadingMore || undefined,
                     onClick: loadMore,
@@ -9877,76 +9068,23 @@ export function App() {
        and seller rails were moved off this route to keep it clean;
        revisit if we want a dedicated welcome/home page. */
 
-    /* RECENT SALES TICKER — below the marketplace grid. Each item is a
-       clickable anchor to /item/{id} so a buyer who sees something
-       they like in the scroll can jump straight to the detail page
-       instead of hunting for it in the grid below. */
-    /* LIVE SALES ticker — only on the market route. Full-page routes
-       (/wallet, /profile, /buy-orders, etc.) shouldn't be cluttered with
-       a second scrolling bar. csfloat has no equivalent on those pages. */
-    /* CSFloat-1:1 home "Latest sales" panel — only on `/`. Shows up to
-       6 most-recent SOLD rows as static cards (not the scrolling ticker
-       used on /market). Mirrors csfloat's "Recent activity" widget on
-       their home and gives the visitor a real liveness signal. Hidden
-       below 3 sales because a single lonely card reads as "marketplace
-       is dead" rather than as a liveness signal — better to omit until
-       there's enough volume to fill the row. */
-    false && routeName === 'home' && recentSales.length >= 3 && h('section', { className: 'csfloat-home-sales', 'aria-label': 'Latest sales' },
-      h('div', { className: 'csfloat-home-sales-inner' },
-        h('div', { className: 'csfloat-home-sales-header' },
-          h('div', { className: 'csfloat-home-sales-title' },
-            h('span', { className: 'csfloat-home-sales-pulse', 'aria-hidden': 'true' }),
-            'Latest sales'
-          ),
-          h('a', {
-            className: 'csfloat-home-sales-link',
-            href: paths.market(),
-            onClick: followInternalLink
-          }, 'Browse all', h('span', { 'aria-hidden': 'true' }, ' →'))
-        ),
-        h('div', { className: 'csfloat-home-sales-row' },
-          recentSales.slice(0, 6).map((s, i) => h('a', {
-            key: s.listing && s.listing.id != null ? ('rs-' + s.listing.id) : ('rs-i-' + i),
-            className: 'csfloat-home-sales-card',
-            href: s.listing.item.id ? ('/item/' + s.listing.item.id) : '#',
-            onClick: s.listing.item.id ? followInternalLink : undefined
-          },
-            h('div', { className: 'csfloat-home-sales-card-img' },
-              h(ItemImage, { item: s.listing.item, variant: 'card' })
-            ),
-            h('div', { className: 'csfloat-home-sales-card-meta' },
-              h('div', { className: 'csfloat-home-sales-card-name' }, s.listing.item.name),
-              h('div', { className: 'csfloat-home-sales-card-price' },
-                fmt(s.listing.price),
-                h('span', { className: 'csfloat-home-sales-card-time' }, s.time)
-              )
-            )
-          ))
-        )
-      )
-    ),
-    !isFullPage && routeName !== 'home' && recentSales.length > 0 && h('section', { className: 'ticker-section' },
-      h('div', { className: 'ticker' },
-        h('div', { className: 'ticker-label' }, 'LIVE SALES'),
-        h('div', { className: 'ticker-track' },
-          // The second copy only makes the scroll loop seamlessly: hidden
-          // from screen readers and out of the tab order.
-          [...recentSales, ...recentSales].map((s, i) => h('a', {
-            key: i,
-            className: 'ticker-item',
-            'aria-hidden': i >= recentSales.length ? 'true' : undefined,
-            tabIndex: i >= recentSales.length ? -1 : undefined,
-            href: s.listing.item.id ? ('/item/' + s.listing.item.id) : '#',
-            style: { textDecoration: 'none', color: 'inherit' },
-            title: `${s.listing.item.name} sold for ${fmt(s.listing.price)} · ${s.time}`
-          },
-            // The name follows as text; the picture would only repeat it.
-            h('div', { className: 'ticker-thumb', 'aria-hidden': 'true' }, h(ItemImage, { item: s.listing.item, variant: 'mini' })),
-            h('span', { className: 'ticker-name' }, s.listing.item.name),
-            h('span', { className: 'ticker-price' }, fmt(s.listing.price)),
-            h('span', { className: 'ticker-time' }, s.time)
-          ))
-        )
+    /* Recent sales: one still row of real settlements under the grid, each a
+       link to its item. Market only. */
+    !isFullPage && routeName !== 'home' && recentSales.length > 0 && h('section', { className: 'ticker-section', 'aria-labelledby': 'recent-sales-title' },
+      h('h2', { className: 'ticker-label', id: 'recent-sales-title' }, 'Recent sales'),
+      h('div', { className: 'ticker-track' },
+        recentSales.map((s, i) => h('a', {
+          key: (s.listing.id ?? 'i') + '-' + i,
+          className: 'ticker-item',
+          href: s.listing.item.id ? ('/item/' + s.listing.item.id) : '#',
+          title: `${s.listing.item.name} sold for ${fmt(s.listing.price)} · ${s.time}`
+        },
+          // The name follows as text; the picture would only repeat it.
+          h('div', { className: 'ticker-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: s.listing.item, variant: 'mini' })),
+          h('span', { className: 'ticker-name' }, s.listing.item.name),
+          h('span', { className: 'ticker-price' }, fmt(s.listing.price)),
+          h('span', { className: 'ticker-time' }, s.time)
+        ))
       )
     ),
 
@@ -10025,28 +9163,28 @@ export function App() {
       stallData === null
         ? h('div', { className: 'spinner' })
         : stallData.__notFound
-          ? h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'storefront', size: 26 })),
+          ? h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'storefront', size: 38 })),
               // The page title above already says it as the heading, so not a second heading.
-              h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, 'Stall not found'),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+              h('div', { className: 'empty-state-title' }, 'Stall not found'),
+              h('div', { className: 'empty-state-sub' },
                 "This seller doesn't exist or has deactivated their account."),
-              h('a', { className: 'btn btn-accent', href: '/market', style: { display: 'inline-flex', minWidth: '220px', maxWidth: '280px', margin: '0 auto', padding: '10px 22px' } }, 'Back to marketplace')
+              h('a', { className: 'btn btn-accent', href: '/market'}, 'Back to marketplace')
             )
         : stallData.__error
           // Distinct from __notFound: a genuine fetch error (500/network) must NOT
           // tell a visitor a real seller "doesn't exist" — show a recoverable error
           // with Retry instead of the dead-end not-found copy.
-          ? h('div', { className: 'empty-inline', role: 'alert', style: { padding: '32px 16px' } },
-              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-              h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, "Couldn't load this stall"),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
+          ? h('div', { className: 'empty-inline empty-state', role: 'alert'},
+              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
+              h('h2', { className: 'empty-state-title' }, "Couldn't load this stall"),
+              h('div', { className: 'empty-state-sub' },
                 'Something went wrong fetching this seller — it may be a temporary connection issue.'),
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+              h('div', { className: 'empty-state-actions' },
                 // Only the second click of a double-click is dropped while a retry is out: a
                 // separate press (Enter once the panel answered) must still ask again.
-                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }, style: { minWidth: '150px', padding: '10px 22px' } }, 'Retry'),
-                h('a', { className: 'btn btn-ghost', href: '/market', style: { minWidth: '150px', padding: '10px 22px' } }, 'Back to marketplace'))
+                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }}, 'Retry'),
+                h('a', { className: 'btn btn-ghost', href: '/market'}, 'Back to marketplace'))
             )
         : h('div', null,
             // Suspended-account banner (batch 364) — when the seller is
@@ -10055,24 +9193,11 @@ export function App() {
             // Rendered before the block banner so "account suspended"
             // takes priority over "you've blocked this seller."
             stallData.seller?.banned && h('div', {
-              style: {
-                padding: '12px 16px',
-                marginBottom: 16,
-                borderRadius: 10,
-                background: 'rgba(248,113,113,0.10)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: '#fca5a5',
-                fontSize: 13,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'center'
-              }
-            },
-              h('span', { style: { fontSize: 18 } }, '⛔'),
-              h('div', { style: { flex: 1 } },
-                h('div', { style: { fontWeight: 700, marginBottom: 2 } },
+              className: 'dk-note is-bad' },
+              h('div', { className: 'dk-grow' },
+                h('div', { className: 'dk-note-title' },
                   'This account has been suspended'),
-                h('div', { style: { opacity: 0.85, fontSize: 12 } },
+                h('div', null,
                   'Active listings were removed and the seller cannot post new ones. Reviews and past sales are preserved for record-keeping.')
               )
             ),
@@ -10083,29 +9208,15 @@ export function App() {
             // page. Self-visits never trigger this because the backend
             // forces blockedByViewer=false for viewer==sellerId.
             stallData.blockedByViewer && h('div', {
-              style: {
-                padding: '12px 16px',
-                marginBottom: 16,
-                borderRadius: 10,
-                background: 'rgba(248,113,113,0.10)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: '#fca5a5',
-                fontSize: 13,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'center',
-                flexWrap: 'wrap'
-              }
-            },
-              h('div', { style: { flex: 1, minWidth: 180 } },
-                h('div', { style: { fontWeight: 700, marginBottom: 2 } },
+              className: 'dk-note is-bad' },
+              h('div', { className: 'dk-grow' },
+                h('div', { className: 'dk-note-title' },
                   "You've blocked this seller"),
-                h('div', { style: { opacity: 0.85, fontSize: 12 } },
+                h('div', null,
                   "Their listings are hidden from your marketplace and rails. You can still view them here.")
               ),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { padding: '6px 12px', fontSize: 11, border: '1px solid rgba(248,113,113,0.4)', color: 'inherit' },
+                className: 'btn btn-ghost btn-danger btn-sm',
                 onClick: async (e) => {
                   // Double-click latch: the banner stays up until the
                   // refetch lands, so a second click sent a second DELETE.
@@ -10149,11 +9260,9 @@ export function App() {
                   src: stallData.seller.avatarUrl,
                   name: sellerShownName(stallData.seller.displayName) || 'Player',
                   alt: sellerShownName(stallData.seller.displayName) || 'Player',
-                  style: { width: '100%', height: '100%', borderRadius: 'inherit',
-                           background: 'transparent', border: 'none', fontSize: 22 }
-                })
+                  style: { width: '100%', height: '100%', borderRadius: 'inherit', border: 0, fontSize: 30 } })
               ),
-              h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { className: 'stall-id' },
                 // Named without its "↗ Steam" link, like the item page's rails.
                 h('h2', { className: 'stall-name', 'aria-label': (sellerShownName(stallData.seller.displayName) || 'Player') + (stallData.seller.verified ? ', Verified' : '') },
                   sellerShownName(stallData.seller.displayName) || 'Player',
@@ -10175,11 +9284,7 @@ export function App() {
                     href: stallData.seller.profileUrl,
                     target: '_blank',
                     rel: 'nofollow noopener noreferrer',
-                    style: { marginLeft: 10, fontSize: 11, color: 'var(--ink-4)',
-                             textDecoration: 'none', fontWeight: 500,
-                             fontFamily: 'var(--mono)', letterSpacing: '0.08em',
-                             textTransform: 'uppercase', verticalAlign: 'middle',
-                             whiteSpace: 'nowrap' },
+                    className: 'stall-steam',
                     title: 'View this seller\'s Steam community profile — check account age, friends, badges, trade history',
                     onClick: (e) => e.stopPropagation()
                   }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
@@ -10216,7 +9321,7 @@ export function App() {
                       h('div', { className: 'stall-stat-label' }, 'Last seen'),
                       h('div', {
                         className: 'stall-stat-val',
-                        style: online ? { color: 'var(--green)' } : null,
+                        'data-online': online || undefined,
                         title: `Last active on ${BRAND.name} ` + new Date(stallData.seller.lastSeenAt).toLocaleString()
                       }, online ? 'Online now' : timeAgo(stallData.seller.lastSeenAt)));
                   })(),
@@ -10275,7 +9380,7 @@ export function App() {
                       : { n: n30, label: 'Last 30d',  title: `${n30} sale${n30 === 1 ? '' : 's'} in the last 30 days` };
                     return h('div', { className: 'stall-stat', title: tightest.title },
                       h('div', { className: 'stall-stat-label' }, tightest.label),
-                      h('div', { className: 'stall-stat-val', style: { color: 'var(--green)' } },
+                      h('div', { className: 'stall-stat-val dk-good' },
                         tightest.n.toLocaleString(),
                         h('span', { className: 'stall-stat-unit' },
                           ' sale', tightest.n === 1 ? '' : 's')));
@@ -10292,8 +9397,7 @@ export function App() {
                   stallData.seller.lastSoldAt && (Date.now() - stallData.seller.lastSoldAt) < 60 * 24 * 3600_000 && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Last sale'),
                     h('div', {
-                      className: 'stall-stat-val',
-                      style: { color: 'var(--green)' },
+                      className: 'stall-stat-val dk-good',
                       title: 'Most recent sale closed by this seller: ' + new Date(stallData.seller.lastSoldAt).toLocaleString()
                     }, timeAgo(stallData.seller.lastSoldAt))
                   ),
@@ -10351,7 +9455,7 @@ export function App() {
                     // bare "4.0" gave no scale.
                     h('span', { className: 'stall-rating-stars', role: 'img', 'aria-label': `${avg.toFixed(1)} out of 5 stars` }, '★'.repeat(Math.round(avg)) + '☆'.repeat(5 - Math.round(avg))),
                     h('span', { className: 'stall-rating-avg', 'aria-hidden': 'true' }, avg.toFixed(1)),
-                    h('span', { className: 'stall-rating-count', style: { fontWeight: 600, color: 'var(--text-secondary)', marginLeft: 6 } }, verdict),
+                    h('span', { className: 'stall-rating-count is-verdict' }, verdict),
                     h('span', { className: 'stall-rating-count' },
                       ` · ${stallData.rating.count} review${stallData.rating.count === 1 ? '' : 's'}`
                     )
@@ -10366,6 +9470,7 @@ export function App() {
               // the seller's id so CSR can triage a buyer's question about
               // a specific seller. Only shown to signed-in viewers on
               // someone else's stall (can't contact yourself).
+              h('div', { className: 'stall-actions' },
               me && me.id !== stallData.seller.id &&
                 h(ContactSellerButton, { seller: stallData.seller }),
               // Share button copies the canonical stall URL to the clipboard.
@@ -10381,14 +9486,8 @@ export function App() {
               // a one-click jump to the edit-pricing / bulk-adjust / hide
               // surface.
               me && me.id === stallData.seller.id && h('a', {
-                className: 'stall-share-btn',
+                className: 'stall-share-btn is-primary',
                 href: paths.mystall(),
-                style: {
-                  background: 'var(--accent)',
-                  color: '#051018',
-                  fontWeight: 700,
-                  textDecoration: 'none'
-                },
                 title: 'This is your own stall — jump to MyStall to edit prices, cancel listings, or toggle away-mode.'
               },
                 h('span', { className: 'stall-share-icon', 'aria-hidden': 'true' }, '⚙'),
@@ -10425,14 +9524,13 @@ export function App() {
               // (can't report yourself). Opens quietly via prompt so we don't
               // need a full modal for the rare path.
               me && me.id !== stallData.seller.id && h('button', {
-                className: 'stall-share-btn',
-                style: { opacity: 0.6, border: '1px solid var(--border)' },
+                className: 'stall-share-btn is-quiet',
                 // Batch 835 — opens the inline Report-Seller drawer
                 // instead of chaining two window.prompt dialogs.
                 onClick: openReportSeller,
                 title: 'Report this user to support'
               },
-                'Report')
+                'Report'))
             ),
             stallData.away && (() => {
               // The seller looking at their own stall read "Seller is away …
@@ -10478,10 +9576,10 @@ export function App() {
               }
             }),
             (stallData.count === 0 || stallData.anonymousShop)
-              ? h('div', { className: 'empty-inline', 'data-testid': stallData.anonymousShop ? 'stall-anonymous' : undefined },
-                  h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inventory_2', size: 26 })),
+              ? h('div', { className: 'empty-inline empty-state', 'data-testid': stallData.anonymousShop ? 'stall-anonymous' : undefined },
+                  h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inventory_2', size: 38 })),
                   // A heading, like the stall's "No listings match" line.
-                  h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 } },
+                  h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                     stallData.anonymousShop
                       ? 'This seller lists anonymously: their listings are on the marketplace under “Anonymous seller”, not on this page.'
                       // Nothing of theirs is on show to watchlist, and a return
@@ -10498,16 +9596,13 @@ export function App() {
                   // as a restock-alert target (via /database), or jump
                   // to the general marketplace.
                   h('div', {
-                    style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }
-                  },
+                    className: 'empty-state-actions' },
                     h('a', {
                       className: 'btn btn-accent',
-                      style: { padding: '8px 16px', fontSize: 12, textDecoration: 'none' },
                       href: paths.market()
                     }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
                     h('a', {
                       className: 'btn btn-ghost',
-                      style: { border: '1px solid var(--border)', padding: '8px 16px', fontSize: 12, textDecoration: 'none' },
                       href: paths.database()
                     }, 'Browse item catalogue')
                   ))
@@ -10570,13 +9665,12 @@ export function App() {
                       // Name search — only surfaces when the stall is big
                       // enough that eyeballing the grid isn't fast.
                       stallData.listings.length > 10 && h('input', {
-                        className: 'price-input',
+                        className: 'price-input stall-search',
                         type: 'search',
                         placeholder: 'Filter by name…',
                         ref: stallSearchRef,
                         value: stallSearch,
                         onChange: e => setStallSearch(e.target.value),
-                        style: { minWidth: 160, maxWidth: 220 },
                         'aria-label': 'Filter stall by item name or category'
                       }),
                       h('select', {
@@ -10596,7 +9690,7 @@ export function App() {
                     ),
                     rows.length === 0
                       ? h('div', { className: 'empty-inline' },
-                          h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: search ? 8 : 0, overflowWrap: 'anywhere' } },
+                          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                             // Under a rarity chip the search only looked at that
                             // rarity, so "in this stall" was not true.
                             search
@@ -10605,8 +9699,7 @@ export function App() {
                                   : `No listings match "${stallSearch}" in this stall.`)
                               : 'No listings match this filter.'),
                           search && h('button', {
-                            className: 'btn btn-ghost',
-                            style: { border: '1px solid var(--border)', padding: '4px 10px', fontSize: 11 },
+                            className: 'btn btn-ghost btn-sm',
                             // The button goes away with the no-match state; keep focus in the search box.
                             onClick: () => { setStallSearch(''); stallSearchRef.current?.focus(); }
                           }, 'Clear search'))
@@ -10653,30 +9746,22 @@ export function App() {
               // Integer-cents accumulation — see the 24h-vol chip; float reduce
               // drifts vs the server's exact BigDecimal revenue. (audit)
               const revenue = recent.reduce((sum, s) => sum + Math.round((parseFloat(s.price) || 0) * 100), 0) / 100;
-              return h('div', { className: 'stall-recent-sales', style: { marginBottom: 14 } },
-                h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2, style: { marginBottom: 8 } },
-                  h('span', { className: 'section-title-dot' }),
+              return h('div', { className: 'stall-recent-sales' },
+                h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2},
                   `Sales · last 30 days`,
-                  h('span', { style: { marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 } },
+                  h('span', { className: 'stall-head-note' },
                     capped
                       ? `${total.toLocaleString()} sales · ${fmt(revenue)} gross on the latest ${sampled}`
                       : `${total} sale${total === 1 ? '' : 's'} · ${fmt(revenue)} gross`)
                 ),
                 h('div', {
-                  style: { display: 'flex', alignItems: 'flex-end', gap: 2, height: 46,
-                           padding: '4px 2px', background: 'rgba(148,163,184,0.04)',
-                           border: '1px solid var(--border)', borderRadius: 8 },
+                  className: 'stall-spark',
                   title: 'Daily sale count, oldest (30d ago) on the left, today on the right'
                 },
                   days.map((n, i) => h('div', {
                     key: i,
-                    style: {
-                      flex: 1,
-                      height: maxCount === 0 ? '1px' : (Math.max(1, Math.round((n / maxCount) * 38)) + 'px'),
-                      background: n === 0 ? 'rgba(148,163,184,0.12)' : 'var(--accent)',
-                      opacity: n === 0 ? 0.35 : Math.max(0.55, n / maxCount),
-                      borderRadius: 1
-                    },
+                    className: n === 0 ? 'is-zero' : undefined,
+                    style: { height: maxCount === 0 ? '1px' : (Math.max(2, Math.round((n / maxCount) * 56)) + 'px') },
                     title: n === 0 ? 'no sales' : (n + ' sale' + (n === 1 ? '' : 's'))
                   }))
                 )
@@ -10688,7 +9773,6 @@ export function App() {
             // moves inventory.
             stallSold.length > 0 && h('div', { className: 'stall-recent-sales' },
               h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 },
-                h('span', { className: 'section-title-dot' }),
                 stallSoldExpanded
                   ? `Recent sales (${stallSold.length})`
                   : `Recent sales (${Math.min(stallSold.length, 10)})`
@@ -10711,14 +9795,10 @@ export function App() {
                     s.item?.id
                       ? h('a', {
                           href: '/item/' + s.item.id,
-                          style: {
-                            fontSize: 12, color: 'var(--text-secondary)',
-                            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                            textDecoration: 'none'
-                          },
+                          className: 'recent-sales-name',
                           title: 'View ' + (s.item?.name || 'item') + ' detail'
                         }, s.item?.name || 'Item')
-                      : h('span', { style: { fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+                      : h('span', { className: 'recent-sales-name' },
                           s.item?.name || 'Item'),
                     h('span', { className: 'recent-sales-price' }, fmt(s.price)),
                     h('span', { className: 'recent-sales-time' }, timeAgo(s.soldAt))
@@ -10726,11 +9806,7 @@ export function App() {
               ),
               // Batch 752 — show-all expander for the sold list.
               stallSold.length > 10 && h('button', {
-                className: 'btn btn-ghost',
-                style: {
-                  width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-                  border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-                },
+                className: 'btn btn-ghost btn-sm',
                 'aria-expanded': stallSoldExpanded,
                 onClick: () => setStallSoldExpanded(v => !v)
               }, h('span', { 'aria-hidden': 'true' }, stallSoldExpanded ? '↑ ' : '↓ '), stallSoldExpanded
@@ -10743,7 +9819,6 @@ export function App() {
             // nothing more to check here.
             eligibleTrades.length > 0 && h('div', { className: 'stall-review-cta' },
               h('div', { className: 'stall-review-cta-head', role: 'heading', 'aria-level': 2 },
-                h('span', { className: 'section-title-dot' }),
                 // Name the trade: with several trades from one seller, the open form
                 // (often reached from a bell link) did not say which item it rates.
                 (() => {
@@ -10756,7 +9831,7 @@ export function App() {
                 // for its review is not hidden behind six already reviewed.
                 [...eligibleTrades.filter(t => !t.reviewed), ...eligibleTrades.filter(t => t.reviewed)]
                   .slice(0, 6).map(t => h('div', { key: t.tradeId, className: 'stall-review-cta-row', 'data-trade-id': t.tradeId },
-                  h('div', { style: { flex: 1, minWidth: 0 } },
+                  h('div', { className: 'dk-grow' },
                     h('div', { className: 'stall-review-cta-item' }, t.itemName || 'Trade'),
                     h('div', { className: 'stall-review-cta-sub' },
                       fmt(t.price || 0),
@@ -10765,7 +9840,7 @@ export function App() {
                   t.reviewed
                     ? h('span', { className: 'stall-review-done' }, 'Reviewed')
                     : h('button', {
-                        className: 'btn btn-primary-outline',
+                        className: 'btn btn-ghost btn-sm',
                         onClick: () => { setReviewTradeId(t.tradeId); setReviewStars(5); setReviewText(''); }
                       }, 'Write review')
                 ))
@@ -10838,16 +9913,13 @@ export function App() {
               });
               return h('div', { className: 'stall-reviews' },
                 h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   `Recent reviews (${stallReviews.length})`
                 ),
                 // Star filter chips + sort dropdown. Hidden when there's
                 // nothing to filter (just one review makes the filter noise).
                 stallReviews.length >= 3 && h('div', {
-                  className: 'stall-reviews-filter',
-                  style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
-                },
-                  h('div', { role: 'group', 'aria-label': 'Filter by stars', style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+                  className: 'stall-reviews-filter' },
+                  h('div', { role: 'group', 'aria-label': 'Filter by stars', className: 'dk-chips' },
                     [0, 5, 4, 3, 2, 1].map(n => h('button', {
                       key: n,
                       className: `wallet-tx-filter-chip ${stallStarFilter === n ? 'active' : ''}`,
@@ -10856,12 +9928,11 @@ export function App() {
                       onClick: () => setStallStarFilter(n)
                     }, n === 0 ? 'All' : `${n}★`))
                   ),
-                  h('div', { style: { flex: 1 } }),
+                  h('div', { className: 'dk-grow' }),
                   h('select', {
                     className: 'sort-select',
                     value: stallReviewSort,
                     onChange: e => setStallReviewSortPersist(e.target.value),
-                    style: { fontSize: 12, minWidth: 160 },
                     'aria-label': 'Sort reviews',
                     title: 'Choose how to order the review list'
                   },
@@ -10875,7 +9946,7 @@ export function App() {
                   displayReviews.length === 0
                     ? h('div', { className: 'empty-inline' },
                         // A heading, like the stall's other no-match lines.
-                        h('div', { role: 'heading', 'aria-level': 3, style: { fontSize: 13, color: 'var(--text-muted)' } },
+                        h('div', { role: 'heading', 'aria-level': 3, className: 'empty-state-title' },
                           `No ${stallStarFilter}★ reviews yet.`))
                     : (stallReviewsExpanded ? displayReviews : displayReviews.slice(0, 10))
                         .map(r => h(StallReviewRow, {
@@ -10913,11 +9984,7 @@ export function App() {
                 // Batch 751 — "Show all N" / "Collapse" expander when
                 // the filtered list exceeds the default 10-row strip.
                 displayReviews.length > 10 && h('button', {
-                  className: 'btn btn-ghost',
-                  style: {
-                    width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 12,
-                    border: '1px dashed var(--border)', color: 'var(--text-secondary)'
-                  },
+                  className: 'btn btn-ghost btn-sm',
                   'aria-expanded': stallReviewsExpanded,
                   onClick: (e) => {
                     const btn = e.currentTarget;
@@ -10935,8 +10002,7 @@ export function App() {
             // A failed reviews load (null once the stall is in) used to drop the
             // whole section silently under a "· 12 reviews" header.
             stallReviews === null && stallData && !stallData.__notFound && !stallData.__error && h('div', {
-              className: 'wallet-error', role: 'alert', style: { margin: '14px 0' }
-            }, "Couldn't load this seller's reviews. ",
+              className: 'wallet-error dk-note is-bad', role: 'alert'}, "Couldn't load this seller's reviews. ",
               h('button', {
                 className: 'btn btn-sm',
                 // aria-disabled keeps focus here while it asks; the latch ignores repeat presses.
@@ -10971,7 +10037,6 @@ export function App() {
               // copy + key trust stats from the seller record.
               h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Trust signals'),
                 h('ul', { className: 'stall-trust-list' },
                   h('li', null,
@@ -11021,12 +10086,11 @@ export function App() {
               // used to read "No reviews yet" beside "4.8 · 12 reviews".
               Array.isArray(stallReviews) && stallReviews.length === 0 && h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Reviews'),
                 h('div', { className: 'stall-trust-empty' },
-                  h('div', { role: 'heading', 'aria-level': 3, style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 } },
+                  h('div', { role: 'heading', 'aria-level': 3, className: 'empty-state-title' },
                     'No reviews yet'),
-                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 } },
+                  h('div', { className: 'dk-hint' },
                     me && me.id !== stallData.seller.id && eligibleTrades.length > 0
                       ? "You've traded with this seller — leave the first review above to help future buyers."
                       // The seller on their own stall has no purchase to wait for.
@@ -11039,22 +10103,18 @@ export function App() {
               // bottoms out on a sparse stall has somewhere to go next.
               h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  h('span', { className: 'section-title-dot' }),
                   'Keep browsing'),
-                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                h('div', { className: 'stall-links' },
                   h('a', {
                     className: 'btn btn-accent',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center' },
                     href: paths.market()
                   }, 'Browse all listings', h('span', { 'aria-hidden': 'true' }, ' →')),
                   h('a', {
                     className: 'btn btn-ghost',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center', border: '1px solid var(--border)' },
                     href: paths.database()
                   }, 'Open the catalogue'),
                   h('a', {
                     className: 'btn btn-ghost',
-                    style: { padding: '10px 14px', fontSize: 13, textDecoration: 'none', textAlign: 'center', border: '1px solid var(--border)' },
                     href: paths.help() + '#trust'
                   }, 'How escrow works')
                 )
@@ -11069,94 +10129,39 @@ export function App() {
       // garbage segments like `/stall/abc`) used to land on a generic
       // "Page not found" panel. That read as a bug — the user knew they
       // typed a stall URL but got a market-flavored 404. Detect the URL
-      // prefix and surface the right icon + heading + copy so the page
+      // prefix and surface the right heading + copy so the page
       // matches the user's intent. The recovery rail + button row stay
       // identical across all flavors.
       const path = route.path || '';
       let nfTitle = 'Page not found';
-      let nfIconNode = h(Icon, { name: 'search', size: 32 });
       let nfHeading = '404 · nothing here';
       let nfBody = "The URL you followed doesn't match any page. Head back to the marketplace or try the Help Center.";
       if (path.startsWith('/stall/')) {
         nfTitle = 'Stall not found';
-        nfIconNode = h(MaterialIcon, { name: 'storefront', size: 32 });
         nfHeading = 'Stall not found';
         nfBody = "We couldn't find a seller at that URL. The stall may have been deactivated, or the link is mistyped.";
       } else if (path.startsWith('/loadout/')) {
         nfTitle = 'Loadout not found';
-        nfIconNode = h(MaterialIcon, { name: 'palette', size: 32 });
         nfHeading = 'Loadout not found';
         // The Loadout Lab it points to is a link: phones have no Loadout Lab
         // in their tab bar, and the buttons below go to the market and Help.
         nfBody = h(React.Fragment, null, "This loadout has been deleted, made private, or never existed. Try the ",
-          h('a', { href: paths.loadouts(), 'data-nf-return': 'lab', style: { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 3 } }, 'Loadout Lab'),
+          h('a', { href: paths.loadouts(), 'data-nf-return': 'lab', className: 'info-link' }, 'Loadout Lab'),
           ' to browse public picks.');
       } else if (path.startsWith('/item/')) {
         nfTitle = 'Item not found';
-        nfIconNode = h(MaterialIcon, { name: 'search_off', size: 32 });
         nfHeading = 'Item not found';
         nfBody = "This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.";
       }
       return h(InfoModal,       { title: nfTitle, onClose: () => navigate(paths.market()) },
-      h('div', { className: 'empty-inline', style: { position: 'relative', overflow: 'hidden', paddingTop: 100 }, onClick: markNotFoundReturn },
-        // Batch 641 — CSFloat Visual Manual §32 parity: scatter small
-        // item thumbnails across the top as a decorative element. We
-        // pull from the current market `listings` pool (already
-        // loaded in the SPA shell) so there's no extra fetch on a
-        // 404. Each image gets a random-but-deterministic-ish
-        // position, size, and opacity so the layout doesn't reshuffle
-        // on re-renders. Hidden on narrow viewports where the clutter
-        // would overlap the main copy.
-        listings && listings.length >= 4 && h('div', {
-          style: {
-            position: 'absolute', inset: '0 0 auto 0', height: 100,
-            pointerEvents: 'none', overflow: 'hidden'
-          },
-          'aria-hidden': 'true'
-        },
-          listings.slice(0, 8).map((l, i) => {
-            const item = l?.item;
-            if (!item) return null;
-            const hash = ((item.id || i) * 2654435761) & 0x7fffffff;
-            const left    = (hash % 86) + 4;             // 4%..90%
-            const top     = ((hash >> 7) % 60) + 4;      // 4..64px
-            const size    = 36 + ((hash >> 12) % 42);    // 36..78px
-            const opacity = 0.20 + ((hash >> 17) % 25) / 100;  // 0.20..0.45
-            const rot     = ((hash >> 20) % 25) - 12;    // -12..12 deg
-            // Sanitize catalogue values before they land in a CSS `background`
-            // STRING — React escapes text/attributes but NOT style values. The
-            // source is admin/SCMM-controlled (not seller free-text) and CSS
-            // can't execute JS, so this is defense-in-depth + robustness: a
-            // malformed accentColor/imageUrl from a bad sync can't break the CSS
-            // rule or smuggle a stray url(). Image must be a clean http(s) URL
-            // with no CSS-breaking chars; accent must be a 6-digit hex (the form
-            // the `+22` alpha suffix assumes); else fall back to the gradient /
-            // the brand accent.
-            const safeImg = /^https?:\/\/[^\s"'()]+$/i.test(item.imageUrl || '') ? item.imageUrl : '';
-            const safeAccent = /^#?[0-9a-fA-F]{6}$/.test(item.accentColor || '')
-              ? (item.accentColor[0] === '#' ? item.accentColor : '#' + item.accentColor)
-              : '#237bff';
-            return h('div', {
-              key: 'nf-' + (item.id || i),
-              style: {
-                position: 'absolute',
-                left: left + '%', top: top + 'px',
-                width: size, height: size,
-                opacity, transform: `rotate(${rot}deg)`,
-                borderRadius: 8,
-                background: `url(${safeImg}) center/cover no-repeat, radial-gradient(circle, ${safeAccent}22, transparent)`
-              }
-            });
-          })
-        ),
-        h('div', { className: 'empty-icon', style: { position: 'relative', zIndex: 1 } }, nfIconNode),
+      h('div', { className: 'info-gone', onClick: markNotFoundReturn },
         // A heading under the page title; the flavoured pages repeat the title here, so only the 404 one.
-        h('div', { role: nfHeading !== nfTitle ? 'heading' : undefined, 'aria-level': nfHeading !== nfTitle ? 2 : undefined, style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, position: 'relative', zIndex: 1 } }, nfHeading),
-        h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 420, margin: '0 auto 18px', position: 'relative', zIndex: 1 } },
+        nfHeading !== nfTitle && h('div', { role: 'heading', 'aria-level': 2, className: 'info-note' }, nfHeading),
+        h('p', { className: 'info-lead' },
           nfBody),
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', position: 'relative', zIndex: 1 } },
-          h('a', { className: 'btn btn-accent', style: { whiteSpace: 'nowrap' }, href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
-          h('a', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)', whiteSpace: 'nowrap' }, href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
+        h('div', { className: 'info-actions' },
+          h('a', { className: 'btn btn-accent', href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
+          h('a', { className: 'btn btn-ghost', href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
         ),
         // Batch 1021 — recovery rail. A user who lands on /item/99999 (dead
         // link from an old share, expired stall URL, etc.) gets their last
@@ -11169,22 +10174,19 @@ export function App() {
     );
     })(),
     routeName === 'help'          && h(HelpModal,       { onClose: () => navigate(paths.market()) }),
-    routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart (${cartCount})` : 'Cart', onClose: () => navigate(paths.market()) },
+    routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart · ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart', onClose: () => navigate(paths.market()) },
       cartCount === 0
         ? h('div', null,
-            h('div', { className: 'empty-inline' },
+            h('div', { className: 'empty-inline cart-empty' },
               h('div', { className: 'empty-icon' }, h(Icon, { name: 'cart', size: 32 })),
-              h('div', { style: { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
-                "You don't have any items in your cart!"),
-              h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 380, margin: '0 auto 16px' } },
-                'Browse the marketplace, tap the + on any listing card to queue it up, then come back here to check out.'),
-              h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace →'),
+              h('h2', null, 'Nothing in your cart yet'),
+              h('p', null, 'Add a few listings from the market, then pay for them all at once here.'),
+              h('div', { className: 'cart-empty-actions' },
+                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
                 h('a', {
                   className: 'btn btn-ghost',
-                  style: { border: '1px solid var(--border)' },
                   href: '/market?sort=discount'
-                }, '% Top deals')
+                }, 'Top deals')
               )
             ),
             // Recently-viewed nudge (batch 427). When the cart is empty,
@@ -11217,7 +10219,7 @@ export function App() {
                   className: 'csfloat-empty-cart-rail-link',
                   href: '/market',
                   onClick: followInternalLink
-                }, 'Browse all →')
+                }, 'Browse all')
               ),
               h('div', { className: 'csfloat-empty-cart-rail-grid' },
                 listings.slice(0, 6).map(l => l && l.item && h(GridCard, {
@@ -11241,44 +10243,25 @@ export function App() {
             // on anon is handled earlier; this is authenticated-but-
             // no-URL case).
             me && cartTradeUrlMissing && h('div', {
-              className: 'cart-notice',
-              style: {
-                padding: 10, marginBottom: 12, borderRadius: 8,
-                background: 'rgba(250,204,21,0.1)',
-                border: '1px solid rgba(250,204,21,0.4)',
-                color: '#fde68a',
-                display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 600
-              }
+              className: 'cart-notice item-note is-warn'
             },
-              h('span', { style: { fontSize: 14 } }, '⚠'),
-              h('div', { style: { flex: 1 } },
-                h('strong', null, 'Steam trade URL required · '),
-                "sellers can't ship without it. Add yours in Profile before checking out."),
+              h('span', null,
+                h('strong', null, 'Steam trade URL required. '),
+                "Sellers can't ship without it. Add yours in Profile before checking out."),
               h('a', {
                 href: '/profile',
-                className: 'btn btn-accent',
-                style: { padding: '5px 12px', fontSize: 11, textDecoration: 'none' }
+                className: 'btn btn-sm'
               }, 'Open Profile')
             ),
             // Unavailable-rows banner — fires when the bulk freshness
             // probe came back with at least one listing that is no
             // longer ACTIVE. Offers a one-click cleanup so the buyer
             // doesn't have to hunt the ✕ on each stale row.
-            cartHasStale && h('div', {
-              style: {
-                padding: 10, marginBottom: 12, borderRadius: 8,
-                background: 'rgba(248,113,113,0.12)',
-                border: '1px solid rgba(248,113,113,0.35)',
-                color: 'var(--red)',
-                display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, fontWeight: 700
-              }
-            },
-              h('span', { style: { fontSize: 14 } }, '⚠'),
-              h('div', { style: { flex: 1 } },
+            cartHasStale && h('div', { className: 'item-note is-bad' },
+              h('span', null,
                 'Some rows in your cart are no longer available. Checkout is paused until you remove them.'),
               h('button', {
-                className: 'btn btn-ghost',
-                style: { border: '1px solid rgba(248,113,113,0.4)', color: 'var(--red)', padding: '6px 12px', fontSize: 11 },
+                className: 'btn btn-sm',
                 onClick: removeStaleCartRows
               }, 'Remove unavailable')
             ),
@@ -11293,12 +10276,11 @@ export function App() {
                   Math.abs(newPrice - parseFloat(it.price)) > 0.005;
                 return h('div', {
                     key: it.id,
-                    className: 'cart-row',
+                    className: 'cart-row' + (stale ? ' is-gone' : ''),
                     role: 'link',
                     tabIndex: 0,
                     title: `Open ${it.name}`,
                     'aria-label': `Open ${it.name} item page`,
-                    style: { cursor: 'pointer', ...(stale ? { opacity: 0.55 } : {}) },
                     // Click anywhere on the row navigates to the item
                     // detail page. Seller-name link + X-remove button
                     // stop propagation so they keep their own behavior.
@@ -11310,26 +10292,9 @@ export function App() {
                   },
                   // ItemImage draws the item glyph for a missing or broken image; a bare
                   // img showed the broken-image box with its alt text clipped.
-                  h('div', { className: 'cart-thumb' }, h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'mini' })),
+                  h('div', { className: 'plate cart-thumb' }, h(ItemImage, { item: { name: it.name, imageUrl: it.thumb }, variant: 'thumb' })),
                   h('div', { className: 'cart-info' },
-                    h('div', { className: 'cart-name' }, it.name,
-                      stale && h('span', {
-                        style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: 'var(--red)', background: 'rgba(248,113,113,0.15)', padding: '2px 6px', borderRadius: 4 }
-                      }, 'NO LONGER AVAILABLE'),
-                      priceMoved && h('span', {
-                        style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#fbbf24', background: 'rgba(251,191,36,0.15)', padding: '2px 6px', borderRadius: 4 },
-                        title: `Seller changed the price from ${privacy ? '$•••••' : fmt(it.price)} to ${privacy ? '$•••••' : fmt(newPrice)}`
-                      }, `PRICE NOW ${privacy ? '$•••••' : fmt(newPrice)}`)
-                    ),
-                    // Batch 804 — seller attribution on cart rows. Before
-                    // this the row just said "Listing #N" with no hint of
-                    // which seller the buyer is about to transact with.
-                    // A shopper might have 5 cart items from 3 different
-                    // sellers and want to confirm the stall pages before
-                    // checkout. Links to /stall/:id when it's a real
-                    // user; plain text for system listings (no stall
-                    // page). Null seller snapshot (pre-batch-804 cart
-                    // rows cached in localStorage) silently falls back.
+                    h('div', { className: 'cart-name' }, it.name),
                     h('div', { className: 'cart-id' },
                       'Listing #' + it.id,
                       it.sellerName && h('span', null,
@@ -11337,13 +10302,18 @@ export function App() {
                         it.sellerUserId
                           ? h('a', {
                               href: paths.stall(it.sellerUserId),
-                              style: { color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 },
                               onClick: (e) => e.stopPropagation(),
                               title: `View ${it.sellerName}'s stall`
                             }, it.sellerName)
-                          : h('span', { style: { color: 'var(--text-secondary)', fontWeight: 600 } }, it.sellerName)
+                          : h('span', null, it.sellerName)
                       )
                     ),
+                    stale
+                      ? h('div', { className: 'cart-flag is-down' }, 'No longer available')
+                      : priceMoved
+                        ? h('div', { className: 'cart-flag is-warn' },
+                            `Price changed from ${privacy ? '$•••••' : fmt(it.price)}`)
+                        : cartItems[String(it.itemId)] && h('div', { className: 'cart-id' }, steamPriceNote(cartItems[String(it.itemId)]))
                   ),
                   h('div', { className: 'cart-price' },
                     privacy ? '$•••••' : fmt(newPrice != null ? newPrice : it.price)
@@ -11356,8 +10326,7 @@ export function App() {
                   // below; users with a mixed cart (some to-buy, some
                   // to-watch) can now prune without clearing everything.
                   it.itemId && !watchlist.includes(it.itemId) && h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)', color: 'var(--text-muted)', padding: '6px 10px', fontSize: 11 },
+                    className: 'btn btn-ghost btn-sm cart-save',
                     title: 'Move to watchlist — keep tracking the price without holding it in your cart',
                     onClick: (e) => {
                       // toggleStar handles both anon (localStorage)
@@ -11371,10 +10340,9 @@ export function App() {
                       keep();
                       showToast('Moved to watchlist', 'ok');
                     }
-                  }, '♡ Save'),
+                  }, 'Save'),
                   h('button', {
-                    className: 'btn btn-ghost',
-                    style: { border: '1px solid rgba(248,113,113,0.3)', color: 'var(--red)', padding: '6px 10px', fontSize: 11 },
+                    className: 'cart-remove',
                     // Batch 779 — describe the target item so a screen
                     // reader user scanning a cart of ✕ buttons hears
                     // "Remove Black Modern Watch from cart" on focus,
@@ -11404,11 +10372,11 @@ export function App() {
               ),
               h('div', { className: 'cart-summary-row' },
                 h('span', null, 'Trade escrow'),
-                h('span', { style: { color: 'var(--ink-3)' } }, 'held until the trade completes')
+                h('span', null, 'held until the trade completes')
               ),
               cartSavings > 0 && h('div', { className: 'cart-summary-row cart-summary-savings' },
                 h('span', null, 'Savings vs Steam'),
-                h('span', { className: 'mono' }, privacy ? '$•••••' : ('↓ ' + fmt(cartSavings)))
+                h('span', { className: 'mono' }, privacy ? '$•••••' : (fmt(cartSavings)))
               ),
               // Buyer fee — csfloat parity. csfloat's cart summary
               // prominently states the buyer pays no fee; the wallet is
@@ -11418,7 +10386,7 @@ export function App() {
               // same canonical positive-green (the design.css rule keys on
               // that row class) with a neutral grey label. No fee math is
               // touched — buyer genuinely pays 0.
-              h('div', { className: 'cart-summary-row cart-summary-savings' },
+              h('div', { className: 'cart-summary-row' },
                 h('span', null, 'Buyer fee'),
                 h('span', { className: 'mono' }, 'Free')
               ),
@@ -11429,9 +10397,10 @@ export function App() {
                 h('span', null, 'Total'),
                 h('span', { className: 'mono' }, privacy ? '$•••••' : fmt(cartTotal))
               ),
+              !privacy && approxNote(cartTotal) && h('div', { className: 'item-sub' }, approxNote(cartTotal)),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
-                h('button', { className: 'btn btn-ghost', style: { border: '1px solid var(--border)' }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.empty-inline a.btn[href="/market"]'); clearCart(); } }, 'Clear'),
+                h('button', { className: 'btn btn-ghost', onClick: (e) => clearCart(e.currentTarget) }, 'Clear'),
                 // Preserve buyer intent on a pricing-shift — instead of
                 // forcing them to re-find each item after clearing the
                 // cart, move every cart row to the watchlist in one click.
@@ -11443,7 +10412,6 @@ export function App() {
                   if (movable.length === 0) return null;
                   return h('button', {
                     className: 'btn btn-ghost',
-                    style: { border: '1px solid var(--border)' },
                     onClick: async () => {
                       // Optimistic local merge — instant UI feedback.
                       setWatchlist(w => Array.from(new Set([...w, ...movable])));
@@ -11468,7 +10436,7 @@ export function App() {
                       } catch (_) { /* keep optimistic state; next reload reconciles */ }
                     },
                     title: 'Move every cart row to your watchlist and clear the cart'
-                  }, '♡ Move to watchlist');
+                  }, 'Move to watchlist');
                 })(),
                 // Anon viewers with a local cart get redirected straight
                 // to Steam OpenID — the cart persists across the sign-in
@@ -11481,12 +10449,12 @@ export function App() {
                   const grand = parseFloat(cartTotal) || 0;
                   return !me
                     ? h('button', {
-                        className: 'btn btn-accent',
+                        className: 'btn btn-accent btn-lg cart-pay',
                         onClick: () => { signInWithSteam(); },
                         title: 'Sign in with Steam before checking out'
                       }, 'Sign in to checkout · ' + (privacy ? '$•••••' : fmt(grand)))
                     : h('button', {
-                        className: 'btn btn-accent',
+                        className: 'btn btn-accent btn-lg cart-pay',
                         disabled: cartHasStale,
                         onClick: () => setCartConfirmOpen(true),
                         title: cartHasStale ? 'Remove unavailable rows before checkout' : undefined
@@ -11504,14 +10472,12 @@ export function App() {
     // target is the stall owner.
     reportSellerOpen && stallData?.seller && h('div', {
       className: 'cart-confirm-backdrop',
-      onClick: () => !reportSellerBusy && setReportSellerOpen(false),
-      style: { zIndex: 100 }
+      onClick: () => !reportSellerBusy && setReportSellerOpen(false)
     },
       h('div', {
         className: 'cart-confirm-panel',
         ref: reportSellerPanelRef,
         tabIndex: -1,
-        style: { maxWidth: 460 },
         onClick: e => e.stopPropagation(),
         role: 'dialog',
         'aria-modal': 'true',
@@ -11519,31 +10485,28 @@ export function App() {
       },
         h('div', { className: 'cart-confirm-title', id: 'report-seller-title' },
           'Report seller'),
-        h('div', { className: 'cart-confirm-sub', style: { marginBottom: 14 } },
+        h('div', { className: 'cart-confirm-sub' },
           'Reporting ',
           h('strong', null, stallData.seller.displayName || `#${stallData.seller.id}`),
           ". This opens a FRAUD-category support ticket and staff will review. For trade-specific issues use the Dispute button on your trade row instead."),
         // Inset like ReportListingDrawer: the panel itself has no padding.
-        h('div', { style: { padding: '0 24px 20px' } },
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } }, 'Reason'),
+        h('div', { className: 'report-form' },
+        h('div', { className: 'report-label' }, 'Reason'),
         h('select', {
           className: 'price-input',
           'aria-label': 'Report reason',
-          style: { width: '100%', marginBottom: 12 },
           value: reportSellerReason,
           onChange: e => setReportSellerReason(e.target.value),
           disabled: reportSellerBusy
         }, ['Scam attempt','Suspicious pricing','Harassment in chat','Impersonation','Other']
           .map(r => h('option', { key: r, value: r }, r))),
-        h('div', { style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 700 } },
+        h('div', { className: 'report-label' },
           'Context — what happened? ',
-          h('span', { style: { textTransform: 'none', color: 'var(--text-muted)', fontWeight: 400 } },
+          h('span', null,
             `(${reportSellerContext.length}/1000)`)),
         h('textarea', {
           className: 'price-input',
           'aria-label': 'Describe the incident — context for the staff review',
-          style: { width: '100%', minHeight: 90, marginBottom: 12, resize: 'vertical',
-                   fontFamily: 'inherit', fontSize: 13 },
           placeholder: 'Include timestamps, chat snippets, screenshot links — anything that helps staff triage.',
           value: reportSellerContext,
           maxLength: 1000,
@@ -11553,11 +10516,10 @@ export function App() {
           },
           disabled: reportSellerBusy
         }),
-        reportSellerErr && h('div', { className: 'wallet-error', role: 'alert', style: { marginBottom: 10 } }, reportSellerErr),
-        h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
+        reportSellerErr && h('div', { className: 'wallet-error', role: 'alert' }, reportSellerErr),
+        h('div', { className: 'report-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             disabled: reportSellerBusy,
             onClick: () => setReportSellerOpen(false)
           }, 'Cancel'),
@@ -11589,15 +10551,14 @@ export function App() {
           h('div', { className: 'cart-confirm-sub' },
             `Buying ${cart.length} item${cart.length === 1 ? '' : 's'} · funds held in escrow until each seller delivers.`,
             // Batch 804 — multi-seller chip. Tells the buyer how many
-            // distinct sellers they're about to contract with, so they
-            // know to expect N separate trade offers (one per seller).
+            // distinct sellers they're about to contract with. Every
+            // seller item is its own trade and its own Steam offer, so
+            // the offers are counted per item, not per seller.
             (() => {
               const sellers = new Set();
               cart.forEach(it => { if (it.sellerUserId != null) sellers.add(it.sellerUserId); });
               if (sellers.size <= 1) return null;
-              return h('div', {
-                style: { marginTop: 4, fontSize: 11, color: 'var(--accent)', fontWeight: 600 }
-              }, ` · ${sellers.size} sellers — expect ${sellers.size} separate trade offers`);
+              return h('span', null, ` ${sellers.size} sellers, so expect ${cart.filter(it => it.sellerUserId != null).length} separate trade offers.`);
             })())
         ),
         // WHAT "DELIVERED" MEANS, AT THE MOMENT THE MONEY MOVES.
@@ -11622,16 +10583,10 @@ export function App() {
           // a row never filled in (undefined) may well be a person's.
           const anySeller = cart.some(it => it.sellerUserId !== null);
           return h('div', {
-            className: 'cart-confirm-sub',
-            'data-testid': anySeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform',
-            style: {
-              display: 'flex', gap: 8, alignItems: 'flex-start',
-              margin: '2px 0 12px', padding: '9px 12px', borderRadius: 8,
-              background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-              textAlign: 'left'
-            }
+            className: 'delivery-expectation compact',
+            'data-testid': anySeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform'
           },
-            h(MaterialIcon, { name: anySeller ? 'schedule' : 'bolt', size: 16 }),
+            h(MaterialIcon, { name: anySeller ? 'schedule' : 'bolt', size: 20 }),
             h('span', null, anySeller
               ? h('span', null,
                   h('strong', null, 'Delivery is not instant. '),
@@ -11662,17 +10617,15 @@ export function App() {
               Math.abs(parseFloat(fresh.price) - parseFloat(it.price)) > 0.005;
             return h('div', { key: it.id, className: 'cart-confirm-row' },
               // title: a long name (and seller) is cut with an ellipsis.
-              h('div', { title: it.name + (it.sellerName ? ' · ' + it.sellerName : ''), style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              h('div', { title: it.name + (it.sellerName ? ' · ' + it.sellerName : '') },
                 it.name,
                 // Batch 804 — seller attribution (confirm-modal variant).
                 // Matches the cart-list row styling so the buyer can
                 // eyeball which seller(s) they're about to commit to
                 // before the wallet is charged.
-                it.sellerName && h('span', {
-                  style: { color: 'var(--text-muted)', fontSize: 11, marginLeft: 6, fontWeight: 500 }
-                }, ' · ', it.sellerName),
+                it.sellerName && h('span', { className: 'cart-confirm-seller' }, it.sellerName),
                 priceMoved && h('span', {
-                  style: { marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#fbbf24' },
+                  className: 'is-warn',
                   title: `Price changed since added to cart (was ${fmt(it.price)})`
                 }, 'price updated')
               ),
@@ -11714,11 +10667,9 @@ export function App() {
               const bal = parseFloat(wallet?.balance || 0);
               const after = bal - cartTotal;
               if (privacy || !(bal > 0) || after < 0) return null;
-              return h('div', {
-                style: { fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }
-              },
+              return h('div', { className: 'cart-confirm-total-hint' },
                 'Balance after: ',
-                h('span', { style: { color: 'var(--text-primary)', fontWeight: 700, fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace" } },
+                h('strong', null,
                   fmt(after))
               );
             })()
@@ -11731,24 +10682,13 @@ export function App() {
         // a user cart-checks-out, every row succeeds money-side but the
         // seller can't fulfil — they'd have to cancel. Surface the
         // missing URL before the button click rather than after.
-        me && cartTradeUrlMissing && h('div', {
-          style: {
-            margin: '0 0 14px', padding: '10px 14px',
-            background: 'rgba(250,204,21,0.1)',
-            border: '1px solid rgba(250,204,21,0.4)',
-            borderRadius: 8, color: '#fde68a',
-            fontSize: 12, lineHeight: 1.5,
-            display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'
-          }
-        },
-          h('span', { style: { fontSize: 16 } }, '⚠'),
-          h('div', { style: { flex: 1 } },
-            h('strong', null, 'Steam trade URL required · '),
-            "sellers can't send your items without it. Add yours in Profile before checking out."),
+        me && cartTradeUrlMissing && h('div', { className: 'item-note is-warn' },
+          h('span', null,
+            h('strong', null, 'Steam trade URL required. '),
+            "Sellers can't send your items without it. Add yours in Profile before checking out."),
           h('a', {
             href: '/profile',
-            className: 'btn btn-accent',
-            style: { padding: '6px 12px', fontSize: 11, textDecoration: 'none' },
+            className: 'btn btn-sm',
             onClick: () => setCartConfirmOpen(false)
           }, 'Open Profile')
         ),
@@ -11764,14 +10704,13 @@ export function App() {
           const bal = parseFloat(wallet?.balance || 0);
           const gap = cartTotal - bal;
           if (!(gap > 0)) return null;
-          return h('div', { className: 'cart-confirm-low-balance' },
-            h('div', null,
+          return h('div', { className: 'cart-confirm-low-balance item-note is-bad' },
+            h('span', null,
               h('strong', null, 'Not enough balance. '),
-              `You have ${fmt(bal)} — add ${fmt(gap)} to complete this checkout.`
+              `You have ${fmt(bal)}. Add ${fmt(gap)} to complete this checkout.`
             ),
             h('button', {
-              className: 'btn btn-accent',
-              style: { padding: '6px 14px', fontSize: 12 },
+              className: 'btn btn-sm',
               onClick: (e) => {
                 e.preventDefault();
                 setWalletInitialTab('deposit');
@@ -11779,13 +10718,12 @@ export function App() {
                 setCartConfirmOpen(false);
                 navigate(paths.wallet());
               }
-            }, 'Deposit →')
+            }, 'Deposit')
           );
         })(),
         h('div', { className: 'cart-confirm-actions' },
           h('button', {
             className: 'btn btn-ghost',
-            style: { border: '1px solid var(--border)' },
             // Cancel is ALWAYS available, even mid-checkout (customer-readiness
             // BLOCKER fix). Disabling it on cartBusy trapped the user in a
             // non-dismissable "Placing order…" dialog when a request hung. The
@@ -11885,18 +10823,8 @@ export function App() {
       // /item/:id is a full-page route — render the not-found state as an
       // in-page block, not a modal-backdrop popup over a dimmed page (a
       // direct share-link to a missing id is the common case here).
-      h('div', {
-        style: {
-          minHeight: '60vh', display: 'flex',
-          alignItems: 'center', justifyContent: 'center', padding: '40px 20px'
-        }
-      },
+      h('div', { className: 'info-page' },
         h('div', {
-          style: {
-            maxWidth: 420, textAlign: 'center', padding: '32px 24px',
-            background: 'var(--bg-secondary)', border: '1px solid var(--border)',
-            borderRadius: 10
-          },
           // The page's main content (not a dialog), and the skip link's target.
           id: 'main',
           role: 'main',
@@ -11908,20 +10836,16 @@ export function App() {
           // "removed or never existed" claim. Previously both rendered the
           // not-found copy, so an outage told every buyer their item was
           // gone — a claim the app had no evidence for, with no way back.
-          h('div', { style: { marginBottom: 12, display: 'flex', justifyContent: 'center' }, 'aria-hidden': 'true' },
-            h(MaterialIcon, {
-              name: itemLoadError ? 'cloud_off' : 'search_off',
-              size: 40, color: 'var(--text-muted)' })),
           h('h1', {
             id: 'item-not-found-title',
             'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found',
-            style: { fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' }
+            className: 'info-title'
           }, itemLoadError ? "Couldn't load this item" : 'Item not found'),
-          h('div', { role: itemLoadError ? 'alert' : undefined, style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 } },
+          h('div', { role: itemLoadError ? 'alert' : undefined, className: 'info-lead' },
             itemLoadError
               ? "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary — try again in a moment."
               : 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
-          h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
+          h('div', { className: 'info-actions' },
             itemLoadError && h('button', {
               className: 'btn btn-accent',
               'data-item-retry': '',
@@ -11929,7 +10853,6 @@ export function App() {
             }, 'Retry'),
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
-              style: itemLoadError ? { border: '1px solid var(--border)' } : undefined,
               href: '/market',
               'data-nf-return': 'market'
             }, 'Back to marketplace'))
@@ -12013,8 +10936,6 @@ export function App() {
       const kind = toast.kind;
       const isErr = kind === 'err';
       const isWarn = kind === 'warn';
-      const bg = isErr ? 'var(--red-dim)' : isWarn ? 'rgba(251,191,36,0.15)' : 'var(--accent-dim)';
-      const fg = isErr ? 'var(--red)'     : isWarn ? '#fbbf24'               : 'var(--accent)';
       const glyph = isErr ? '✕' : isWarn ? '⚠' : '✓';
       return h('div', {
         className: `sale-toast ${isErr ? 'err' : (isWarn ? 'warn' : '')}`,
@@ -12026,10 +10947,9 @@ export function App() {
         'aria-atomic': 'true',
         // Click-to-dismiss — matches utils.js DOM toast. Cancels the
         // lifetime timer so it can't fire after the user already cleared it.
-        onClick: dismissToast,
-        style: { cursor: 'pointer' }
+        onClick: dismissToast
       },
-        h('div', { className: 'sale-toast-thumb', style: { background: bg, color: fg } }, glyph),
+        h('div', { className: 'sale-toast-thumb' }, glyph),
         h('div', { className: 'sale-toast-text' },
           h('div', { className: 'sale-toast-line2' }, toast.text)
         )
@@ -12042,8 +10962,7 @@ export function App() {
     !me && !isFullPage && routeName !== 'home' && h('section', { className: 'homepage-trust' },
       h('div', { className: 'fee-calc' },
         h('div', null,
-          h('div', { className: 'fee-calc-title' },
-            h('div', { className: 'section-title-dot' }),
+          h('h2', { className: 'fee-calc-title' },
             'Fee Calculator'
           ),
           h('div', { className: 'fee-calc-sub' }, "See what you'll actually take home on a sale."),
@@ -12094,7 +11013,7 @@ export function App() {
               )
             );
           })(),
-          h('div', { className: 'fee-calc-note' }, `Steam takes 12% on Workshop sales. ${BRAND.name} takes a flat 2% on each sale. Card deposits and payouts carry only the payment processor's fee, shown before you confirm.`)
+          h('div', { className: 'fee-calc-note' }, `${BRAND.name} takes a flat 2% on each sale. Steam's Community Market adds a 5% Steam fee plus a fee set by the game. Card deposits and payouts carry only the payment processor's fee, shown before you confirm.`)
         )
       ),
     ),
@@ -12140,7 +11059,7 @@ export function App() {
         { key: 'market',    href: paths.market(),   icon: 'storefront',      label: 'Market' },
         { key: 'database',  href: paths.database(),  icon: 'database',        label: 'Database' },
         { key: 'sell',      href: paths.sell(),      icon: 'sell',            label: 'Sell', fab: true },
-        { key: 'watchlist', href: paths.watchlist(), icon: 'bookmark_border', label: 'Watchlist', badge: watchlist.length },
+        { key: 'watchlist', href: paths.watchlist(), icon: 'favorite', label: 'Watchlist', badge: watchlist.length },
         { key: 'profile',   href: paths.profile(),   icon: 'person',          label: 'Profile' }
       ];
       // Map sub-routes onto their parent bottom-nav tab so the visible

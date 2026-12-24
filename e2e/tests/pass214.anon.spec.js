@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 const ME = { id: 3, displayName: 'carol', role: 'USER', signedIn: true, sessionEpoch: 0, tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc' };
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 // Local runs serve the static copy under test from STATIC; in CI the server serves its own.
@@ -11,8 +12,8 @@ async function signedIn(page) {
       try { return await r.fulfill({ response: await r.fetch({ url: STATIC + u.pathname + u.search }) }); } catch (_) { return; }
     });
   }
+  await confirmAll(page);
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route('**/api/**', (r) => r.fulfill(json({})));
@@ -119,10 +120,13 @@ test.describe('pass214 · failed Support, Developers and Notifications writes na
       return r.fulfill(p.endsWith('unread-count') ? json({ unread: 2 }) : json({ items: [row(1, false), row(2, false), row(3, true)], unread: 2 }));
     });
     await page.goto('/notifications');
-    await page.getByRole('button', { name: /^Unread/ }).click();
+    // The filter toggle, not an unread row: each row's name also starts "Unread.",
+    // so once the list had drawn the bare pattern matched three buttons.
+    const readStatus = page.getByRole('group', { name: 'Read status' });
+    await readStatus.getByRole('button', { name: /^Unread/ }).click();
     await page.getByRole('button', { name: 'Mark visible read (2)' }).click();
     await expect(toasts(page).filter({ hasText: /Could not mark 2 notifications read\. Something went wrong/ })).toHaveCount(1);
-    await page.getByRole('button', { name: /^All/ }).click();
+    await readStatus.getByRole('button', { name: /^All/ }).click();
     await page.getByRole('button', { name: 'Clear read', exact: true }).click();
     await expect(toasts(page).filter({ hasText: /Could not delete your read notifications\. Something went wrong/ })).toHaveCount(1);
   });

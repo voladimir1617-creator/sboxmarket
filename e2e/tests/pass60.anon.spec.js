@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 60.
 
@@ -30,7 +31,7 @@ async function countSlow(page, url, method, body = {}) {
 }
 const order = (extra = {}) => ({ id: 3, itemId: 13, itemName: 'Edit Hat', status: 'ACTIVE', maxPrice: 2, quantity: 1, originalQuantity: 1, createdAt: Date.now(), updatedAt: Date.now(), ...extra });
 async function buyOrders(page, o) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await signedIn(page);
   await page.route('**/api/buy-orders', (r) => r.fulfill(json([o])));
 }

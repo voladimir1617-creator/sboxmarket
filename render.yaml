@@ -20,10 +20,15 @@ services:
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: demo
-      # Sized for the 512 MB free instance.
+      # Sized for the 512 MB free instance, measured in a 512 MB cgroup under
+      # 20 parallel clients: the heap is less than half of what the JVM uses,
+      # and a 60% heap got the process killed for memory. The arena cap keeps
+      # native memory from growing by ~150 MB as request threads come and go.
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: JAVA_TOOL_OPTIONS
         value: >-
-          -XX:+UseSerialGC -Xss512k -XX:MaxRAMPercentage=60.0
+          -XX:+UseSerialGC -Xss512k -XX:MaxRAMPercentage=40.0
           -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m
           -XX:TieredStopAtLevel=1 -Djava.security.egd=file:/dev/./urandom
       - key: APP_UNSUBSCRIBE_SECRET

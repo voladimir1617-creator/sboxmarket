@@ -527,7 +527,8 @@ class ListingController {
             def item = l.item
             long itemSales30d = sales30d[(item?.id as Long)] ?: 0L
             BigDecimal floorPrice = item?.lowestPrice
-            BigDecimal myPrice = l.price ?: BigDecimal.ZERO
+            // An auction's price is its live bid; `price` is only where it opened.
+            BigDecimal myPrice = l.currentBid ?: l.price ?: BigDecimal.ZERO
             // Competitiveness chip: how many cents above the marketplace floor?
             BigDecimal floorDelta = (floorPrice != null && floorPrice > BigDecimal.ZERO)
                 ? (myPrice - floorPrice).setScale(2, java.math.RoundingMode.HALF_UP)
@@ -669,7 +670,8 @@ class ListingController {
         sb.append("listing_id,item_id,item_name,category,rarity,listing_type,my_price,floor_price,floor_delta,view_count,supply,item_sales_30d,listed_at\n")
         rows?.each { l ->
             def item = l.item
-            BigDecimal myPrice = l.price ?: BigDecimal.ZERO
+            // An auction's price is its live bid; `price` is only where it opened.
+            BigDecimal myPrice = l.currentBid ?: l.price ?: BigDecimal.ZERO
             BigDecimal floorPrice = item?.lowestPrice
             BigDecimal floorDelta = (floorPrice != null && floorPrice > BigDecimal.ZERO)
                 ? (myPrice - floorPrice).setScale(2, java.math.RoundingMode.HALF_UP)
@@ -1402,6 +1404,7 @@ class ListingController {
             body.buyNowPrice, body.maxDiscount)
         ResponseEntity.ok([
             listingId:    created.id,
+            hidden:       Boolean.TRUE.equals(created.hidden),
             price:        created.price,
             status:       created.status,
             listingType:  created.listingType,
@@ -1528,6 +1531,7 @@ class ListingController {
             }
         }
         def saved = listingService.save(listing)
+        if (!Boolean.TRUE.equals(saved.hidden)) listingService.notifySavedSearchesOfPriceCut(saved, oldPrice)
         // PRICE_DROPPED fan-out (batch 538). Fire when the seller
         // lowered the price — cart-holders who queued this exact
         // listing see a ping and can capture the cheaper price.

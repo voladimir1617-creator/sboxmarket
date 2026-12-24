@@ -28,6 +28,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
 
     List<Listing> findByStatus(String status)
 
+    boolean existsByIdAndStatus(Long id, String status)
+
     /**
      * Double-list guard: does this seller already have a LIVE listing for this
      * exact Steam asset? Used by SteamInventoryController.list[Bulk]FromSteam
@@ -124,7 +126,9 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         WHERE l.item.id IN :itemIds
           AND l.status = 'ACTIVE'
           AND (l.hidden IS NULL OR l.hidden = false)
-        ORDER BY l.item.id ASC, l.price ASC
+        ORDER BY l.item.id ASC,
+                 CASE WHEN l.listingType = 'AUCTION' THEN 1 ELSE 0 END ASC,
+                 COALESCE(l.currentBid, l.price) ASC
     """)
     List<Listing> findActiveForItemIds(@Param("itemIds") Collection<Long> itemIds)
 
@@ -207,12 +211,16 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  chip. Both are public surfaces, so a hidden-by-seller listing
      *  shouldn't pull the public floor down. When a seller unhides, a
      *  subsequent listing mutation re-runs this aggregate and picks up
-     *  the row again. An auction counts at its current bid once it has
-     *  one, so the floor and the price alerts never quote a starting
-     *  price nobody can buy at. */
+     *  the row again.
+     *
+     *  The floor is what a buyer can pay right now, so Buy Now listings
+     *  decide it: a $1 opening bid on a $20 item is not a $1 floor (it
+     *  misled the grid, sellers' suggested prices, portfolio values and
+     *  loadout budgets). Only when an item has nothing but auctions does
+     *  the cheapest live bid (or opening price) stand in. */
     @Query("""
-        SELECT MIN(CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL
-                        THEN l.currentBid ELSE l.price END) FROM Listing l
+        SELECT COALESCE(MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+                        MIN(COALESCE(l.currentBid, l.price))) FROM Listing l
         WHERE l.item.id = :itemId
           AND l.status = 'ACTIVE'
           AND (l.hidden IS NULL OR l.hidden = false)
@@ -260,8 +268,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  whether the floor that reached a target is the alert owner's own
      *  listing. */
     @Query("""
-        SELECT MIN(CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL
-                        THEN l.currentBid ELSE l.price END) FROM Listing l
+        SELECT COALESCE(MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+                        MIN(COALESCE(l.currentBid, l.price))) FROM Listing l
         WHERE l.item.id = :itemId
           AND l.status = 'ACTIVE'
           AND (l.hidden IS NULL OR l.hidden = false)
@@ -270,8 +278,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     BigDecimal minPriceForItemBySeller(@Param("itemId") Long itemId, @Param("sellerId") Long sellerId)
 
     @Query("""
-        SELECT MIN(CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL
-                        THEN l.currentBid ELSE l.price END) FROM Listing l
+        SELECT COALESCE(MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+                        MIN(COALESCE(l.currentBid, l.price))) FROM Listing l
         WHERE l.item.id = :itemId
           AND l.status = 'ACTIVE'
           AND (l.hidden IS NULL OR l.hidden = false)
@@ -392,7 +400,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query("SELECT COUNT(l) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE'")
     long countActiveBySeller(@Param("uid") Long uid)
 
-    @Query("SELECT COALESCE(SUM(l.price), 0) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE'")
+    @Query("SELECT COALESCE(SUM(COALESCE(l.currentBid, l.price)), 0) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE'")
     BigDecimal sumActiveListingPriceBySeller(@Param("uid") Long uid)
 
     /** Scalar projection of the seller's user id for a given listing —
@@ -571,21 +579,34 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     int claimEndingSoonNotify(@Param("id") Long id)
 
-    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' ORDER BY l.soldAt DESC")
+    /** s&box items have no wear levels. Blanks the Counter-Strike ones older
+     *  demo seeds and the old column default wrote. */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("UPDATE Listing l SET l.condition = '' WHERE l.condition IN ('Factory New', 'Minimal Wear', 'Field-Tested', 'Well-Worn', 'Battle-Scarred')")
+    int clearWearConditions()
+
+    /** Rows SkinBox holds for this user now: house purchases and their own
+     *  listings handed back. Anything bought from another player through a
+     *  trade is out: while the trade is open the item is still the seller's,
+     *  and once it is VERIFIED the item is in the buyer's own Steam inventory
+     *  (listed again from the Steam tab, not here). Only a CANCELLED trade
+     *  doesn't count. All four owned-inventory queries below share that rule. */
+    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED') ORDER BY l.soldAt DESC")
     List<Listing> findOwnedBy(@Param("uid") Long uid)
 
     /** Paged variant — the /api/listings/inventory endpoint uses this
      *  to cap the hydrated set at 500 rows. A user with a very long
      *  purchase history otherwise forces the server to serialise
      *  thousands of Listings on every SellItemsModal open. */
-    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' ORDER BY l.soldAt DESC")
+    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED') ORDER BY l.soldAt DESC")
     List<Listing> findOwnedByPaged(@Param("uid") Long uid,
                                     org.springframework.data.domain.Pageable pageable)
 
     /** Count + floor-price-sum aggregates for the /profile inventory
      *  stat. Uses item.lowestPrice with steamPrice fallback — matches
      *  the inline formula the ProfileService used to run row-by-row. */
-    @Query("SELECT COUNT(l) FROM Listing l WHERE l.buyerUserId = :uid AND l.status = 'SOLD'")
+    @Query("SELECT COUNT(l) FROM Listing l WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED')")
     long countOwnedBy(@Param("uid") Long uid)
 
     /**
@@ -607,6 +628,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         SELECT COALESCE(SUM(COALESCE(NULLIF(l.item.lowestPrice, 0), l.item.steamPrice, 0)), 0)
         FROM Listing l
         WHERE l.buyerUserId = :uid AND l.status = 'SOLD'
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED')
     """)
     BigDecimal sumOwnedInventoryValueBy(@Param("uid") Long uid)
 
@@ -650,7 +672,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
 
     /** Minimum ACTIVE listing price — used by `getMarketStats` to render
      *  the homepage floor without pulling every active row into memory. */
-    @Query("SELECT MIN(l.price) FROM Listing l WHERE l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
+    @Query("SELECT COALESCE(MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END), MIN(COALESCE(l.currentBid, l.price))) FROM Listing l WHERE l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
     BigDecimal findMinActivePrice()
 
     /** Maximum ACTIVE listing price — batch 1052 surfaces it on the
@@ -658,7 +680,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  ceiling), not just the floor. Tells a buyer "this marketplace
      *  has items from $1 to $1600" — both an affordability signal AND
      *  a high-value-trade signal in one chip. */
-    @Query("SELECT MAX(l.price) FROM Listing l WHERE l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
+    @Query("SELECT MAX(COALESCE(l.currentBid, l.price)) FROM Listing l WHERE l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
     BigDecimal findMaxActivePrice()
 
     /** Most-recent soldAt across the entire marketplace — feeds the
@@ -680,6 +702,16 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND l.expiresAt <= :now
     """)
     List<Listing> findExpiredAuctions(@Param("now") Long now)
+
+    /** Unsettled auctions this user is currently winning. Each one will
+     *  charge them its bid, so together they are money already spoken for. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.status = 'ACTIVE'
+          AND l.listingType = 'AUCTION'
+          AND l.currentBidderId = :uid
+    """)
+    List<Listing> findAuctionsLedBy(@Param("uid") Long uid)
 
     /** Auctions ending within a given window (anchor → anchor + window).
      *  Powers the "Auctions ending soon" homepage rail so users see the
@@ -875,7 +907,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     /** Top discounts — active BUY_NOW listings where the price is
      *  meaningfully below the catalogue steamPrice, ordered by percentage
      *  gap DESC. Fuels the homepage "Top deals" rail. Filter out anything
-     *  with a non-positive steamPrice so the ratio doesn't divide-by-zero. */
+     *  with a non-positive steamPrice so the ratio doesn't divide-by-zero,
+     *  and anything whose Steam quote is older than `freshSince`. */
     @Query("""
         SELECT l FROM Listing l JOIN FETCH l.item i
         WHERE l.status = 'ACTIVE'
@@ -883,10 +916,11 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND (l.hidden IS NULL OR l.hidden = false)
           AND i.steamPrice IS NOT NULL
           AND i.steamPrice > 0
+          AND i.steamUpdatedAt >= :freshSince
           AND l.price < i.steamPrice
         ORDER BY (l.price / i.steamPrice) ASC
     """)
-    List<Listing> findTopDeals(org.springframework.data.domain.Pageable page)
+    List<Listing> findTopDeals(@Param("freshSince") Long freshSince, org.springframework.data.domain.Pageable page)
 
     /** Rows flagged as simulator fixtures — `AdminSimulatorService.clearSimulated`
      *  and `countSimulated` used to pull every listing and filter in Groovy.

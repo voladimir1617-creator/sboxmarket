@@ -1297,7 +1297,7 @@ class BidServiceSpec extends Specification {
         service.historyFor(100L, 10L) == []
     }
 
-    def "historyFor returns bidder identity to the listing seller but scrubs every competing maxAmount"() {
+    def "historyFor hides every bidder and every maxAmount from the listing seller"() {
         given:
         def a = bid(id: 1L, bidderUserId: 10L, bidderName: 'Alice', maxAmount: new BigDecimal("50"))
         def b = bid(id: 2L, bidderUserId: 20L, bidderName: 'Bob')
@@ -1309,8 +1309,8 @@ class BidServiceSpec extends Specification {
 
         then:
         out.size() == 2
-        out[0].bidderName == 'Alice'
-        out[0].bidderUserId == 10L
+        out*.bidderName == ['Bidder #1', 'Bidder #2']
+        out*.bidderUserId == [null, null]
         // Seller is not a bidder — they own zero bids, so every maxAmount
         // is scrubbed (shill-bid protection).
         out*.maxAmount == [null, null]
@@ -1318,7 +1318,7 @@ class BidServiceSpec extends Specification {
         a.maxAmount == new BigDecimal("50")
     }
 
-    def "historyFor returns bidder identity to a participating bidder but scrubs OTHER bidders' maxAmount"() {
+    def "historyFor shows a bidder their own rows and hides the other bidders and their maxAmount"() {
         given:
         def a = bid(id: 1L, bidderUserId: 10L, bidderName: 'Alice', maxAmount: new BigDecimal("50"))
         def b = bid(id: 2L, bidderUserId: 20L, bidderName: 'Bob',   maxAmount: new BigDecimal("80"))
@@ -1330,7 +1330,10 @@ class BidServiceSpec extends Specification {
 
         then:
         out.size() == 2
-        out[0].bidderName == 'Alice'
+        out[0].bidderName == 'Bidder #1'
+        out[0].bidderUserId == null
+        out[1].bidderName == 'Bob'
+        out[1].bidderUserId == 20L
         // Bob sees his own ceiling intact…
         out[1].maxAmount == new BigDecimal("80")
         // …but Alice's ceiling is hidden so Bob can't snipe at $50.01.

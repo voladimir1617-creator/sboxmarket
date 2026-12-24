@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 61.
 
@@ -17,7 +18,7 @@ const slow = (body, ms = 400) => (r) => new Promise((ok) => setTimeout(ok, ms)).
 const doubleClick = (btn) => btn.evaluate((b) => { b.click(); b.click(); });
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -46,13 +47,15 @@ test.describe('defect pass 61', () => {
     await signedIn(page);
     await offers(page, [offer(1)], []);
     await page.goto('/offers');
-    await page.getByRole('button', { name: 'Reject', exact: true }).click({ timeout: 20_000 });
+    // Inside <main>: the cookie bar has a Reject of its own, drawn before the row.
+    const reject = page.getByRole('main').getByRole('button', { name: 'Reject', exact: true });
+    await reject.click({ timeout: 20_000 });
     const box = page.getByLabel('Optional reason shown to the buyer');
     await box.fill('sorry');
     await box.press('Escape');
     await expect(box).toHaveCount(0);
     await expect(page).toHaveURL(/\/offers/);
-    await expect(page.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+    await expect(reject).toBeVisible();
   });
 
   test('double-clicking Reject on a profile offer sends one reject', async ({ page }) => {

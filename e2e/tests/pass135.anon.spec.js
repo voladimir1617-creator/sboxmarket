@@ -136,12 +136,14 @@ test.describe('pass135 · market Recent searches list (real jar)', () => {
   });
 });
 
-test.describe('pass135 · item page price chart by keyboard (real jar)', () => {
+test.describe('pass135 · item page price chart by keyboard (stubbed history)', () => {
   test('Tab reaches the chart and the arrow keys show each day.s price in the tooltip', async ({ page }) => {
     await consent(page);
     await noWrites(page);
-    const hist = await (await page.request.get(`${base}/api/items/5/history`)).json();
-    expect(hist.length).toBeGreaterThan(3);
+    // The seed invents no history, so give the chart five days of sales.
+    const hist = [5, 4, 3, 2, 1].map((d) => ({ id: d, price: 1 + d / 10, volume: 1, recordedAt: Date.now() - d * 864e5,
+      dayLabel: new Date(Date.now() - d * 864e5).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }) }));
+    await page.route('**/api/items/5/history', (r) => r.fulfill(json(hist)));
     await page.goto(`${base}/item/5`);
     const all = page.getByRole('button', { name: 'Show ALL price history' });
     await all.scrollIntoViewIfNeeded({ timeout: 20_000 });

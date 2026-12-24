@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 102.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -157,7 +158,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await btn.focus();
     await page.keyboard.press('Enter');
     await expect(btn).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 
   test('"Unblock all users" moves focus past the emptied Blocked row', async ({ page }) => {
@@ -170,7 +171,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await all.focus();
     await page.keyboard.press('Enter');
     await expect(all).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 
   test('unfollowing the only followed seller moves focus past the emptied Following row', async ({ page }) => {
@@ -185,6 +186,6 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await btn.focus();
     await page.keyboard.press('Enter');
     await expect(btn).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 });

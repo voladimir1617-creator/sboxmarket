@@ -86,9 +86,17 @@ class DesignTokenContractSpec extends Specification {
         css.replaceAll(/(?s)\/\*.*?\*\//, '')
     }
 
-    /** design.css + fonts.css + the inline critical block in index.html. */
+    /** The base sheet and the page sheets that sit beside it; index.html links all of them. */
+    private static final List<String> SHEETS =
+            ['design', 'item', 'account', 'sell', 'info', 'staff'].collect { "/static/css/${it}.css".toString() }.asImmutable()
+
+    private static String allSheets() {
+        SHEETS.collect { stripComments(read(it)) }.join('\n')
+    }
+
+    /** Every stylesheet + fonts.css + the inline critical block in index.html. */
     private static String allDeclarationSources() {
-        stripComments(read('/static/css/design.css')) +
+        allSheets() +
                 '\n' + stripComments(read('/static/css/fonts.css')) +
                 '\n' + stripComments(read('/static/index.html'))
     }
@@ -101,8 +109,8 @@ class DesignTokenContractSpec extends Specification {
     }
 
     def "every var() without a fallback names a property that is actually declared"() {
-        given: "the shipped stylesheet, comments removed"
-        def css = stripComments(read('/static/css/design.css'))
+        given: "the shipped stylesheets, comments removed"
+        def css = allSheets()
         def declared = declarationCounts().keySet()
 
         when: "every fallback-less reference is collected"
@@ -243,11 +251,16 @@ class DesignTokenContractSpec extends Specification {
     // the block the failure message prints. Do not paste the hashes without
     // bumping the tokens — that records the breakage instead of fixing it.
     private static final Map<String, List<String>> RECORDED_TOKENISED_ASSETS = [
-            '/static/css/design.css': ['86447178cd88', '409'],
-            '/static/js/app.js': ['362ee1054feb', '564'],
-            '/static/js/cards.js': ['1af6ca0f7cec', '30'],
-            '/static/js/main.js': ['f5764c62e0f5', '534'],
-            '/static/js/modals.js': ['567cedac7118', '511'],
+            '/static/css/account.css': ['bc372362318e', '2'],
+            '/static/css/design.css': ['9d87b4c236ea', '411'],
+            '/static/css/info.css': ['8a0afa4290d5', '2'],
+            '/static/css/item.css': ['d829f7fad276', '2'],
+            '/static/css/sell.css': ['da68f63f06f8', '2'],
+            '/static/css/staff.css': ['456a79ca68d4', '2'],
+            '/static/js/app.js': ['24572bce9a3c', '566'],
+            '/static/js/cards.js': ['2ab9fb4cc683', '31'],
+            '/static/js/main.js': ['e112f230f65a', '536'],
+            '/static/js/modals.js': ['846f3c65cf05', '513'],
     ].asImmutable()
 
     /**
@@ -415,7 +428,10 @@ class DesignTokenContractSpec extends Specification {
 
     def "the colour scheme is stated unconditionally, not only when the OS already agrees"() {
         given:
-        def css = stripComments(read('/static/css/design.css'))
+        // The conditional form the classifier must reject, as a fixture: the
+        // stylesheet itself no longer carries one.
+        def css = stripComments(read('/static/css/design.css')) +
+                '\n@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }\n'
         def conditionals = conditionalRanges(css)
 
         when: "every `color-scheme: dark` is located and classified"
@@ -436,7 +452,7 @@ class DesignTokenContractSpec extends Specification {
         // theme's background. The app is single-scheme dark by decision, so it
         // has to say so unconditionally.
         conditionals.size() > 10                 // positive control: the scanner found at-rules
-        !onlyConditional.isEmpty()               // positive control: the classifier found the L5992 case
+        !onlyConditional.isEmpty()               // positive control: the classifier found the fixture
         !unconditionalOnRoot.isEmpty() ||
                 { throw new AssertionError(
                         "no unconditional `color-scheme: dark` on :root. " +

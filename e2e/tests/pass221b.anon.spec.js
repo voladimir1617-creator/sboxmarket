@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 221b: the notification bell left open over the Profile,
 // Settings and other panel pages after a click on the page, and the
@@ -14,7 +15,6 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 // Real jar for reads; every write is stubbed, so no server data changes.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {
@@ -67,6 +67,7 @@ test.describe('pass221b · saved searches (real jar, signed out)', () => {
     const saved = page.getByRole('combobox', { name: 'Apply a saved search' });
     await saved.focus({ timeout: 20_000 });
     await saved.selectOption('del:all');
+    await answer(page, 'Delete all');
     await expect(saved).toHaveCount(0);
     await expect(page.locator('.sale-toast').first()).toContainText('Cleared 2 saved searches.');
     await expect(page.getByRole('button', { name: 'Save search' })).toBeFocused();
@@ -79,6 +80,7 @@ test.describe('pass221b · saved searches (real jar, signed out)', () => {
     const saved = page.getByRole('combobox', { name: 'Apply a saved search' });
     await saved.focus({ timeout: 20_000 });
     await saved.selectOption('del:1');
+    await answer(page, 'Delete search');
     await expect(page.locator('.sale-toast').first()).toContainText('Saved search "Hats" deleted.');
     await expect(saved).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save search' })).toBeFocused();
@@ -96,6 +98,7 @@ test.describe('pass221b · saved searches (real jar, signed out)', () => {
     const name = page.getByRole('textbox', { name: 'Saved search name' });
     await expect(name).toHaveValue('Hats');
     await name.press('Enter');
+    await answer(page, 'Replace search');
     await expect(page.locator('.sale-toast').first()).toContainText('Updated search "Hats"');
     await expect(saved.locator('option')).toHaveCount(1 + 10 + 1 + 10 + 1);
   });

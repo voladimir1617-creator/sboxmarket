@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 /**
  * THE SELLER JOURNEY, END TO END — the one flow that has to work before any
@@ -79,7 +80,8 @@ test.describe('The seller journey', () => {
 
     const firstItem = page.locator('.inventory-item').first();
     await expect(firstItem).toBeVisible({ timeout: 15_000 });
-    const itemName = (await firstItem.innerText()).split('\n')[0].trim();
+    // Not the first text line: that is the picture's glyph when the image is blocked.
+    const itemName = (await firstItem.locator('.inventory-name').first().innerText()).trim();
     await firstItem.click();
 
     // 1. PRICE IT — and the form must show the fee, not just take a number.
@@ -119,8 +121,8 @@ test.describe('The seller journey', () => {
     // A locator written against what the glyph looks like rather than what
     // the control is called is its own small version of this codebase's
     // defect: the absence of a match read as the absence of the feature.
-    page.once('dialog', d => d.accept());
     await stallRow.getByRole('button', { name: /Cancel listing/i }).first().click();
+    await answer(page, 'Remove listing');
     await expect(page.locator('.stall-row, .mystall-row, .listing-row')
       .filter({ hasText: itemName })).toHaveCount(0, { timeout: 10_000 });
 

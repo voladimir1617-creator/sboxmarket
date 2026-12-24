@@ -49,12 +49,12 @@ test.describe('defect pass 56', () => {
     await expect(chip).toHaveAttribute('href', '/market?rarity=Off-Market');
   });
 
-  test('the market price chips are in dollars, like the boxes they fill', async ({ page }) => {
+  test('the market price chips are in the currency shown, like the boxes they fill', async ({ page }) => {
     await cad(page);
     await signedIn(page);
     await page.route('**/api/listings?*', (r) => r.fulfill(json([])));
     await page.goto('/market');
-    await expect(page.getByRole('button', { name: '$2.00–$5.00' }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'CA$2.00–CA$5.00' }).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test('the market rarity filter chip says Scarce for Off-Market', async ({ page }) => {

@@ -11,6 +11,10 @@ import { h, useState, useEffect, useRef, fmt, timeAgo } from './utils.js';
  * subset proves to lack it rather than swapping every call site.
  */
 const MI_SVG_FALLBACK = {
+  // Not in the shipped icon font subset.
+  favorite: (s, col) => h('svg',
+    { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: col, strokeWidth: 1.9, strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+    h('path', { d: 'M12 20.2C7 16.4 3.2 13 3.2 8.9A4.7 4.7 0 0 1 12 6.5a4.7 4.7 0 0 1 8.8 2.4c0 4.1-3.8 7.5-8.8 11.3Z' })),
   error_outline: (s, col) => h('svg',
     { width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: col, strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
     h('circle', { cx: 12, cy: 12, r: 9 }),
@@ -811,6 +815,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
   const canSubmit = trimmed.length > 0 && trimmed.length <= maxLen && !busy;
   return h('div', {
     ref: panelRef,
+    className: 'reason-drawer',
     // ReasonDrawer renders inline within its host row (review reply,
     // moderation note) rather than as a top-level overlay, so the
     // dialog has its own focus trap but does NOT claim aria-modal —
@@ -820,20 +825,13 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
     // proper announced identity.
     role: 'dialog',
     'aria-modal': 'false',
-    'aria-labelledby': titleId,
-    style: {
-      width: '100%', padding: 12,
-      background: 'var(--bg-elevated, #1a1c20)',
-      border: '1px solid var(--border)', borderRadius: 6
-    }
+    'aria-labelledby': titleId
   },
     h('div', {
       id: titleId,
-      style: { fontSize: 12, fontWeight: 700, marginBottom: 4 }
+      className: 'reason-drawer-title'
     }, title),
-    hint && h('div', {
-      style: { fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 }
-    }, hint),
+    hint && h('div', { className: 'reason-drawer-hint' }, hint),
     h('textarea', {
       ref: textareaRef,
       value: text,
@@ -845,29 +843,19 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
           e.preventDefault(); guardedSubmit(trimmed);
         }
       },
-      'aria-label': title,
-      style: {
-        width: '100%', padding: '6px 8px', fontSize: 12,
-        background: 'var(--bg, #0f1115)', color: 'var(--text)',
-        border: '1px solid var(--border)', borderRadius: 8,
-        resize: 'vertical', fontFamily: 'inherit'
-      }
+      'aria-label': title
     }),
-    h('div', {
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }
-    },
-      h('span', { style: { fontSize: 10, color: 'var(--text-muted)' } },
+    h('div', { className: 'reason-drawer-foot' },
+      h('span', { className: 'reason-drawer-hint' },
         `${trimmed.length}/${maxLen} · Ctrl+Enter to send`),
-      h('div', { style: { display: 'flex', gap: 6 } },
+      h('div', { className: 'reason-drawer-actions' },
         h('button', {
-          className: 'btn btn-ghost',
-          style: { padding: '5px 12px', fontSize: 11 },
+          className: 'btn btn-ghost btn-sm',
           onClick: onCancel,
           disabled: busy
         }, 'Cancel'),
         h('button', {
-          className: 'btn btn-primary',
-          style: { padding: '5px 12px', fontSize: 11 },
+          className: 'btn btn-primary btn-sm',
           disabled: !canSubmit,
           onClick: () => guardedSubmit(trimmed)
         }, busy ? 'Sending…' : cta)
@@ -923,33 +911,21 @@ export function DateRangeFilter({ from, to, onChange, compact }) {
     if (!y || !m || !d) return null;
     return Date.UTC(y, m - 1, d, 23, 59, 59, 999);
   };
-  const inputStyle = {
-    border:  '1px solid var(--border)',
-    background:  'var(--bg-card)',
-    color:   'var(--text-primary)',
-    borderRadius: 8,
-    padding: compact ? '3px 6px' : '4px 8px',
-    fontSize: 12,
-    fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)'
-  };
   const hasBound = from != null || to != null;
   return h('span', {
-    className: 'date-range-filter',
-    style: { display: 'inline-flex', alignItems: 'center', gap: 4 }
+    className: 'date-range-filter' + (compact ? ' is-compact' : '')
   },
-    h('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'From'),
+    h('span', null, 'From'),
     h('input', {
       type: 'date',
-      style: inputStyle,
       value: toIsoDay(from),
       max:   toIsoDay(to) || undefined,
       onChange: (e) => onChange({ from: fromStartOfDay(e.target.value), to }),
       'aria-label': 'Date range start'
     }),
-    h('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'To'),
+    h('span', null, 'To'),
     h('input', {
       type: 'date',
-      style: inputStyle,
       value: toIsoDay(to),
       min:   toIsoDay(from) || undefined,
       onChange: (e) => onChange({ from, to: fromEndOfDay(e.target.value) }),
@@ -957,8 +933,7 @@ export function DateRangeFilter({ from, to, onChange, compact }) {
     }),
     hasBound && h('button', {
       type: 'button',
-      className: 'btn btn-ghost',
-      style: { border: '1px solid var(--border)', padding: '2px 6px', fontSize: 10 },
+      className: 'btn btn-ghost btn-sm',
       onClick: () => onChange({ from: null, to: null }),
       title: 'Clear date filter',
       'aria-label': 'Clear date filter'
@@ -984,7 +959,7 @@ export function appendDateRange(href, from, to) {
 // /api/items/price-refresh-status which reports the more-recent of:
 //   • ListingFloorRefreshService (every 60s — covers cancels, sales,
 //     new listings — the dominant signal)
-//   • SteamMarketPriceService    (every 30 min — Steam Market floor
+//   • SteamMarketPriceService    (one item every few seconds, hottest first
 //     for unlisted items, rate-limited)
 // Polls every 30s — same cadence as the marketplace grid's silent
 // refetch so the chip and the prices stay in lockstep. A separate
@@ -1030,57 +1005,25 @@ export function PriceFreshnessChip({ compact = false }) {
   // wedged. Healthy: green. Sweep cadence is 60s so anything past
   // 300s is genuinely off the rails.
   const stale = ageMs > 5 * 60_000;
-  const dotColor   = stale ? 'var(--amber, #d4a015)' : 'var(--green, #28a745)';
   const text       = 'Prices updated ' + timeAgo(status.lastUpdatedAt).replace(/^Just now$/, 'just now');
   const titleAttr  = 'Last sweep: ' + new Date(status.lastUpdatedAt).toLocaleString()
-                   + '\nFloor sweep every 60s · Steam Market every 30 min';
+                   + '\nMarket floor prices are checked every minute. Each item\'s Steam price shows its own age.';
   if (compact) {
     return h('span', {
-      style: {
-        display: 'inline-flex', alignItems: 'center', gap: 6,
-        fontSize: 11, color: 'var(--text-muted)',
-        fontWeight: 600, letterSpacing: '0.02em'
-      },
+      className: 'price-freshness-chip is-compact' + (stale ? ' is-stale' : ''),
       title: titleAttr
     },
-      h('span', {
-        style: {
-          width: 7, height: 7, borderRadius: '50%',
-          background: dotColor,
-          boxShadow: '0 0 6px ' + dotColor,
-          animation: stale ? 'none' : 'pulse 2.4s ease-in-out infinite',
-          flexShrink: 0
-        },
-        'aria-hidden': 'true'
-      }),
+      h('span', { className: 'live-dot', 'aria-hidden': 'true' }),
       text
     );
   }
   return h('div', {
-    className: 'price-freshness-chip',
-    style: {
-      display: 'inline-flex', alignItems: 'center', gap: 8,
-      padding: '6px 12px',
-      borderRadius: 999,
-      background: 'var(--bg-card)',
-      border: '1px solid var(--border)',
-      fontSize: 12, color: 'var(--text-secondary)',
-      fontWeight: 600, letterSpacing: '0.02em'
-    },
+    className: 'price-freshness-chip' + (stale ? ' is-stale' : ''),
     title: titleAttr,
     role: 'status',
     'aria-live': 'polite'
   },
-    h('span', {
-      style: {
-        width: 8, height: 8, borderRadius: '50%',
-        background: dotColor,
-        boxShadow: '0 0 8px ' + dotColor,
-        animation: stale ? 'none' : 'pulse 2.4s ease-in-out infinite',
-        flexShrink: 0
-      },
-      'aria-hidden': 'true'
-    }),
+    h('span', { className: 'live-dot', 'aria-hidden': 'true' }),
     text
   );
 }

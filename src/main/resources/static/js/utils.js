@@ -11,8 +11,9 @@ export const API = '/api';
 // ── Display-time currency conversion ──────────────────────────
 // Every amount in the database is USD. At display time we apply the user's
 // selected currency from localStorage (`sb_currency`) using a small static
-// rate table. In production these rates should come from a Forex API; the
-// table here gives users the right UX today without a network dependency.
+// rate table. The rates are fixed, so a converted figure is only a guide:
+// say "approx." where one is shown for a decision (see approxNote), and keep
+// what is typed or charged in dollars.
 const FX_RATES = { USD: 1.00, EUR: 0.92, GBP: 0.78, CAD: 1.37, AUD: 1.52, BRL: 5.00, JPY: 149.0 };
 const FX_SYMBOL = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', AUD: 'A$', BRL: 'R$', JPY: '¥' };
 
@@ -28,6 +29,44 @@ function currentCurrency() {
 // number unconverted (e.g. price-filter chips whose min/max round-trip
 // to the server as USD). Returns '$', '€', 'CA$', etc.
 export const currencySymbol = () => FX_SYMBOL[currentCurrency()] || '$';
+
+export const currencyCode = () => currentCurrency();
+
+// "approx." line for a price the viewer is about to pay, naming the dollars
+// that are really charged. Null when prices already show in dollars.
+export const approxNote = (usd) => (currentCurrency() === 'USD' ? null
+  : `approx. You pay $${(Number(usd) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD.`);
+
+// A price bound typed in the viewer's currency -> the USD text the grid, the
+// URL and saved searches hold. It is the cent that keeps every listing shown
+// within the bound (many US cents can show as the same €5.00): the lowest
+// for a minimum, the highest for a maximum. Text that is no amount comes
+// back as typed, for the caller to refuse.
+const shownUnits = (code, cents) => Math.round(cents * FX_RATES[code] * (code === 'JPY' ? 0.01 : 1));
+export const localBoundToUsd = (text, side) => {
+  const code = currentCurrency();
+  if (code === 'USD') return text;
+  const n = parseMoneyInput(String(text ?? '').replace(/^\s*(?:CA\$|A\$|R\$|[$€£¥])/, ''));
+  if (!Number.isFinite(n) || n < 0) return text;
+  const want = Math.round(n * (code === 'JPY' ? 1 : 100));
+  let c = Math.round((n / FX_RATES[code]) * 100);
+  if (side === 'min') {
+    while (c > 0 && shownUnits(code, c - 1) >= want) c--;
+    while (shownUnits(code, c) < want) c++;
+  } else {
+    while (shownUnits(code, c + 1) <= want) c++;
+    while (c > 0 && shownUnits(code, c) > want) c--;
+  }
+  return String(c / 100);
+};
+// The other way, for showing a stored USD bound in the viewer's currency.
+export const usdBoundToLocal = (usd) => {
+  const code = currentCurrency();
+  const n = parseMoneyInput(usd);
+  if (code === 'USD' || !Number.isFinite(n)) return usd;
+  const units = shownUnits(code, Math.round(n * 100));
+  return code === 'JPY' ? String(units) : (units / 100).toFixed(2).replace(/\.00$/, '');
+};
 
 // Convert a raw USD number into the user's selected currency without
 // any formatting / symbol — used by callers that need to display an
@@ -422,6 +461,21 @@ export function discountPct(listingPrice, steamPrice) {
   return Math.round((1 - p / s) * 100);
 }
 
+/** One line on where an item's Steam price stands, from the API's Steam
+ *  fields. `item.steamPrice` is null unless the quote is fresh, so this is
+ *  also what says why it is missing. */
+export function steamPriceNote(item) {
+  if (!item) return '';
+  const age = item.steamUpdatedAt ? timeAgo(item.steamUpdatedAt).replace(/^Just now$/, 'just now') : '';
+  if (item.steamStatus === 'NOT_LISTED') return 'Not on the Steam Market';
+  if (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null) {
+    return `Steam ask ${fmt(item.steamLowest)}, no recent sales · checked ${age}`;
+  }
+  if (item.steamPrice != null) return age ? `Steam ${fmt(item.steamPrice)} · updated ${age}` : `Steam ${fmt(item.steamPrice)}`;
+  if (item.steamReference != null) return `Last Steam price ${fmt(item.steamReference)}, ${age}`;
+  return 'No Steam price yet';
+}
+
 /** Wrap the matched substring of `text` in a `<mark>` element so a user
  *  scanning a filtered list (FAQ, Help Center, Database search) can see
  *  exactly where their query hit. Case-insensitive. Empty / missing
@@ -466,7 +520,7 @@ export function highlightMatch(text, query) {
 // `showToast` as a prop through all of them was not worth the churn.
 // This helper mounts a single-slot toast into #sb-toast-host, reuses the
 // same `.sale-toast` CSS, and auto-dismisses after 4.5s. Click to dismiss.
-// On any unexpected failure, falls back to window.alert so the user is
+// On any unexpected failure, falls back to the question box so the user is
 // never silently left without feedback.
 //
 // Boss QA cycle 31 ship #21 — toast stack: toasts no longer wipe their
@@ -534,7 +588,7 @@ export function toast(text, kind = 'ok') {
     closeBtn.addEventListener('click', (e) => { e.stopPropagation(); clearTimeout(timer); dismiss(); });
     el.addEventListener('click', () => { clearTimeout(timer); dismiss(); });
   } catch (_) {
-    try { window.alert(text); } catch (_) { /* nothing else to try */ }
+    import('./ask.js').then(m => m.askNotice(text)).catch(() => { /* nothing else to try */ });
   }
 }
 
@@ -556,8 +610,10 @@ export function focusPastOnUnmount(block, prefer) {
     .find(el => el.tabIndex >= 0 && !el.disabled && !block.contains(el)
       && (block.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && el.getClientRects().length > 0);
-  const until = Date.now() + 10000;
+  let until = Date.now() + 10000;
   const go = () => {
+    // Time spent on an open question (ask.js) does not count.
+    if (document.querySelector('dialog.ask')) until = Date.now() + 10000;
     if (block.isConnected) { if (Date.now() < until) requestAnimationFrame(go); return; }
     const to = (prefer && document.querySelector(prefer)) || next;
     if (to && to.isConnected && document.activeElement === document.body) to.focus();

@@ -92,10 +92,12 @@ class AdminService {
     // BanGuard, so AdminService can depend on TradeService eagerly.
     @Autowired(required = false) TradeService tradeService
     @Autowired(required = false) BotDeliveryOfferGuard botDeliveryOfferGuard
+    @Autowired(required = false) com.sboxmarket.repository.EscrowedItemRepository escrowedItemRepository
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) com.sboxmarket.repository.WatchlistAlertRepository watchlistAlertRepository
     @Autowired(required = false) BuyOrderService buyOrderService
+    @Autowired(required = false) @Lazy BidService bidService
     @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
     @Autowired(required = false) com.sboxmarket.repository.UserBlockRepository userBlockRepository
     @Autowired(required = false) com.sboxmarket.repository.SellerFollowRepository sellerFollowRepository
@@ -1049,6 +1051,7 @@ class AdminService {
                     o.updatedAt = System.currentTimeMillis()
                 }
                 if (!pending.isEmpty()) offerRepository.saveAll(pending)
+                closeCounteredParents(pending)
                 pending.each { o ->
                     if (o.buyerUserId == null) return
                     try {
@@ -1114,6 +1117,14 @@ class AdminService {
             try {
                 def openTrades = tradeRepository.findOpenByParticipant(targetUserId)
                 openTrades.each { trade ->
+                    // The banning admin is the buyer here, and the seller has
+                    // accepted: cancel() applies the buyer rules to them and
+                    // refuses, which rolled the whole ban back, every time.
+                    // The seller-timeout and banned-seller sweeps refund it.
+                    if (trade.buyerUserId == adminUserId && trade.state != 'PENDING_SELLER_ACCEPT') {
+                        log.warn("Ban-cascade left trade ${trade.id} to the sweeps: admin ${adminUserId} is its buyer")
+                        return
+                    }
                     try {
                         // Cancel the bot's live Steam delivery offer first; an
                         // accepted one, or one we cannot cancel, is left for
@@ -1122,6 +1133,13 @@ class AdminService {
                         def offer = botDeliveryOfferGuard?.cancelLiveOffer(trade)
                         if (offer != null && !offer.safeToRefund) {
                             log.warn("Ban-cascade left trade ${trade.id} open for staff: bot delivery offer ${offer}")
+                            return
+                        }
+                        // A banned buyer whose seller already sent the item by
+                        // hand: refunding would give them both, so staff decide.
+                        if (trade.buyerUserId == targetUserId && trade.state == 'PENDING_BUYER_CONFIRM'
+                                && offer?.offerId == null) {
+                            tradeService.holdBannedBuyerTrade(adminUserId, trade.id)
                             return
                         }
                         tradeService.cancel(adminUserId, trade.id,
@@ -1157,6 +1175,7 @@ class AdminService {
                     o.updatedAt = System.currentTimeMillis()
                 }
                 offerRepository.saveAll(pendingOutgoing)
+                closeCounteredParents(pendingOutgoing)
                 pendingOutgoing.each { o ->
                     if (o.sellerUserId == null) return
                     try {
@@ -1193,6 +1212,11 @@ class AdminService {
         // roll back the ban itself. Before safePush an unguarded push
         // failure here would bubble out of the @Transactional method
         // and undo the ban + every cascade step above.
+        // Their bids on other people's live auctions go too: a banned leader
+        // kept every honest bidder below them until the auction closed with
+        // no sale at all.
+        bidService?.withdrawBidsAfterCommit(targetUserId)
+
         notificationService?.safePush(targetUserId, 'ACCOUNT_BANNED',
             "Your account has been banned",
             user.banReason, null, '/profile')
@@ -1270,6 +1294,18 @@ class AdminService {
             log.warn("Force-logout alert email failed for uid=${targetUserId}: ${e.message}")
         }
         user
+    }
+
+    /** A counter that just died leaves the buyer's original parked in
+     *  COUNTERED; close it so neither side sees a live negotiation. */
+    private void closeCounteredParents(List offers) {
+        offers.findAll { it.parentOfferId != null }.each { o ->
+            def parent = offerRepository.findById(o.parentOfferId).orElse(null)
+            if (parent?.status != 'COUNTERED') return
+            parent.status = 'CLOSED'
+            parent.updatedAt = System.currentTimeMillis()
+            offerRepository.save(parent)
+        }
     }
 
     @Transactional
@@ -1656,6 +1692,59 @@ class AdminService {
         }
     }
 
+    /** A Steam trade offer dies after two weeks, so a return offer older than
+     *  this is over whatever our row says. */
+    private static final long RETURN_OFFER_LIFE_MS = 30L * 24L * 60L * 60L * 1000L
+
+    /** Deleting the account wipes its trade URL, and the bot needs that to send
+     *  a skin back, so nothing of theirs may still be in the bot or on its way. */
+    private void requireNothingHeldByBot(Long userId) {
+        def E = com.sboxmarket.model.EscrowedItem
+        long now = System.currentTimeMillis()
+        def held = (escrowedItemRepository?.findBySellerUserIdAndCustodyStateIn(userId,
+            [E.PENDING_DEPOSIT, E.IN_ESCROW_HOLD, E.IN_TRADE_PROTECTION, E.IN_CUSTODY, E.RETURNED]) ?: []).findAll {
+            it.custodyState != E.RETURNED || (it.returnConfirmedAt == null && it.returnRequestedAt != null
+                && now - it.returnRequestedAt < RETURN_OFFER_LIFE_MS)
+        }
+        if (!held.isEmpty()) {
+            throw new BadRequestException('ITEMS_IN_CUSTODY',
+                "Our bot still has ${held.size()} of this user's items. Cancel their listings, then finalise " +
+                "once they accept the return offers")
+        }
+    }
+
+    /** Offers and bids on a deleted seller's listings, and the offers the
+     *  deleted user made, end here, and the other side is told. */
+    private void closeDealsOfDeletedUser(Long userId, List<com.sboxmarket.model.Listing> closedListings) {
+        long now = System.currentTimeMillis()
+        def incoming = closedListings.collectMany { offerRepository.findPendingForListing(it.id) ?: [] }
+        def outgoing = offerRepository.findPendingByBuyer(userId) ?: []
+        def offers = incoming + outgoing
+        offers.each { it.status = 'CANCELLED'; it.updatedAt = now }
+        if (!offers.isEmpty()) offerRepository.saveAll(offers)
+        closeCounteredParents(offers)
+        incoming.each {
+            if (it.buyerUserId != null) notificationService?.safePush(it.buyerUserId, 'OFFER_REJECTED',
+                "Offer cancelled · ${it.itemName ?: 'listing'}", 'The seller closed their account.', it.id, '/offers')
+        }
+        outgoing.each {
+            if (it.sellerUserId != null) notificationService?.safePush(it.sellerUserId, 'OFFER_REJECTED',
+                "Offer cancelled · ${it.itemName ?: 'listing'}", 'The buyer closed their account.', it.id, '/offers')
+        }
+        closedListings.findAll { it.listingType == 'AUCTION' }.each { listing ->
+            def live = (bidRepository.findByListing(listing.id) ?: []).findAll { it.status in ['WINNING', 'OUTBID'] }
+            if (live.isEmpty()) return
+            live.each { it.status = 'CANCELLED' }
+            bidRepository.saveAll(live)
+            live*.bidderUserId.findAll { it != null }.unique().each { uid ->
+                notificationService?.safePush(uid, 'AUCTION_CANCELLED',
+                    "Auction cancelled · ${listing.item?.name ?: 'an auction'}",
+                    'The seller closed their account. No charge was made.', listing.id,
+                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+            }
+        }
+    }
+
     /**
      * Finalise a user's self-service deletion request. Scrubs PII
      * (display name, avatar, email, trade URL) to empty placeholders,
@@ -1701,6 +1790,7 @@ class AdminService {
                     "User has ${openTrades.size()} open trade(s) — release or cancel first")
             }
         }
+        requireNothingHeldByBot(targetUserId)
         // Scrub PII. The row stays (soft-delete) for audit + chargeback
         // records — rows referencing this user id (listings, trades,
         // transactions) keep their foreign keys intact. Steam ID stays
@@ -1753,6 +1843,8 @@ class AdminService {
         def active = listingRepository.findActiveBySeller(targetUserId)
         active.each { it.status = 'CANCELLED' }
         if (!active.isEmpty()) listingRepository.saveAll(active)
+        closeDealsOfDeletedUser(targetUserId, active)
+        bidService?.withdrawBidsAfterCommit(targetUserId)
 
         // Sweeper-load cleanup (batch 313). Without these, background
         // jobs keep processing orphan rows for a deleted user forever:
@@ -2159,7 +2251,7 @@ class AdminService {
 
         notificationService?.push(targetUserId,
             amount > BigDecimal.ZERO ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
-            "Wallet adjusted by staff · ${amount > 0 ? '+' : ''}\$${amount.toPlainString()}",
+            "Wallet adjusted by staff · ${amount > 0 ? '+' : '-'}\$${amount.abs().toPlainString()}",
             cleanNote, null, '/wallet')
 
         auditService?.log(AuditService.ADMIN_CREDIT, adminUserId, targetUserId, wallet.id,

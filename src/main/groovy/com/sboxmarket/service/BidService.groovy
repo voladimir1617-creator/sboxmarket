@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
 /**
@@ -199,6 +201,11 @@ class BidService {
     @Transactional
     Bid placeBid(Long bidderUserId, String bidderName, Long listingId,
                  BigDecimal amount, BigDecimal maxAmount = null) {
+        // One bid at a time per bidder: two bids sent together on two
+        // auctions would each see the whole balance as free. Taken before the
+        // ban check so a bid either lands before a ban (which then withdraws
+        // it) or is refused by it.
+        steamUserRepository.findByIdForUpdate(bidderUserId)
         banGuard.assertNotBanned(bidderUserId)
         bidderName = textSanitizer.cleanShort(bidderName)
         if (amount == null || amount <= BigDecimal.ZERO) {
@@ -315,6 +322,15 @@ class BidService {
                         "Bidding is paused while a protection claim of yours is waiting for support to resolve it.")
                 }
                 def requiredBalance = (maxAmount != null && maxAmount > amount) ? maxAmount : amount
+                def committed = committedElsewhere(bidderUserId, listingId)
+                if (committed > BigDecimal.ZERO && bidderWallet.balance != null
+                        && bidderWallet.balance >= requiredBalance
+                        && bidderWallet.balance - committed < requiredBalance) {
+                    throw new BadRequestException("INSUFFICIENT_BALANCE",
+                        "You need \$${requiredBalance.toPlainString()} for this bid, but \$${committed.toPlainString()} " +
+                        "of your \$${bidderWallet.balance.toPlainString()} is backing auctions you're winning. " +
+                        "Deposit more or bid lower.")
+                }
                 if (bidderWallet.balance == null || bidderWallet.balance < requiredBalance) {
                     throw new BadRequestException("INSUFFICIENT_BALANCE",
                         "You need at least \$${requiredBalance.toPlainString()} in your wallet to place this bid — " +
@@ -512,7 +528,7 @@ class BidService {
                         publishBidEvent(listing, 'bid')
                         return bid
                     }
-                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance < raised)) {
+                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance - committedElsewhere(previousTopId, listingId) < raised)) {
                         log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: balance ${prevWallet?.balance} < raise \$${raised}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
@@ -682,15 +698,92 @@ class BidService {
      *  realistic auction's bid count) while bounding the worst-case. */
     static final int HISTORY_PAGE_SIZE = 200
 
+    /** What the user already owes if the other auctions they lead end now:
+     *  each at its current bid, or at their auto-bid cap when one is set. */
+    private BigDecimal committedElsewhere(Long userId, Long exceptListingId) {
+        def led = (listingRepository.findAuctionsLedBy(userId) ?: []).findAll { it.id != exceptListingId }
+        if (led.isEmpty()) return BigDecimal.ZERO
+        Map<Long, BigDecimal> caps = [:]
+        (bidRepository.findActiveAutoBidsForUser(userId) ?: []).each { b ->
+            if (b.maxAmount != null && b.maxAmount > (caps[b.listingId] ?: BigDecimal.ZERO)) caps[b.listingId] = b.maxAmount
+        }
+        BigDecimal total = BigDecimal.ZERO
+        led.each { l ->
+            BigDecimal bid = l.currentBid ?: BigDecimal.ZERO
+            BigDecimal cap = caps[l.id] ?: BigDecimal.ZERO
+            total = total + (cap > bid ? cap : bid)
+        }
+        total
+    }
+
+    /** {@link #withdrawBidsOf} once the caller's transaction (a ban) has
+     *  committed, or right away outside one. Best-effort: settle() still
+     *  refuses a banned winner. */
+    void withdrawBidsAfterCommit(Long userId) {
+        Closure work = {
+            try {
+                runInIsolatedTx { withdrawBidsOf(userId) }
+            } catch (Exception e) {
+                log.warn("Bid withdrawal failed for user ${userId}: ${e.message}")
+            }
+        }
+        if (transactionManager != null &&
+                org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override void afterCommit() { work() }
+                })
+        } else {
+            work()
+        }
+    }
+
+    /** Take a banned or deleted user's bids out of every running auction.
+     *  Where they led, the best remaining bid leads again at its own amount;
+     *  with none left the auction is back at its starting price. */
+    private void withdrawBidsOf(Long userId) {
+        def live = bidRepository.findLiveBidsForUser(userId) ?: []
+        live*.listingId.unique().each { lid ->
+            def listing = listingRepository.findById(lid).orElse(null)
+            if (listing == null || listing.status != 'ACTIVE') return
+            def rows = bidRepository.findByListing(lid) ?: []
+            def theirs = rows.findAll { it.bidderUserId == userId && it.status in ['WINNING', 'OUTBID'] }
+            theirs.each { it.status = 'CANCELLED' }
+            bidRepository.saveAll(theirs)
+            def rest = rows.findAll {
+                it.bidderUserId != userId && it.status in ['WINNING', 'OUTBID'] && !banGuard.isBanned(it.bidderUserId)
+            }
+            listing.bidCount = rest.size()
+            if (listing.currentBidderId != userId) {
+                listingRepository.save(listing)
+                return
+            }
+            def top = rest.isEmpty() ? null : rest.first()   // amount DESC, earliest first
+            listing.currentBid        = top?.amount
+            listing.currentBidderId   = top?.bidderUserId
+            listing.currentBidderName = top?.bidderName
+            if (top != null) {
+                top.status = 'WINNING'
+                bidRepository.save(top)
+            }
+            listingRepository.save(listing)
+            publishBidEvent(listing, 'bid')
+            if (top != null) {
+                notificationService.push(top.bidderUserId, 'AUCTION_LEADING',
+                    "You're the top bidder again · ${listing.item?.name ?: 'an auction'}",
+                    "A higher bid was withdrawn. Your \$${top.amount.toPlainString()} bid now leads.",
+                    lid, listing.item?.id != null ? "/item/${listing.item.id}?listing=${lid}" : null)
+            }
+        }
+    }
+
     /**
-     * Public bid history for a listing. Same anti-enumeration pattern as
-     * OfferService.thread — if the viewer is the listing seller or the
-     * bidder themselves they see every field, anyone else gets a redacted
-     * copy with bidderUserId nulled and bidderName rewritten to
-     * "Bidder #1", "Bidder #2", … so a third party cannot walk bid
-     * history to build up a trading profile of other users. The original
-     * Hibernate-managed entities are never mutated — we return fresh
-     * detached copies.
+     * Public bid history for a listing. A viewer sees their own rows as they
+     * are; every other bidder is "Bidder #1", "Bidder #2", … with no user id
+     * and no auto-bid cap, whoever is asking (a stranger, a rival bidder or
+     * the seller). Real names here let anyone who placed one small bid, or a
+     * seller looking for someone to shill against, read who was winning. The
+     * Hibernate-managed entities are never mutated: these are detached copies.
      *
      * Capped at HISTORY_PAGE_SIZE via the paged repository variant — the
      * unbounded findByListing call could ship hundreds of rows per
@@ -699,56 +792,10 @@ class BidService {
     List<Bid> historyFor(Long listingId, Long viewerUserId = null) {
         def all = bidRepository.findByListing(listingId,
             org.springframework.data.domain.PageRequest.of(0, HISTORY_PAGE_SIZE))
-        if (all.isEmpty()) return all
-
-        def listing = listingRepository.findById(listingId).orElse(null)
-        def isSeller = listing != null && listing.sellerUserId != null && listing.sellerUserId == viewerUserId
-        // Probe `all` first — the page returned to the caller almost always
-        // contains every active bidder of interest, so we save a roundtrip
-        // on the typical path. The DB count fallback only fires when the
-        // viewer's bid isn't on the returned page, which means a hot
-        // auction with > HISTORY_PAGE_SIZE bids has pushed their lowest-
-        // amount rows off the cap. Without the fallback those legitimate
-        // bidders fall through to the third-party branch and have their
-        // own identities aliased to "Bidder #N" — and lose visibility of
-        // their own auto-cap — in their own bid log.
-        def isBidder = viewerUserId != null && (
-            all.any { it.bidderUserId == viewerUserId } ||
-            bidRepository.countByListingAndBidder(listingId, viewerUserId) > 0L
-        )
-        if (isSeller || isBidder) {
-            // Strategic-secret leak fix: a participant (the seller, or any
-            // bidder in this auction) was previously handed the raw entity
-            // list, which serializes *every* bidder's `maxAmount` —
-            // i.e. every competing auto-bid ceiling. A rival bidder could
-            // then outbid by $0.01 over each opponent's exact cap; the
-            // seller could shill-bid up to it. Detach + null out
-            // `maxAmount` on rows the viewer doesn't own so each
-            // participant only ever sees their own auto-bid ceiling.
-            return all.collect { b ->
-                if (b.bidderUserId != null && b.bidderUserId == viewerUserId) return b
-                new Bid(
-                    id:           b.id,
-                    listingId:    b.listingId,
-                    bidderUserId: b.bidderUserId,
-                    bidderName:   b.bidderName,
-                    amount:       b.amount,
-                    maxAmount:    null,
-                    kind:         b.kind,
-                    status:       b.status,
-                    createdAt:    b.createdAt
-                )
-            }
-        }
-
-        def handles = [:]
-        int next = 0
+        Map<Long, String> handles = [:]
         all.collect { b ->
-            def handle = handles[b.bidderUserId]
-            if (handle == null) {
-                handle = "Bidder #${++next}".toString()
-                handles[b.bidderUserId] = handle
-            }
+            if (b.bidderUserId != null && b.bidderUserId == viewerUserId) return b
+            def handle = handles.computeIfAbsent(b.bidderUserId) { "Bidder #${handles.size() + 1}".toString() }
             new Bid(
                 id:           b.id,
                 listingId:    b.listingId,
@@ -994,7 +1041,7 @@ class BidService {
             try {
                 notificationService?.push(uid, 'AUCTION_LOST',
                     "Auction ended · ${listing.item?.name ?: 'item'}",
-                    "${listing.currentBidderName} used Buy Now at \$${listing.buyNowPrice.toPlainString()}.",
+                    "Another buyer used Buy Now at \$${listing.buyNowPrice.toPlainString()}.",
                     listingId,
                     listing.item?.id != null ? "/item/${listing.item.id}" : null)
             } catch (Exception e) {
@@ -1367,7 +1414,7 @@ class BidService {
             // live forever for all of them, and it never appears under
             // Past Bids. Same stale-row class batch 324 fixed for the
             // happy path; the no-sale branches were missed.
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             if (listing.sellerUserId != null) {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
@@ -1417,7 +1464,7 @@ class BidService {
             listing.soldAt = System.currentTimeMillis()
             listingRepository.save(listing)
             returnEscrowedItemToSeller(listing, "Auction winner wallet held")
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             String winnerReason = frozen
                 ? "Auction lost — wallet frozen"
                 : (disputed ? "Auction lost — deposit dispute on file"
@@ -1464,7 +1511,7 @@ class BidService {
             // though no trade opened. Mirrors the winner-invalid branch
             // above; otherwise losing bidders' bids stay WINNING and
             // haunt their Active Bids tab indefinitely.
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             try {
                 notificationService.push(winnerId, 'AUCTION_LOST',
                     "Auction lost — insufficient balance", listing.item?.name, listing.id,
@@ -1698,7 +1745,9 @@ class BidService {
      *  (findLiveBidsForUser filters on WINNING/OUTBID). The happy path
      *  already does its own winner→WON / loser→LOST flip inline.
      *  Best-effort and isolated: a save failure is logged, not fatal —
-     *  the listing itself is already the authoritative SOLD record. */
+     *  the listing itself is already the authoritative SOLD record.
+     *  Everyone but the failed winner (who gets their own message, or is
+     *  banned) is told the auction ended without a sale. */
 
     /** An auction that ends without a sale leaves the item in bot custody
      *  when escrow is on. Every no-sale path (no bids, winner gone, winner's
@@ -1706,23 +1755,51 @@ class BidService {
      *  is told the item is home while the bot keeps it. No-op without the
      *  bot; best-effort so a return hiccup can't fail the settle. */
     private void returnEscrowedItemToSeller(Listing listing, String reason) {
-        try {
-            steamEscrowService?.returnToSeller(listing.id, reason)
-        } catch (Exception e) {
-            log.warn("Escrow return-to-seller failed for auction ${listing.id}: ${e.message}")
+        if (steamEscrowService == null) return
+        final Long listingId = listing.id
+        Runnable send = {
+            try {
+                steamEscrowService.returnToSeller(listingId, reason)
+            } catch (Exception e) {
+                log.warn("Escrow return-to-seller failed for auction ${listingId}: ${e.message}")
+            }
+        } as Runnable
+        // A Steam offer cannot be rolled back, so it goes out only once the
+        // auction's closed state has committed.
+        if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override void afterCommit() {
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager, send)
+                }
+            })
+        } else {
+            send.run()
         }
     }
 
-    private void closeOutLiveBids(Long listingId) {
+    private void closeOutLiveBids(Listing listing, Long winnerId) {
+        Long listingId = listing?.id
         if (listingId == null) return
+        List<Long> others = []
         try {
             def live = bidRepository.findByListing(listingId)
                 .findAll { it.status in ['WINNING', 'OUTBID'] }
             if (live.isEmpty()) return
             live.each { it.status = 'LOST' }
             bidRepository.saveAll(live)
+            others = live*.bidderUserId.findAll { it != null && it != winnerId }.unique()
         } catch (Exception e) {
             log.warn("closeOutLiveBids failed for listing ${listingId}: ${e.message}")
+        }
+        others.each { uid ->
+            try {
+                notificationService.push(uid, 'AUCTION_LOST',
+                    "Auction closed without a sale · ${listing.item?.name ?: 'an auction'}",
+                    "The top bidder couldn't complete the purchase. You weren't charged.", listingId,
+                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+            } catch (Exception e) {
+                log.warn("AUCTION_LOST (no sale) push failed for user ${uid}: ${e.message}")
+            }
         }
     }
 

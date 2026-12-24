@@ -10,18 +10,23 @@ test('bargain dialog blocks over-asking offers, allows below-asking', async ({ p
   await bargain.click();
 
   // Offer dialog: input + quick-discount chips + Send Offer
-  // The label names the asking price it must be below ("must be below the
-  // $13.00 asking price"), so match the phrase around the figure.
-  await expect(page.locator('text=/must be below the .* asking price/i')).toBeVisible();
+  // The label names the asking price it must be below. Demo prices follow the
+  // saved Steam prices, so read the figure instead of assuming one.
+  const label = page.getByText(/must be below the \$[\d.]+ asking price/i).last();
+  await expect(label).toBeVisible();
+  const ask = Number((await label.innerText()).match(/below the \$([\d.]+) asking/)[1]);
+  expect(ask).toBeGreaterThan(0.02);
   const send = page.getByRole('button', { name: /Send Offer/i });
   const input = page.locator('input[type="number"], input[inputmode="decimal"]').first();
   await expect(input).toBeVisible();
 
-  // Over-asking ($20 on a ~$13 item) → Send disabled
-  await input.fill('20.00');
+  // Over the asking price, or exactly at it → Send disabled
+  await input.fill((ask + 5).toFixed(2));
+  await expect(send).toBeDisabled();
+  await input.fill(ask.toFixed(2));
   await expect(send).toBeDisabled();
 
-  // Below-asking ($11) → Send enabled
-  await input.fill('11.00');
+  // One cent below it → Send enabled
+  await input.fill((ask - 0.01).toFixed(2));
   await expect(send).toBeEnabled();
 });

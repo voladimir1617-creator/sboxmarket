@@ -211,16 +211,15 @@ class CatastrophicErrorFilter implements Filter {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>500 · skinbox.market</title>
 <style>
-  html,body{margin:0;padding:0;background:#0b0b0c;color:#eaeaea;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-  .err-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:48px 24px;box-sizing:border-box}
-  .err-card{max-width:520px;width:100%;text-align:center}
-  .err-mark{display:inline-block;margin:0 0 22px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#8a8a93;opacity:.7}
-  .err-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:96px;font-weight:300;letter-spacing:-2px;line-height:1;margin:0 0 8px;opacity:.92}
-  .err-reason{font-size:18px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;margin:0 0 18px;color:#8a8a93}
-  .err-msg{font-size:15px;line-height:1.55;margin:0 0 28px;opacity:.78}
-  .err-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-  .err-btn{display:inline-flex;align-items:center;padding:9px 16px;border-radius:8px;border:1px solid #2a2a31;background:transparent;color:#eaeaea;text-decoration:none;font-size:13px;font-weight:500;letter-spacing:.01em}
-  .err-btn.primary{background:#3b82f6;border-color:#3b82f6;color:#fff}
+  html,body{margin:0;background:#0e0f11;color:#f5f6f7;font:400 14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif}
+  .err-shell{display:grid;align-content:center;min-height:100vh;max-width:640px;margin:0 auto;padding:40px 24px;box-sizing:border-box}
+  .err-mark{color:#9aa0a9;font-weight:600}
+  .err-code{margin:20px 0 4px;font-size:72px;font-weight:700;letter-spacing:-.04em;line-height:1}
+  .err-reason{font-size:22px;font-weight:650}
+  .err-msg{max-width:56ch;margin:10px 0 24px;color:#c6cad0;font-size:16px}
+  .err-actions{display:flex;flex-wrap:wrap;gap:10px}
+  .err-btn{display:inline-flex;align-items:center;min-height:40px;padding:0 18px;border:1px solid #383e46;border-radius:9px;box-sizing:border-box;color:#c6cad0;font-weight:600;text-decoration:none}
+  .err-btn.primary{background:#2b66f0;border-color:#2b66f0;color:#fff}
 </style>
 </head>
 <body>

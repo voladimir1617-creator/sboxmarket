@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 75.
 
@@ -7,7 +8,7 @@ const ME = { id: 3, displayName: 'carol', role: 'USER', signedIn: true, sessionE
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -105,10 +106,10 @@ test('catalogue edit drawer closes on Escape and keeps the admin panel', async (
   await page.route('**/api/items?q=**', (r) => r.fulfill(json([ITEM])));
   await page.goto('/admin?tab=catalogue');
   await page.getByPlaceholder('Search items by name…').fill('beanie');
-  await page.getByRole('button', { name: '✎ Edit' }).click();
-  await expect(page.getByText('✎ Edit Red Beanie')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByText('Edit Red Beanie')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByText('✎ Edit Red Beanie')).toHaveCount(0);
+  await expect(page.getByText('Edit Red Beanie')).toHaveCount(0);
   await expect(page.getByPlaceholder('Search items by name…')).toBeVisible();
   await expect(page).toHaveURL(/\/admin\?tab=catalogue$/);
 });

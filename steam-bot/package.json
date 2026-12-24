@@ -6,7 +6,7 @@
   "main": "index.js",
   "type": "commonjs",
   "engines": {
-    "node": ">=20.6"
+    "node": ">=20.19"
   },
   "scripts": {
     "start": "node index.js",
@@ -21,7 +21,7 @@
     "steam-tradeoffer-manager": "^2.11.5",
     "steam-totp": "^2.1.2",
     "lodash.pick": "file:shims/lodash.pick",
-    "nth-check": "file:shims/nth-check",
+    "css-select": "file:shims/css-select",
     "image-size": "file:shims/image-size"
   },
   "overrides": {
@@ -31,9 +31,10 @@
     "ip-address": "^10.7.4",
     "adm-zip": "^0.6.1",
     "protobufjs": "^7.6.6",
+    "domutils": "^4.1.2",
     "request": "npm:@cypress/request@^4.0.1",
     "lodash.pick": "$lodash.pick",
-    "nth-check": "$nth-check",
+    "css-select": "$css-select",
     "image-size": "$image-size"
   }
 }

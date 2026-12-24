@@ -175,7 +175,7 @@ class AuctionEventBusSpec extends Specification {
 
         and: 'its payload exposes the display name but NOT the real user id'
         def payload = dataOf(captured[0])
-        payload.currentBidderName == 'ghost'
+        !payload.containsKey('currentBidderName')   // bid history hides the leader, so must the stream
         !payload.containsKey('currentBidderId')
         // the secret id value appears nowhere in the whole serialised event
         !payload.toString().contains('999001')

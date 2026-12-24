@@ -55,17 +55,17 @@ test.describe('defect pass 43', () => {
     await expect(tile).not.toContainText('adds 30 more');
   });
 
-  test('the live sales ticker: one tab stop per sale, and it pauses on hover', async ({ page }) => {
+  // The row used to scroll by itself over a doubled copy; it now stands still.
+  test('recent sales: one link per sale, and nothing moves by itself', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.route('**/api/**', (r) => r.fulfill(json({})));
     await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ signedIn: false })));
     const sale = (id) => ({ listingId: id, itemId: id, itemName: 'Ticker Hat ' + id, price: 3, soldAt: Date.now() - 60_000, sellerName: 's' });
     await page.route('**/api/listings/recent-sales*', (r) => r.fulfill(json([sale(1), sale(2)])));
     await page.goto('/market');
-    await expect(page.locator('.ticker-item')).toHaveCount(4, { timeout: 20_000 });
+    await expect(page.locator('.ticker-item')).toHaveCount(2, { timeout: 20_000 });
     await expect(page.locator('.ticker-item:not([aria-hidden="true"]):not([tabindex="-1"])')).toHaveCount(2);
-    await page.locator('.ticker').hover();
-    await expect.poll(() => page.locator('.ticker-track').evaluate((el) => getComputedStyle(el).animationPlayState)).toBe('paused');
+    expect(await page.locator('.ticker-track').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
   });
 
   test('sidebar rarity counts follow the New filter', async ({ page }) => {

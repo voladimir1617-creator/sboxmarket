@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional
  *
  * Fields we consume (from the /api/item response):
  *   - name, itemType            → our Item.name + mapped category
- *   - buyNowPrice, originalPrice → lowestPrice + steamPrice (prices are cents)
+ *   - buyNowPrice → lowestPrice of a new item (cents)
  *   - supply, supplyTotalKnown   → our supply + total-minted signal
  *   - subscriptions              → approximated totalSold
  *   - priceMovement              → trendPercent
@@ -85,7 +85,6 @@ class SboxApiService {
 
     @Autowired ItemRepository itemRepository
     @Autowired ListingRepository listingRepository
-    @Autowired(required = false) PriceHistoryService priceHistoryService
 
     /** Timestamp of the most recent successful SCMM sync. Surfaced on
      *  the public /api/items/stats so the footer can render
@@ -149,13 +148,9 @@ class SboxApiService {
 
             // SCMM prices are cents (int). safeLong never throws on a
             // malformed/partial payload — a bare `as Long` would, and the
-            // throw would roll back the whole @Transactional sync. The
-            // Elvis on originalPrice keeps the original behaviour: a
-            // missing OR zero retail-reference falls back to the floor.
+            // throw would roll back the whole @Transactional sync.
             def priceCents    = safeLong(r.buyNowPrice, 0L)
-            def originalCents = safeLong(r.originalPrice, 0L) ?: priceCents
             def price        = new BigDecimal(priceCents).divide(new BigDecimal(100))
-            def steamPrice   = new BigDecimal(originalCents).divide(new BigDecimal(100))
 
             // Rarity tier: compute from life-cycle signals. If the item is
             // past its sellEnd date OR has very low supply relative to the
@@ -188,7 +183,6 @@ class SboxApiService {
 
             def existing = existingByName[name.toLowerCase()]
             if (existing != null) {
-                priceHistoryService?.record(existing, price ?: existing.lowestPrice)
                 existing.category    = category
                 existing.rarity      = rarity
                 existing.imageUrl    = iconUrl ?: existing.imageUrl
@@ -196,24 +190,10 @@ class SboxApiService {
                 existing.accentColor = accent
                 existing.supply      = supply ?: existing.supply
                 existing.totalSold   = totalSold ?: existing.totalSold
-                // DO NOT overwrite lowestPrice or trendPercent — those
-                // come from SteamMarketPriceService which fetches
-                // directly from Steam's priceoverview endpoint. SCMM
-                // prices are their own marketplace prices, not Steam's.
-                // Only set steamPrice as a reference point for the
-                // "Steam price" label on item cards.
-                //
-                // Batch 637: only bump `steamPrice` when SCMM actually
-                // reports a retail-reference higher than the floor.
-                // When the two are equal (item not on active SCMM sale)
-                // we'd otherwise clobber any existing good reference
-                // with an equal-to-floor number that kills the discount
-                // chip. Leave the existing value alone in that case.
-                if (steamPrice != null && price != null && steamPrice > price) {
-                    existing.steamPrice = steamPrice
-                } else if (existing.steamPrice == null || existing.steamPrice <= BigDecimal.ZERO) {
-                    existing.steamPrice = steamPrice
-                }
+                // DO NOT touch lowestPrice (SkinBox's own floor), trendPercent
+                // or steamPrice: the last two come from Steam itself
+                // (SteamMarketPriceService). SCMM's figures are its own
+                // marketplace and store prices, not a Steam Market quote.
                 itemRepository.save(existing)
                 updated++
             } else {
@@ -227,13 +207,11 @@ class SboxApiService {
                     supply:       supply,
                     totalSold:    totalSold,
                     lowestPrice:  price,
-                    steamPrice:   steamPrice,
                     trendPercent: trendInt,
                     isListed:     false,
                     createdAt:    now
                 )
                 itemRepository.save(item)
-                priceHistoryService?.record(item, price)
                 existingByName[name.toLowerCase()] = item
                 created++
             }

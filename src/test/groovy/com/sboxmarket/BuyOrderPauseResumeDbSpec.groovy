@@ -28,6 +28,7 @@ class BuyOrderPauseResumeDbSpec extends Specification {
     @Autowired SteamUserRepository userRepo
     @Autowired BuyOrderRepository buyOrderRepo
     @Autowired ItemRepository itemRepo
+    @Autowired com.sboxmarket.repository.WalletRepository walletRepo
 
     String uniq = String.valueOf(System.nanoTime())
 
@@ -44,6 +45,7 @@ class BuyOrderPauseResumeDbSpec extends Specification {
         def tail = uniq.reverse().take(9).reverse()
         def buyer = userRepo.save(new SteamUser(steamId64: '7656119' + tail.padLeft(10, '0'),
             displayName: "Pause-${uniq}", role: 'USER'))
+        walletRepo.save(new com.sboxmarket.model.Wallet(username: "steam_${buyer.steamId64}", balance: 1000.00G, currency: 'USD'))
         def item = itemRepo.save(new Item(name: "Pause ${uniq}", category: 'Accessories', rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: new BigDecimal('10'), isListed: true, iconEmoji: '🎩'))
         def old = System.currentTimeMillis() - 40L * 24 * 3600 * 1000
@@ -87,6 +89,7 @@ class BuyOrderPauseResumeDbSpec extends Specification {
             displayName: "DemandA-${uniq}", role: 'USER'))
         def b = userRepo.save(new SteamUser(steamId64: '7656117' + tail.padLeft(10, '0'),
             displayName: "DemandB-${uniq}", role: 'USER'))
+        [a, b].each { u -> walletRepo.save(new com.sboxmarket.model.Wallet(username: "steam_${u.steamId64}", balance: 1000.00G, currency: 'USD')) }
         def item = itemRepo.save(new Item(name: "Demand ${uniq}", category: 'Accessories', rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: new BigDecimal('10'), isListed: true, iconEmoji: '🎩'))
         def now = System.currentTimeMillis()
