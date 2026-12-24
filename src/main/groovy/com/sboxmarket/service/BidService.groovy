@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
 /**
@@ -1706,10 +1708,25 @@ class BidService {
      *  is told the item is home while the bot keeps it. No-op without the
      *  bot; best-effort so a return hiccup can't fail the settle. */
     private void returnEscrowedItemToSeller(Listing listing, String reason) {
-        try {
-            steamEscrowService?.returnToSeller(listing.id, reason)
-        } catch (Exception e) {
-            log.warn("Escrow return-to-seller failed for auction ${listing.id}: ${e.message}")
+        if (steamEscrowService == null) return
+        final Long listingId = listing.id
+        Runnable send = {
+            try {
+                steamEscrowService.returnToSeller(listingId, reason)
+            } catch (Exception e) {
+                log.warn("Escrow return-to-seller failed for auction ${listingId}: ${e.message}")
+            }
+        } as Runnable
+        // A Steam offer cannot be rolled back, so it goes out only once the
+        // auction's closed state has committed.
+        if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override void afterCommit() {
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager, send)
+                }
+            })
+        } else {
+            send.run()
         }
     }
 

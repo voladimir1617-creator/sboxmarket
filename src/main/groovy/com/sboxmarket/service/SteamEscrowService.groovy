@@ -150,6 +150,11 @@ class SteamEscrowService {
     @Value('${steam.escrow.return-alert-attempts:5}')
     int returnAlertAttempts = 5
 
+    /** How long an item may sit in custody with no live listing or open trade
+     *  before the reconcile sweep acts; longer than any deferred return takes. */
+    @Value('${steam.escrow.stranded-grace-ms:1800000}')
+    long strandedGraceMs = 1800000L
+
     /** Minimum gap between two deposit re-requests for the same listing.
      *  Shorter than the return backoff because the whole window is bounded by
      *  {@code deposit-timeout-hours} anyway: a seller who pastes a missing
@@ -561,7 +566,10 @@ class SteamEscrowService {
             return
         }
         // Make the listing buyable: PENDING_ESCROW -> ACTIVE.
-        activateListing(e.listingId)
+        if (!activateListing(e.listingId)) {
+            queueReturnOfClosedListing(e)
+            return
+        }
         log.info("SteamEscrow: listing ${e.listingId} item now IN_CUSTODY (held asset ${held}); listing activated")
         safeNotifySeller(e.sellerUserId, e.listingId,
                 "We've received your item — your listing is now live on the marketplace.")
@@ -1111,7 +1119,10 @@ class SteamEscrowService {
             log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; seller cancelled meanwhile, return sweep sends it back")
             return
         }
-        activateListing(e.listingId)
+        if (!activateListing(e.listingId)) {
+            queueReturnOfClosedListing(e)
+            return
+        }
         log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; IN_CUSTODY (held ${held}), listing activated")
         safeNotifySeller(e.sellerUserId, e.listingId, 'Your item is out of Steam Trade Protection, and your listing is now live.')
     }
@@ -1306,6 +1317,34 @@ class SteamEscrowService {
             touchError(e, "return failed ${res.errorCode}: ${res.message}")
             log.warn("SteamEscrow: return offer failed for listing ${listingId}: ${res.errorCode} ${res.message}")
             return false
+        }
+    }
+
+    /**
+     * Reconcile custody with the listing. Staff takedowns and bans close a
+     * listing without a return, and a crash between two commits can lose one,
+     * which left a seller's real item in the bot with nothing ever sending it
+     * back; the same crash window on deposit left a held item never listed.
+     */
+    @Scheduled(initialDelayString = '${steam.escrow.stranded-initial-delay-ms:150000}',
+               fixedDelayString = '${steam.escrow.stranded-interval-ms:900000}')
+    void sweepStrandedCustody() {
+        if (!escrowSweepEnabled) return
+        if (!escrowEnabled) return
+        long cutoff = System.currentTimeMillis() - Math.max(0L, strandedGraceMs)
+        def page = PageRequest.of(0, Math.max(1, batchSize))
+        try {
+            (escrowRepository.findStrandedInCustody(cutoff, page) ?: []).each { EscrowedItem e ->
+                if (escrowRepository.queueReturn(e.id, System.currentTimeMillis()) > 0) {
+                    log.warn("SteamEscrow: escrow=${e.id} listing=${e.listingId} was held with no open sale; queued for return to seller ${e.sellerUserId}")
+                }
+            }
+            (escrowRepository.findLandedNotLive(cutoff, page) ?: []).each { EscrowedItem e ->
+                log.warn("SteamEscrow: escrow=${e.id} listing=${e.listingId} is in custody but never went live; activating")
+                if (!activateListing(e.listingId)) escrowRepository.queueReturn(e.id, System.currentTimeMillis())
+            }
+        } catch (Exception ex) {
+            log.warn("SteamEscrow: stranded-custody sweep failed: ${ex.message}")
         }
     }
 
@@ -1872,10 +1911,19 @@ class SteamEscrowService {
         }
     }
 
-    /** Flip a listing PENDING_ESCROW -> ACTIVE (now buyable). */
-    private void activateListing(Long listingId) {
+    /** Flip a listing PENDING_ESCROW -> ACTIVE (now buyable). False when the
+     *  listing is closed, so its item has to go back instead: staff took it
+     *  down, or the seller was banned while the deposit was on hold. */
+    private boolean activateListing(Long listingId) {
         try {
             def l = listingRepository.findById(listingId).orElse(null)
+            if (l != null && l.status == STATUS_PENDING_ESCROW && sellerBanned(l.sellerUserId)) {
+                l.status = STATUS_CANCELLED
+                listingRepository.save(l)
+                log.warn("SteamEscrow: listing ${listingId} not activated: seller ${l.sellerUserId} is banned; item goes back")
+                return false
+            }
+            if (l != null && l.status == STATUS_CANCELLED) return false
             if (l != null && l.status == STATUS_PENDING_ESCROW) {
                 l.status = STATUS_ACTIVE
                 // An auction's clock starts when it becomes biddable. The
@@ -1907,6 +1955,22 @@ class SteamEscrowService {
         } catch (Exception e) {
             log.warn("SteamEscrow: could not activate listing ${listingId}: ${e.message}")
         }
+        return true
+    }
+
+    private boolean sellerBanned(Long sellerUserId) {
+        if (sellerUserId == null || steamUserRepository == null) return false
+        Boolean.TRUE.equals(steamUserRepository.findById(sellerUserId)?.orElse(null)?.banned)
+    }
+
+    /** The item landed for a listing that is already closed: the return sweep
+     *  sends it back. */
+    private void queueReturnOfClosedListing(EscrowedItem e) {
+        e.returnRequestedAt = System.currentTimeMillis()
+        touch(e)
+        log.info("SteamEscrow: listing ${e.listingId} is closed; IN_CUSTODY item queued for return (escrow=${e.id})")
+        safeNotifySeller(e.sellerUserId, e.listingId,
+                'Your listing was closed before it went live, so our bot is sending your item back to you.')
     }
 
     /** Flip a held listing PENDING_ESCROW -> CANCELLED (deposit timed out).

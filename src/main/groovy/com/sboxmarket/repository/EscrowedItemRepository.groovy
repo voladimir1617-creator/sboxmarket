@@ -444,4 +444,52 @@ interface EscrowedItemRepository extends JpaRepository<EscrowedItem, Long> {
            OR (e.custodyState = 'RETURNED' AND e.returnConfirmedAt IS NULL)
     """)
     List<EscrowedItem> findExpectedInBot()
+
+    /**
+     * Items the bot still holds although nothing here can sell or deliver them
+     * any more: the listing was cancelled, or handed back to its seller, and no
+     * trade on it is open or completed. Staff takedowns and bans close listings
+     * without asking for a return, and a crash can lose a deferred one.
+     */
+    @Query("""
+        SELECT e FROM EscrowedItem e, Listing l
+        WHERE l.id = e.listingId
+          AND e.custodyState       = 'IN_CUSTODY'
+          AND e.returnRequestedAt IS NULL
+          AND e.missingSince      IS NULL
+          AND e.updatedAt          < :cutoff
+          AND (l.status = 'CANCELLED'
+               OR (l.status = 'SOLD' AND l.buyerUserId = l.sellerUserId))
+          AND NOT EXISTS (SELECT 1 FROM Trade t
+                          WHERE t.listingId = e.listingId AND t.state <> 'CANCELLED')
+        ORDER BY e.updatedAt ASC
+    """)
+    List<EscrowedItem> findStrandedInCustody(@Param('cutoff') Long cutoff, Pageable page)
+
+    /** The deposit landed but the listing never went live (a crash or a lost
+     *  write between the two saves). */
+    @Query("""
+        SELECT e FROM EscrowedItem e, Listing l
+        WHERE l.id = e.listingId
+          AND e.custodyState       = 'IN_CUSTODY'
+          AND e.returnRequestedAt IS NULL
+          AND e.missingSince      IS NULL
+          AND e.updatedAt          < :cutoff
+          AND l.status             = 'PENDING_ESCROW'
+        ORDER BY e.updatedAt ASC
+    """)
+    List<EscrowedItem> findLandedNotLive(@Param('cutoff') Long cutoff, Pageable page)
+
+    /** Queue one stranded item for the return sweep. 0 when another pod or a
+     *  cancel got there first. */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("""
+        UPDATE EscrowedItem e
+           SET e.returnRequestedAt = :now
+         WHERE e.id                = :id
+           AND e.custodyState      = 'IN_CUSTODY'
+           AND e.returnRequestedAt IS NULL
+    """)
+    int queueReturn(@Param('id') Long id, @Param('now') Long now)
 }

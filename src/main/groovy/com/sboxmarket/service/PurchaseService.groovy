@@ -81,12 +81,14 @@ class PurchaseService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        def tt = new TransactionTemplate(transactionManager)
-                        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                        tt.executeWithoutResult { work() }
-                    } catch (Exception e) {
-                        log.warn("Deferred best-effort write failed: ${e.message}")
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            def tt = new TransactionTemplate(transactionManager)
+                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                            tt.executeWithoutResult { work() }
+                        } catch (Exception e) {
+                            log.warn("Deferred best-effort write failed: ${e.message}")
+                        }
                     }
                 }
             })
@@ -237,6 +239,11 @@ class PurchaseService {
                     "Set your Steam trade URL in Profile before buying — the seller needs it to send you the item.")
             }
             _resolvedSellerUser = steamUserRepository?.findById(listing.sellerUserId)?.orElse(null)
+            // The ban cascade cancels ACTIVE listings; one still waiting on its
+            // Steam deposit went live afterwards and could be bought.
+            if (Boolean.TRUE.equals(_resolvedSellerUser?.banned)) {
+                throw new ListingNotAvailableException(listingId)
+            }
             _resolvedSellerWallet = _resolvedSellerUser ?
                 walletRepository.findByUsername("steam_${_resolvedSellerUser.steamId64}") : null
             if (_resolvedSellerWallet == null) {

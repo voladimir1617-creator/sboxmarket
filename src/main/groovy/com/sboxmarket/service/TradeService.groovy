@@ -758,7 +758,7 @@ class TradeService {
     @Transactional
     Trade sellerAccept(Long sellerUserId, Long tradeId) {
         banGuard.assertNotBanned(sellerUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
         require(t.state == 'PENDING_SELLER_ACCEPT', "Trade cannot be accepted in state ${t.state}")
         transitionTo(t, 'PENDING_SELLER_SEND')
@@ -777,7 +777,7 @@ class TradeService {
      *  day 8 while the item sat undelivered in the bot. */
     @Transactional
     Trade sellerMarkSentByHand(Long sellerUserId, Long tradeId, String tradeOfferUrl = null) {
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
         if (t.listingId != null && steamEscrowService?.heldAssetIdForListing(t.listingId) != null) {
             throw new BadRequestException("TRADE_BOT_DELIVERS",
@@ -789,7 +789,7 @@ class TradeService {
     @Transactional
     Trade sellerMarkSent(Long sellerUserId, Long tradeId, String tradeOfferUrl = null) {
         banGuard.assertNotBanned(sellerUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
         require(t.state == 'PENDING_SELLER_SEND', "Trade cannot be marked sent in state ${t.state}")
         // Stamp the ship-time before the state flip (batch 550). Powers the
@@ -858,7 +858,7 @@ class TradeService {
     @Transactional
     Trade buyerConfirm(Long buyerUserId, Long tradeId) {
         banGuard.assertNotBanned(buyerUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         requireParticipant(t, buyerUserId, 'buyer')
         require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be confirmed in state ${t.state}")
         // A bot-delivered trade whose latest Steam offer ended without
@@ -897,7 +897,7 @@ class TradeService {
     @Transactional
     Trade confirmDeliveryByBot(Long buyerUserId, Long tradeId) {
         banGuard.assertNotBanned(buyerUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         requireParticipant(t, buyerUserId, 'buyer')
         require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be confirmed in state ${t.state}")
         t.deliveredAt = System.currentTimeMillis()
@@ -916,7 +916,7 @@ class TradeService {
     @Transactional
     Trade adminRelease(Long adminUserId, Long tradeId, String reason) {
         adminAuthorization?.requireAdmin(adminUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         require(!(t.state in ['VERIFIED','CANCELLED']), "Trade cannot be released in state ${t.state}")
         String staffNote = null
         if (reason != null && !reason.trim().isEmpty()) {
@@ -955,7 +955,7 @@ class TradeService {
                 "Manual payout owed: \$${t.price - t.feeAmount} for '${t.itemName}'.")
         }
         if (t.sellerWalletId != null) {
-            def sellerWallet = walletRepository.findById(t.sellerWalletId).orElse(null)
+            def sellerWallet = lockWallet(t.sellerWalletId)
             if (sellerWallet == null) {
                 log.warn("Trade #{} VERIFIED but seller wallet {} not found — credit skipped. " +
                          "Manual payout required for \${}", t.id, t.sellerWalletId, t.price - t.feeAmount)
@@ -1157,7 +1157,7 @@ class TradeService {
     @Transactional
     Trade dispute(Long actorUserId, Long tradeId, String reason) {
         banGuard.assertNotBanned(actorUserId)
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         if (actorUserId != t.buyerUserId && actorUserId != t.sellerUserId) {
             throw new ForbiddenException("Only participants can dispute a trade")
         }
@@ -1170,6 +1170,10 @@ class TradeService {
         // would render on the dispute review page.
         t.note = textSanitizer.medium(reason)
         transitionTo(t, 'DISPUTED')
+        // Write it out before any money moves. The protection claim below commits
+        // in its own transaction; left to our commit, a failing version check
+        // rolled the dispute back after the buyer had been paid the cover.
+        tradeRepository.flush()
         // Log the counterparty as the audit subject so admins can search by either side
         def disputeSubject = (actorUserId == t.buyerUserId) ? t.sellerUserId : t.buyerUserId
         auditService?.log(AuditService.TRADE_DISPUTED, actorUserId, disputeSubject, t.id, "Disputed: ${t.note ?: '(none)'}")
@@ -1338,7 +1342,7 @@ class TradeService {
 
     @Transactional
     Trade cancel(Long actorUserId, Long tradeId, String reason) {
-        def t = get(tradeId)
+        def t = getLocked(tradeId)
         boolean isAdmin = false
         // Either participant OR an admin/CSR may cancel.
         if (actorUserId != t.buyerUserId && actorUserId != t.sellerUserId) {
@@ -1450,6 +1454,7 @@ class TradeService {
         if (alreadyPaidByProtection) {
             log.info("Trade #{} cancel — protection already CLAIMED, skipping escrow refund " +
                 "to avoid a double payout to the buyer", t.id)
+            bookEscrowKept(t)
         } else {
             refundBuyer(t)
         }
@@ -1554,6 +1559,30 @@ class TradeService {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+
+    /**
+     * The trade, row-locked for the rest of this transaction. Every transition
+     * starts here, so two of them on one trade run one after the other and the
+     * second sees the first one's result. It also fixes the lock order to trade,
+     * then protection, then wallets: cancel took the protection row first and
+     * confirm/dispute the trade first, which deadlocked in Postgres.
+     */
+    private Trade getLocked(Long id) {
+        tradeRepository.findByIdForUpdate(id) ?: get(id)
+    }
+
+    /** Same lock for the sweeps, which carry a row read before their own
+     *  transaction: if it moved since, their save fails on its version. */
+    private void lockTrade(Trade t) {
+        if (t?.id != null) tradeRepository.findByIdForUpdate(t.id)
+    }
+
+    /** Wallet about to be credited, row-locked: two buyers confirming with the
+     *  same seller at once wait for each other instead of one failing. */
+    private com.sboxmarket.model.Wallet lockWallet(Long walletId) {
+        if (walletId == null) return null
+        (walletRepository.findByIdForUpdate(walletId) ?: walletRepository.findById(walletId))?.orElse(null)
+    }
 
     private void transitionTo(Trade t, String nextState) {
         t.state = nextState
@@ -1683,11 +1712,49 @@ class TradeService {
         }
     }
 
+    /**
+     * The buyer was already made whole from the treasury (a Trade Protection
+     * claim at dispute time), so the price this escrow held replaces that
+     * payout. Without this posting the cancel ended with the money in nobody's
+     * account and the treasury short by the item price.
+     */
+    private void bookEscrowKept(Trade t) {
+        platformLedgerService?.postProtectionEscrowKept(t.price, t.id, t.listingId)
+    }
+
+    /**
+     * Ban cascade, buyer side: the seller has already sent the item by hand, so
+     * a refund here would take the item from an innocent seller and hand the
+     * money back to the banned account. Freeze the trade for staff instead.
+     */
+    @Transactional
+    Trade holdBannedBuyerTrade(Long adminUserId, Long tradeId) {
+        adminAuthorization.requireAdmin(adminUserId)
+        def t = getLocked(tradeId)
+        require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be held in state ${t.state}")
+        t.note = 'Buyer account banned after the seller sent the item. Escrow held for staff review.'
+        transitionTo(t, 'DISPUTED')
+        auditService?.log(AuditService.TRADE_DISPUTED, adminUserId, t.buyerUserId, t.id,
+            'Buyer banned after the item was sent: escrow held, not refunded')
+        if (t.sellerUserId != null) {
+            notificationService?.safePush(t.sellerUserId, 'TRADE_DISPUTED',
+                "On hold · ${t.itemName ?: 'your trade'}".toString(),
+                "The buyer's account was suspended after you sent this item. Your sale is on hold while staff review it.",
+                t.id, '/profile?tab=trades')
+        }
+        t
+    }
+
     /** Refund the buyer wallet — shared by cancel() and the sweeper's banned-seller path. */
     private void refundBuyer(Trade t) {
-        if (t.buyerWalletId == null) return
-        def buyerWallet = walletRepository.findById(t.buyerWalletId).orElse(null)
-        if (buyerWallet == null) return
+        def buyerWallet = lockWallet(t.buyerWalletId)
+        if (buyerWallet == null) {
+            log.error("Trade #{} cancelled but buyer wallet {} does not exist: {} owed to user {} was NOT refunded",
+                t.id, t.buyerWalletId, t.price, t.buyerUserId)
+            auditService?.log(AuditService.MANUAL_PAYOUT_REQUIRED, null, t.buyerUserId, t.id,
+                "Refund of \$${t.price} on trade #${t.id} not paid: buyer wallet ${t.buyerWalletId} not found")
+            return
+        }
         buyerWallet.balance = buyerWallet.balance + t.price
         walletRepository.save(buyerWallet)
         transactionRepository.save(new Transaction(
@@ -1772,12 +1839,14 @@ class TradeService {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    try {
-                        def tt = new TransactionTemplate(transactionManager)
-                        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                        tt.executeWithoutResult { work() }
-                    } catch (Exception e) {
-                        log.warn("Deferred best-effort write failed: ${e.message}")
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        try {
+                            def tt = new TransactionTemplate(transactionManager)
+                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                            tt.executeWithoutResult { work() }
+                        } catch (Exception e) {
+                            log.warn("Deferred best-effort write failed: ${e.message}")
+                        }
                     }
                 }
             })
@@ -2029,6 +2098,7 @@ class TradeService {
      *  the proxy. */
     @Transactional
     protected void autoCancelStaleSellerTrade(Trade trade) {
+        lockTrade(trade)
         // A bot offer is out (or was accepted): refunding now could leave the
         // buyer with the item and the money. Hold it for staff instead.
         if (botOfferInFlight(trade)) {
@@ -2053,7 +2123,8 @@ class TradeService {
             log.warn("Protection lock/check failed for auto-cancelling stale trade ${trade.id} — " +
                 "falling through to escrow refund: ${e.message}")
         }
-        if (!alreadyPaidByProtection) refundBuyer(trade)
+        if (alreadyPaidByProtection) bookEscrowKept(trade)
+        else refundBuyer(trade)
         returnListingToSeller(trade)
         trade.note = "Automatically cancelled — not sent within ${sellerResponseDays} days"
         trade.settledAt = System.currentTimeMillis()
@@ -2411,6 +2482,7 @@ class TradeService {
      */
     @Transactional
     protected void parkUndeliveredTrade(Trade trade) {
+        lockTrade(trade)
         trade.note = "Delivery unverified — our bot sent the Steam trade offer but the buyer " +
                 "never accepted it within ${autoReleaseDays} days. Escrow held for review."
         transitionTo(trade, 'DISPUTED')
@@ -2478,7 +2550,7 @@ class TradeService {
                     // own auto-commit, so a crash between them left
                     // the trade VERIFIED but the seller uncredited
                     // (or vice versa on the very next attempt).
-                    runInIsolatedTx { release(trade, true) }
+                    runInIsolatedTx { lockTrade(trade); release(trade, true) }
                     // actor=null (the sweeper is the system, no human
                     // acted), subject=sellerUserId (the party most
                     // affected by the action — they got paid). Pre-fix
@@ -2513,6 +2585,7 @@ class TradeService {
      *  stays in PENDING_BUYER_CONFIRM for the next tick to refund again. */
     @Transactional
     protected void autoCancelBannedSellerTrade(Trade trade) {
+        lockTrade(trade)
         // Same rule as cancel(): no refund while the bot's Steam offer could
         // still be (or was) accepted. Held for staff instead.
         def offer = botDeliveryOfferGuard?.cancelLiveOffer(trade)
@@ -2533,7 +2606,8 @@ class TradeService {
             log.warn("Protection lock/check failed for auto-cancelling banned-seller trade ${trade.id} — " +
                 "falling through to escrow refund: ${e.message}")
         }
-        if (!alreadyPaidByProtection) refundBuyer(trade)
+        if (alreadyPaidByProtection) bookEscrowKept(trade)
+        else refundBuyer(trade)
         returnListingToSeller(trade)
         trade.note = "Automatically cancelled — seller account banned"
         trade.settledAt = System.currentTimeMillis()

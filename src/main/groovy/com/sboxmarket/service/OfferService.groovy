@@ -442,21 +442,23 @@ class OfferService {
             Long sellerId = listing.sellerUserId
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override void afterCommit() {
-                    boolean accepted = false
-                    try {
-                        banGuard.assertNotBanned(sellerId)
-                        runInIsolatedTx { acceptOffer(sellerId, saved.id) }
-                        // acceptOffer only returns once the row is ACCEPTED.
-                        saved.status = 'ACCEPTED'
-                        accepted = true
-                    } catch (Exception e) {
-                        log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
-                    }
-                    if (!accepted && notifyPending != null) {
+                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
+                        boolean accepted = false
                         try {
-                            runInIsolatedTx { notifyPending() }
+                            banGuard.assertNotBanned(sellerId)
+                            runInIsolatedTx { acceptOffer(sellerId, saved.id) }
+                            // acceptOffer only returns once the row is ACCEPTED.
+                            saved.status = 'ACCEPTED'
+                            accepted = true
                         } catch (Exception e) {
-                            log.warn("Offer ${saved.id} seller notification failed: ${e.message}")
+                            log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
+                        }
+                        if (!accepted && notifyPending != null) {
+                            try {
+                                runInIsolatedTx { notifyPending() }
+                            } catch (Exception e) {
+                                log.warn("Offer ${saved.id} seller notification failed: ${e.message}")
+                            }
                         }
                     }
                 }

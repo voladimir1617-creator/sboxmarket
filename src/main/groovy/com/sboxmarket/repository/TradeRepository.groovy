@@ -10,6 +10,15 @@ import org.springframework.stereotype.Repository
 @Repository
 interface TradeRepository extends JpaRepository<Trade, Long> {
 
+    /** Row lock on one trade, taken first by everything that moves a trade or
+     *  its money. Bounded like TradeProtectionRepository.findByTradeIdForUpdate
+     *  so a lock that is never released fails instead of hanging. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints([@jakarta.persistence.QueryHint(
+        name = "jakarta.persistence.query.timeout", value = "10000")])
+    @Query("SELECT t FROM Trade t WHERE t.id = :id")
+    Trade findByIdForUpdate(@Param("id") Long id)
+
     @Query("SELECT t FROM Trade t WHERE t.buyerUserId = :uid ORDER BY t.createdAt DESC")
     List<Trade> findByBuyer(@Param("uid") Long uid)
 

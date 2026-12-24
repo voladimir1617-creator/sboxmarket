@@ -1124,6 +1124,13 @@ class AdminService {
                             log.warn("Ban-cascade left trade ${trade.id} open for staff: bot delivery offer ${offer}")
                             return
                         }
+                        // A banned buyer whose seller already sent the item by
+                        // hand: refunding would give them both, so staff decide.
+                        if (trade.buyerUserId == targetUserId && trade.state == 'PENDING_BUYER_CONFIRM'
+                                && offer?.offerId == null) {
+                            tradeService.holdBannedBuyerTrade(adminUserId, trade.id)
+                            return
+                        }
                         tradeService.cancel(adminUserId, trade.id,
                             "Counterparty was banned by staff: ${user.banReason ?: 'no reason given'}")
                     } catch (Exception e) {
