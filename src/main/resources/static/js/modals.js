@@ -2893,9 +2893,9 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
       // Inset like the form it replaces, and announced: the Submit button
       // that had focus is gone, so nothing else said the report went in.
       done
-        ? h('div', { className: 'report-form' }, h('div', { role: 'status', className: 'item-note is-good' }, done))
-        : h('div', { className: 'report-form' },
-            h('div', { className: 'report-label' }, 'Reason'),
+        ? h('div', { className: 'dlg-body' }, h('div', { role: 'status', className: 'acct-note ok', style: { textAlign: 'center' } }, done))
+        : h('div', { className: 'dlg-body' },
+            h('div', { className: 'dlg-label' }, 'Reason'),
             h('select', {
               ref: selectRef,
               className: 'price-input',
@@ -2904,10 +2904,9 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
               onChange: e => setReason(e.target.value),
               disabled: busy
             }, reasons.map(r => h('option', { key: r, value: r }, r))),
-            h('div', { className: 'report-label' },
+            h('div', { className: 'dlg-label dlg-label-row' },
               h('span', null, 'Details (optional)'),
-              h('span', null,
-                `${note.length}/${MAX_NOTE}`)
+              h('span', { className: 'dlg-count' }, `${note.length}/${MAX_NOTE}`)
             ),
             h('textarea', {
               className: 'price-input',
@@ -2926,7 +2925,7 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted }) {
               readOnly: busy
             }),
             err && h('div', { className: 'wallet-error', role: 'alert' }, err),
-            h('div', { className: 'report-actions' },
+            h('div', { className: 'dlg-actions' },
               h('button', { className: 'btn btn-ghost', disabled: busy, onClick: onCancel }, 'Cancel'),
               h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined, onClick: submit },
                 busy ? 'Submitting…' : 'Submit report')

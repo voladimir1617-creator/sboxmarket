@@ -26,6 +26,7 @@
 .item-note.is-good { background: var(--up-soft); color: var(--up); }
 
 /* quick amounts under a money field */
+.item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { margin-top: 0; }
 .price-suggest-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .price-suggest-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink-3); font-size: 13px; transition: background .15s, color .15s; }
 .price-suggest-chip:hover { background: var(--bg-3); color: var(--ink); }
@@ -277,15 +278,6 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .offer-drawer-balance.is-short { color: var(--down); }
 .offer-drawer-math.is-up { color: var(--up); }
 .offer-drawer-math.is-down { color: var(--down); }
-
-/* ── Full-size image ────────────────────────────────────────────────── */
-.item-lightbox { position: fixed; inset: 0; z-index: 200; display: grid; place-items: end center; background: radial-gradient(80% 80% at 50% 40%, var(--plate-hi), var(--plate) 60%, var(--plate-lo)); cursor: zoom-out; animation: fade .18s; }
-.item-lightbox-frame { position: absolute; inset: 72px 24px 0; pointer-events: none; }
-.item-lightbox-frame .item-img { width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
-.item-lightbox-frame .item-poster { font-size: 220px; }
-.item-lightbox-cap { position: absolute; top: 24px; left: 32px; color: var(--plate-ink); font-size: 18px; font-weight: 680; }
-.item-lightbox-close { position: absolute; top: 16px; right: 20px; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--plate-ink); color: var(--ink); }
-.item-lightbox-close:focus-visible { outline-color: var(--plate-ink); }
 
 /* ── Confirm and report dialogs ─────────────────────────────────────── */
 .cart-confirm-panel > .delivery-expectation { margin: 18px 0 0; padding-top: 18px; }
