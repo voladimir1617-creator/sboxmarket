@@ -89,7 +89,7 @@
 .legal-doc .callout { margin: var(--s-28) 0; padding: var(--s-20) var(--s-24); border-radius: var(--r-lg); background: var(--bg-2); }
 .legal-doc code, .changelog code { padding: 1px 5px; border-radius: var(--r-xs); background: var(--bg-2); color: var(--ink); font-size: .86em; }
 .legal-doc pre { margin: var(--s-16) 0; padding: var(--s-18) var(--s-20); border-radius: var(--r-md); background: var(--bg-1); overflow-x: auto; }
-.legal-doc pre code { padding: 0; background: none; font-size: var(--t-13); }
+.legal-doc pre code { padding: 0; background: none; font-size: var(--t-14); }
 .legal-doc table { margin: var(--s-12) 0 var(--s-24); font-size: var(--t-14); line-height: 1.5; }
 .legal-doc th { padding: var(--s-8) var(--s-16) var(--s-8) 0; border-bottom: 1px solid var(--line-2); color: var(--ink-3); font-size: var(--t-13); }
 .legal-doc td { padding: var(--s-10) var(--s-16) var(--s-10) 0; border-bottom: 1px solid var(--line); vertical-align: top; }

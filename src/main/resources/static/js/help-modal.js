@@ -437,7 +437,7 @@ export function HelpModal({ onClose }) {
         }
       },
         h('span', { className: 'help-faq-preview-q' }, item.q),
-        h('span', { className: 'help-faq-preview-arrow', 'aria-hidden': 'true' }, '→')
+        h('span', { className: 'help-faq-preview-arrow' }, '→')
       ))
     )),
     h('div', null,
