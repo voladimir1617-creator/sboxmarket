@@ -151,7 +151,10 @@ test.describe('header nav at tablet width (real app)', () => {
         const s = getComputedStyle(a);
         const grow = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
         const r = a.getBoundingClientRect();
-        const c = a.closest('.nav-links').getBoundingClientRect();
+        // Only an ancestor that clips can cut the ring; otherwise the screen edge does.
+        let box = a.parentElement;
+        while (box && getComputedStyle(box).overflow === 'visible') box = box.parentElement;
+        const c = box ? box.getBoundingClientRect() : { top: 0, left: 0, bottom: innerHeight };
         return { top: r.top - grow < c.top - 0.5, left: r.left - grow < c.left - 0.5, bottom: r.bottom + grow > c.bottom + 0.5 };
       });
       expect(clipped, name).toEqual({ top: false, left: false, bottom: false });

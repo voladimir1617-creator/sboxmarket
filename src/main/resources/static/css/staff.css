@@ -13,7 +13,7 @@
 }
 .staff-shell .profile-tab:hover { background: var(--bg-1); color: var(--ink); }
 .staff-shell .profile-tab.active { background: var(--bg-2); color: var(--ink); }
-.staff-shell .profile-tab:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--blue-t); }
+.staff-shell .profile-tab:focus-visible { outline-offset: -2px; }
 .staff-shell .profile-tab::after { content: none; }
 .staff-count { min-width: 20px; padding: 1px 6px; border-radius: var(--r-pill); background: var(--down-soft); color: var(--down); font-size: var(--t-12); font-weight: 650; text-align: center; }
 .staff-panel, .staff-shell .profile-panel, .staff-shell .admin-tab-content { min-width: 0; padding: 0; }

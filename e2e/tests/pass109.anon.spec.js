@@ -41,13 +41,16 @@ async function prefs(page, extra) {
 }
 // A pending offer of the signed-in user's own, made through the real API, so the
 // test does not depend on (or use up) rows another run left behind.
-async function makeRealOffer(page, listingId, amount, partner) {
+// It bids 90% of the ask: seeded prices follow the Steam price snapshot, so a fixed bid goes stale.
+async function makeRealOffer(page, listingId, partner) {
   const csrf = async () => ((await page.context().cookies(JAR)).find(c => c.name === 'sbox_csrf') || {}).value;
   // Prime the CSRF cookie, then make sure the account has a trade URL (offers need one).
   await page.request.get(`${JAR}/api/auth/steam/me`);
   const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': await csrf() };
   await page.request.put(`${JAR}/api/profile/trade-url`, { headers,
     data: { tradeUrl: `https://steamcommunity.com/tradeoffer/new/?partner=${partner}&token=abcDEF12` } });
+  const listing = await (await page.request.get(`${JAR}/api/listings/${listingId}`)).json();
+  const amount = Math.floor(listing.price * 90) / 100;
   const res = await page.request.post(`${JAR}/api/offers`, { headers, data: { listingId, amount } });
   const body = await res.json();
   expect(body.status, JSON.stringify(body)).toBe('PENDING');
@@ -134,7 +137,7 @@ test.describe('offers: Cancel keeps keyboard focus', () => {
   test('Offers page: Cancel on an outgoing offer leaves focus on the page, not <body> (real app)', async ({ page }) => {
     await prefs(page, {});
     await realApi(page, 1);
-    const offer = await makeRealOffer(page, 83, 150, 4294967001);
+    const offer = await makeRealOffer(page, 83, 4294967001);
     await page.goto('/offers/outgoing');
     const cancel = page.getByRole('button', { name: `Cancel offer on ${offer.itemName}` }).first();
     await cancel.focus();
@@ -147,7 +150,7 @@ test.describe('offers: Cancel keeps keyboard focus', () => {
   test('Profile → Offers: Cancel on an outgoing offer leaves focus on the page, not <body> (real app)', async ({ page }) => {
     await prefs(page, {});
     await realApi(page, 1);
-    const offer = await makeRealOffer(page, 17, 9, 4294967001);
+    const offer = await makeRealOffer(page, 17, 4294967001);
     await page.goto('/profile/offers?view=outgoing');
     const cancel = page.getByRole('button', { name: `Cancel offer on ${offer.itemName}` }).first();
     await cancel.focus();

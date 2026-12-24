@@ -62,7 +62,7 @@ test.describe('number grouping', () => {
     await signedIn(page);
     await page.route('**/api/listings/my-stall/analytics', (r) => r.fulfill(json([{ listingId: 1, itemId: 1, itemName: 'Top Hat', itemRarity: 'Limited', category: 'Hats', price: 2, floorDelta: 0, viewCount: 4321, itemSales30d: 1234 }])));
     await page.goto('/me/stall/analytics');
-    const row = page.getByText('Top Hat', { exact: true }).locator('xpath=ancestor::div[contains(@style,"subgrid")][1]');
+    const row = page.getByRole('table', { name: 'Per-listing analytics' }).getByRole('row', { name: /Top Hat/ });
     await row.scrollIntoViewIfNeeded();
     await expect(row).toContainText('4,321');
     await expect(row).toContainText('1,234');

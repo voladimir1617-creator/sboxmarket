@@ -64,7 +64,7 @@ test.describe('paging button names (stubbed)', () => {
     await page.route('**/api/items/77', (r) => r.fulfill(json(item)));
     await page.route('**/api/listings/item/77**', (r) => r.fulfill(json(listings)));
     await page.goto('/item/77');
-    const all = page.getByRole('button', { name: 'Show all 8 listings (+2)', exact: true });
+    const all = page.getByRole('button', { name: 'Show all 8 listings', exact: true });
     await all.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await all.click();
     await expect(page.getByRole('button', { name: 'Collapse to top 6', exact: true })).toHaveAttribute('aria-expanded', 'true');

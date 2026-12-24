@@ -462,12 +462,12 @@ tbody .db-row:hover { background: var(--bg-1); }
   .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-total { width: 100%; margin: 0; }
 
-  /* the table reads as a list: picture, name, floor, star */
-  .db-table, .db-table tbody { display: block; }
-  .db-table thead { display: none; }
-  .db-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; border-bottom: 1px solid var(--line); }
-  .db-row > * { padding: 10px 0; border: 0; }
-  .db-row > :nth-child(1), .db-row > :nth-child(n + 3):nth-child(-n + 7) { display: none; }
+  /* the Database table reads as a list: picture, name, floor, star (account and staff tables keep every cell) */
+  .db-table-scroll .db-table, .db-table-scroll tbody { display: block; }
+  .db-table-scroll thead { display: none; }
+  .db-table-scroll .db-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; border-bottom: 1px solid var(--line); }
+  .db-table-scroll .db-row > * { padding: 10px 0; border: 0; }
+  .db-table-scroll .db-row > :nth-child(1), .db-table-scroll .db-row > :nth-child(n + 3):nth-child(-n + 7) { display: none; }
   .db-row-star-cell { width: 44px; }
   .db-phone-sub { display: block; color: var(--ink-3); font-size: 13px; }
 }

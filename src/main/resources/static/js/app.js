@@ -139,7 +139,7 @@ function LazyStaffPanel({ which, me, onClose }) {
 }
 import { HelpModal } from './help-modal.js';
 import { InfoModal, markAuthKnown } from './info-modal.js';
-import { useRoute, navigate, paths, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
+import { useRoute, navigate, paths, parsePath, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
 
 // ── Pending trade reminder — surfaces a slim banner whenever the signed-in
 // user has a trade sitting in a state where they're the actor and the
@@ -6254,6 +6254,8 @@ export function App() {
     // filters, no URL-sync. URL-sync only runs on /market so the home
     // URL stays clean (`/` instead of `/?sort=…`).
     if (routeName !== 'market') return;
+    // Back can land before this runs: never put the market's filters on another page's address.
+    if (parsePath(window.location.pathname).name !== 'market') return;
     const qs = new URLSearchParams();
     if (search)                    qs.set('q', search);
     if (sort && sort !== 'price_desc') qs.set('sort', sort);

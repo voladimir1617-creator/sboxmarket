@@ -119,7 +119,7 @@ test.describe('pass214 · failed Support, Developers and Notifications writes na
       return r.fulfill(p.endsWith('unread-count') ? json({ unread: 2 }) : json({ items: [row(1, false), row(2, false), row(3, true)], unread: 2 }));
     });
     await page.goto('/notifications');
-    await page.getByRole('button', { name: /^Unread/ }).click();
+    await page.getByRole('button', { name: /^Unread \d/ }).click();
     await page.getByRole('button', { name: 'Mark visible read (2)' }).click();
     await expect(toasts(page).filter({ hasText: /Could not mark 2 notifications read\. Something went wrong/ })).toHaveCount(1);
     await page.getByRole('button', { name: /^All/ }).click();

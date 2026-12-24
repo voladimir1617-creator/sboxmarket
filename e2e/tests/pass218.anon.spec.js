@@ -64,6 +64,7 @@ test.describe('pass218 · search suggestions across Back/Forward (real jar)', ()
     await box(page).pressSequentially('wiz', { delay: 30 });
     await expect(page.getByRole('option', { name: /Wizard/ }).first()).toBeVisible({ timeout: 8000 });
     await box(page).press('ArrowDown');
+    await expect(page).toHaveURL(/\/market\?q=wiz/);
     await page.goBack();
     await expect(page).toHaveURL(/\/faq$/);
     await page.goForward();

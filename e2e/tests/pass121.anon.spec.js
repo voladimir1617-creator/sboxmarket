@@ -66,11 +66,11 @@ test.describe('aria-disabled buttons look disabled (real app)', () => {
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveAttribute('aria-disabled', 'true');
     await expect(send).toHaveCSS('opacity', '0.45');
-    await expect(send).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
     await expect(send).toHaveCSS('cursor', 'not-allowed');
     await page.getByRole('textbox', { name: /message/i }).fill('Is this still available?');
     await expect(send).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('background-color', 'rgb(35, 123, 255)');
+    await expect(send).toHaveCSS('opacity', '1');
+    await expect(send).toHaveCSS('background-color', 'rgb(43, 102, 240)');
     await expect(send).toHaveCSS('cursor', 'pointer');
   });
 

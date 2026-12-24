@@ -59,15 +59,17 @@ async function sellPage(page, items) {
 }
 
 test.describe('Market cards (real jar)', () => {
-  test('Ctrl-click on a card\'s View magnifier opens the item in a new tab, like the name link', async ({ page, context }) => {
+  test('Ctrl-click on a card\'s picture opens the item in a new tab, like the name link', async ({ page, context }) => {
     await prep(page);
     await useStaticAssets(page);
     await page.goto(`${JAR}/market`);
     const card = page.locator('.grid-card').first();
-    await card.hover({ timeout: 20_000 });
-    const mag = card.getByRole('button', { name: /^View / });
+    // The name link covers the whole card; there is no separate magnifier button.
+    const picture = await card.locator('.grid-thumb').boundingBox({ timeout: 20_000 });
     const popup = context.waitForEvent('page', { timeout: 5000 });
-    await mag.click({ modifiers: ['Control'] });
+    await page.keyboard.down('Control');
+    await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
+    await page.keyboard.up('Control');
     const tab = await popup;
     await expect(tab).toHaveURL(/\/item\/\d+/);
     await expect(page).toHaveURL(/\/market/);

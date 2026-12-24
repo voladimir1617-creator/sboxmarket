@@ -205,7 +205,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .empty-state-icon { color: var(--ink-5); margin-bottom: 6px; }
 /* a failed load must not look like an empty shelf */
 .empty-state:has([data-testid$="load-error"]) .empty-state-icon { color: var(--down); }
-.empty-state-title { font-size: 20px; font-weight: 650; color: var(--ink); }
+.empty-state-title { max-width: 100%; font-size: 20px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
 .empty-state-sub { max-width: 46ch; }
 .empty-state > .btn { margin-top: 14px; }
 .empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
@@ -496,7 +496,9 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .cart-confirm-title, .shortcuts-title { font-size: 20px; font-weight: 680; letter-spacing: -.012em; }
 .cart-confirm-sub { margin-top: 6px; color: var(--ink-3); }
 .cart-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
-.shortcuts-grid { display: grid; margin: 14px 0 20px; }
+.shortcuts-card { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; }
+.shortcuts-card > .btn { flex: none; align-self: flex-end; }
+.shortcuts-grid { min-height: 0; margin: 14px 0 20px; overflow-y: auto; }
 .shortcut-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--ink-2); }
 .shortcut-row:first-child { border-top: 0; }
 .shortcut-row > kbd { justify-self: start; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--bg-2); color: var(--ink); font-size: 12px; }

@@ -33,6 +33,9 @@ const devLogin = (page, userId = 1) => page.request.get(`${base}/api/auth/steam/
 
 // The submit sits on Cancel's row (same top edge) at its own width.
 async function expectRowButtons(dlg, submitName) {
+  // The drawer slides up as it opens; measure once it has stopped.
+  await expect(dlg).toBeVisible();
+  await expect.poll(() => dlg.evaluate((el) => el.getAnimations({ subtree: true }).concat(el.parentElement.getAnimations()).filter((a) => a.playState === 'running').length)).toBe(0);
   const submit = await dlg.getByRole('button', { name: submitName }).boundingBox();
   const cancel = await dlg.getByRole('button', { name: 'Cancel', exact: true }).boundingBox();
   expect(Math.abs(submit.y - cancel.y)).toBeLessThanOrEqual(2);
