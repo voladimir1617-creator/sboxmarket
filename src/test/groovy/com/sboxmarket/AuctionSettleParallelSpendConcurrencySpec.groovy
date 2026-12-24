@@ -136,7 +136,10 @@ class AuctionSettleParallelSpendConcurrencySpec extends Specification {
         def winner  = user("winner-${tag}")
         def seller1 = user("seller1-${tag}")
         def seller2 = user("seller2-${tag}")
-        def ww  = walletFor(winner, DEPOSIT)
+        // Bidding refuses to lead two auctions on the same money, so the winner
+        // can cover both bids when placing them and has only $100 left when
+        // the auctions end.
+        def ww  = walletFor(winner, SPEND + SPEND)
         def sw1 = walletFor(seller1, BigDecimal.ZERO)
         def sw2 = walletFor(seller2, BigDecimal.ZERO)
         txRepo.save(new Transaction(walletId: ww.id, type: 'DEPOSIT', status: 'COMPLETED', amount: DEPOSIT,
@@ -145,6 +148,9 @@ class AuctionSettleParallelSpendConcurrencySpec extends Specification {
         def a2 = auction(seller2, "${tag}-a2")
         bidService.placeBid(winner.id, winner.displayName, a1.id, SPEND)
         bidService.placeBid(winner.id, winner.displayName, a2.id, SPEND)
+        ww = walletRepo.findById(ww.id).get()
+        ww.balance = DEPOSIT
+        ww = walletRepo.save(ww)
         def buyNow = listingRepo.save(new Listing(item: item("${tag}-bn"), price: SPEND, status: 'ACTIVE',
             sellerName: "Bot-${tag}", rarityScore: BigDecimal.ZERO))
         // The auctions end now.

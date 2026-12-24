@@ -29,6 +29,7 @@ class BuyOrderPublicBookDbSpec extends Specification {
     @Autowired SteamUserRepository userRepo
     @Autowired BuyOrderRepository buyOrderRepo
     @Autowired ItemRepository itemRepo
+    @Autowired com.sboxmarket.repository.WalletRepository walletRepo
     @Autowired ObjectMapper objectMapper
 
     String uniq = String.valueOf(System.nanoTime())
@@ -36,8 +37,11 @@ class BuyOrderPublicBookDbSpec extends Specification {
 
     private SteamUser user(String name, boolean banned = false) {
         def tail = (uniq + (seq++)).reverse().take(9).reverse()
-        userRepo.save(new SteamUser(steamId64: '7656119' + tail.padLeft(10, '0'),
+        def u = userRepo.save(new SteamUser(steamId64: '7656119' + tail.padLeft(10, '0'),
             displayName: "${name}-${uniq}", role: 'USER', banned: banned))
+        // Only orders the buyer can pay for are public demand.
+        walletRepo.save(new com.sboxmarket.model.Wallet(username: "steam_${u.steamId64}", balance: 1000000.00G, currency: 'USD'))
+        u
     }
 
     private Item item(String name) {

@@ -63,6 +63,11 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.lowestPrice > 0
           AND i.lowestPrice <= a.targetPrice
           AND i.isListed = true
+          AND (a.targetPrice >= 99999
+               OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+               OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
+                             AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
     List<Object[]> findTriggered()
 
@@ -79,6 +84,11 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.lowestPrice > 0
           AND i.lowestPrice <= a.targetPrice
           AND i.isListed = true
+          AND (a.targetPrice >= 99999
+               OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+               OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
+                             AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
     List<Object[]> findTriggered(org.springframework.data.domain.Pageable pageable)
 
@@ -98,6 +108,11 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.lowestPrice > 0
           AND i.lowestPrice <= a.targetPrice
           AND i.isListed = true
+          AND (a.targetPrice >= 99999
+               OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+               OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
+                             AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
     List<Object[]> findTriggeredForItem(@Param("itemId") Long itemId)
 
@@ -127,6 +142,11 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.lowestPrice > 0
           AND i.lowestPrice <= a.targetPrice
           AND i.isListed = true
+          AND (a.targetPrice >= 99999
+               OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+               OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
+                             AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
     List<Object[]> findTriggeredForItem(@Param("itemId") Long itemId,
                                          org.springframework.data.domain.Pageable pageable)

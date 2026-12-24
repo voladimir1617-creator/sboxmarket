@@ -77,6 +77,7 @@ class SellService {
      * so one rollback can't poison sibling cancels in the batch.
      */
     @Autowired(required = false) PlatformTransactionManager transactionManager
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingService listingService
     private void runInIsolatedTx(Closure work) {
         if (transactionManager == null) {
             // No Spring context (Spock plain-prop test) — run inline.
@@ -450,6 +451,7 @@ class SellService {
         if (resolvedType == 'AUCTION') {
             fresh.expiresAt = System.currentTimeMillis() + (durationHours * 60L * 60L * 1000L)
         }
+        listingService?.hideIfSellerAway(fresh)
         def saved = listingRepository.save(fresh)
         log.info("User $sellerUserId relisted item ${owned.item.name} as ${resolvedType} listing ${saved.id} for \$${newPrice}")
         // A cheaper copy moves the item's floor now, not at the next sweep.

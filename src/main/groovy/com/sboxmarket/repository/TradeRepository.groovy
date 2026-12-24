@@ -164,6 +164,18 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     List<Trade> findDisputedWithOpenBotOffer(@Param("settled") Collection<String> settled,
                                              org.springframework.data.domain.Pageable pageable)
 
+    /** Steam copies this seller has sold and not yet delivered (or had the
+     *  sale cancelled). The copy still sits in their Steam inventory, so
+     *  nothing but this says it is spoken for. */
+    @Query("""
+        SELECT l.assetId FROM Trade t, Listing l
+        WHERE l.id = t.listingId
+          AND l.sellerUserId = :uid
+          AND l.assetId IS NOT NULL
+          AND t.state NOT IN ('VERIFIED', 'CANCELLED')
+    """)
+    List<String> findUndeliveredAssetIdsBySeller(@Param("uid") Long uid)
+
     Trade findByListingId(Long listingId)
 
     /** Every trade ever opened on this listing row, any state. */

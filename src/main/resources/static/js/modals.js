@@ -13886,7 +13886,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     setSellDescription('');
   };
   // ── Why a Steam row cannot be listed, if it cannot ───────────────────
-  // Returns 'ALREADY_LISTED', 'NOT_TRADABLE' or null. The server now sends
+  // Returns 'ALREADY_LISTED', 'ALREADY_SOLD', 'NOT_TRADABLE' or null. The server now sends
   // `unlistableReason` (and `listableQuantity`) per row; older payloads —
   // and any cached response from before that deploy — carry neither, so
   // fall back to the tradable flag, which is all this UI ever had.
@@ -13898,6 +13898,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // payload happened to nominate.
   const steamRowBlock = (si) => {
     if (si?.unlistableReason === 'ALREADY_LISTED') return 'ALREADY_LISTED';
+    if (si?.unlistableReason === 'ALREADY_SOLD')   return 'ALREADY_SOLD';
     if (si?.unlistableReason === 'NOT_TRADABLE')   return 'NOT_TRADABLE';
     if (si?.unlistableReason === null && si?.listableQuantity != null) return null;
     return si?.tradable ? null : 'NOT_TRADABLE';
@@ -14138,7 +14139,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         setError(res.message || res.error);
         // The grid behind the form still offers this row; re-read it so Back
         // shows the item gone (or already listed) instead of the stale copy.
-        if (picking.kind === 'steam' && ['NOT_IN_INVENTORY', 'ALREADY_LISTED', 'NOT_TRADABLE'].includes(res.code)) loadSteam();
+        if (picking.kind === 'steam' && ['NOT_IN_INVENTORY', 'ALREADY_LISTED', 'ALREADY_SOLD', 'NOT_TRADABLE'].includes(res.code)) loadSteam();
         return;
       }
       // Batch 884 — success toast. Previous flow closed silently: user
@@ -14176,6 +14177,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot to send us the item, and it goes live automatically after a safety hold once we receive it.`,
           'warn'
         );
+      } else if (res?.hidden === true) {
+        toast(`${label} is ready at ${fmt(p)}, but you're in Away Mode, so buyers can't see it until you turn that off in My Stall.`, 'warn');
       } else {
         toast(
           itemName
@@ -14240,6 +14243,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               : 'Not tradable on Steam right now',
             h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
               'Steam holds new or recently-traded items for up to 7 days. It becomes listable here the moment Steam releases it — nothing to do on our side.')),
+          isSteam && pickBlock === 'ALREADY_SOLD' && h('div', { style: { fontSize: 11, color: 'var(--red)', marginBottom: 8, fontWeight: 700 } },
+            'You already sold this item',
+            h('span', { style: { display: 'block', fontWeight: 400, color: 'var(--text-secondary)', marginTop: 2 } },
+              'It still has to be sent to its buyer. See ',
+              h('a', { href: '/profile/trades', style: { color: 'var(--accent)', fontWeight: 700 } }, 'your trades'),
+              '.')),
           isSteam && pickBlock === 'ALREADY_LISTED' && h('div', { style: { fontSize: 11, color: 'var(--red)', marginBottom: 8, fontWeight: 700 } },
             (item.quantity || 1) > 1
               ? `All ${item.quantity} copies are already listed`
@@ -14605,6 +14614,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           'aria-disabled': busy || undefined,
           title: isSteam && pickBlock === 'ALREADY_LISTED'
             ? 'Every copy of this item you own is already on sale — cancel one in My Stall to relist it'
+            : isSteam && pickBlock === 'ALREADY_SOLD'
+              ? 'You already sold this item and still have to send it'
             : isSteam && pickBlock === 'NOT_TRADABLE'
               ? 'Steam will not let this item move yet'
               : null,
@@ -15142,6 +15153,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             ? null
             : steamRowBlock(si) === 'ALREADY_LISTED'
               ? `${si.name} — already listed, not available to list again`
+              : steamRowBlock(si) === 'ALREADY_SOLD'
+                ? `${si.name} — already sold, waiting to be sent`
               : steamTradeLock(si)
                 ? `${si.name} — trade-locked on Steam until ${steamTradeLock(si).on}`
                 : `${si.name} — not tradable on Steam right now`
@@ -15286,6 +15299,17 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               style: { fontSize: 9, color: 'var(--red)', fontWeight: 700, marginTop: 2 },
               title: 'Already on sale — reprice or cancel it in My Stall'
             }, (si.quantity || 1) > 1 ? `ALL ${si.quantity} LISTED` : 'ALREADY LISTED'),
+          steamRowBlock(si) === 'ALREADY_SOLD' &&
+            h('div', {
+              style: { fontSize: 9, color: 'var(--red)', fontWeight: 700, marginTop: 2 },
+              title: 'You sold this item and still have to send it'
+            }, 'SOLD · SEND IT'),
+          steamRowBlock(si) === 'ALREADY_SOLD' &&
+            h('a', {
+              href: '/profile/trades',
+              style: { fontSize: 9, color: 'var(--accent)', fontWeight: 700, marginTop: 2, display: 'inline-block' },
+              onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
+            }, 'View trades'),
           // The way out, on the card, because the card is no longer clickable.
           steamRowBlock(si) === 'ALREADY_LISTED' &&
             h('a', {

@@ -201,6 +201,11 @@ class BidService {
     @Transactional
     Bid placeBid(Long bidderUserId, String bidderName, Long listingId,
                  BigDecimal amount, BigDecimal maxAmount = null) {
+        // One bid at a time per bidder: two bids sent together on two
+        // auctions would each see the whole balance as free. Taken before the
+        // ban check so a bid either lands before a ban (which then withdraws
+        // it) or is refused by it.
+        steamUserRepository.findByIdForUpdate(bidderUserId)
         banGuard.assertNotBanned(bidderUserId)
         bidderName = textSanitizer.cleanShort(bidderName)
         if (amount == null || amount <= BigDecimal.ZERO) {
@@ -317,6 +322,15 @@ class BidService {
                         "Bidding is paused while a protection claim of yours is waiting for support to resolve it.")
                 }
                 def requiredBalance = (maxAmount != null && maxAmount > amount) ? maxAmount : amount
+                def committed = committedElsewhere(bidderUserId, listingId)
+                if (committed > BigDecimal.ZERO && bidderWallet.balance != null
+                        && bidderWallet.balance >= requiredBalance
+                        && bidderWallet.balance - committed < requiredBalance) {
+                    throw new BadRequestException("INSUFFICIENT_BALANCE",
+                        "You need \$${requiredBalance.toPlainString()} for this bid, but \$${committed.toPlainString()} " +
+                        "of your \$${bidderWallet.balance.toPlainString()} is backing auctions you're winning. " +
+                        "Deposit more or bid lower.")
+                }
                 if (bidderWallet.balance == null || bidderWallet.balance < requiredBalance) {
                     throw new BadRequestException("INSUFFICIENT_BALANCE",
                         "You need at least \$${requiredBalance.toPlainString()} in your wallet to place this bid — " +
@@ -514,7 +528,7 @@ class BidService {
                         publishBidEvent(listing, 'bid')
                         return bid
                     }
-                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance < raised)) {
+                    if (!prevClaimHeld && prevWallet != null && (prevWallet.balance == null || prevWallet.balance - committedElsewhere(previousTopId, listingId) < raised)) {
                         log.info("Auto-bid skipped for ${previousTopId} on listing ${listingId}: balance ${prevWallet?.balance} < raise \$${raised}")
                         try {
                             notificationService.push(previousTopId, 'AUCTION_OUTBID',
@@ -683,6 +697,85 @@ class BidService {
      *  is generous (matches the watchlist hard cap; covers any
      *  realistic auction's bid count) while bounding the worst-case. */
     static final int HISTORY_PAGE_SIZE = 200
+
+    /** What the user already owes if the other auctions they lead end now:
+     *  each at its current bid, or at their auto-bid cap when one is set. */
+    private BigDecimal committedElsewhere(Long userId, Long exceptListingId) {
+        def led = (listingRepository.findAuctionsLedBy(userId) ?: []).findAll { it.id != exceptListingId }
+        if (led.isEmpty()) return BigDecimal.ZERO
+        Map<Long, BigDecimal> caps = [:]
+        (bidRepository.findActiveAutoBidsForUser(userId) ?: []).each { b ->
+            if (b.maxAmount != null && b.maxAmount > (caps[b.listingId] ?: BigDecimal.ZERO)) caps[b.listingId] = b.maxAmount
+        }
+        BigDecimal total = BigDecimal.ZERO
+        led.each { l ->
+            BigDecimal bid = l.currentBid ?: BigDecimal.ZERO
+            BigDecimal cap = caps[l.id] ?: BigDecimal.ZERO
+            total = total + (cap > bid ? cap : bid)
+        }
+        total
+    }
+
+    /** {@link #withdrawBidsOf} once the caller's transaction (a ban) has
+     *  committed, or right away outside one. Best-effort: settle() still
+     *  refuses a banned winner. */
+    void withdrawBidsAfterCommit(Long userId) {
+        Closure work = {
+            try {
+                runInIsolatedTx { withdrawBidsOf(userId) }
+            } catch (Exception e) {
+                log.warn("Bid withdrawal failed for user ${userId}: ${e.message}")
+            }
+        }
+        if (transactionManager != null &&
+                org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override void afterCommit() { work() }
+                })
+        } else {
+            work()
+        }
+    }
+
+    /** Take a banned or deleted user's bids out of every running auction.
+     *  Where they led, the best remaining bid leads again at its own amount;
+     *  with none left the auction is back at its starting price. */
+    private void withdrawBidsOf(Long userId) {
+        def live = bidRepository.findLiveBidsForUser(userId) ?: []
+        live*.listingId.unique().each { lid ->
+            def listing = listingRepository.findById(lid).orElse(null)
+            if (listing == null || listing.status != 'ACTIVE') return
+            def rows = bidRepository.findByListing(lid) ?: []
+            def theirs = rows.findAll { it.bidderUserId == userId && it.status in ['WINNING', 'OUTBID'] }
+            theirs.each { it.status = 'CANCELLED' }
+            bidRepository.saveAll(theirs)
+            def rest = rows.findAll {
+                it.bidderUserId != userId && it.status in ['WINNING', 'OUTBID'] && !banGuard.isBanned(it.bidderUserId)
+            }
+            listing.bidCount = rest.size()
+            if (listing.currentBidderId != userId) {
+                listingRepository.save(listing)
+                return
+            }
+            def top = rest.isEmpty() ? null : rest.first()   // amount DESC, earliest first
+            listing.currentBid        = top?.amount
+            listing.currentBidderId   = top?.bidderUserId
+            listing.currentBidderName = top?.bidderName
+            if (top != null) {
+                top.status = 'WINNING'
+                bidRepository.save(top)
+            }
+            listingRepository.save(listing)
+            publishBidEvent(listing, 'bid')
+            if (top != null) {
+                notificationService.push(top.bidderUserId, 'AUCTION_LEADING',
+                    "You're the top bidder again · ${listing.item?.name ?: 'an auction'}",
+                    "A higher bid was withdrawn. Your \$${top.amount.toPlainString()} bid now leads.",
+                    lid, listing.item?.id != null ? "/item/${listing.item.id}?listing=${lid}" : null)
+            }
+        }
+    }
 
     /**
      * Public bid history for a listing. Same anti-enumeration pattern as

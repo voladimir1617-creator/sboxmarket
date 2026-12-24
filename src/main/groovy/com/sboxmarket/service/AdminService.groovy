@@ -96,6 +96,7 @@ class AdminService {
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) com.sboxmarket.repository.WatchlistAlertRepository watchlistAlertRepository
     @Autowired(required = false) BuyOrderService buyOrderService
+    @Autowired(required = false) @Lazy BidService bidService
     @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
     @Autowired(required = false) com.sboxmarket.repository.UserBlockRepository userBlockRepository
     @Autowired(required = false) com.sboxmarket.repository.SellerFollowRepository sellerFollowRepository
@@ -1049,6 +1050,7 @@ class AdminService {
                     o.updatedAt = System.currentTimeMillis()
                 }
                 if (!pending.isEmpty()) offerRepository.saveAll(pending)
+                closeCounteredParents(pending)
                 pending.each { o ->
                     if (o.buyerUserId == null) return
                     try {
@@ -1164,6 +1166,7 @@ class AdminService {
                     o.updatedAt = System.currentTimeMillis()
                 }
                 offerRepository.saveAll(pendingOutgoing)
+                closeCounteredParents(pendingOutgoing)
                 pendingOutgoing.each { o ->
                     if (o.sellerUserId == null) return
                     try {
@@ -1200,6 +1203,11 @@ class AdminService {
         // roll back the ban itself. Before safePush an unguarded push
         // failure here would bubble out of the @Transactional method
         // and undo the ban + every cascade step above.
+        // Their bids on other people's live auctions go too: a banned leader
+        // kept every honest bidder below them until the auction closed with
+        // no sale at all.
+        bidService?.withdrawBidsAfterCommit(targetUserId)
+
         notificationService?.safePush(targetUserId, 'ACCOUNT_BANNED',
             "Your account has been banned",
             user.banReason, null, '/profile')
@@ -1277,6 +1285,18 @@ class AdminService {
             log.warn("Force-logout alert email failed for uid=${targetUserId}: ${e.message}")
         }
         user
+    }
+
+    /** A counter that just died leaves the buyer's original parked in
+     *  COUNTERED; close it so neither side sees a live negotiation. */
+    private void closeCounteredParents(List offers) {
+        offers.findAll { it.parentOfferId != null }.each { o ->
+            def parent = offerRepository.findById(o.parentOfferId).orElse(null)
+            if (parent?.status != 'COUNTERED') return
+            parent.status = 'CLOSED'
+            parent.updatedAt = System.currentTimeMillis()
+            offerRepository.save(parent)
+        }
     }
 
     @Transactional
@@ -1760,6 +1780,7 @@ class AdminService {
         def active = listingRepository.findActiveBySeller(targetUserId)
         active.each { it.status = 'CANCELLED' }
         if (!active.isEmpty()) listingRepository.saveAll(active)
+        bidService?.withdrawBidsAfterCommit(targetUserId)
 
         // Sweeper-load cleanup (batch 313). Without these, background
         // jobs keep processing orphan rows for a deleted user forever:
