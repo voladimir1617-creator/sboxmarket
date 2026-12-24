@@ -89,10 +89,11 @@ test.describe('defect pass 71', () => {
     await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json([])));
     await page.route('**/api/offers/41/accept', (r) => { status = 'CANCELLED'; return r.fulfill(json({ code: 'OFFER_NOT_PENDING', message: 'This offer is no longer pending (CANCELLED)' }, 409)); });
     await page.goto('/profile/offers');
-    const accept = page.getByRole('button', { name: /Accept/ }).first();
+    // By its own name: the cookie bar has an Accept too, drawn before the row.
+    const accept = page.getByRole('button', { name: 'Accept offer' });
     await accept.click({ timeout: 20_000 });
     await expect(page.getByText(/no longer pending/).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /Accept/ })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: /Accept/ })).toHaveCount(0);
   });
 
   test('deleting one written review only marks that review as deleting', async ({ page }) => {

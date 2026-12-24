@@ -46,13 +46,15 @@ test.describe('defect pass 61', () => {
     await signedIn(page);
     await offers(page, [offer(1)], []);
     await page.goto('/offers');
-    await page.getByRole('button', { name: 'Reject', exact: true }).click({ timeout: 20_000 });
+    // Inside <main>: the cookie bar has a Reject of its own, drawn before the row.
+    const reject = page.getByRole('main').getByRole('button', { name: 'Reject', exact: true });
+    await reject.click({ timeout: 20_000 });
     const box = page.getByLabel('Optional reason shown to the buyer');
     await box.fill('sorry');
     await box.press('Escape');
     await expect(box).toHaveCount(0);
     await expect(page).toHaveURL(/\/offers/);
-    await expect(page.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+    await expect(reject).toBeVisible();
   });
 
   test('double-clicking Reject on a profile offer sends one reject', async ({ page }) => {

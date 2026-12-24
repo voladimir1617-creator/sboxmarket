@@ -127,7 +127,7 @@ test.describe('defect pass 35', () => {
     await page.goto('/offers');
     const badge = page.locator('a.nav-icon-btn[href="/offers"]');
     await expect(badge).toHaveAttribute('aria-label', 'Offers (1 pending)', { timeout: 20_000 });
-    await page.getByRole('button', { name: 'Reject', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Reject', exact: true }).click();
     await page.getByRole('button', { name: 'Reject offer' }).click();
     await expect(badge).toHaveAttribute('aria-label', 'Offers', { timeout: 5_000 });
   });
