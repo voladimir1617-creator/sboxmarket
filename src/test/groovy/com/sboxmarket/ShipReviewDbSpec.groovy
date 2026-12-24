@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** Defects found reviewing the money and bidding changes before release.
  *  Real services and database. */
 @SpringBootTest(properties = [
+    'wallet.new-withdrawal-rules=true',
     'spring.datasource.url=jdbc:h2:mem:ship-review;LOCK_TIMEOUT=5000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
 ])
 @ActiveProfiles("test")

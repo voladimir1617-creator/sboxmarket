@@ -94,6 +94,13 @@ class StripeService {
     @Value('${wallet.card-withdrawal-hold-days:7}')
     Long cardHoldDays = 7L
 
+    /** Off until the owner approves it: the sale-money hold, the refusal to
+     *  withdraw money backing leading bids, and the finer card-hold dates.
+     *  While off, a withdrawal is judged exactly as before: card deposits
+     *  wait {@link #cardHoldDays} from their last update, nothing else does. */
+    @Value('${wallet.new-withdrawal-rules:false}')
+    boolean newWithdrawalRules = false
+
     /** Sale-money withdrawal hold, in days. Steam lets a trade be reversed
      *  for 7 days after it completes, so a seller's proceeds can be spent on
      *  the market at once but not cashed out until this long after the sale
@@ -2571,6 +2578,7 @@ class StripeService {
             // by its checkout, which lives at most a day. Only those: a bank
             // payment can arrive days after checkout and must wait in full.
             Closure<Long> freeAt = { Transaction t ->
+                if (!newWithdrawalRules) return t.updatedAt + ms
                 boolean disputed = (t.description ?: '').toLowerCase(Locale.ENGLISH).contains('dispute')
                 (disputed && t.createdAt != null ? Math.min(t.updatedAt, t.createdAt + dayMs) : t.updatedAt) + ms
             }
@@ -2578,7 +2586,7 @@ class StripeService {
                 .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null && freeAt(it) > now }
             // Money already sent back to the card is not here to be held.
             Map<String, BigDecimal> refunded = [:].withDefault { BigDecimal.ZERO }
-            if (!cards.isEmpty()) {
+            if (newWithdrawalRules && !cards.isEmpty()) {
                 (transactionRepository.findCompletedRefundsSince(walletId, cards*.createdAt.findAll { it != null }.min() ?: 0L) ?: []).each { r ->
                     def m = (r.description ?: '') =~ /Refund of deposit #(\d+)(?: |$)/
                     if (m.find()) refunded[m.group(1)] = refunded[m.group(1)] + (r.amount ?: BigDecimal.ZERO)
@@ -2589,7 +2597,7 @@ class StripeService {
                 if (n > BigDecimal.ZERO) holds << [kind: 'card', amount: n, freeAt: freeAt(t)]
             }
         }
-        if (saleHoldDays != null && saleHoldDays > 0L) {
+        if (newWithdrawalRules && saleHoldDays != null && saleHoldDays > 0L) {
             long ms = saleHoldDays * dayMs
             (transactionRepository.findCompletedSalesSince(walletId, now - ms) ?: [])
                 .findAll { it?.createdAt != null && it.amount != null && it.amount > BigDecimal.ZERO }
@@ -2626,10 +2634,10 @@ class StripeService {
         BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
         BigDecimal unbid = bal - onBids
         if (unbid < BigDecimal.ZERO) unbid = BigDecimal.ZERO
-        if (unbid < withdrawable) withdrawable = unbid
+        if (newWithdrawalRules && unbid < withdrawable) withdrawable = unbid
         [withdrawable: withdrawable, onBids: onBids.min(bal), held: waiting, nextFreeAt: nextAt,
          allFreeAt: waiting > BigDecimal.ZERO ? holds.last().freeAt : null,
-         saleHoldDays: saleHoldDays ?: 0L, cardHoldDays: cardHoldDays ?: 0L]
+         saleHoldDays: newWithdrawalRules ? (saleHoldDays ?: 0L) : 0L, cardHoldDays: cardHoldDays ?: 0L]
     }
 
     /**
@@ -2678,6 +2686,7 @@ class StripeService {
 
     /** Refuses a withdrawal of money backing auctions the user is winning. */
     void assertBidsAllowWithdrawal(Wallet wallet, BigDecimal amount) {
+        if (!newWithdrawalRules) return
         BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
         if (onBids > BigDecimal.ZERO && wallet.balance - onBids < amount) {
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BID_HOLD",

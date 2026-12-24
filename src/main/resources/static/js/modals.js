@@ -19240,8 +19240,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 className: 'wallet-aside-item', 'data-testid': 'withdraw-held'
               },
                 h('strong', null, fmtUsd(wallet.heldAmount)), ' is waiting: ',
-                'sale money for ' + wallet.saleHoldDays + ' days, because Steam can still reverse a trade, and card deposits for '
-                  + wallet.cardHoldDays + '. You can spend it on the market meanwhile.',
+                (wallet.saleHoldDays > 0
+                  ? 'sale money for ' + wallet.saleHoldDays + ' days, because Steam can still reverse a trade, and card deposits for ' + wallet.cardHoldDays
+                  : 'card deposits can be withdrawn after ' + wallet.cardHoldDays + ' days') + '. You can spend it on the market meanwhile.',
                 wallet.heldNextFreeAt
                   ? [' The next part frees up on ', h('strong', { key: 'd' }, new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
                       { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), '.']

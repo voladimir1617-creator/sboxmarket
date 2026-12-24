@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
  * and database.
  */
 @SpringBootTest(properties = [
+    'wallet.new-withdrawal-rules=true',
     'spring.datasource.url=jdbc:h2:mem:promised-money;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
 ])
 @ActiveProfiles("test")

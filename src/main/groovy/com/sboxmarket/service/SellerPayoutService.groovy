@@ -107,7 +107,7 @@ class SellerPayoutService {
         [
             available:             hold ? hold.withdrawable : (wallet.balance ?: zero),
             held:                  hold ? hold.held : zero,
-            onBids:                hold ? hold.onBids : zero,
+            onBids:                hold && stripeService.newWithdrawalRules ? hold.onBids : zero,
             heldNextFreeAt:        hold?.nextFreeAt,
             pending:               pending,
             onHold:                onHold,
