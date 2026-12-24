@@ -3925,7 +3925,9 @@ export function App() {
   // or the poll), so the front page's count and empty state come back too.
   const homeReadRef = useRef('idle');
   useEffect(() => {
-    if (loadError || homeReadRef.current !== 'idle') return;
+    // Only the front page draws from this read; an item or stall link opened
+    // from outside used to pay for it before its own data.
+    if (routeName !== 'home' || loadError || homeReadRef.current !== 'idle') return;
     homeReadRef.current = 'reading';
     fetch('/api/listings?sort=price_desc&limit=8')
       .then(r => r.ok ? r.json() : null)
@@ -3939,7 +3941,7 @@ export function App() {
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
       .catch(() => { homeReadRef.current = 'idle'; });
-  }, [loadError]);
+  }, [loadError, routeName]);
   // Batch 812 — grid/table view choice is persisted in localStorage so
   // a user who prefers the table view (wider density, more fields per
   // row) doesn't have to flip the toggle every session.

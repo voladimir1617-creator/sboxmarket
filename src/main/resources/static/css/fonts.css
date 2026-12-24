@@ -773,7 +773,9 @@
   font-family: 'Material Symbols Rounded';
   font-style: normal;
   font-weight: 400 700;
-  font-display: swap;
+  /* block, not swap: until this file arrives an icon is its raw name
+     ("shopping_cart", "storefront"), which showed as words on phones. */
+  font-display: block;
   src: url(/fonts/material-symbols.woff2) format('woff2');
 }
 
@@ -786,6 +788,9 @@
   letter-spacing: normal;
   text-transform: none;
   display: inline-block;
+  /* Every glyph is 1em wide. Without this the icon takes the width of its
+     name until the font loads, then the row around it jumps. */
+  width: 1em;
   white-space: nowrap;
   word-wrap: normal;
   direction: ltr;

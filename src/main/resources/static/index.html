@@ -128,9 +128,11 @@
        card, stall hero, and item modal pulls at least one image from
        these hosts. Preconnect starts the TCP + TLS handshake in parallel
        with the JS bundle download so the first image render doesn't pay
-       a full RTT for the connection setup. -->
-  <link rel="preconnect" href="https://steamcommunity-a.akamaihd.net" crossorigin>
-  <link rel="preconnect" href="https://avatars.fastly.steamstatic.com" crossorigin>
+       a full RTT for the connection setup. No `crossorigin`: pictures are
+       plain <img> loads, and a crossorigin preconnect opens a separate
+       connection they never use. -->
+  <link rel="preconnect" href="https://steamcommunity-a.akamaihd.net">
+  <link rel="preconnect" href="https://avatars.fastly.steamstatic.com">
   <link rel="dns-prefetch" href="https://community.cloudflare.steamstatic.com">
   <!-- Typography — SELF-HOSTED Roboto + Roboto Mono (the csfloat-parity font),
        served same-origin from /fonts via /css/fonts.css. Previously loaded from
@@ -153,6 +155,7 @@
   <link rel="modulepreload" href="/js/info-modal.js">
   <link rel="modulepreload" href="/js/dialog-a11y.js">
   <link rel="modulepreload" href="/js/brand.js">
+  <link rel="modulepreload" href="/js/ask.js">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Material Symbols Rounded (the ~80-icon subset, 36KB woff2) is now
        SELF-HOSTED in /css/fonts.css alongside Roboto — same reliability +
@@ -249,6 +252,10 @@
       <p style="margin:0;color:#8a93b5;line-height:1.55;">SkinBox is a single-page application. Please enable JavaScript to browse listings, place orders, and manage your stall.</p>
     </div>
   </noscript>
+
+  <!-- If any of the app's files fails to arrive, say so with a way to retry
+       instead of leaving the grey loading shapes up for good. -->
+  <script src="/js/boot-check.js"></script>
 
   <!--
     React + React-DOM 18.2.0, served from our own /js/vendor/ (byte-identical
