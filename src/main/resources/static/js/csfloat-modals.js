@@ -4,6 +4,7 @@
 // Every modal follows the same pattern as ./modals.js — narrow prop surface,
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
+import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
@@ -1017,7 +1018,12 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     const o = (orders || []).find(x => x.id === id);
     const itemLabel = o?.itemName || 'item';
     if (cancelInFlight.has(id)) return;
-    if (!confirm(`Cancel buy order for "${itemLabel}"? Any remaining quantity is freed.`)) return;
+    if (!await askConfirm({
+      title: `Cancel buy order for "${itemLabel}"?`, body: 'Any remaining quantity is freed.',
+      amount: o?.maxPrice != null ? { label: 'Your max price', value: fmt(o.maxPrice) } : null,
+      confirmLabel: 'Cancel buy order', cancelLabel: 'Keep buy order', danger: true
+    })) return;
+    if (cancelInFlight.has(id)) return;
     cancelInFlight.add(id);
     try {
       const res = await deleteBuyOrder(id);
@@ -2064,8 +2070,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       viewing.loadout?.visibility !== 'PRIVATE' ? 'its share link' : ''
     ].filter(Boolean);
     const gone = losses.length === 0 ? ''
-      : ' Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
-    if (!confirm(`Delete "${name}"?\n\nThis can't be undone.${gone}`)) return;
+      : 'Deleting it removes ' + (losses.length === 1 ? losses[0] : losses.slice(0, -1).join(', ') + ' and ' + losses[losses.length - 1]) + '.';
+    if (!await askConfirm({
+      title: `Delete "${name}"?`, body: ["This can't be undone.", gone].filter(Boolean).join(' '),
+      confirmLabel: 'Delete loadout', cancelLabel: 'Keep loadout', danger: true
+    })) return;
+    if (deleteInFlight.has(id)) return;
     deleteInFlight.add(id);
     try { await deleteOnce(id, name); } finally { deleteInFlight.delete(id); }
   };
@@ -2817,10 +2827,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                       await navigator.clipboard.writeText(url);
                       toast('Loadout link copied.', 'ok');
                     } else {
-                      window.prompt('Copy this loadout link:', url);
+                      askCopy('Copy this loadout link', url);
                     }
                   } catch (_) {
-                    window.prompt('Copy this loadout link:', url);
+                    askCopy('Copy this loadout link', url);
                   }
                 }
               }, h(MaterialIcon, { name: 'content_copy', size: 16 }))
@@ -3201,7 +3211,7 @@ export function NotificationsModal({ onClose, me }) {
       load();
       return;
     }
-    if (!confirm('Delete every read notification? Unread rows stay.')) return;
+    if (!await askConfirm({ title: 'Delete every read notification?', body: 'Unread rows stay.', confirmLabel: 'Delete read', cancelLabel: 'Keep them', danger: true })) return;
     // Pre-fix: full-view "Clear read" was silent. The endpoint already
     // returns `{deleted: N}`; surface it like the filtered branch does.
     const res = await clearReadNotifications();
@@ -4230,9 +4240,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   })();
   const stopAutoBid = async () => {
     if (!yourActiveAutoBidId || cancellingCap) return;
-    if (!confirm(viewerIsTop
-      ? `Stop auto-raising on this auction? Your current bid (${fmt(view.currentBid || view.price)}) stays live.`
-      : 'Stop auto-raising on this auction? Bids you already placed stay as they are.')) return;
+    if (!await askConfirm({
+      title: 'Stop auto-raising on this auction?',
+      body: viewerIsTop
+        ? `Your current bid (${fmt(view.currentBid || view.price)}) stays live.`
+        : 'Bids you already placed stay as they are.',
+      confirmLabel: 'Stop auto-raising', cancelLabel: 'Keep auto-raising', danger: true
+    })) return;
     setCancellingCap(true);
     try {
       const { cancelAutoBid } = await import('./api.js');
@@ -4441,11 +4455,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             title: hasTradeUrl ? '' : 'Add your Steam trade URL in Profile before using Buy Now',
             onClick: async () => {
               if (!hasTradeUrl) return;
-              if (!confirm(`Buy Now at ${fmt(view.buyNowPrice)}? Closes the auction instantly and transfers the item to you.`)) return;
+              if (busyRef.current) return;
+              if (!await askConfirm({
+                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: 'Closes the auction instantly and transfers the item to you.',
+                amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice) },
+                confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
+              })) return;
               // Synchronous re-entrancy latch — mirror the bid submit (line ~2805).
-              // The blocking confirm() above already serialises clicks, but latch
-              // anyway so every money submit in this component is guarded the same
-              // way. busyRef auto-resets via the per-render sync after setBusy(false).
+              // Checked after the question too: a bid may have started since.
+              // busyRef auto-resets via the per-render sync after setBusy(false).
               if (busyRef.current) return;
               busyRef.current = true;
               setBusy(true);

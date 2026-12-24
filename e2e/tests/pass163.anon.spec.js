@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 163.
 
@@ -113,15 +114,11 @@ test.describe('pass 163: support new ticket', () => {
 test.describe('pass 163: Settings (real app)', () => {
   test('Reset UI preferences names what it resets', async ({ page }) => {
     await consent(page);
-    await page.addInitScript(() => {
-      window.__asked = [];
-      window.confirm = (m) => { window.__asked.push(String(m)); return false; };
-    });
     await noWrites(page);
     await devLogin(page);
     await page.goto(`${base}/settings`);
     await page.getByRole('button', { name: 'Reset UI preferences' }).click({ timeout: 20_000 });
-    const asked = await page.evaluate(() => window.__asked.join('\n'));
+    const asked = await answer(page, 'Keep preferences');
     expect(asked).toMatch(/hidden \$ amounts/);
     expect(asked).toMatch(/sale notifications/);
     // There is no theme picker ("Dark · mono").

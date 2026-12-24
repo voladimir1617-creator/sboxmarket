@@ -947,3 +947,24 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
   .ticker-section { padding-bottom: 48px; }
   .fee-calc { grid-template-columns: minmax(0, 1fr); padding-block: 44px; }
 }
+
+/* ── Question box (js/ask.js) ───────────────────────────────────────── */
+/* A native modal <dialog>, so it needs no z-index: it lies above everything. */
+.ask { width: min(460px, calc(100vw - 40px)); max-height: calc(100dvh - 48px); padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); color: var(--ink); box-shadow: var(--shadow-3); animation: rise .18s var(--ease); }
+.ask::backdrop { background: var(--scrim); animation: fade .15s; }
+body:has(.ask) { overflow: hidden; }
+.ask-panel { display: grid; gap: 18px; padding: 28px; }
+.ask-title { font-size: 21px; font-weight: 680; overflow-wrap: anywhere; }
+.ask-body { display: grid; gap: 10px; color: var(--ink-2); font-size: 15px; white-space: pre-line; overflow-wrap: anywhere; }
+.ask-amount { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--line-2); color: var(--ink-3); }
+.ask-amount > strong { color: var(--ink); font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.ask-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.ask-danger { background: var(--down-solid); color: #fff; }
+.ask-danger:hover { background: var(--down-solid); filter: brightness(1.2); }
+@media (max-width: 760px) {
+  .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
+  .ask-panel { padding: 26px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .ask-panel input, .ask-panel textarea { font-size: 16px; }
+  .ask-actions { display: grid; justify-content: stretch; }
+  .ask-actions > .btn { min-height: 48px; font-size: 15px; white-space: normal; }
+}

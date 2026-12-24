@@ -52,7 +52,6 @@ test.describe('defect pass 34', () => {
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().includes('/api/watchlist/alerts')) posted = req.url();
     });
-    page.on('dialog', (d) => d.accept());
 
     await page.goto('/item/4');
     const btn = page.getByRole('button', { name: /Alert at .*5\.00 · Edit/ });
@@ -61,6 +60,7 @@ test.describe('defect pass 34', () => {
     await btn.click();
     // Opens the editor seeded with the saved target instead of replacing it.
     await expect(page.locator('.item-alert-panel input').first()).toHaveValue('5.00');
+    await expect(page.locator('dialog.ask')).toHaveCount(0);
     expect(posted).toBeNull();
   });
 });

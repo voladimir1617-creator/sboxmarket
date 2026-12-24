@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 120.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -21,10 +22,10 @@ async function asAdmin(page) {
 // Ctrl+Enter refusal, item-page buy-orders chip state, tablet nav focus ring.
 
 const base = process.env.JAR || process.env.E2E_BASE_URL || 'http://localhost:8082';
-const consent = (page) => page.addInitScript(() => {
-  try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
-  window.confirm = () => true;
-});
+const consent = async (page) => {
+  await confirmAll(page);
+  await page.addInitScript(() => { try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {} });
+};
 const devLogin = (page, userId = 1) => page.request.get(`${base}/api/auth/steam/dev-login?userId=${userId}&next=/`);
 const refuse = (msg) => ({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: msg, code: 'INVALID_PARAMETER' }) });
 

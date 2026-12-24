@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 49.
 
@@ -93,12 +94,12 @@ test.describe('defect pass 49', () => {
         { id: 1, name: 'Cheap', search: '', category: 'Hats', rarity: 'All', sort: 'price_desc', savedAt: 1 },
       ]));
     });
-    page.on('dialog', (d) => d.accept());
     await page.goto('/market?category=Boots');
     await page.locator('button', { hasText: 'Save search' }).first().click({ timeout: 20_000 });
     const name = page.getByRole('textbox', { name: 'Saved search name' });
     await name.fill('Cheap');
     await name.press('Enter');
+    expect(await answer(page, 'Replace search')).toBe('Replace saved search "Cheap" with the current filters?');
     await expect(page.getByText('Updated search "Cheap"', { exact: false })).toBeVisible();
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sb_saved_searches') || '[]'));
     expect(saved.filter((s) => s.name === 'Cheap')).toHaveLength(1);

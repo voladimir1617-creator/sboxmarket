@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { question } = require('./ask');
 
 // Defect pass 40: watchlist, profile offers, sell grid, notifications.
 
@@ -75,11 +76,11 @@ test.describe('defect pass 40', () => {
     await page.route('**/api/offers/incoming*', (r) => r.fulfill(json(pending ? [offer(5, 9, 4)] : [])));
     await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json([])));
     await page.route('**/api/offers/5/reject', (r) => { pending = 0; return r.fulfill(json({ id: 5, status: 'REJECTED' })); });
-    page.on('dialog', (d) => d.accept());
     await page.goto('/profile/offers');
     const badge = page.locator('a.nav-icon-btn[href="/offers"]');
     await expect(badge).toHaveAttribute('aria-label', 'Offers (1 pending)', { timeout: 20_000 });
     await page.getByRole('button', { name: 'Reject offer' }).click();
+    await question(page).getByRole('button', { name: 'Reject offer' }).click();
     await expect(badge).toHaveAttribute('aria-label', 'Offers', { timeout: 5_000 });
   });
 

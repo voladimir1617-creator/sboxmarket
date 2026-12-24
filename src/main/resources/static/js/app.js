@@ -1,6 +1,7 @@
 // Top-level App component + ErrorBoundary.
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
+import { AskHost, askConfirm, askCopy } from './ask.js';
 import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
@@ -433,11 +434,11 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     } finally { stallReviewInFlight.delete(review.id); setBusy(false); }
   };
   // Buyer-side delete for their own reviews. Only shown to the review's
-  // author (server still enforces fromUserId == caller). A simple
-  // confirm() is deliberate here — a full modal would out-scope the row.
+  // author (server still enforces fromUserId == caller).
   const onDelete = async () => {
     if (stallReviewInFlight.has(review.id)) return;
-    if (!confirm('Delete this review? This cannot be undone.')) return;
+    if (!await askConfirm({ title: 'Delete this review?', body: 'This cannot be undone.', confirmLabel: 'Delete review', cancelLabel: 'Keep review', danger: true })) return;
+    if (stallReviewInFlight.has(review.id)) return;
     stallReviewInFlight.add(review.id);
     setBusy(true); setErr('');
     try {
@@ -2483,9 +2484,13 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
     if (blocked === null || busy) return;
     if (!blocked) {
       const who = sellerName ? `@${sellerName}` : 'this seller';
-      const ok = confirm(`Block ${who}?\n\nTheir listings will be hidden from your grid, ` +
-        "you'll stop receiving offers from them, and they'll stop appearing in your following " +
-        "feed. Reversible at any time from Profile → Personal.");
+      const ok = await askConfirm({
+        title: `Block ${who}?`,
+        body: 'Their listings will be hidden from your grid, ' +
+          "you'll stop receiving offers from them, and they'll stop appearing in your following " +
+          'feed. Reversible at any time from Profile → Personal.',
+        confirmLabel: 'Block seller', cancelLabel: "Don't block", danger: true
+      });
       if (!ok) return;
     }
     setBusy(true);
@@ -2805,10 +2810,10 @@ function ShareStallButton({ userId, sellerName, showToast }) {
         // Same words as My Stall's and Profile's Copy stall link.
         showToast && showToast('Stall link copied.', 'ok');
       } else {
-        window.prompt('Copy this link:', url);
+        askCopy('Copy this link', url);
       }
     } catch (_) {
-      window.prompt('Copy this link:', url);
+      askCopy('Copy this link', url);
     }
   };
   return h('button', {
@@ -4102,9 +4107,15 @@ export function App() {
     // Same exact-name match as SavedSearchService.upsert: the server
     // replaces that preset's filters, so do the same here (after asking)
     // instead of listing a second one with the same name.
-    const existing = savedSearches.find(s => (s.name || '') === name.slice(0, 60));
-    if (existing && !confirm(`Replace saved search "${existing.name}" with the current filters?`)) return;
-    if (!existing && savedSearches.length >= 10) {
+    const sameName = () => savedSearchesRef.current.find(s => (s.name || '') === name.slice(0, 60));
+    const match = sameName();
+    if (match && !await askConfirm({
+      title: `Replace saved search "${match.name}" with the current filters?`,
+      confirmLabel: 'Replace search', cancelLabel: 'Keep the old one'
+    })) return;
+    // Read again: the list may have changed while the question was open.
+    const existing = match && sameName();
+    if (!existing && savedSearchesRef.current.length >= 10) {
       showToast('Saved-search slot limit (10) reached — delete one first.', 'err');
       setSaveSearchDraft(null);
       return;
@@ -4121,8 +4132,8 @@ export function App() {
       savedAt: Date.now()
     };
     persistSavedSearches(existing
-      ? [entry, ...savedSearches.filter(s => s !== existing)]
-      : [entry, ...savedSearches]);
+      ? [entry, ...savedSearchesRef.current.filter(s => s !== existing)]
+      : [entry, ...savedSearchesRef.current]);
     setSaveSearchDraft(null);
     // Batch 912 — name the saved preset + hint at the match-alert behaviour.
     // New users don't know saved searches auto-fire notifications when a
@@ -4178,7 +4189,11 @@ export function App() {
     setListingTypeFilter(validTypes.includes(s.listingType) ? s.listingType : 'ALL');
   };
   const deleteSavedSearch = async (id) => {
-    if (!confirm('Delete this saved search?')) return;
+    const name = savedSearchesRef.current.find(s => s.id === id)?.name;
+    if (!await askConfirm({
+      title: 'Delete this saved search?', body: name ? `"${name}"` : '',
+      confirmLabel: 'Delete search', cancelLabel: 'Keep search', danger: true
+    })) return;
     const prev = savedSearchesRef.current;
     const target = prev.find(s => s.id === id);
     persistSavedSearches(prev.filter(s => s.id !== id));
@@ -4213,8 +4228,11 @@ export function App() {
   // signed-in users, with a revert if the API rejects.
   const deleteAllSavedSearchesHandler = async () => {
     if (savedSearches.length === 0) return;
-    if (!confirm(`Delete all ${savedSearches.length} saved search${savedSearches.length === 1 ? '' : 'es'}? This cannot be undone.`)) return;
-    const prev = savedSearches;
+    if (!await askConfirm({
+      title: `Delete all ${savedSearches.length} saved search${savedSearches.length === 1 ? '' : 'es'}?`, body: 'This cannot be undone.',
+      confirmLabel: 'Delete all', cancelLabel: 'Keep them', danger: true
+    })) return;
+    const prev = savedSearchesRef.current;
     persistSavedSearches([]);
     // Signed out the list just went with no word; say so as the signed-in path does.
     if (!me) { showToast(`Cleared ${prev.length} saved search${prev.length === 1 ? '' : 'es'}.`, 'ok'); return; }
@@ -5290,12 +5308,16 @@ export function App() {
       })();
     }
   };
-  const clearCart = () => {
+  const clearCart = async (btn) => {
     // Confirm before blowing away a non-trivial cart. Misclicks on the
     // Clear button used to silently wipe 10+ listings the buyer had
     // carefully curated; a quick yes/no prompt costs nothing on the
     // happy path and saves the user a lot of pain on the mistake path.
-    if (cart.length >= 2 && !confirm(`Clear ${cart.length} item${cart.length === 1 ? '' : 's'} from your cart?`)) return;
+    if (cart.length >= 2 && !await askConfirm({
+      title: `Clear ${cart.length} item${cart.length === 1 ? '' : 's'} from your cart?`,
+      confirmLabel: 'Clear cart', cancelLabel: 'Keep cart', danger: true
+    })) return;
+    if (btn) focusPastOnUnmount(btn, '.empty-inline a.btn[href="/market"]');
     setCart([]);
     if (me) {
       (async () => {
@@ -7093,6 +7115,9 @@ export function App() {
   },
     /* Chat removed — was placeholder with fake messages */
 
+    /* The site's one confirm / question box. Leaving the page or changing account cancels it. */
+    h(AskHost, { scope: `${me?.id ?? ''}|${route.path}` }),
+
     /* Sitewide ops announcement — one row at a time, dismissible. */
     h(AnnouncementBanner, null),
     /* Batch 711 — service-unavailable banner. Fires when any /api/*
@@ -8548,9 +8573,9 @@ export function App() {
                 // The flash alone is not read out.
                 showToast('Link copied to clipboard.', 'ok');
               } else {
-                window.prompt('Copy this URL:', url);
+                askCopy('Copy this URL', url);
               }
-            } catch (_) { window.prompt('Copy this URL:', url); }
+            } catch (_) { askCopy('Copy this URL', url); }
           },
           title: 'Copy the current marketplace URL — includes your active filters, sort, and price range so you can share or bookmark this exact view'
         }, '⎘ Copy Filtered URL')
@@ -10361,7 +10386,7 @@ export function App() {
               ),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
-                h('button', { className: 'btn btn-ghost', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.empty-inline a.btn[href="/market"]'); clearCart(); } }, 'Clear'),
+                h('button', { className: 'btn btn-ghost', onClick: (e) => clearCart(e.currentTarget) }, 'Clear'),
                 // Preserve buyer intent on a pricing-shift — instead of
                 // forcing them to re-find each item after clearing the
                 // cart, move every cart row to the watchlist in one click.

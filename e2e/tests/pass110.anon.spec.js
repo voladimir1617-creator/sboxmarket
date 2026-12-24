@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 110.
 
@@ -8,7 +9,7 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 const slow = (body, ms = 800) => (r) => new Promise((ok) => setTimeout(ok, ms)).then(() => r.fulfill(json(body)));
 
 async function signedIn(page) {
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await confirmAll(page);
   await page.route('**/api/**', (r) => r.fulfill(json({})));
   await page.route('**/api/auth/steam/me', (r) => r.fulfill(json(ME)));
 }
@@ -31,9 +32,9 @@ async function realApi(page, userId) {
   });
 }
 async function prefs(page) {
+  await confirmAll(page);
   await page.addInitScript(() => {
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
-    window.confirm = () => true;
   });
 }
 // Steam inventory rows. The asset ids are not in anyone's Steam inventory, so the

@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 37: profile, wallet history, reviews, buy orders, CSR.
 
@@ -48,10 +49,10 @@ test.describe('defect pass 37', () => {
       ? { count: 1, items: [{ tradeId: 3, itemName: 'Pending Hat', sellerUserId: 7, sellerName: 'bob', settledAt: Date.now(), price: 4 }] }
       : { count: 0, items: [] })));
     await page.route('**/api/reviews/9', (r) => { deleted = true; return r.fulfill(json({ ok: true })); });
-    page.on('dialog', (d) => d.accept());
     await page.goto('/profile/reviews');
     await page.getByRole('tab', { name: /^Given/ }).click();
     await page.getByRole('button', { name: 'Delete' }).click();
+    await answer(page, 'Delete review');
     await expect.poll(() => deleted).toBe(true);
     await expect(page.getByRole('tab', { name: /^Pending\s*1/ })).toBeVisible();
   });

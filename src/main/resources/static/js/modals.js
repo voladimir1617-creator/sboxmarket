@@ -1,6 +1,7 @@
 // All modal dialogs. Each modal is a narrow component with a focused prop
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
+import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=31';
@@ -802,7 +803,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   }, [me?.id, item?.id, offersReload]);
   const cancelMyBuyOrder = async () => {
     if (!myBuyOrder) return;
-    if (!window.confirm(`Cancel your buy order at ${fmt(myBuyOrder.maxPrice)}?`)) return;
+    if (!await askConfirm({
+      title: `Cancel your buy order at ${fmt(myBuyOrder.maxPrice)}?`,
+      confirmLabel: 'Cancel buy order', cancelLabel: 'Keep buy order', danger: true
+    })) return;
     try {
       const { deleteBuyOrder } = await import('./api.js');
       const res = await deleteBuyOrder(myBuyOrder.id);
@@ -1196,7 +1200,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         if (restockMode) {
           // Restock alerts stay one-tap — there's no amount to adjust,
           // the sweeper just needs any future listing to exist.
-          if (!confirm(`Notify me when ${item.name} is listed again?`)) return;
+          if (!await askConfirm({ title: `Notify me when ${item.name} is listed again?`, confirmLabel: 'Notify me', cancelLabel: 'Not now' })) return;
           const { createWatchlistAlert } = await import('./api.js');
           const res = await createWatchlistAlert(item.id, 100000);
           if (res && (res.error || res.code)) {
@@ -1607,10 +1611,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     // The flash alone is not read out.
                     toast('Link copied to clipboard.', 'ok');
                   } else {
-                    window.prompt('Copy this link:', url);
+                    askCopy('Copy this link', url);
                   }
                 } catch (_) {
-                  window.prompt('Copy this link:', url);
+                  askCopy('Copy this link', url);
                 }
               }
             }, h(MaterialIcon, { name: 'share', size: 18 }), 'Share'),
@@ -3751,8 +3755,12 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     }
   });
 
-  const resetLocal = () => {
-    if (!confirm('Reset UI preferences (currency, hidden $ amounts, sale notifications, sounds, notification mutes, reduce motion, high contrast, cookie consent)? Watchlist and cart are kept.')) return;
+  const resetLocal = async () => {
+    if (!await askConfirm({
+      title: 'Reset UI preferences?',
+      body: 'This resets currency, hidden $ amounts, sale notifications, sounds, notification mutes, reduce motion, high contrast and cookie consent. Watchlist and cart are kept.',
+      confirmLabel: 'Reset preferences', cancelLabel: 'Keep preferences', danger: true
+    })) return;
     ['sb_currency','sb_notifs','sb_sounds','sb_mute_kinds','sb_reduce_motion','sb_contrast','sb_theme','sb_privacy','sb_cookie_consent']
       .forEach(k => localStorage.removeItem(k));
     location.reload();
@@ -3761,8 +3769,12 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
   // alerts, snapshots, recently viewed, recent searches, dismissed
   // banners, pending email, dismissed nudges, etc). Account data
   // (wallet, listings, trades) lives server-side and is untouched.
-  const wipeAllLocal = () => {
-    if (!confirm('Wipe ALL local data — cart, watchlist, price alerts, recent searches, dismissed banners, everything in this browser? Your account data on the server is not affected.')) return;
+  const wipeAllLocal = async () => {
+    if (!await askConfirm({
+      title: 'Wipe ALL local data?',
+      body: 'Cart, watchlist, price alerts, recent searches, dismissed banners: everything in this browser. Your account data on the server is not affected.',
+      confirmLabel: 'Wipe local data', cancelLabel: 'Keep my data', danger: true
+    })) return;
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -4379,10 +4391,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
                   await navigator.clipboard.writeText(url);
                   toast('Stall link copied.', 'ok');
                 } else {
-                  window.prompt('Copy your stall link:', url);
+                  askCopy('Copy your stall link', url);
                 }
               } catch (_) {
-                window.prompt('Copy your stall link:', url);
+                askCopy('Copy your stall link', url);
               }
             }
           }, h('span', { 'aria-hidden': 'true' }, '⎘ '), 'Copy stall link')
@@ -4879,7 +4891,11 @@ function FollowingListRow() {
   };
   const doUnfollowAll = async () => {
     if (bulkInFlight.has('unfollow')) return;
-    if (!confirm(`Unfollow all ${rows.length} seller${rows.length === 1 ? '' : 's'}? You'll stop getting new-listing pings from them.`)) return;
+    if (!await askConfirm({
+      title: `Unfollow all ${rows.length} seller${rows.length === 1 ? '' : 's'}?`, body: "You'll stop getting new-listing pings from them.",
+      confirmLabel: 'Unfollow all', cancelLabel: 'Keep following', danger: true
+    })) return;
+    if (bulkInFlight.has('unfollow')) return;
     bulkInFlight.add('unfollow');
     let res;
     try {
@@ -5075,7 +5091,11 @@ function BlockedListRow() {
   const doUnblockAll = async () => {
     if (rows.length === 0) return;
     if (bulkInFlight.has('unblock')) return;
-    if (!confirm(`Unblock all ${rows.length} user${rows.length === 1 ? '' : 's'}? Their listings will return to your grid and they'll be able to send you offers again.`)) return;
+    if (!await askConfirm({
+      title: `Unblock all ${rows.length} user${rows.length === 1 ? '' : 's'}?`, body: "Their listings will return to your grid and they'll be able to send you offers again.",
+      confirmLabel: 'Unblock all', cancelLabel: 'Keep blocked', danger: true
+    })) return;
+    if (bulkInFlight.has('unblock')) return;
     bulkInFlight.add('unblock');
     let res;
     try {
@@ -5761,9 +5781,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
                 toast('Steam ID copied.', 'ok');
               } else {
-                window.prompt('Copy:', me.steamId64);
+                askCopy('Copy your Steam ID', me.steamId64);
               }
-            } catch (_) { window.prompt('Copy:', me.steamId64); }
+            } catch (_) { askCopy('Copy your Steam ID', me.steamId64); }
           }
         }, '⎘'),
         // Steam profile deep-link (batch 404). Saves the user from
@@ -5806,9 +5826,9 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   await navigator.clipboard.writeText(url);
                   toast('Stall link copied.', 'ok');
                 } else {
-                  window.prompt('Copy this link:', url);
+                  askCopy('Copy this link', url);
                 }
-              } catch (_) { window.prompt('Copy this link:', url); }
+              } catch (_) { askCopy('Copy this link', url); }
             }
           }, '⎘ Copy')
         )
@@ -5884,17 +5904,20 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   await navigator.clipboard.writeText(url);
                   toast('Trade URL copied.', 'ok');
                 } else {
-                  window.prompt('Copy this trade URL:', url);
+                  askCopy('Copy this trade URL', url);
                 }
-              } catch (_) { window.prompt('Copy this trade URL:', url); }
+              } catch (_) { askCopy('Copy this trade URL', url); }
             }
           }, '⧉ Copy'),
           hasTradeUrl && h('button', {
             className: 'btn btn-danger btn-sm',
             // Confirm — removing the trade URL blocks checkout and trades
             // until a new one is set, so a single misclick shouldn't do it.
-            onClick: () => {
-              if (confirm('Remove your Steam trade URL? Checkout and trades will be blocked until you add a new one.')) {
+            onClick: async () => {
+              if (await askConfirm({
+                title: 'Remove your Steam trade URL?', body: 'Checkout and trades will be blocked until you add a new one.',
+                confirmLabel: 'Remove trade URL', cancelLabel: 'Keep trade URL', danger: true
+              })) {
                 saveTradeUrl('');
               }
             }
@@ -6235,7 +6258,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                   // to leave users without their 2FA recovery codes if
                   // clipboard was unavailable (insecure context, denied
                   // permission, focus loss). Now mirrors the API-key
-                  // copy path: prompt fallback both when the API is
+                  // copy path: copy-box fallback both when the API is
                   // missing AND when the write throws, plus an error
                   // toast pointing at the Download button so users
                   // never lose their codes silently.
@@ -6245,10 +6268,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                       await navigator.clipboard.writeText(text);
                       toast('Backup codes copied to clipboard.', 'ok');
                     } else {
-                      window.prompt('Copy your backup codes:', text);
+                      askCopy('Copy your backup codes', text);
                     }
                   } catch (_) {
-                    window.prompt('Copy your backup codes:', text);
+                    askCopy('Copy your backup codes', text);
                   }
                 }
               }, '⎘ Copy'),
@@ -6356,7 +6379,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
         h('button', {
           className: 'btn btn-ghost btn-sm',
           onClick: async () => {
-            if (!confirm('Sign out of every device?\n\nThis will end your session here and on every other browser or bot you\'ve signed in from. You\'ll need to sign in with Steam again.')) return;
+            if (!await askConfirm({
+              title: 'Sign out of every device?',
+              body: "This will end your session here and on every other browser or bot you've signed in from. You'll need to sign in with Steam again.",
+              confirmLabel: 'Sign out everywhere', cancelLabel: 'Stay signed in', danger: true
+            })) return;
             let res;
             try {
               const { signOutEverywhere } = await import('./api.js');
@@ -6453,7 +6480,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 className: 'btn btn-ghost btn-sm',
                 ref: deletionBtnRef,
                 onClick: async () => {
-                  if (!confirm('Cancel the pending deletion request?')) return;
+                  if (!await askConfirm({ title: 'Cancel the pending deletion request?', confirmLabel: 'Cancel request', cancelLabel: 'Leave it pending' })) return;
                   const { cancelAccountDeletion } = await import('./api.js');
                   const res = await cancelAccountDeletion();
                   if (res && (res.error || res.code)) {
@@ -6477,7 +6504,11 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 className: 'btn btn-danger btn-sm',
                 ref: deletionBtnRef,
                 onClick: async () => {
-                  if (!confirm('Request account deletion?\n\nYour account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.')) return;
+                  if (!await askConfirm({
+                    title: 'Request account deletion?',
+                    body: 'Your account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.',
+                    confirmLabel: 'Request deletion', cancelLabel: 'Keep my account', danger: true
+                  })) return;
                   const { requestAccountDeletion } = await import('./api.js');
                   const res = await requestAccountDeletion();
                   if (res && (res.error || res.code)) {
@@ -7026,7 +7057,12 @@ function ProfileBuyOrdersTab() {
   };
   const cancelOrder = async (o) => {
     if (busyRef.current) return;
-    if (!confirm(`Cancel buy order for "${o.itemName || 'item'}"? Any remaining quantity is freed.`)) return;
+    if (!await askConfirm({
+      title: `Cancel buy order for "${o.itemName || 'item'}"?`, body: 'Any remaining quantity is freed.',
+      amount: o.maxPrice != null ? { label: 'Your max price', value: fmt(o.maxPrice) } : null,
+      confirmLabel: 'Cancel buy order', cancelLabel: 'Keep buy order', danger: true
+    })) return;
+    if (busyRef.current) return;
     // Latch before the await: the busy state lags a re-render.
     busyRef.current = true;
     setBusy(true);
@@ -7144,7 +7180,11 @@ function ProfileBuyOrdersTab() {
         onClick: async (e) => {
           const btn = e.currentTarget;
           if (busyRef.current) return;
-          if (!confirm(`Cancel all ${counts.ACTIVE + counts.PAUSED} open buy orders, paused ones included?`)) return;
+          if (!await askConfirm({
+            title: `Cancel all ${counts.ACTIVE + counts.PAUSED} open buy orders, paused ones included?`,
+            confirmLabel: 'Cancel all orders', cancelLabel: 'Keep orders', danger: true
+          })) return;
+          if (busyRef.current) return;
           // The button is disabled while busy and gone once one open order or none is left; land on the selected tab.
           focusPastOnUnmount(btn, '.profile-tab[role="tab"][aria-selected="true"]');
           // Same latch as Cancel and Bump: busy lags a re-render.
@@ -7433,7 +7473,10 @@ function ProfileAutoBidsTab() {
     // different auctions get concrete visual anchor for what they're
     // about to cancel.
     const label = b.itemName ? `"${b.itemName}"` : `listing #${b.listingId}`;
-    if (!confirm(`Stop auto-raising on ${label}?\nYour current bid (${fmt(b.amount)}) stays live.`)) return;
+    if (!await askConfirm({
+      title: `Stop auto-raising on ${label}?`, body: `Your current bid (${fmt(b.amount)}) stays live.`,
+      confirmLabel: 'Stop auto-raising', cancelLabel: 'Keep auto-raising', danger: true
+    })) return;
     setBusy(true);
     try {
       const res = await cancelAutoBid(b.id);
@@ -7444,7 +7487,10 @@ function ProfileAutoBidsTab() {
   };
   const cancelAll = async () => {
     if (autoBidsCount === 0) return;
-    if (!confirm(`Stop auto-raising on all ${autoBidsCount} active auto-bids? Your current bid amounts stay live.`)) return;
+    if (!await askConfirm({
+      title: `Stop auto-raising on all ${autoBidsCount} active auto-bids?`, body: 'Your current bid amounts stay live.',
+      confirmLabel: 'Stop auto-raising', cancelLabel: 'Keep auto-raising', danger: true
+    })) return;
     const count = autoBidsCount;
     setBusy(true);
     try {
@@ -8447,6 +8493,8 @@ function ProfileTradesTab({ me, privacy }) {
     // (line 6293) so the seller gets symmetric feedback on every step.
     const t = trades.find(x => x.id === id);
     const iAmBuyer = !!(me && t && t.buyerUserId === me.id);
+    if (busyRef.current) return;
+    const at = window.location.pathname;
     // A cancel refunds the item price only (TradeService.refundBuyer credits
     // t.price); a Trade Protection fee the buyer paid is kept. Name that
     // only when this buyer actually bought protection on the trade.
@@ -8458,10 +8506,16 @@ function ProfileTradesTab({ me, privacy }) {
         if (Number.isFinite(fee) && fee > 0) tpFee = fee;
       } catch (_) { /* fall back to the plain line */ }
     }
+    // The page was left, or a cancel started, while the fee was looked up.
+    if (busyRef.current || window.location.pathname !== at) return;
     const buyerLine = tpFee != null
-      ? `Cancel this trade? You will be refunded the item price${t?.price != null ? ` (${fmt(t.price)})` : ''}. The ${fmt(tpFee)} Trade Protection fee is not refunded.`
-      : 'Cancel this trade? You will be refunded.';
-    if (!confirm(iAmBuyer ? buyerLine : 'Cancel this trade? The buyer will be refunded.')) return;
+      ? `You will be refunded the item price${t?.price != null ? ` (${fmt(t.price)})` : ''}. The ${fmt(tpFee)} Trade Protection fee is not refunded.`
+      : 'You will be refunded.';
+    if (!await askConfirm({
+      title: 'Cancel this trade?', body: iAmBuyer ? buyerLine : 'The buyer will be refunded.',
+      amount: t?.price != null ? { label: iAmBuyer ? 'Back to your wallet' : 'Back to the buyer', value: fmt(t.price) } : null,
+      confirmLabel: 'Cancel trade', cancelLabel: 'Keep trade', danger: true
+    })) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -8986,7 +9040,7 @@ function ProfileTradesTab({ me, privacy }) {
                         // Counterparty trade URL — sellers paste this
                         // into Steam to send the trade offer, so silent
                         // success ("did it copy or not?") is a real
-                        // hold-up. Toast confirms; prompt fallback for
+                        // hold-up. Toast confirms; copy-box fallback for
                         // missing/blocked clipboard API. Pre-fix the
                         // success path was silent: clipboard wrote but
                         // the user had no signal whether to switch
@@ -8998,9 +9052,9 @@ function ProfileTradesTab({ me, privacy }) {
                               ? "Buyer's trade URL copied — paste into Steam to send the offer."
                               : "Seller's trade URL copied.", 'ok');
                           } else {
-                            window.prompt('Copy this trade URL:', t.counterpartyTradeUrl);
+                            askCopy('Copy this trade URL', t.counterpartyTradeUrl);
                           }
-                        } catch (_) { window.prompt('Copy this trade URL:', t.counterpartyTradeUrl); }
+                        } catch (_) { askCopy('Copy this trade URL', t.counterpartyTradeUrl); }
                       }
                     }, '⎘'),
                     // Direct Steam profile link (batch 399). Lets a seller
@@ -9121,9 +9175,9 @@ function ProfileTradesTab({ me, privacy }) {
                         await navigator.clipboard.writeText(s);
                         toast(`Trade ${s} copied — paste into your support ticket.`, 'ok');
                       } else {
-                        window.prompt('Copy trade id:', s);
+                        askCopy('Copy trade id', s);
                       }
-                    } catch (_) { window.prompt('Copy trade id:', s); }
+                    } catch (_) { askCopy('Copy trade id', s); }
                   }
                 }, '#' + t.id + ' ⎘')
               ),
@@ -9880,9 +9934,12 @@ function ProfileOffersTab() {
     // Confirm — reject notifies the buyer and can't be undone; the ✕
     // button is small enough that a misclick shouldn't fire it.
     const ownCounter = o?.author === 'SELLER';
-    if (!confirm(ownCounter
-      ? `Withdraw your ${fmt(o?.amount || 0)} counter on ${label}? The buyer is told and can make a new offer.`
-      : `Reject the ${fmt(o?.amount || 0)} offer on ${label}? The buyer is notified and this can't be undone.`)) return;
+    if (!await askConfirm(ownCounter
+      ? { title: `Withdraw your ${fmt(o?.amount || 0)} counter on ${label}?`, body: 'The buyer is told and can make a new offer.',
+          confirmLabel: 'Withdraw counter', cancelLabel: 'Keep counter', danger: true }
+      : { title: `Reject the ${fmt(o?.amount || 0)} offer on ${label}?`, body: "The buyer is notified and this can't be undone.",
+          confirmLabel: 'Reject offer', cancelLabel: 'Keep offer', danger: true })) return;
+    if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -9898,7 +9955,11 @@ function ProfileOffersTab() {
     const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
     // Confirm — cancelling withdraws the offer (or declines a seller
     // counter); a single misclick shouldn't drop it silently.
-    if (!confirm(`Cancel the ${fmt(o?.amount || 0)} offer on ${label}?`)) return;
+    if (!await askConfirm({
+      title: o?.author === 'SELLER' ? `Decline the ${fmt(o.amount || 0)} counter on ${label}?` : `Cancel the ${fmt(o?.amount || 0)} offer on ${label}?`,
+      confirmLabel: o?.author === 'SELLER' ? 'Decline counter' : 'Cancel offer', cancelLabel: o?.author === 'SELLER' ? 'Keep counter' : 'Keep offer', danger: true
+    })) return;
+    if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -10252,10 +10313,14 @@ function ProfileOffersTab() {
     // awaiting the buyer's reply — "cancel all" walks away from those
     // counters too, so the confirm must say so.
     const sellerCounters = data.outgoing.filter(o => o.status === 'PENDING' && o.author === 'SELLER').length;
-    const msg = sellerCounters > 0
-      ? `Cancel all ${outgoingPending} pending outgoing offers? This also declines ${sellerCounters} seller counter${sellerCounters === 1 ? '' : 's'} awaiting your reply. Sellers are notified.`
-      : `Cancel all ${outgoingPending} pending outgoing offers? Sellers are notified.`;
-    if (!confirm(msg)) return;
+    if (!await askConfirm({
+      title: `Cancel all ${outgoingPending} pending outgoing offers?`,
+      body: sellerCounters > 0
+        ? `This also declines ${sellerCounters} seller counter${sellerCounters === 1 ? '' : 's'} awaiting your reply. Sellers are notified.`
+        : 'Sellers are notified.',
+      confirmLabel: 'Cancel all offers', cancelLabel: 'Keep offers', danger: true
+    })) return;
+    if (busyRef.current) return;
     // Latch before the await: busy lags a re-render.
     busyRef.current = true;
     setBusy(true);
@@ -10785,7 +10850,8 @@ function ProfileReviewsTab({ me }) {
   };
   const deleteMine = async (reviewId) => {
     if (bulkInFlight.has('review-delete:' + reviewId)) return;
-    if (!confirm('Delete this review? This cannot be undone.')) return;
+    if (!await askConfirm({ title: 'Delete this review?', body: 'This cannot be undone.', confirmLabel: 'Delete review', cancelLabel: 'Keep review', danger: true })) return;
+    if (bulkInFlight.has('review-delete:' + reviewId)) return;
     bulkInFlight.add('review-delete:' + reviewId);
     // Batch 910 — find the review before the API call so the toast can
     // name the counterparty even after the row has been removed from
@@ -11882,7 +11948,11 @@ function ProfileDevelopersTab() {
     const which = !k ? 'this API key'
       : k.label ? `the API key "${k.label}"${k.publicPrefix ? ` (${k.publicPrefix}…)` : ''}`
       : `the API key ${k.publicPrefix ? k.publicPrefix + '…' : '#' + id}`;
-    if (!confirm(`Revoke ${which}? Applications using it will stop working immediately.`)) return;
+    if (!await askConfirm({
+      title: `Revoke ${which}?`, body: 'Applications using it will stop working immediately.',
+      confirmLabel: 'Revoke key', cancelLabel: 'Keep key', danger: true
+    })) return;
+    if (revokeInFlight.has(id)) return;
     revokeInFlight.add(id);
     try { await revokeOnce(id); } finally { revokeInFlight.delete(id); }
   };
@@ -11965,10 +12035,10 @@ function ProfileDevelopersTab() {
                 await navigator.clipboard.writeText(newKey.token);
                 toast('API key copied — paste into your bot / extension config now.', 'ok');
               } else {
-                window.prompt('Copy the API key:', newKey.token);
+                askCopy('Copy the API key', newKey.token);
               }
             } catch (_) {
-              window.prompt('Copy the API key:', newKey.token);
+              askCopy('Copy the API key', newKey.token);
             }
           }
         }, h('span', { 'aria-hidden': 'true' }, '⎘ '), 'Copy key'),
@@ -12009,7 +12079,12 @@ function ProfileDevelopersTab() {
                 onClick: async () => {
                   if (revokeInFlight.has('all')) return;
                   const n = keys.filter(k => !k.revoked).length;
-                  if (!confirm(`Revoke ALL ${n} active API keys?\n\nEvery third-party bot or extension using these will immediately stop working. Use this if you suspect any of them were compromised.`)) return;
+                  if (!await askConfirm({
+                    title: `Revoke ALL ${n} active API keys?`,
+                    body: 'Every third-party bot or extension using these will immediately stop working. Use this if you suspect any of them were compromised.',
+                    confirmLabel: 'Revoke all keys', cancelLabel: 'Keep keys', danger: true
+                  })) return;
+                  if (revokeInFlight.has('all')) return;
                   revokeInFlight.add('all');
                   let res;
                   try { res = await revokeAllApiKeys(); } finally { revokeInFlight.delete('all'); }
@@ -13251,7 +13326,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       }
       if (pct > 0) opts.maxDiscount = pct / 100;
     }
-    if (!confirm(`List ${ids.length} item${ids.length === 1 ? '' : 's'} at ${fmtUsd(p)} each (Buy Now)${opts.maxDiscount != null ? ` with ${(opts.maxDiscount*100)|0}% auto-accept` : ''}? This cannot be undone in one click — you'd have to cancel each listing individually.`)) return;
+    if (!await askConfirm({
+      title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} at ${fmtUsd(p)} each (Buy Now)${opts.maxDiscount != null ? ` with ${(opts.maxDiscount*100)|0}% auto-accept` : ''}?`,
+      body: "This cannot be undone in one click — you'd have to cancel each listing individually.",
+      confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing'
+    })) return;
     setBulkBusy(true);
     try {
       const { bulkListFromSteam } = await import('./api.js');
@@ -14527,11 +14606,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     const inBot = botCustody.heldListingIds.includes(id)
       || held.some(r => r?.listing?.id === id && r?.escrow?.itemLeftSeller);
     const label = itemName ? `"${itemName}"` : 'this item';
-    const confirmMsg = inBot
-      ? `Withdraw ${label}? Our bot takes it off sale and sends it back to your Steam with a trade offer.`
-      : itemName ? `Remove the listing for "${itemName}"?` : 'Remove this listing?';
     if (cancellingRef.current.has(id)) return;
-    if (!confirm(confirmMsg)) return;
+    if (!await askConfirm({
+      title: inBot ? `Withdraw ${label}?` : itemName ? `Remove the listing for "${itemName}"?` : 'Remove this listing?',
+      body: inBot ? 'Our bot takes it off sale and sends it back to your Steam with a trade offer.' : '',
+      confirmLabel: inBot ? 'Withdraw item' : 'Remove listing', cancelLabel: 'Keep listing', danger: true
+    })) return;
+    if (cancellingRef.current.has(id)) return;
     cancellingRef.current.add(id);
     setCancellingIds(Array.from(cancellingRef.current));
     try {
@@ -15120,10 +15201,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               flash();
               toast('Stall link copied.', 'ok');
             } else {
-              window.prompt('Copy this stall link:', url);
+              askCopy('Copy this stall link', url);
             }
           } catch (_) {
-            window.prompt('Copy this stall link:', url);
+            askCopy('Copy this stall link', url);
           }
         }
       }, 'Share stall'),
@@ -15214,7 +15295,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           const kept = stall.filter(l => l && l.listingType === 'AUCTION' && (l.bidCount || 0) > 0).length;
           const n = stall.length - kept;
           if (n === 0) { toast(`Nothing to cancel: ${kept === 1 ? 'your listing is an auction' : `all ${kept} listings are auctions`} with live bids, which settle when they end.`, 'err'); return; }
-          if (!confirm(`${kept > 0 ? `Cancel ${n} of your ${stall.length} active listings? The ${kept} auction${kept === 1 ? '' : 's'} with live bids stay${kept === 1 ? 's' : ''} up until ${kept === 1 ? 'it ends' : 'they end'}.` : `Cancel all ${stall.length} active listings?`} Pending offers on the affected listings will be rejected with a courtesy notification.`)) return;
+          if (!await askConfirm({
+            title: kept > 0 ? `Cancel ${n} of your ${stall.length} active listings?` : `Cancel all ${stall.length} active listings?`,
+            body: (kept > 0 ? `The ${kept} auction${kept === 1 ? '' : 's'} with live bids stay${kept === 1 ? 's' : ''} up until ${kept === 1 ? 'it ends' : 'they end'}. ` : '')
+              + 'Pending offers on the affected listings will be rejected with a courtesy notification.',
+            confirmLabel: `Cancel ${n} listing${n === 1 ? '' : 's'}`, cancelLabel: 'Keep listings', danger: true
+          })) return;
+          if (bulkInFlight.has('stall-cancel-all')) return;
           bulkInFlight.add('stall-cancel-all');
           try {
             const r = await fetch('/api/listings/my-stall', { method: 'DELETE', credentials: 'same-origin' });
@@ -15951,7 +16038,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                       className: 'btn btn-ghost btn-sm is-match',
                       title: `Drop this listing's price to ${fmt(best)} — the top standing buy order will auto-fill within seconds.`,
                       onClick: async () => {
-                        if (!confirm(`Drop price from ${fmt(priced)} to ${fmt(best)} to match the top buy order? The listing will auto-fill.`)) return;
+                        if (!await askConfirm({
+                          title: `Drop price from ${fmt(priced)} to ${fmt(best)} to match the top buy order?`, body: 'The listing will auto-fill.',
+                          confirmLabel: `Drop to ${fmt(best)}`, cancelLabel: `Keep ${fmt(priced)}`
+                        })) return;
                         const res = await updateStallListing(l.id, { price: best });
                         if (res && (res.error || res.code)) {
                           toast(res.message || res.error || 'Could not update price', 'err');
@@ -15975,7 +16065,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   })(),
                   // Copy a direct link to this listing's item detail page —
                   // sellers paste it into Discord / Steam groups to drive
-                  // traffic. Falls back to window.prompt on old browsers
+                  // traffic. Falls back to the copy box on old browsers
                   // without Clipboard API access.
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
@@ -15990,9 +16080,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                           await navigator.clipboard.writeText(url);
                           toast('Link copied to clipboard.', 'ok');
                         } else {
-                          window.prompt('Copy this link:', url);
+                          askCopy('Copy this link', url);
                         }
-                      } catch (_) { window.prompt('Copy this link:', url); }
+                      } catch (_) { askCopy('Copy this link', url); }
                     }
                   }, 'Link'),
                   // csfloat parity: an auction locks once it has its first bid,
@@ -16480,7 +16570,12 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                   'Your counter · waiting on the buyer',
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    onClick: () => { if (confirm('Withdraw your counter? The buyer is told and can make a new offer.')) confirmReject(offer.id); },
+                    onClick: async () => {
+                      if (await askConfirm({
+                        title: 'Withdraw your counter?', body: 'The buyer is told and can make a new offer.',
+                        confirmLabel: 'Withdraw counter', cancelLabel: 'Keep counter', danger: true
+                      })) confirmReject(offer.id);
+                    },
                     disabled: busy, title: 'Withdraw your counter'
                   }, 'Withdraw'))
               : isIncoming
@@ -17616,7 +17711,10 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                 if (bulkInFlight.has('watchlist-clear')) return;
                 bulkInFlight.add('watchlist-clear');
                 try {
-                  if (!confirm(watchlist.length === 1 ? 'Clear 1 watchlisted item and cancel its price alert?' : `Clear all ${watchlist.length} watchlisted items and cancel their price alerts?`)) return;
+                  if (!await askConfirm({
+                    title: watchlist.length === 1 ? 'Clear 1 watchlisted item and cancel its price alert?' : `Clear all ${watchlist.length} watchlisted items and cancel their price alerts?`,
+                    confirmLabel: 'Clear watchlist', cancelLabel: 'Keep watchlist', danger: true
+                  })) return;
                   if (me?.id) {
                     // One bulk DELETE. Its result is checked: per-item
                     // unstar calls after it used to trip the rate limit and
@@ -18491,9 +18589,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                                     await navigator.clipboard.writeText(ref);
                                     flash();
                                   } else {
-                                    window.prompt('Copy this reference:', ref);
+                                    askCopy('Copy this reference', ref);
                                   }
-                                } catch (_) { window.prompt('Copy this reference:', ref); }
+                                } catch (_) { askCopy('Copy this reference', ref); }
                               }
                             }, '#' + tx.id + (tx.stripeReference ? (r => ' · ' + r.slice(0, 14) + (r.length > 14 ? '…' : ''))(customerFacingRef(tx.stripeReference)) : ''))
                           ),
@@ -18518,13 +18616,18 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                                 // the wallet back), so a double-click must not fire
                                 // two cancel POSTs. Capture the button + latch it
                                 // via .disabled BEFORE the await (e.currentTarget is
-                                // nulled after the first await; the blocking confirm
-                                // serialises clicks only up to the await). Mirrors
+                                // nulled after the first await), and look at the
+                                // latch again once the question is answered. Mirrors
                                 // the buyingRef/submittingRef latch on every other
                                 // money submit.
                                 const btn = e.currentTarget;
                                 if (btn.disabled) return;
-                                if (!confirm(`Cancel pending withdrawal for ${fmt(tx.amount)}? Your balance will be credited back.`)) return;
+                                if (!await askConfirm({
+                                  title: `Cancel pending withdrawal for ${fmt(tx.amount)}?`, body: 'Your balance will be credited back.',
+                                  amount: { label: 'Back to your balance', value: fmt(tx.amount) },
+                                  confirmLabel: 'Cancel withdrawal', cancelLabel: 'Keep withdrawal', danger: true
+                                })) return;
+                                if (btn.disabled) return;
                                 btn.disabled = true;
                                 const amt = parseFloat(tx.amount);
                                 try {

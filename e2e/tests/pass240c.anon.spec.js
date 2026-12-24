@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { confirmAll } = require('./ask');
 
 // Defect pass 240c: Profile > Developers (API keys) toasts.
 // - A failed create named the label as typed: a label of only spaces read
@@ -15,8 +16,8 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 
 // Real jar for reads; every write is stubbed, so no server data changes.
 async function useJar(page, { read = () => null, write = () => json({ ok: true }) } = {}) {
+  await confirmAll(page);
   await page.addInitScript(() => {
-    window.confirm = () => true;
     try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {}
   });
   await page.route(`${JAR}/**`, async (r) => {

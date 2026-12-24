@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 // Defect pass 71.
 
@@ -48,7 +49,6 @@ test.describe('defect pass 71', () => {
   });
 
   test('revoking all keys takes down the new key\'s one-time token panel', async ({ page }) => {
-    page.on('dialog', (d) => d.accept());
     await signedIn(page);
     let keys = [{ id: 1, label: 'old', publicPrefix: 'sbk_old', scope: 'RW', status: 'ACTIVE', createdAt: Date.now() - 86_400_000 }];
     await page.route(/\/api\/api-keys$/, (r) => {
@@ -65,6 +65,7 @@ test.describe('defect pass 71', () => {
     await page.getByRole('button', { name: '+ New Key' }).click({ timeout: 20_000 });
     await expect(page.getByText('sbk_secret_token_value')).toBeVisible();
     await page.getByRole('button', { name: /Revoke all active keys/ }).click();
+    await answer(page, 'Revoke all keys');
     await expect(page.getByText('sbk_secret_token_value')).toHaveCount(0);
   });
 
@@ -96,7 +97,6 @@ test.describe('defect pass 71', () => {
   });
 
   test('deleting one written review only marks that review as deleting', async ({ page }) => {
-    page.on('dialog', (d) => d.accept());
     await signedIn(page);
     const row = (id, sellerName) => ({ id, tradeId: id, rating: 4, comment: 'ok', sellerUserId: id, sellerName, createdAt: Date.now() - 3_600_000, mine: true });
     await page.route('**/api/reviews/mine*', (r) => r.fulfill(json([row(21, 'bob'), row(22, 'dave')])));
@@ -105,6 +105,7 @@ test.describe('defect pass 71', () => {
     await page.goto('/profile/reviews');
     await page.getByRole('tab', { name: /^Given/ }).click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Delete your review of/ }).first().click();
+    await answer(page, 'Delete review');
     await expect(page.getByRole('button', { name: 'Deleting…' })).toHaveCount(1);
   });
 });
