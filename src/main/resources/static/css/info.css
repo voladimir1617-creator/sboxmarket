@@ -61,6 +61,9 @@
 .info-gone .info-note { margin-bottom: var(--s-8); }
 .info-lead + .btn { margin-top: var(--s-20); }
 .empty-inline.empty-authgate { max-width: 460px; padding: 0 0 var(--s-56); font-size: 15px; color: var(--ink-2); }
+/* still finding out who is here: a quiet spinner, and only if it takes a while */
+.empty-authgate[aria-hidden] { position: relative; }
+.empty-authgate[aria-hidden]::before { content: ''; position: absolute; top: 4px; left: 0; visibility: visible; width: 28px; height: 28px; border: 2.5px solid var(--bg-3); border-top-color: var(--ink-2); border-radius: 50%; animation: spin .8s linear infinite, fade .2s .4s backwards; }
 .empty-authgate .btn { margin-top: var(--s-18); }
 .empty-authgate .info-note { margin-top: var(--s-14); }
 
@@ -120,7 +123,8 @@
 .status-row > div { min-width: 0; overflow-wrap: anywhere; }
 .status-row-name { font-size: var(--t-15); font-weight: 600; }
 .status-row-sub { color: var(--ink-4); font-size: var(--t-13); }
-.status-row-badge { flex: none; color: var(--warn); font-size: var(--t-13); font-weight: 650; }
+.status-row-badge::first-letter { text-transform: uppercase; }
+.status-row-badge { flex: none; text-transform: lowercase; color: var(--warn); font-size: var(--t-13); font-weight: 650; }
 .status-row-badge.up { color: var(--up); }
 .status-row-badge.down { color: var(--down); }
 .status-foot { margin-top: var(--s-24); color: var(--ink-3); }

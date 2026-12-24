@@ -4395,7 +4395,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
                 askCopy('Copy your stall link', url);
               }
             }
-          }, h('span', { 'aria-hidden': 'true' }, '⎘ '), 'Copy stall link')
+          }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy stall link')
         )
       ),
       // Privacy toggle moved to the Earnings card header in batch 610.
@@ -5773,17 +5773,17 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 await navigator.clipboard.writeText(me.steamId64);
                 if (btn.dataset.flashing) return;
                 btn.dataset.flashing = '1';
-                const prev = btn.textContent;
+                const prev = [...btn.childNodes];
                 btn.textContent = '✓';
                 btn.style.color = 'var(--green)';
-                setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
+                setTimeout(() => { btn.replaceChildren(...prev); btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
                 toast('Steam ID copied.', 'ok');
               } else {
                 askCopy('Copy your Steam ID', me.steamId64);
               }
             } catch (_) { askCopy('Copy your Steam ID', me.steamId64); }
           }
-        }, '⎘'),
+        }, h(MaterialIcon, { name: 'content_copy', size: 16 })),
         // Steam profile deep-link (batch 404). Saves the user from
         // hand-composing the URL or navigating via Steam's search to
         // find their own profile page — useful when they need to share
@@ -5828,7 +5828,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 }
               } catch (_) { askCopy('Copy this link', url); }
             }
-          }, '⎘ Copy')
+          }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy')
         )
       )
     ),
@@ -6272,7 +6272,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                     askCopy('Copy your backup codes', text);
                   }
                 }
-              }, '⎘ Copy'),
+              }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy'),
               h('button', {
                 className: 'btn btn-ghost btn-sm',
                 onClick: downloadBackupCodes,
@@ -7757,7 +7757,7 @@ function ProfileAutoBidsTab() {
         }, b.itemName || ('Listing #' + b.listingId))),
         h('td', { className: 'center' },
           h('span', {
-            style: { fontSize: 12, fontWeight: 650, padding: '2px 6px', borderRadius: 'var(--r-sm)', marginRight: 4, background: b.status === 'WINNING' ? 'var(--up-soft)' : 'var(--warn-soft)', color: b.status === 'WINNING' ? 'var(--green)'          : 'var(--warn)', border: b.status === 'WINNING' ? '1px solid var(--line-2)' : '1px solid var(--line-2)' }
+            className: 'acct-tag ' + (b.status === 'WINNING' ? 'ok' : 'warn'), style: { marginRight: 4 }
           }, b.status === 'WINNING' ? 'Winning' : '↑ Outbid'),
           b.kind === 'AUTO' && h('span', {
             className: 'acct-tag'
@@ -8749,16 +8749,16 @@ function ProfileTradesTab({ me, privacy }) {
           // clear the filter instead.
           trades.length === 0
             ? h('div', null,
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No trades yet'),
                 h('div', { className: 'empty-state-sub' },
                   "Every Buy Now purchase and every auction you win lands here. Browse the marketplace to get started."),
-                h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
-                  h('a', { className: 'btn btn-accent btn-sm', href: '/market' }, 'Browse marketplace'),
-                  h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' }, 'Sell an item')
+                h('div', { className: 'modal-actions' },
+                  h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
+                  h('a', { className: 'btn btn-ghost', href: '/sell' }, 'Sell an item')
                 ))
             : h('div', null,
-                h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
+                h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title', style: { marginBottom: 14 } },
                   'No trades match this filter.'),
                 (filter !== 'ALL' || roleFilter !== 'all' || collapseActive || tradeSearch || tradeDateFrom != null || tradeDateTo != null)
                   && h('button', {
@@ -9075,7 +9075,7 @@ function ProfileTradesTab({ me, privacy }) {
                           }
                         } catch (_) { askCopy('Copy this trade URL', t.counterpartyTradeUrl); }
                       }
-                    }, '⎘'),
+                    }, h(MaterialIcon, { name: 'content_copy', size: 16 })),
                     // Direct Steam profile link (batch 399). Lets a seller
                     // sanity-check the buyer's account (friend count,
                     // games, age) before sending a Steam trade offer —
@@ -9198,7 +9198,7 @@ function ProfileTradesTab({ me, privacy }) {
                       }
                     } catch (_) { askCopy('Copy trade id', s); }
                   }
-                }, '#' + t.id + ' ⎘')
+                }, '#' + t.id, ' ', h(MaterialIcon, { name: 'content_copy', size: 14 }))
               ),
               h('div', { className: 'trade-actions' },
                 isSeller && t.state === 'PENDING_SELLER_ACCEPT' &&
@@ -12063,7 +12063,7 @@ function ProfileDevelopersTab() {
               askCopy('Copy the API key', newKey.token);
             }
           }
-        }, h('span', { 'aria-hidden': 'true' }, '⎘ '), 'Copy key'),
+        }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy key'),
         h('a', {
           className: 'btn btn-ghost btn-sm',
           href: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
@@ -18762,7 +18762,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               },
                 h('span', { style: { fontSize: 16 } }, '⚠'),
                 h('div', { style: { flex: 1 } },
-                  h('div', { style: { fontWeight: 650, marginBottom: 4 } }, 'Wallet frozen by staff'),
+                  h('strong', { style: { display: 'block', marginBottom: 4 } }, 'Wallet frozen by staff'),
                   h('div', { style: { fontWeight: 500 } },
                     wallet.frozenReason
                       ? h('span', null, h('b', null, 'Reason: '), wallet.frozenReason, ' ')
@@ -18779,9 +18779,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               tab === 'withdraw' && me && !me.emailVerified && h('div', {
                 className: 'acct-note warn', style: { display: 'flex', gap: 10, alignItems: 'flex-start' }
               },
-                h('span', { style: { fontSize: 16 } }, '⚠'),
+                h('span', { style: { fontSize: 16, color: 'var(--warn)' } }, '⚠'),
                 h('div', { style: { flex: 1 } },
-                  h('div', { style: { fontWeight: 650, marginBottom: 4 } },
+                  h('strong', { style: { display: 'block', marginBottom: 4 } },
                     me.email ? 'Verify your email before withdrawing' : 'Add an email before withdrawing'),
                   h('div', { style: { opacity: 0.9 } },
                     me.email

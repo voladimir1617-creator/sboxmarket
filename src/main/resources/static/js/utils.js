@@ -499,7 +499,7 @@ export function highlightMatch(text, query) {
     if (idx > cursor) parts.push(str.slice(cursor, idx));
     parts.push(h('mark', {
       key: 'm-' + idx,
-      style: { background: 'rgba(30,165,255,0.35)', color: 'inherit', padding: '0 1px', borderRadius: 2 }
+      style: { background: 'var(--line-2)', color: 'inherit', padding: '0 1px', borderRadius: 2 }
     }, str.slice(idx, idx + q.length)));
     cursor = idx + q.length;
   }

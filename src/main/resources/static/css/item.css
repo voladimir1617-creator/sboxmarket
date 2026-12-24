@@ -88,7 +88,7 @@
 .seller-trust-presence.is-online { color: var(--up); }
 .seller-trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-5); }
 .seller-trust-presence.is-online .seller-trust-dot { background: var(--up); }
-.seller-trust-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px 20px; margin-top: 14px; }
+.seller-trust-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 12px 16px; margin-top: 14px; }
 .seller-trust-stat { display: flex; flex-direction: column; }
 .seller-trust-val { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 650; }
 .seller-trust-label { color: var(--ink-3); font-size: 12px; }
@@ -157,7 +157,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .listing-offer-btn:hover, .listing-offer-btn.is-open { background: var(--bg-2); color: var(--ink); }
 .buy-btn { min-width: 74px; background: var(--bg-3); }
 .buy-btn:hover:not(:disabled) { background: var(--blue); color: #fff; }
-.buy-btn:disabled { background: var(--bg-3); color: var(--ink-4); }
+.buy-btn:disabled { opacity: 1; background: var(--bg-2); color: var(--ink-4); }
 .buy-btn.is-own { background: transparent; border: 1px solid var(--line-2); }
 .listing-report-btn { display: grid; place-items: center; width: 32px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-4); }
 .listing-report-btn:hover { background: var(--bg-2); color: var(--ink); }
@@ -279,7 +279,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .offer-drawer-math.is-down { color: var(--down); }
 
 /* ── Confirm and report dialogs ─────────────────────────────────────── */
-.cart-confirm-panel > .delivery-expectation { margin: 18px 0 0; padding-top: 18px; }
+.cart-confirm-panel > .delivery-expectation { margin: 18px 0 14px; padding-top: 18px; }
 .cart-confirm-panel > .item-note { margin: 16px 0 0; }
 .cart-confirm-list { max-height: 264px; margin-top: 18px; overflow-y: auto; }
 .cart-confirm-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; }
@@ -357,6 +357,15 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 
 /* ── Buy bar on phones ──────────────────────────────────────────────── */
 .item-buy-bar { display: none; }
+
+/* ── From tablets up ────────────────────────────────────────────────── */
+@media (min-width: 761px) {
+  /* a square picture on a wide plate: its top and bottom end at the plate, its sides melt into it */
+  .modal-preview .item-img { inset: 0; height: 100%; mask: linear-gradient(90deg, transparent 13.9%, #000 17%, #000 83%, transparent 86.1%); }
+  .auction-bid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-panel .price-suggest-chip, .item-offer-drawer .price-suggest-chip { justify-content: space-between; min-height: 36px; }
+}
 
 /* ── Narrower ───────────────────────────────────────────────────────── */
 @media (max-width: 1180px) {

@@ -28,7 +28,8 @@
 /* ── Shared parts ───────────────────────────────────────────────────── */
 .acct-note { margin: 0 0 18px; padding: 14px 16px; border-radius: var(--r-md); background: var(--bg-1); color: var(--ink-2); font-size: 14px; }
 .dlg-body .acct-note:not(.bad, .ok), .buyorder-form .acct-note { padding: 0; }
-.acct-note.warn { background: var(--warn-soft); color: var(--warn); }
+.acct-note.warn { background: var(--warn-soft); }
+.acct-note.warn strong { color: var(--warn); }
 .acct-note.bad { background: var(--down-soft); color: var(--down); }
 .acct-note.ok { background: var(--up-soft); color: var(--up); }
 .acct-tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 6px; background: var(--bg-3); color: var(--ink-2); font-size: 12px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
@@ -97,7 +98,7 @@
 .profile-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 24px; font-weight: 680; letter-spacing: -.018em; line-height: 1.2; overflow-wrap: anywhere; }
 .profile-id { margin-top: 5px; color: var(--ink-3); }
 .profile-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; }
-.profile-link { color: var(--blue-t); font-weight: 550; }
+.profile-link { display: inline-flex; align-items: center; gap: 5px; color: var(--blue-t); font-weight: 550; }
 .profile-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .profile-stats { position: relative; margin-top: 30px; padding: 22px 44px 22px 0; border-block: 1px solid var(--line); }
 .profile-earnings-toggle { position: absolute; right: 0; top: 14px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-ctl); color: var(--ink-3); }
@@ -117,8 +118,9 @@
 .profile-setup-steps li > :first-child { display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--ink-4); border-radius: 50%; font-size: 11px; line-height: 1; }
 .profile-setup-steps .done { color: var(--ink-3); }
 .profile-setup-steps .done > :first-child { border-color: transparent; background: var(--up-soft); color: var(--up); }
-.profile-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 6px 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.profile-row-label { color: var(--ink-3); }
+.profile-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 6px 24px; align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.profile-row:has(.toggle-switch) { align-items: start; }
+.profile-row-label { padding-block: 2px; color: var(--ink-3); }
 .profile-row-value { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .email-mute { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; font-size: 14px; }
 
@@ -130,7 +132,8 @@
 .settings-label { font-size: 15px; font-weight: 600; }
 .settings-sublabel { max-width: 62ch; margin-top: 2px; color: var(--ink-3); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.settings-chips { max-width: 340px; }
+.settings-chips { max-width: 560px; }
+@media (min-width: 861px) { .settings-chips { justify-content: flex-end; } }
 .toggle-switch { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--blue); cursor: pointer; transition: background .15s; }
 .toggle-switch::after { content: ''; position: absolute; top: 3px; left: 21px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s var(--ease); }
 .toggle-switch.off { background: var(--line-2); }
@@ -144,6 +147,7 @@
 .wallet-hero { position: relative; }
 .wallet-hero-label { color: var(--ink-3); font-size: 15px; }
 .wallet-hero-balance { margin-top: 4px; font-size: clamp(48px, 6.4vw, 84px); font-weight: 720; font-stretch: 112%; letter-spacing: -.04em; line-height: 1; overflow-wrap: anywhere; }
+.wallet-modal .wallet-tabs { margin-top: 28px; }
 .wallet-hero-user { margin-top: 10px; color: var(--ink-3); }
 .wallet-mode-pill { float: right; color: var(--ink-4); font-size: 12px; font-weight: 600; }
 .wallet-mode-pill.live { color: var(--up); }
@@ -226,6 +230,13 @@
 .trade-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .trade-name { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .trade-protection-none { padding-left: 92px; }
+.trade-row > .trade-protection-panel { margin-bottom: 0; }
+.trade-protection-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+@media (min-width: 761px) {
+  .trade-protection-panel, .trade-protection-badge { margin-left: 92px; }
+  .trade-protection-act { padding-left: 40px; }
+  .trade-protection-copy { max-width: 90ch; }
+}
 a.trade-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .trade-role, .trade-party { display: inline-flex; align-items: center; color: var(--ink-3); }
 a.trade-party:hover { color: var(--ink); }
@@ -234,7 +245,7 @@ a.trade-party:hover { color: var(--ink); }
 .trade-side { text-align: right; }
 .trade-price { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
 .trade-date { color: var(--ink-3); font-size: 13px; }
-.trade-copy-id { min-height: 28px; color: var(--ink-3); font-size: 13px; }
+.trade-copy-id { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--ink-3); font-size: 13px; }
 .trade-copy-id:hover { color: var(--ink); }
 .trade-actions { grid-column: 1 / -1; padding-left: 92px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .trade-actions:empty { display: none; }
@@ -287,6 +298,7 @@ a.trade-party:hover { color: var(--ink); }
 .wallet-input-label { display: block; margin: 14px 0 6px; color: var(--ink-2); font-size: 13px; font-weight: 550; }
 .buyorder-picker { max-height: 300px; margin-top: 8px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .buyorder-picker-row, .buyorder-picked { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; }
+.buyorder-picker-row img, .buyorder-picked img { border-radius: var(--r-sm); background: var(--plate); }
 .buyorder-picker-row:hover { background: var(--bg-2); }
 .buyorder-picked { border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .buy-orders-explainer { max-width: 60ch; margin-bottom: 24px; color: var(--ink-3); font-size: 15px; }

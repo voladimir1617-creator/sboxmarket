@@ -351,7 +351,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 .wl-recent-title { margin-bottom: 16px; font-size: 20px; font-weight: 680; letter-spacing: -.015em; }
 .wl-recent-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px; }
 .wl-recent-item { display: grid; color: var(--ink-3); }
-.wl-recent-item img { width: 100%; aspect-ratio: 1; margin-bottom: 10px; border-radius: var(--r-lg); background: var(--plate); object-fit: contain; }
+.wl-recent-item img { width: 100%; aspect-ratio: 1; margin-bottom: 10px; border-radius: var(--r-lg); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); object-fit: contain; }
 .wl-recent-name { overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Loadout Lab ────────────────────────────────────────────────────── */
@@ -361,9 +361,9 @@ tbody .db-row:hover { background: var(--bg-1); }
 .price-input.loadout-search { display: block; max-width: 380px; margin-bottom: 28px; }
 .loadout-list, .loadout-loading { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 40px 28px; }
 .loadout-card { position: relative; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
-.loadout-card-preview { display: grid; order: -1; grid-template-columns: repeat(2, 1fr); align-content: center; gap: 4%; aspect-ratio: 1; margin-bottom: 14px; padding: 6%; overflow: hidden; border-radius: var(--r-lg); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
+.loadout-card-preview { display: grid; order: -1; grid-template-columns: repeat(2, 1fr); align-content: center; gap: 4px; aspect-ratio: 1; margin-bottom: 14px; overflow: hidden; border-radius: var(--r-lg); }
 /* one outfit reads at a glance: hat, jacket, shirt, trousers. The rest is on its page. */
-.loadout-card-preview-tile { display: grid; place-items: center; min-width: 0; height: 100%; }
+.loadout-card-preview-tile { display: grid; place-items: center; min-width: 0; aspect-ratio: 1; border-radius: var(--r-xs); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
 .loadout-card-preview-img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 .loadout-card-preview-emoji { color: var(--plate-lo); font-size: 24px; }
 .loadout-card-name { overflow: hidden; font-size: 17px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -408,6 +408,12 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-picker-note { padding: 14px 6px; color: var(--ink-3); font-size: 13px; }
 
 /* ── Narrow screens ─────────────────────────────────────────────────── */
+/* every row's price and actions stand in the same columns, locked or not */
+@media (min-width: 861px) {
+  .stall-row-actions > .btn { min-width: 60px; }
+  .stall-row-actions > .price-val + .btn { min-width: 102px; }
+  .stall-row-actions > .btn:last-child { min-width: 40px; }
+}
 @media (max-width: 1100px) {
   .db-row > * { padding-inline: 7px; }
   .db-rank { width: 40px; }

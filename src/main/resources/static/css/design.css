@@ -101,6 +101,8 @@
 @media (max-width: 760px) {
   :root { --nav-h: 58px; --gutter: 16px; }
 }
+/* a big monitor gets more shop, not more margin */
+@media (min-width: 1680px) { :root { --container: 1640px; } }
 
 /* ── Ground ─────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
@@ -155,7 +157,7 @@ code, kbd, pre { font: 500 .92em/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, m
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 40px; padding: 0 18px; border: 1px solid transparent; border-radius: var(--r-ctl);
-  background: var(--bg-3); color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  background: var(--bg-3); color: var(--ink); font-size: 14px; font-weight: 600; line-height: 18px; white-space: nowrap;
   transition: background .15s, border-color .15s, color .15s, transform .15s var(--ease);
 }
 .btn:hover { background: #30353b; }
@@ -248,7 +250,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .seg-btn.active, .seg-btn[aria-pressed="true"], .seg-btn[aria-checked="true"], .type-toggle-btn.active, .view-btn.active { background: var(--line-2); color: var(--ink); }
 
 /* chip: a filter that is on, or a quick pick */
-.chip, .filter-chip, .price-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; white-space: nowrap; transition: color .15s, background .15s, border-color .15s; }
+.chip, .filter-chip, .price-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; line-height: 18px; white-space: nowrap; transition: color .15s, background .15s, border-color .15s; }
 .chip:hover, .filter-chip:hover, .price-chip:hover { background: var(--bg-2); color: var(--ink); }
 .chip.active, .chip[aria-pressed="true"], .price-chip.active { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 
@@ -334,7 +336,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 
 /* menus hanging off the nav */
 .nav-picker { position: relative; }
-.nav-picker-chip { display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.nav-picker-chip { display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; font-weight: 600; line-height: 18px; }
 .nav-picker-chip:hover { background: var(--bg-2); color: var(--ink); }
 .nav-picker-caret, .sort-picker-caret { font-size: 10px; color: var(--ink-4); }
 .nav-cart-wrap { position: relative; }
@@ -530,6 +532,7 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-line2 { color: var(--ink); font-weight: 550; line-height: 1.4; }
 .sale-toast-close { flex: none; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); text-align: center; }
 .sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
+@media (min-width: 761px) { .toast-stack { justify-items: end; } }
 .toast-out { opacity: 0; transition: opacity .18s; }
 
 /* site-wide lines above or under the nav */
@@ -599,11 +602,11 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .auction-countdown.ending { background: var(--down-solid); }
 .auction-countdown.ending .auction-countdown-dot { background: #fff; animation: pulse 1.2s infinite; }
 .grid-views { right: 10px; bottom: 10px; }
-.grid-star { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #3d434b; font-size: 19px; line-height: 1; transition: background .15s, color .15s; }
+.grid-star { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(228, 230, 234, .78); color: #3d434b; font-size: 19px; line-height: 1; transition: background .15s, color .15s; }
 .date-range-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
 .date-range-filter input { height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg-1); color: var(--ink); font-size: 13px; }
 .date-range-filter.is-compact input { height: 32px; padding: 0 8px; }
-.grid-star:hover { background: rgba(255, 255, 255, .55); color: #000; }
+.grid-star:hover { background: #fff; color: #000; }
 .grid-star.on { color: #d3245b; }
 .grid-body { display: flex; flex-direction: column; padding: 14px 2px 0; }
 .grid-name { order: 1; font-size: 15px; font-weight: 600; line-height: 1.3; }
@@ -679,6 +682,8 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .csfloat-home-hero-feature .plate { border-radius: var(--r-xl); height: 100%; }
 .csfloat-home-hero-feature:hover .item-img { transform: scale(1.03); }
 .hero-window .plate { aspect-ratio: auto; }
+/* the plate cuts the picture, never the picture's own edge */
+.csfloat-home-hero-feature .item-img { object-fit: cover; object-position: 50% 40%; }
 .hero-window > :first-child .plate { min-height: 460px; }
 .hero-tag { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--r-md); background: var(--chip); }
 .csfloat-home-hero-feature-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -900,6 +905,10 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
 .order-row .item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* other things worth a look, one row that scrolls */
+.listing-grid .skeleton-body { min-height: 111px; }
+@media (min-width: 1680px) { .listing-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
+@media (max-width: 760px) { .listing-grid .skeleton-body { min-height: 0; } }
+
 .just-listed-head { margin: 32px 0 18px; font-size: 22px; }
 .just-listed-track { display: grid; grid-auto-flow: column; grid-auto-columns: 200px; gap: 20px; padding-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
 
