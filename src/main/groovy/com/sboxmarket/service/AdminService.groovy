@@ -1116,6 +1116,14 @@ class AdminService {
             try {
                 def openTrades = tradeRepository.findOpenByParticipant(targetUserId)
                 openTrades.each { trade ->
+                    // The banning admin is the buyer here, and the seller has
+                    // accepted: cancel() applies the buyer rules to them and
+                    // refuses, which rolled the whole ban back, every time.
+                    // The seller-timeout and banned-seller sweeps refund it.
+                    if (trade.buyerUserId == adminUserId && trade.state != 'PENDING_SELLER_ACCEPT') {
+                        log.warn("Ban-cascade left trade ${trade.id} to the sweeps: admin ${adminUserId} is its buyer")
+                        return
+                    }
                     try {
                         // Cancel the bot's live Steam delivery offer first; an
                         // accepted one, or one we cannot cancel, is left for
