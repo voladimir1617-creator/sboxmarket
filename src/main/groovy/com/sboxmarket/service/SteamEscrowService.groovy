@@ -572,8 +572,7 @@ class SteamEscrowService {
             return
         }
         log.info("SteamEscrow: listing ${e.listingId} item now IN_CUSTODY (held asset ${held}); listing activated")
-        safeNotifySeller(e.sellerUserId, e.listingId,
-                liveMessage(activated, "We've received your item — your listing is now live on the marketplace."))
+        notifyLive(e, activated, "We've received your item — your listing is now live on the marketplace.")
     }
 
     /**
@@ -1126,8 +1125,7 @@ class SteamEscrowService {
             return
         }
         log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; IN_CUSTODY (held ${held}), listing activated")
-        safeNotifySeller(e.sellerUserId, e.listingId, liveMessage(activated,
-                'Your item is out of Steam Trade Protection, and your listing is now live.'))
+        notifyLive(e, activated, 'Your item is out of Steam Trade Protection, and your listing is now live.')
     }
 
     // -----------------------------------------------------------------------
@@ -1975,6 +1973,14 @@ class SteamEscrowService {
         log.info("SteamEscrow: listing ${e.listingId} is closed; IN_CUSTODY item queued for return (escrow=${e.id})")
         safeNotifySeller(e.sellerUserId, e.listingId,
                 'Your listing was closed before it went live, so our bot is sending your item back to you.')
+    }
+
+    /** Tell the seller their deposit is on sale, unless a standing buy order
+     *  bought it the moment it went live: the sale has its own message, and
+     *  "now live" after it was wrong. */
+    private void notifyLive(EscrowedItem e, Listing activated, String live) {
+        if (listingRepository.existsByIdAndStatus(e.listingId, 'SOLD')) return
+        safeNotifySeller(e.sellerUserId, e.listingId, liveMessage(activated, live))
     }
 
     /** What the seller is told when their deposit lands: away mode keeps the

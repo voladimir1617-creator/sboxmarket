@@ -28,6 +28,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
 
     List<Listing> findByStatus(String status)
 
+    boolean existsByIdAndStatus(Long id, String status)
+
     /**
      * Double-list guard: does this seller already have a LIVE listing for this
      * exact Steam asset? Used by SteamInventoryController.list[Bulk]FromSteam

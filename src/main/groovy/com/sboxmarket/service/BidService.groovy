@@ -1462,7 +1462,7 @@ class BidService {
             // live forever for all of them, and it never appears under
             // Past Bids. Same stale-row class batch 324 fixed for the
             // happy path; the no-sale branches were missed.
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             if (listing.sellerUserId != null) {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
@@ -1512,7 +1512,7 @@ class BidService {
             listing.soldAt = System.currentTimeMillis()
             listingRepository.save(listing)
             returnEscrowedItemToSeller(listing, "Auction winner wallet held")
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             String winnerReason = frozen
                 ? "Auction lost — wallet frozen"
                 : (disputed ? "Auction lost — deposit dispute on file"
@@ -1559,7 +1559,7 @@ class BidService {
             // though no trade opened. Mirrors the winner-invalid branch
             // above; otherwise losing bidders' bids stay WINNING and
             // haunt their Active Bids tab indefinitely.
-            closeOutLiveBids(listing.id)
+            closeOutLiveBids(listing, winnerId)
             try {
                 notificationService.push(winnerId, 'AUCTION_LOST',
                     "Auction lost — insufficient balance", listing.item?.name, listing.id,
@@ -1793,7 +1793,9 @@ class BidService {
      *  (findLiveBidsForUser filters on WINNING/OUTBID). The happy path
      *  already does its own winner→WON / loser→LOST flip inline.
      *  Best-effort and isolated: a save failure is logged, not fatal —
-     *  the listing itself is already the authoritative SOLD record. */
+     *  the listing itself is already the authoritative SOLD record.
+     *  Everyone but the failed winner (who gets their own message, or is
+     *  banned) is told the auction ended without a sale. */
 
     /** An auction that ends without a sale leaves the item in bot custody
      *  when escrow is on. Every no-sale path (no bids, winner gone, winner's
@@ -1823,16 +1825,29 @@ class BidService {
         }
     }
 
-    private void closeOutLiveBids(Long listingId) {
+    private void closeOutLiveBids(Listing listing, Long winnerId) {
+        Long listingId = listing?.id
         if (listingId == null) return
+        List<Long> others = []
         try {
             def live = bidRepository.findByListing(listingId)
                 .findAll { it.status in ['WINNING', 'OUTBID'] }
             if (live.isEmpty()) return
             live.each { it.status = 'LOST' }
             bidRepository.saveAll(live)
+            others = live*.bidderUserId.findAll { it != null && it != winnerId }.unique()
         } catch (Exception e) {
             log.warn("closeOutLiveBids failed for listing ${listingId}: ${e.message}")
+        }
+        others.each { uid ->
+            try {
+                notificationService.push(uid, 'AUCTION_LOST',
+                    "Auction closed without a sale · ${listing.item?.name ?: 'an auction'}",
+                    "The top bidder couldn't complete the purchase. You weren't charged.", listingId,
+                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+            } catch (Exception e) {
+                log.warn("AUCTION_LOST (no sale) push failed for user ${uid}: ${e.message}")
+            }
         }
     }
 
