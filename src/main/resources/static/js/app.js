@@ -8307,114 +8307,30 @@ export function App() {
             )
           )
         ),
+        // A shop window: three live listings on studio plates, one large and
+        // two small, every one a real link to its item.
         h('div', { className: 'csfloat-home-hero-art' },
-          /* CSFloat-1:1 stacked-card cluster. Three cards layered with
-             progressively offset transforms, matching csfloat's hero
-             "depth" effect. Top card is the live featured listing
-             (clickable); the two behind are decorative shadows of the
-             next two listings (or generic stubs when the pool is small). */
           (() => {
-            // Use the stable home-featured cache (captured on first load,
-            // immune to user filter changes) so the hero card never blanks.
-            // The front card reads "Buy now" at one price, so an auction (whose
-            // `price` is only its starting bid) never leads; it can sit behind.
-            const heroAll = ((homeFeatured && homeFeatured.length) ? homeFeatured : listings) || [];
-            const heroPool = [...heroAll.filter(l => l?.listingType !== 'AUCTION'), ...heroAll.filter(l => l?.listingType === 'AUCTION')];
-            const top = heroPool && heroPool[0] && heroPool[0].item ? heroPool[0] : null;
-            const mid = heroPool && heroPool[1] && heroPool[1].item ? heroPool[1] : null;
-            const bot = heroPool && heroPool[2] && heroPool[2].item ? heroPool[2] : null;
-            return h('div', { className: 'csfloat-home-hero-stack' },
-              bot && h('div', { className: 'csfloat-home-hero-feature-card stack-back', 'aria-hidden': 'true' },
-                h('div', { className: 'csfloat-home-hero-feature-img' }, h(ItemImage, { item: bot.item, variant: 'card' }))
-              ),
-              mid && h('div', { className: 'csfloat-home-hero-feature-card stack-mid', 'aria-hidden': 'true' },
-                h('div', { className: 'csfloat-home-hero-feature-img' }, h(ItemImage, { item: mid.item, variant: 'card' }))
-              ),
-              top ? h('a', {
+            // homeFeatured is captured on first load, so a filter change never
+            // blanks the window. An auction's `price` is only its starting bid,
+            // so buy-now listings come first.
+            const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : listings) || []).filter(l => l && l.item);
+            const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
+            return h('div', { className: 'hero-window' },
+              ...picks.map(l => h('a', {
+                key: 'hero-' + l.id,
                 className: 'csfloat-home-hero-feature',
-                href: '/item/' + top.item.id,
+                href: '/item/' + l.item.id,
                 onClick: followInternalLink,
-                'aria-label': `Open ${top.item.name} detail page`
+                'aria-label': `Open ${l.item.name} detail page`
               },
-                h('div', { className: 'csfloat-home-hero-feature-card stack-front' },
-                  /* CSFloat-1:1 — title block at top of the hero card.
-                     Item name in white, rarity in warm italic underneath,
-                     mirrors csfloat's "AK-47 | Case Hardened" + italic
-                     "StatTrak™ Factory New" line. */
-                  h('div', { className: 'csfloat-home-hero-feature-title' },
-                    h('div', { className: 'csfloat-home-hero-feature-name top', title: top.item.name }, top.item.name),
-                    h('div', { className: 'csfloat-home-hero-feature-wear ' + ((top.item.rarity || '').toLowerCase().replace(/[^a-z]/g, '')) }, top.item.rarity === 'Off-Market' ? 'Scarce' : (top.item.rarity || 'Standard'))
-                  ),
-                  h('div', { className: 'csfloat-home-hero-feature-img' },
-                    h(ItemImage, { item: top.item, variant: 'card' }),
-                    /* Magnifier zoom cue mirrors csfloat hero. Decorative
-                       only — the card's <a> handles navigation. */
-                    h('div', { className: 'csfloat-home-hero-feature-zoom', 'aria-hidden': 'true' },
-                      h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' },
-                        h('circle', { cx: 11, cy: 11, r: 7 }),
-                        h('line', { x1: 21, y1: 21, x2: 16.65, y2: 16.65 })
-                      )
-                    )
-                  ),
-                  /* Status row mirrors csfloat hero card — online indicator
-                     + verified check + view count. Data-honesty fix
-                     (fabricated-stats audit): presence is REAL only —
-                     sellerLastSeenAt within 15 min, honestly Offline when
-                     absent (the old id-hash fallback faked ~40% Online);
-                     the view count is the item's real lifetime viewCount
-                     (was `100 + seed % 700` — pure fiction), hidden at 0;
-                     the verified check now requires sellerReviewCount >= 5
-                     (same rule as GridCard) instead of always rendering. */
-                  (() => {
-                    const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
-                    const isOnline = top.sellerLastSeenAt
-                      ? (Date.now() - Number(top.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
-                      : false;
-                    const views = parseInt(top.item?.viewCount, 10) || 0;
-                    // The server applies the stall's ✓ rule (10+ sales, rating 4+ or none).
-                    const isVerified = top.sellerVerified === true;
-                    return h('div', { className: 'csfloat-home-hero-feature-statusrow' },
-                      // Presence is the signal; an offline seller shows nothing.
-                      isOnline && h('span', { className: 'csfloat-home-hero-feature-dot online' }),
-                      isOnline && 'Online',
-                      isVerified && h('span', { className: 'csfloat-home-hero-feature-verified', title: VERIFIED_SELLER_RULE },
-                        h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
-                          h('path', { d: 'M12 2L3 7v6c0 5 3.8 9.4 9 11 5.2-1.6 9-6 9-11V7l-9-5zm-1.4 14.6L7 13l1.4-1.4 2.2 2.2 4.6-4.6L16.6 11l-6 5.6z' })
-                        )
-                      ),
-                      views > 0 && h('span', { className: 'csfloat-home-hero-feature-views', title: `${views.toLocaleString()} lifetime item-detail opens` },
-                        h('svg', { width: 11, height: 11, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, 'aria-hidden': true },
-                          h('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
-                          h('circle', { cx: 12, cy: 12, r: 3 })
-                        ),
-                        ' ', views
-                      )
-                    );
-                  })(),
-                  h('div', { className: 'csfloat-home-hero-feature-meta' },
-                    h('div', { className: 'csfloat-home-hero-feature-price' }, fmt((top.listingType === 'AUCTION' && top.currentBid != null ? top.currentBid : top.price) || 0),
-                      currencySymbol() === '$' && h('span', { className: 'csfloat-home-hero-feature-usd', 'aria-hidden': 'true' }, '$')
-                    )
-                  ),
-                  /* CSFloat-1:1: action button row on hero card. Buy now /
-                     Bargain / cart-add — mirrors csfloat's hero card button
-                     trio. The whole card is a link to /item/X; these
-                     buttons stop propagation and route to the same
-                     destination (or open the cart for the +cart button)
-                     so the row reads like real chrome. */
-                  h('div', { className: 'csfloat-home-hero-feature-actions', 'aria-hidden': 'true' },
-                    h('span', { className: 'csfloat-home-hero-feature-btn primary' }, 'Buy now'),
-                    h('span', { className: 'csfloat-home-hero-feature-btn ghost' }, 'Bargain'),
-                    h('span', { className: 'csfloat-home-hero-feature-btn icon' },
-                      h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' },
-                        h('circle', { cx: 9, cy: 21, r: 1 }),
-                        h('circle', { cx: 20, cy: 21, r: 1 }),
-                        h('path', { d: 'M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6' })
-                      )
-                    )
-                  )
+                h('div', { className: 'plate' }, h(ItemImage, { item: l.item, variant: 'card' })),
+                h('div', { className: 'hero-tag' },
+                  h('span', { className: 'csfloat-home-hero-feature-name', title: l.item.name }, l.item.name),
+                  h('span', { className: 'csfloat-home-hero-feature-price' }, fmt((l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0))
                 )
-              ) : h('div', { className: 'csfloat-home-hero-feature-stub stack-front' })
+              )),
+              ...Array.from({ length: 3 - picks.length }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' }, h('div', { className: 'plate' })))
             );
           })()
         )
