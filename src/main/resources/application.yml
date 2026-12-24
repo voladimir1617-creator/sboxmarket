@@ -398,8 +398,8 @@ wallet:
   # Card deposits: long enough for a stolen card to be reported. Sale money:
   # one day past the 7 days in which Steam can reverse a trade.
   card-withdrawal-hold-days: ${WALLET_CARD_HOLD_DAYS:7}
-  # Off until the owner approves: hold sale money, keep money backing leading
-  # bids in the wallet, and finer card-hold dates. Off = card hold only.
+  # Off until the owner approves: keep money backing leading bids in the
+  # wallet, and finer card-hold dates.
   new-withdrawal-rules: ${WALLET_NEW_WITHDRAWAL_RULES:false}
   sale-withdrawal-hold-days: ${WALLET_SALE_HOLD_DAYS:8}
 

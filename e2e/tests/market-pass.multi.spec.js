@@ -407,12 +407,16 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await emailRow.getByRole('button', { name: 'Verify' }).click();
   await expect.poll(async () => (await H.call(atlas, 'GET', '/api/auth/steam/me')).body.emailVerified).toBe(true);
 
-  // The payouts card on My Stall: what it says is available is the wallet.
-  // (Holding sale money is built but off: PromisedMoneyDbSpec covers it.)
+  // The payouts card on My Stall: money from the sales above waits until Steam
+  // can no longer reverse them, and the card offers only the rest of the wallet.
   const a0 = await H.balanceCents(atlas);
+  const before = (await H.call(atlas, 'GET', '/api/wallet/payouts')).body;
+  const free0 = H.cents(before.available);
+  expect(H.cents(before.held)).toBeGreaterThan(0);
+  expect(free0 + H.cents(before.held)).toBe(a0);
   await ap.goto('/me/stall');
   const card = ap.getByTestId('seller-payouts');
-  await expect(card).toContainText(`$${(a0 / 100).toFixed(2)}`);
+  await expect(card).toContainText(`$${(free0 / 100).toFixed(2)}`);
   await card.getByRole('button', { name: 'Request payout' }).click();
   await expect(ap).toHaveURL(/\/wallet\/withdraw/);
   const amount = 1000;
@@ -432,7 +436,7 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await expect(ap.getByTestId('seller-payouts')).toContainText(`$${(amount / 100).toFixed(2)}`);
   const p = (await H.call(atlas, 'GET', '/api/wallet/payouts')).body;
   expect(H.cents(p.paidOut.amount) + H.cents(p.inFlight.amount)).toBe(amount);
-  expect(H.cents(p.available)).toBe(a0 - amount);
+  expect(H.cents(p.available)).toBe(free0 - amount);
 });
 
 test('everyone\'s history adds up: notifications, trades and wallet rows', async () => {

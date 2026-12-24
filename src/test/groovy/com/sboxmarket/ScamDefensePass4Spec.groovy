@@ -195,12 +195,12 @@ class ScamDefensePass4Spec extends Specification {
                 stripeReference: ref, updatedAt: System.currentTimeMillis() - completedAgoMs)
     }
 
-    def "until the new withdrawal rules are switched on, sale money and bid money leave the wallet as before"() {
-        given: 'a fresh $60 sale and $50 behind a leading bid, in a $100 wallet'
+    def "sale money always waits; money behind a leading bid stays only once that rule is switched on"() {
+        given: 'a fresh $30 sale and $50 behind a leading bid, in a $100 wallet'
         def txRepo = Mock(TransactionRepository)
         txRepo.findCompletedDepositsUpdatedSince(500L, _) >> []
         txRepo.findCompletedSalesSince(500L, _) >> [new Transaction(walletId: 500L, type: 'SALE', status: 'COMPLETED',
-                amount: 60G, createdAt: System.currentTimeMillis())]
+                amount: 30G, createdAt: System.currentTimeMillis())]
         def funds = Stub(AuctionFundsService) { committedFor(_) >> 50G }
         def s = stripe(transactionRepository: txRepo, cardHoldDays: 7L, auctionFundsService: funds, newWithdrawalRules: on)
         def w = new Wallet(id: 500L, username: 'steam_1', balance: 100G, currency: 'USD')
@@ -213,8 +213,8 @@ class ScamDefensePass4Spec extends Specification {
 
         where:
         on    | free | saleCode             | bidCode
-        false | 100G | null                 | null
-        true  | 40G  | 'WITHDRAW_SALE_HOLD' | 'WITHDRAW_BID_HOLD'
+        false | 70G  | 'WITHDRAW_SALE_HOLD' | null
+        true  | 50G  | 'WITHDRAW_SALE_HOLD' | 'WITHDRAW_BID_HOLD'
     }
 
     def "card money younger than the hold can't be withdrawn; the error names the date it frees up"() {

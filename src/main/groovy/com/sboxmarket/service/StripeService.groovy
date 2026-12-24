@@ -94,10 +94,10 @@ class StripeService {
     @Value('${wallet.card-withdrawal-hold-days:7}')
     Long cardHoldDays = 7L
 
-    /** Off until the owner approves it: the sale-money hold, the refusal to
-     *  withdraw money backing leading bids, and the finer card-hold dates.
-     *  While off, a withdrawal is judged exactly as before: card deposits
-     *  wait {@link #cardHoldDays} from their last update, nothing else does. */
+    /** Off until the owner approves it: the refusal to withdraw money backing
+     *  leading bids, and the finer card-hold dates (refunds and settled
+     *  disputes free the hold). The sale-money hold is approved and always
+     *  applies ({@link #saleHoldDays}). */
     @Value('${wallet.new-withdrawal-rules:false}')
     boolean newWithdrawalRules = false
 
@@ -2597,7 +2597,7 @@ class StripeService {
                 if (n > BigDecimal.ZERO) holds << [kind: 'card', amount: n, freeAt: freeAt(t)]
             }
         }
-        if (newWithdrawalRules && saleHoldDays != null && saleHoldDays > 0L) {
+        if (saleHoldDays != null && saleHoldDays > 0L) {
             long ms = saleHoldDays * dayMs
             (transactionRepository.findCompletedSalesSince(walletId, now - ms) ?: [])
                 .findAll { it?.createdAt != null && it.amount != null && it.amount > BigDecimal.ZERO }
@@ -2637,7 +2637,7 @@ class StripeService {
         if (newWithdrawalRules && unbid < withdrawable) withdrawable = unbid
         [withdrawable: withdrawable, onBids: onBids.min(bal), held: waiting, nextFreeAt: nextAt,
          allFreeAt: waiting > BigDecimal.ZERO ? holds.last().freeAt : null,
-         saleHoldDays: newWithdrawalRules ? (saleHoldDays ?: 0L) : 0L, cardHoldDays: cardHoldDays ?: 0L]
+         saleHoldDays: saleHoldDays ?: 0L, cardHoldDays: cardHoldDays ?: 0L]
     }
 
     /**
