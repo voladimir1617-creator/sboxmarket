@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders
 } from './api.js';
 import { ItemImage, MaterialIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=31';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=33';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, fmtDelay } from './dialog-a11y.js';
@@ -27,7 +27,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=515'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=516'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -3502,7 +3502,7 @@ export function SiteFooter() {
         // goes away by itself once the server reports a live Stripe key.
         testMode && h('span', null, 'Test mode: no real money moves'),
         testMode && h('span', { className: 'dot' }, '·'),
-        h('span', null, 'Steam OpenID auth'),
+        h('span', null, 'Steam sign-in'),
         lastSync > 0 && h('span', { className: 'dot' }, '·'),
         lastSync > 0 && h('span', { className: 'footer-sync-badge', title: `Last catalogue sync: ${new Date(lastSync).toLocaleString()}` },
           h('span', { className: 'footer-sync-dot' }),
@@ -3752,10 +3752,10 @@ export function App() {
     if (toastTimerRef.current) { clearTimeout(toastTimerRef.current); toastTimerRef.current = null; }
     setToast(null);
   }, []);
-  const showToast = useCallback((text, kind = 'ok') => {
+  const showToast = useCallback((text, kind = 'ok', link = null) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast({ text, kind });
-    const lifetime = kind === 'err' ? 9000 : kind === 'warn' ? 7000 : 4500;
+    setToast({ text, kind, link });
+    const lifetime = kind === 'err' ? 9000 : kind === 'warn' || link ? 7000 : 4500;
     toastTimerRef.current = setTimeout(() => { toastTimerRef.current = null; setToast(null); }, lifetime);
   }, []);
   // Unmount cleanup — without this a route teardown or hot-reload leaves
@@ -6818,7 +6818,9 @@ export function App() {
       const toastCopy = boughtName
         ? `Bought "${boughtName}"${priceStr} — ${tail}`
         : `Purchase complete — ${tail}`;
-      showToast(toastCopy, 'ok');
+      // The page moves on to the next copy for sale, so say where this one went.
+      showToast(toastCopy, 'ok', res?.tradeOpened === false
+        ? { href: '/sell', label: 'See your item' } : { href: '/profile/trades', label: 'Follow the trade' });
       await loadWallet();
       load();
     } catch (e) {
@@ -7771,7 +7773,7 @@ export function App() {
           ),
           h('div', { className: 'csfloat-home-metric' },
             h('div', { className: 'csfloat-home-metric-num' }, 'Steam'),
-            h('div', { className: 'csfloat-home-metric-label' }, 'OpenID auth')
+            h('div', { className: 'csfloat-home-metric-label' }, 'sign-in, no new password')
           )
         )
       )
@@ -7979,7 +7981,7 @@ export function App() {
         h('div', { className: 'csfloat-home-journey-left' },
           h('h2', { className: 'csfloat-home-journey-title' }, 'A trade clears in six clean steps.'),
           h('p', { className: 'csfloat-home-journey-blurb' },
-            'No middleman, no Discord deals. Your payment is held in escrow, the item comes to you as a Steam trade offer, and the seller is paid once it’s yours.')
+            'No Discord deals and no sending first. Your payment is held in escrow, the item comes to you as a Steam trade offer, and the seller is paid once it’s yours.')
         ),
         h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
           [
@@ -10963,7 +10965,8 @@ export function App() {
       },
         h('div', { className: 'sale-toast-thumb' }, glyph),
         h('div', { className: 'sale-toast-text' },
-          h('div', { className: 'sale-toast-line2' }, toast.text)
+          h('div', { className: 'sale-toast-line2' }, toast.text),
+          toast.link && h('a', { className: 'sale-toast-link', href: toast.link.href, onClick: followInternalLink }, toast.link.label)
         )
       );
     })(),

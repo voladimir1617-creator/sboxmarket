@@ -1090,7 +1090,8 @@ ${opening}
 been released from escrow. Your wallet was credited ${usd(netCredit)}
 (sale price minus the 2% platform fee).
 
-You can cash out to Stripe from your wallet at any time${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
+You can spend it on SkinBox now. Money from a sale can be withdrawn once
+its waiting time ends; your wallet shows the date${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
 
 — The SkinBox team
 """.stripIndent()

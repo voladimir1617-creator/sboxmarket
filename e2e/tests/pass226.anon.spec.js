@@ -37,7 +37,7 @@ test.describe('pass226 · status page with a probe that never answers (real jar)
     await page.clock.runFor(11_000);
     const rows = page.locator('.status-row');
     await expect(rows).toHaveCount(7, { timeout: 8000 });
-    const auctions = rows.filter({ has: page.getByRole('heading', { level: 3, name: 'Auction engine' }) });
+    const auctions = rows.filter({ has: page.getByRole('heading', { level: 3, name: 'Auctions' }) });
     await expect(auctions).toContainText('DOWN');
     await expect(auctions).toContainText(/no answer in 10s/);
     await expect(rows.filter({ has: page.getByRole('heading', { level: 3, name: 'API' }) })).toContainText('OPERATIONAL');

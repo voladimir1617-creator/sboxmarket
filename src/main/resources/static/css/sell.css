@@ -365,7 +365,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 /* one outfit reads at a glance: hat, jacket, shirt, trousers. The rest is on its page. */
 .loadout-card-preview-tile { display: grid; place-items: center; min-width: 0; aspect-ratio: 1; border-radius: var(--r-xs); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
 .loadout-card-preview-img { width: 100%; aspect-ratio: 1; object-fit: contain; }
-.loadout-card-preview-emoji { color: var(--plate-lo); font-size: 24px; }
+.loadout-card-preview-emoji { display: grid; place-items: center; width: 100%; aspect-ratio: 1; color: #8f98a3; }
 .loadout-card-name { overflow: hidden; font-size: 17px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .loadout-card:hover .loadout-card-name { text-decoration: underline; text-underline-offset: 3px; }
 .loadout-card-meta { display: flex; gap: 14px; margin-top: 2px; color: var(--ink-3); }
@@ -385,7 +385,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 .loadout-slot { min-width: 0; }
 .loadout-slot-label { margin-bottom: 8px; color: var(--ink-3); font-weight: 600; }
 .loadout-slot-filled { position: relative; }
-.loadout-slot-emoji { position: absolute; inset: 0; display: grid; place-items: center; color: var(--plate-lo); font-size: 34px; }
+.loadout-slot-emoji { position: absolute; inset: 0; display: grid; place-items: center; color: #8f98a3; }
 .loadout-slot-name { margin-top: 10px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .loadout-slot-price { font-size: 16px; font-weight: 700; }
 .loadout-slot-lock, .loadout-slot-clear { position: absolute; top: 8px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--plate-ink); }

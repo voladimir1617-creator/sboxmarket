@@ -6,7 +6,7 @@
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
-import { ItemImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
+import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
 import { navigate, paths, followInternalLink } from './router.js';
@@ -1136,7 +1136,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   }
                 }
               },
-                h('div', { className: 'db-thumb', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
+                h('div', { className: 'db-thumb plate', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
                   h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + (it.rarity === 'Off-Market' ? 'Scarce' : it.rarity))
@@ -1150,7 +1150,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       // STEP 2 — price + quantity with the selected item locked in
       picked && h('div', null,
         h('div', { className: 'buyorder-picked' },
-          h('div', { className: 'db-thumb', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
+          h('div', { className: 'db-thumb plate', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
             h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
@@ -1269,27 +1269,16 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           ))
         )
       : orders.length === 0
-        ? h('div', { className: 'empty-inline acct-empty' },
+        // The open form is the page's one job; "No buy orders yet" under it was noise.
+        ? !creating && h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
             h('div', { className: 'empty-state-title' },
               'No buy orders yet'),
             h('div', { className: 'empty-state-sub' },
               'Set a standing "pay up to $X for this item" order and the matching engine auto-buys the next listing that drops to your max. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
-            // Batch 901 — inline CTA. Previous copy instructed users to
-            // click an item and use "+ Create Buy Order" — buried in
-            // the item-detail modal. Now the Buy Orders modal itself
-            // drives the flow via the existing search-picker path
-            // (`creating === true` opens the autocomplete).
-            h('div', { style: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' } },
-              h('button', {
-                className: 'btn btn-accent',
-                onClick: () => setCreating(true)
-              }, '+ Create your first buy order'),
-              h('a', {
-                className: 'btn btn-ghost',
-                href: '/'
-              }, 'Browse items →')
-            ))
+            // "+ Create Buy Order" is right above. A second create button here
+            // stayed live when that one was off for a missing trade URL.
+            h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse items →'))
         : h('div', null,
           // Batch 1019 — overflow banner when the server's 300-row
           // buy-order cap (BUY_ORDER_LIST_CAP, batch 1009) trims the
@@ -2418,7 +2407,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   // through to the Item table at read time.
                   h('div', { className: 'loadout-slot-plate plate' }, s.itemImageUrl && !brokenImgs.has(s.itemImageUrl)
                     ? h('img', {
-                        src: s.itemImageUrl,
+                        src: upscaleSteamImage(s.itemImageUrl, '384x384'),
                         // The item's name link sits right under it.
                         alt: '',
                         className: 'loadout-slot-img item-img',
@@ -2428,7 +2417,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                         // broken img rather than show the broken-image glyph.
                         referrerPolicy: 'no-referrer',
                         onError: () => markBrokenImg(s.itemImageUrl)})
-                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, s.itemEmoji || '—')),
+                    : h('div', { className: 'loadout-slot-emoji', 'aria-hidden': 'true' }, posterGlyph({ category: slotName }))),
                   // The name opens the item, so a visitor can go and buy
                   // what the loadout wears (the share card promises it).
                   h('div', { className: 'loadout-slot-name' },
@@ -2529,7 +2518,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         }, labels[id]))),
         h('div', { className: 'dk-grow' }),
         // Cancel drops the typed name, as Escape does; + Create reopened it still filled in.
-        me && h('button', { className: 'btn btn-accent', ref: createBtnRef, onClick: () => { createOpenerRef.current = null; if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
+        me && h('button', { className: creating ? 'btn btn-ghost' : 'btn btn-accent', ref: createBtnRef, onClick: () => { createOpenerRef.current = null; if (creating) setNewName(''); setCreating(c => !c); } }, creating ? 'Cancel' : '+ Create')
       );
     })(),
     // Signed out (in another tab too): + Create is gone, so is its box.
@@ -2714,8 +2703,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                     ? ' · ' + (parseFloat(pi.currentPrice) > 0 ? fmt(pi.currentPrice) : 'Not listed')
                     : (pi.snapshotPrice != null ? ' · ' + fmt(pi.snapshotPrice) : ''))},
                   pi.imageUrl && !brokenImgs.has(pi.imageUrl)
-                    ? h('img', { className: 'loadout-card-preview-img', src: pi.imageUrl, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => markBrokenImg(pi.imageUrl) })
-                    : h('span', { className: 'loadout-card-preview-emoji', 'aria-hidden': 'true' }, pi.itemEmoji || '◆')
+                    ? h('img', { className: 'loadout-card-preview-img', src: upscaleSteamImage(pi.imageUrl, '192x192'), alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => markBrokenImg(pi.imageUrl) })
+                    : h('span', { className: 'loadout-card-preview-emoji', 'aria-hidden': 'true' }, posterGlyph({ category: pi.slot }))
                 ))
               ),
               l.ownerName && h('div', { className: 'loadout-card-owner' },

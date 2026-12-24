@@ -9,7 +9,6 @@
 .info-link, .help-faq-a a { color: var(--blue-t); text-decoration: underline; text-underline-offset: 3px; }
 .info-link:hover, .help-faq-a a:hover { color: var(--ink); }
 .info-actions { display: flex; flex-wrap: wrap; gap: var(--s-10); margin-top: var(--s-20); }
-.info-email { max-width: 280px; }
 .info-search { margin-bottom: var(--s-12); }
 .help-section-title { font-size: var(--t-24); font-weight: 700; letter-spacing: -.02em; }
 .info-section mark, .info-none mark { border-radius: 2px; background: var(--warn-soft); color: var(--warn); }

@@ -389,7 +389,10 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
                 // item page has it.
                 if (!(steamKnown || item.steamStatus === 'NOT_LISTED') || !hasPrice) return null;
                 const note = steamPriceNote(item);
-                return h('div', { className: 'grid-steam-price', title: note }, note);
+                // On a phone card "updated" pushed "ago" onto a line of its own.
+                const at = note.indexOf(' · updated ');
+                return h('div', { className: 'grid-steam-price', title: note },
+                  at < 0 ? note : [note.slice(0, at), ' · ', h('span', { key: 'w', className: 'grid-steam-word' }, 'updated '), note.slice(at + 11)]);
               })()
         ),
         // Card footer: seller presence (real `sellerLastSeenAt` within 15
