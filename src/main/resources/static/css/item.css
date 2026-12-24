@@ -23,7 +23,6 @@
 .item-note.is-warn strong { color: var(--warn); }
 .item-note.is-bad { background: var(--down-soft); }
 .item-note.is-bad strong { color: var(--down); }
-.item-note.is-good { background: var(--up-soft); color: var(--up); }
 
 /* quick amounts under a money field */
 .item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { margin-top: 0; }
@@ -44,9 +43,9 @@
 .modal-preview:hover .item-img { transform: scale(1.02); transform-origin: 50% 100%; }
 .modal-preview .item-poster { font-size: 140px; }
 .modal-preview-zoom { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--plate-ink); transition: background .15s; }
-.modal-preview-zoom:hover { background: rgba(255, 255, 255, .55); }
+.modal-preview-zoom:hover { background: var(--plate-hi); }
 .modal-preview-zoom:focus-visible { outline-color: var(--plate-ink); }
-.item-panel { grid-column: 2; grid-row: 1 / 3; display: grid; gap: 20px; position: sticky; top: min(calc(var(--nav-h) + 24px), calc(100dvh - var(--panel-h, 0px) - 24px)); }
+.item-panel { --panel-h: 0px; grid-column: 2; grid-row: 1 / 3; display: grid; gap: 20px; position: sticky; top: min(calc(var(--nav-h) + 24px), calc(100dvh - var(--panel-h) - 24px)); }
 .item-page .modal-body { min-width: 0; }
 
 .item-panel .modal-name-rarity { width: fit-content; font-size: 13px; }
@@ -389,7 +388,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .modal-preview { aspect-ratio: 1; margin-inline: calc(var(--gutter) * -1); border-radius: 0; }
   .item-section { margin-top: 44px; }
   .item-rails { margin-top: 52px; }
-  .item-tool { min-height: 44px; }
+  .item-tool, button.modal-demand-chip { min-height: 44px; }
   .item-price .accent { font-size: 46px; }
   .axis-tick { font-size: 17px; }
   .chart-range { width: 100%; }
