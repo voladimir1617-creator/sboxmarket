@@ -3674,6 +3674,19 @@ function SaveSearchDrawer({ initial, onCancel, onSave }) {
   );
 }
 
+// One card per item for the home strip: listings hold one row per copy, and two
+// copies of a skin showed twice with clashing keys, leaving stale cards behind.
+function cheapestPerItem(rows) {
+  const byItem = new Map();
+  for (const l of rows) {
+    const id = l?.item?.id;
+    if (id == null) continue;
+    const prev = byItem.get(id);
+    if (!prev || parseFloat(l.price) < parseFloat(prev.price)) byItem.set(id, l);
+  }
+  return rows.filter(l => l?.item?.id != null && byItem.get(l.item.id) === l);
+}
+
 export function App() {
   // Router — every feature is reachable by its own URL. Modal state has been
   // replaced with route-driven rendering. `routeName` is what we switch on.
@@ -3881,18 +3894,7 @@ export function App() {
         // The endpoint returns either a bare array or `{ items, total, ... }`
         // when paginated. Accept both shapes.
         const items = Array.isArray(data) ? data : (Array.isArray(data.items) ? data.items : null);
-        // One card per item: the endpoint returns one row per listing, so
-        // two copies of the same skin showed twice with clashing keys.
-        if (items && items.length > 0) {
-          const byItem = new Map();
-          for (const l of items) {
-            const id = l?.item?.id;
-            if (id == null) continue;
-            const prev = byItem.get(id);
-            if (!prev || parseFloat(l.price) < parseFloat(prev.price)) byItem.set(id, l);
-          }
-          setHomeFeatured(items.filter(l => l?.item?.id != null && byItem.get(l.item.id) === l));
-        }
+        if (items && items.length > 0) setHomeFeatured(cheapestPerItem(items));
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
       .catch(() => { homeReadRef.current = 'idle'; });
@@ -7820,7 +7822,7 @@ export function App() {
              marketing surface; only this preview rail is aligned. GridCard is a
              flex column with no fixed width, so it fills each
              `grid-auto-columns: minmax(180px,1fr)` track in the scroller cleanly. */
-          ((homeFeatured.length > 0) ? homeFeatured : listings).slice(0, 6).map((l) => {
+          ((homeFeatured.length > 0) ? homeFeatured : cheapestPerItem(listings)).slice(0, 6).map((l) => {
             if (!l || !l.item) return null;
             return h(GridCard, {
               key: 'home-feat-' + l.item.id,

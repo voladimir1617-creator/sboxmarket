@@ -170,7 +170,8 @@ test('Pixel cannot resell what has not arrived; once it has, he lists it and Gho
   expect(buy.ok, JSON.stringify(buy.body)).toBeTruthy();
   const pending = await H.tradeForListing(pixel, open.id);
 
-  // The sell page offers his platform inventory; the unreceived copy is refused.
+  // An item whose trade is still open is not his yet: it is not counted in his
+  // inventory, the sell page does not offer it, and the server refuses it.
   const page = pixel.page;
   const listFromInventory = async (listingId, price) => {
     await page.goto('/sell');
@@ -181,10 +182,18 @@ test('Pixel cannot resell what has not arrived; once it has, he lists it and Gho
     await page.getByRole('textbox', { name: 'Asking price' }).fill(price);
     await page.getByRole('button', { name: 'List for Sale' }).click();
   };
-  await listFromInventory(open.id, '9.99');
-  await expect(page.getByText(/once you have received it/)).toBeVisible({ timeout: 8_000 });
-  const stillMine = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
-  expect(stillMine).toContain(open.id);
+  const owned = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
+  expect(owned).toContain(state.boughtListingId);
+  expect(owned).not.toContain(open.id);
+  await page.goto('/sell');
+  await page.getByRole('button', { name: /Platform Inventory/i }).click();
+  await expect(page.locator(`.inventory-item[data-listing-id="${state.boughtListingId}"]`)).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(`.inventory-item[data-listing-id="${open.id}"]`)).toHaveCount(0);
+  const refused = await H.call(pixel, 'POST', '/api/listings/sell', { listingId: open.id, price: '9.99' });
+  expect(refused.status).toBe(400);
+  expect(JSON.stringify(refused.body)).toContain('ITEM_IN_ESCROW');
+  expect(JSON.stringify(refused.body)).toContain('once you have received it');
+  expect((await H.trade(pixel, pending.id)).state).toBe('PENDING_SELLER_ACCEPT');
 
   // Atlas cancels that one (refund), and Pixel resells the copy he DID receive.
   await H.call(atlas, 'POST', `/api/trades/${pending.id}/cancel`, { reason: 'e2e' });

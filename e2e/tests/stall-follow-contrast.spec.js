@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 // its own blue fill, a 1.6:1 contrast that made "Follow" close to unreadable.
 test('the stall Follow button text is readable on its blue fill', async ({ page }) => {
   await page.goto('/stall/5');
-  const btn = page.locator('.stall-hero > .stall-share-btn[title*="Get notified"]');
+  const btn = page.locator('.stall-hero .stall-share-btn[title*="Get notified"]');
   await expect(btn).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(0, 0);
   // The button fades its colours over 280ms, so poll until the settled
