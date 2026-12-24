@@ -27,15 +27,22 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=516'), import('./csfloat-modals.js')])
+    // The small files modals.js imports are named here too: left to the import
+    // graph they were only discovered once all of modals.js had arrived, one
+    // more round trip before the page could open.
+    _routeModsPromise = Promise.all([
+      import('./modals.js?v=516'), import('./csfloat-modals.js'),
+      ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
+    ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
   return _routeModsPromise;
 }
 // Fetch them as soon as the page has loaded, so they are usually in hand
-// before the first click.
-if (document.readyState === 'complete') setTimeout(() => loadRouteMods().catch(() => {}), 0);
+// before the first click. A visit that opens on an item page needs them now.
+if (/^\/item\/\d+\/?$/.test(location.pathname)) loadRouteMods().catch(() => {});
+else if (document.readyState === 'complete') setTimeout(() => loadRouteMods().catch(() => {}), 0);
 else window.addEventListener('load', () => loadRouteMods().catch(() => {}), { once: true });
 function lazyRouteModal(name, fallback) {
   function LazyRouteModal(props) {
@@ -51,14 +58,24 @@ function lazyRouteModal(name, fallback) {
     }, []);
     if (_routeMods) return h(_routeMods[name], props);
     if (err) return h(LazyLoadFailed, { title: 'Page failed to load', onClose: props.onClose });
-    return fallback ? fallback() : null;
+    return fallback ? fallback(props) : null;
   }
   LazyRouteModal.displayName = 'Lazy(' + name + ')';
   return LazyRouteModal;
 }
+// The picture for a loading item page: the item itself when the app already
+// has it, else the address the server put in the page's head for this item
+// (OpenGraphController), so the picture does not wait for the page's code.
+function loadingPicture(item) {
+  if (item && item.imageUrl) return item;
+  const link = document.querySelector('link[data-item-image]');
+  const here = /^\/item\/(\d+)\/?$/.exec(location.pathname);
+  return link && here && link.dataset.itemImage === here[1] ? { imageUrl: link.href } : null;
+}
 // The item page's loading frame: shown while the item loads, and while the
 // item page's own code is still on its way.
-function itemPageSkeleton() {
+function itemPageSkeleton({ item } = {}) {
+  const picture = loadingPicture(item);
   return h('div', { className: 'modal-backdrop page-mode' },
     // In-page loading state: the item page's own frame (preview
     // column + buy column) in the grid's skeleton classes, so the
@@ -75,7 +92,8 @@ function itemPageSkeleton() {
     },
       h('div', { className: 'item-skel item-skel-crumb' }),
       h('div', { className: 'item-layout' },
-        h('div', { className: 'plate modal-preview' }),
+        h('div', { className: 'plate modal-preview' },
+          picture && h(ItemImage, { item: picture, variant: 'hero', alt: '' })),
         h('div', { className: 'item-panel', 'aria-hidden': true },
           ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
             h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
@@ -10876,7 +10894,7 @@ export function App() {
     ),
     routeName === 'item' && (selected || modalLoading) && (
       modalLoading
-        ? itemPageSkeleton()
+        ? itemPageSkeleton({ item: listings.find(l => String(l.item?.id) === String(route.params?.id))?.item })
         : h(ItemModal, {
             item: selected.item,
             listings: selected.listings,

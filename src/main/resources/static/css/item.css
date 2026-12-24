@@ -396,6 +396,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 }
 @media (max-width: 760px) {
   .modal-breadcrumb { margin-bottom: 14px; }
+  .item-skel-crumb { margin-bottom: 14px; }
   .modal-preview { aspect-ratio: 1; margin-inline: calc(var(--gutter) * -1); border-radius: 0; }
   .item-section { margin-top: 44px; }
   .item-rails { margin-top: 52px; }
@@ -430,6 +431,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 @media (max-width: 760px) {
   .modal-breadcrumb-link, .item-more-link, .modal-seller-name { display: inline-flex; align-items: center; min-height: 44px; }
   .modal-breadcrumb { margin-block: -14px 2px; }
+  .item-skel-crumb { margin-bottom: 14px; }
   .chart-range-btn, .price-suggest-chip, .cart-row .cart-save { min-height: 44px; }
   .item-panel .modal-name-rarity { min-height: 32px; }
   .steam-market-link.compact { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -8px; }

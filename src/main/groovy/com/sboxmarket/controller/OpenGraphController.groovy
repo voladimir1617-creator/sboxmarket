@@ -239,6 +239,7 @@ class OpenGraphController {
         }
         out = out.replace('</head>',
             "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
+        out = injectPicturePreload(out, itemId, item.imageUrl)
         out = injectItemSummary(out, itemSummaryHtml(name, item.lowestPrice, offerCount, url))
 
         ResponseEntity.ok()
@@ -247,6 +248,34 @@ class OpenGraphController {
             // see CorrelationIdFilter.HTML_CACHE_CONTROL.
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
             .body(out)
+    }
+
+    /** Same rule as upscaleSteamImage() in primitives.js for the item page's
+     *  big picture. The two must agree, or the browser fetches it twice. */
+    static String heroImageUrl(String url) {
+        if (!url || !(url ==~ /(?i)https:\/\/.+/)) return null
+        if (!url.contains('steamcommunity-a.akamaihd.net/economy/image/')) return url
+        int q = url.indexOf('?')
+        String path = q < 0 ? url : url.substring(0, q)
+        String query = q < 0 ? '' : url.substring(q)
+        path.replaceFirst(/\/\d+x\d+$/, '').replaceFirst(/\/$/, '') + '/1024x768' + query
+    }
+
+    /**
+     * Tell the browser about the item's picture in the page head. It is the
+     * largest thing on the page, and the app could only ask for it after its
+     * code and the item's data had arrived. app.js reads the same link to draw
+     * the picture in the loading frame. {@code no-referrer} because Steam's
+     * CDN can refuse requests that carry our address (see ItemImage).
+     */
+    static String injectPicturePreload(String html, Long itemId, String imageUrl) {
+        String hero = heroImageUrl(imageUrl)
+        if (html == null || hero == null) return html
+        String link = "<link rel=\"preload\" as=\"image\" href=\"${escape(hero)}\" " +
+                      "referrerpolicy=\"no-referrer\" data-item-image=\"${itemId}\">\n"
+        int at = html.indexOf('<link rel="modulepreload"')
+        if (at < 0) at = html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + link + '  ' + html.substring(at)
     }
 
     /**

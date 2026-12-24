@@ -680,4 +680,53 @@ class OpenGraphControllerSpec extends Specification {
         !body.contains('localhost:8082')
         !body.contains('http://localhost')
     }
+
+    // ── the item's picture, asked for from the page head ────────────
+
+    def "the item page head preloads the same big picture ItemImage draws"() {
+        given:
+        def raw = 'https://steamcommunity-a.akamaihd.net/economy/image/abc'
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Hat', lowestPrice: 4.00G, imageUrl: raw + suffix))
+
+        when:
+        def html = controller.itemPage('7', req()).body
+
+        then: 'the hero size, with no referrer, named for this item'
+        html.contains("""<link rel="preload" as="image" href="${raw}/1024x768${query}" referrerpolicy="no-referrer" data-item-image="7">""")
+        html.indexOf('data-item-image') < html.indexOf('</head>')
+
+        where:
+        suffix        | query
+        ''            | ''
+        '/'           | ''
+        '/330x192'    | ''
+        '/62x62?a=1'  | '?a=1'
+    }
+
+    def "a picture on another host is preloaded as it is, and markup in it stays inside the attribute"() {
+        expect:
+        OpenGraphController.heroImageUrl('https://cdn.example/x.png') == 'https://cdn.example/x.png'
+        OpenGraphController.injectPicturePreload('<head></head>', 1L, 'https://cdn.example/x"><script>')
+            .contains('href="https://cdn.example/x&quot;&gt;&lt;script&gt;"')
+    }
+
+    def "no preload without a usable picture address"() {
+        given:
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Hat', lowestPrice: 4.00G, imageUrl: url))
+
+        expect:
+        !controller.itemPage('7', req()).body.contains('data-item-image')
+
+        where:
+        url << [null, '', '/img/x.png', 'javascript:alert(1)', 'http://cdn.example/x.png']
+    }
+
+    def "the server and the app agree on the big picture's size"() {
+        given:
+        def js = new File('src/main/resources/static/js/primitives.js').getText('UTF-8')
+
+        expect: 'a different size here would download the picture twice'
+        js.contains("variant === 'hero'  ? '1024x768'")
+        OpenGraphController.heroImageUrl('https://steamcommunity-a.akamaihd.net/economy/image/abc').endsWith('/1024x768')
+    }
 }
