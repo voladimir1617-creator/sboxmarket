@@ -126,8 +126,14 @@
 .status-foot { margin-top: var(--s-24); color: var(--ink-3); }
 .status-foot:last-child { margin-top: var(--s-8); color: var(--ink-4); font-size: var(--t-12); }
 
-/* ── Server error and unsubscribe pages ─────────────────────────────── */
+/* ── Server error page ──────────────────────────────────────────────── */
 .err-shell { display: grid; align-content: center; min-height: 100vh; min-height: 100dvh; max-width: 640px; margin: 0 auto; padding: var(--s-40) var(--gutter); }
+
+.err-mark { color: var(--ink-3); font-weight: 600; }
+.err-code { margin: var(--s-20) 0 var(--s-4); font-size: 72px; font-weight: 720; font-stretch: 112%; line-height: 1; letter-spacing: -.04em; }
+.err-reason { font-size: var(--t-22); font-weight: 650; letter-spacing: -.02em; }
+.err-msg { max-width: 56ch; margin: var(--s-10) 0 var(--s-24); color: var(--ink-2); font-size: var(--t-16); line-height: 1.6; }
+.err-actions { display: flex; flex-wrap: wrap; gap: var(--s-10); }
 
 /* ── Narrow screens ─────────────────────────────────────────────────── */
 @media (max-width: 900px) {

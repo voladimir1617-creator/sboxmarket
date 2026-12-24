@@ -53,7 +53,6 @@ export function AdminModal({ onClose, me }) {
     } catch { return 'dashboard'; }
   })();
   const [tab, setTab] = useState(initialTab);
-  useEffect(() => { showTab('admin-tab-' + tab); }, [tab]);
   // Dashboard tiles switch tabs too; mirror them into the URL like a tab click.
   // A target may carry a queue filter ('trades:PENDING_SELLER_SEND') so a
   // dashboard tile opens the rows it counted, not the tab's default view.
@@ -81,6 +80,9 @@ export function AdminModal({ onClose, me }) {
   // without clicking in. Helps admins notice work piling up in tabs
   // they're not currently looking at.
   const [badgeCounts, setBadgeCounts] = useState({ disputes: 0, withdrawals: 0, tickets: 0, trades: 0 });
+  // Badges widen the row when the counts arrive, so look again then.
+  const badges = Object.values(badgeCounts).filter(Boolean).length;
+  useEffect(() => { showTab('admin-tab-' + tab); }, [tab, badges]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -127,7 +129,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'audit',       label: 'Audit Log' },
   ];
   return h(InfoModal, { title: 'Admin Panel', onClose },
-    h('div', { className: 'staff' },
+    h('div', { className: 'staff-shell' },
     h('div', { className: 'staff-banner admin' },
       h('strong', null, 'Admin mode.'),
       ' Every action here is logged with your Steam ID and is reversible only by another admin. Use with care.'
@@ -3851,7 +3853,7 @@ export function CsrModal({ onClose, me }) {
     { id: 'flag',      label: 'Flag Listing' },
   ];
   return h(InfoModal, { title: 'Customer Service', onClose },
-    h('div', { className: 'staff' },
+    h('div', { className: 'staff-shell' },
     h('div', { className: 'staff-banner csr' },
       h('strong', null, 'Support mode.'),
       ' You can answer tickets, look up users, and issue small goodwill credits. Anything bigger escalates to an admin.'

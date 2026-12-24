@@ -105,10 +105,10 @@ test('catalogue edit drawer closes on Escape and keeps the admin panel', async (
   await page.route('**/api/items?q=**', (r) => r.fulfill(json([ITEM])));
   await page.goto('/admin?tab=catalogue');
   await page.getByPlaceholder('Search items by name…').fill('beanie');
-  await page.getByRole('button', { name: '✎ Edit' }).click();
-  await expect(page.getByText('✎ Edit Red Beanie')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByText('Edit Red Beanie')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByText('✎ Edit Red Beanie')).toHaveCount(0);
+  await expect(page.getByText('Edit Red Beanie')).toHaveCount(0);
   await expect(page.getByPlaceholder('Search items by name…')).toBeVisible();
   await expect(page).toHaveURL(/\/admin\?tab=catalogue$/);
 });
