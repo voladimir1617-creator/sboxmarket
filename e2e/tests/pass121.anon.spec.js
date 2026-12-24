@@ -65,9 +65,9 @@ test.describe('aria-disabled buttons look disabled (real app)', () => {
     await page.getByRole('button', { name: /Contact/ }).click();
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('color', 'rgba(255, 255, 255, 0.38)');
+    await expect(send).toHaveCSS('opacity', '0.45');
     await expect(send).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.12)');
-    await expect(send).toHaveCSS('cursor', 'default');
+    await expect(send).toHaveCSS('cursor', 'not-allowed');
     await page.getByRole('textbox', { name: /message/i }).fill('Is this still available?');
     await expect(send).not.toHaveAttribute('aria-disabled', 'true');
     await expect(send).toHaveCSS('background-color', 'rgb(35, 123, 255)');
@@ -87,8 +87,8 @@ test.describe('aria-disabled buttons look disabled (real app)', () => {
     await expect(reply).toBeVisible();
     const send = page.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('color', 'rgba(255, 255, 255, 0.38)');
-    await expect(send).toHaveCSS('cursor', 'default');
+    await expect(send).toHaveCSS('opacity', '0.45');
+    await expect(send).toHaveCSS('cursor', 'not-allowed');
     await reply.fill('More detail');
     await expect(send).not.toHaveAttribute('aria-disabled', 'true');
     await expect(send).toHaveCSS('cursor', 'pointer');

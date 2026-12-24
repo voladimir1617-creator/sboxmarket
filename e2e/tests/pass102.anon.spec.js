@@ -157,7 +157,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await btn.focus();
     await page.keyboard.press('Enter');
     await expect(btn).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 
   test('"Unblock all users" moves focus past the emptied Blocked row', async ({ page }) => {
@@ -170,7 +170,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await all.focus();
     await page.keyboard.press('Enter');
     await expect(all).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 
   test('unfollowing the only followed seller moves focus past the emptied Following row', async ({ page }) => {
@@ -185,6 +185,6 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await btn.focus();
     await page.keyboard.press('Enter');
     await expect(btn).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show last 20 sign-ins' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Edit email address' })).toBeFocused();
   });
 });

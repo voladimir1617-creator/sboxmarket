@@ -139,6 +139,9 @@
 .toggle-switch.off { background: var(--line-2); }
 .toggle-switch.off::after { left: 3px; }
 
+/* The High contrast switch: brighter secondary text and stronger lines, site-wide. */
+:root.high-contrast { --ink-2: #e3e6ea; --ink-3: #c6cad0; --ink-4: #b4bac3; --line: #4a515b; --line-2: #6b737f; }
+
 /* ── Wallet ─────────────────────────────────────────────────────────── */
 .wallet-modal .acct-main { grid-row: 1; }
 .wallet-hero { position: relative; }
@@ -336,8 +339,9 @@ p + .affiliate-h { margin-top: 36px; }
 .api-key-token { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
 
 /* ── Dialogs over an account page ───────────────────────────────────── */
-/* The page itself must not stack above the sticky header. */
-.full-page-mode > .modal-backdrop { z-index: auto; }
+/* The page itself must not stack above the sticky header, and keeps the
+   footer below the fold while its data loads. */
+.full-page-mode > .modal-backdrop { z-index: auto; min-height: 100vh; }
 .dlg-body { padding: 18px 26px 0; }
 .dlg-body .price-input { width: 100%; margin-bottom: 14px; }
 .dlg-body textarea { min-height: 96px; margin-bottom: 6px; resize: vertical; }
@@ -367,7 +371,7 @@ p + .affiliate-h { margin-top: 36px; }
   .acct-main .db-table--list tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .acct-main .db-table--list td { padding: 0; border: 0; text-align: left; }
   .acct-main .db-table--list td:empty { display: none; }
-  .acct-main .db-table--list td[data-label]::before { content: attr(data-label) ' '; color: var(--ink-3); font-weight: 400; }
+  .acct-main .db-table--list td[data-label]::before { content: attr(data-label) ' · '; color: var(--ink-3); font-weight: 400; }
   .offer-row { gap: 12px 14px; }
   .offer-row .offer-body { flex-basis: calc(100% - 180px); }
   .offer-status-col { flex: 1 0 100%; align-items: flex-start; }

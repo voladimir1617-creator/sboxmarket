@@ -10080,7 +10080,6 @@ function ProfileTradesTab({ me, privacy }) {
         'aria-modal': 'true',
         'aria-labelledby': 'review-modal-title'
       },
-        h('button', { className: 'modal-close', onClick: reviewClose, 'aria-label': 'Close' }, '✕'),
         h('div', { style: { padding: '24px 26px 20px' } },
           h('div', { id: 'review-modal-title', style: { fontSize: 20, fontWeight: 650, color: 'var(--text-primary)', marginBottom: 4 } },
             // Opened from "Edit Review", it edits the review already posted.
@@ -10175,7 +10174,9 @@ function ProfileTradesTab({ me, privacy }) {
               'aria-disabled': (reviewBusy || reviewDone) || undefined
             }, reviewBusy ? 'Submitting…' : (reviewDone ? 'Saved' : 'Submit review'))
           )
-        )
+        ),
+        // Last in the markup so focus opens on the stars, not on Close.
+        h('button', { className: 'modal-close', onClick: reviewClose, 'aria-label': 'Close' }, '✕')
       )
     ),
     // Trade confirm modal — guards the buyer's final release-funds action.
