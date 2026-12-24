@@ -12212,6 +12212,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // fetch resolves so the banner doesn't flash on initial render.
   const [internalTotal, setInternalTotal] = useState(null);
   const [source, setSource]       = useState('steam'); // steam | internal
+  const [steamEmptyNote, setSteamEmptyNote] = useState('');  // why the page opened on the other tab
   const sourceChosenRef = useRef(false);   // a tab click or a ?source= link settles the tab
   const [steamData, setSteamData] = useState(null);    // {items, count, lastSyncedAt}
   const [internal, setInternal]   = useState(null);
@@ -12410,7 +12411,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   useEffect(() => {
     if (sourceChosenRef.current || steamData == null || internal == null) return;
     sourceChosenRef.current = true;
-    if (!steamData.error && !(steamData.items || []).length && internal.length) setSource('internal');
+    // A private, unreadable or rate-limited inventory stays in view: its
+    // remedy is worth more to him than the other tab.
+    if (!steamData.error && !steamData.blocked && !steamData.unreadable
+        && !(steamData.items || []).length && internal.length) { setSource('internal'); setSteamEmptyNote(steamData.message || ''); }
   }, [steamData, internal]);
 
   // Visibility-aware 30s poll — refresh both inventory views in the
@@ -13951,6 +13955,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     })(),
 
     // Announced like the Steam-inventory read error on the tab beside it.
+    source === 'internal' && steamEmptyNote && steamList.length === 0 && h('div', { className: 'dk-note' },
+      h('span', null, steamEmptyNote)),
     source === 'internal' && internalErr && h('div', { className: 'empty-inline', role: 'alert' },
       h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
       h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
