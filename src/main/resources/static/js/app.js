@@ -27,7 +27,7 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=513'), import('./csfloat-modals.js')])
+    _routeModsPromise = Promise.all([import('./modals.js?v=514'), import('./csfloat-modals.js')])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
@@ -4941,15 +4941,22 @@ export function App() {
         window.scrollTo({ top, behavior: 'instant' });
       }
       if (!back || typeof back.href !== 'string') return;
-      // The stall's listings can be drawn a moment after the stall itself:
-      // look again for a short while, and stop once focus is elsewhere.
-      let tries = 0;
+      // The stall's listings can be drawn a moment after the stall itself, and
+      // the re-read after Back can draw them again and drop focus: keep watch
+      // for a short while, and stop once the reader does anything.
+      let tries = 0, link = null, acted = false;
+      const act = () => { acted = true; };
+      const stop = () => ['keydown', 'pointerdown'].forEach(n => document.removeEventListener(n, act, true));
+      ['keydown', 'pointerdown'].forEach(n => document.addEventListener(n, act, true));
       const refocus = () => {
-        if (document.activeElement && document.activeElement !== document.body) return;
-        const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
-        const link = same[back.n] || same[0];
-        if (link) { link.focus({ preventScroll: true }); return; }
-        if (++tries < 30) setTimeout(refocus, 100);
+        const at = document.activeElement;
+        if (acted || (at && at !== document.body && at !== link)) return stop();
+        if (at !== link || !link) {
+          const same = Array.from(document.querySelectorAll('#main .info-modal-body a[href]')).filter(el => el.getAttribute('href') === back.href);
+          link = same[back.n] || same[0] || null;
+          if (link) link.focus({ preventScroll: true });
+        }
+        if (++tries < 30) setTimeout(refocus, 100); else stop();
       };
       refocus();
     });

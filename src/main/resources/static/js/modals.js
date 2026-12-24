@@ -556,24 +556,27 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const rvFocusedRef = useRef(rvBackCard == null);
   // The "More from" heading's Visit stall link and the cards under it.
   const MORE_FROM_LINKS = '[data-more-from] a, [data-more-from] + .similar-strip a';
-  // The "More from" rail can arrive after the rest: its Visit stall link waits here.
-  const backLinkLaterRef = useRef(null);
-  useEffect(() => {
-    if (rvFocusedRef.current || similar === null) return;
-    rvFocusedRef.current = true;
-    try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
+  // The rails arrive in any order. Focus the link as soon as it is drawn, not
+  // once every rail has answered: a slow Similar offers read lost the place.
+  const focusBackLink = () => {
+    if (rvFocusedRef.current) return;
+    const scope = backIn === 'more' ? MORE_FROM_LINKS
+      : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
+      : backIn === 'similar' ? '.similar-strip a.similar-card'
+      : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
+      : 'section.recently-viewed a.recently-viewed-card';
     requestAnimationFrame(() => {
-      const scope = backIn === 'more' ? MORE_FROM_LINKS
-        : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
-        : backIn === 'similar' ? '.similar-strip a.similar-card'
-        : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
-        : 'section.recently-viewed a.recently-viewed-card';
-      const card = [...document.querySelectorAll(scope)]
-        .find(el => el.getAttribute('href') === rvBackCard);
-      if (card) card.focus({ preventScroll: restoreTop != null });
-      else if (backIn === 'more') backLinkLaterRef.current = rvBackCard;
+      if (rvFocusedRef.current) return;
+      const link = [...document.querySelectorAll(scope)].find(el => el.getAttribute('href') === rvBackCard);
+      if (!link) return;
+      rvFocusedRef.current = true;
+      try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
+      // Only while nothing else has taken focus since.
+      if (document.activeElement && document.activeElement !== document.body) return;
+      link.focus({ preventScroll: restoreTop != null });
     });
-  }, [similar]);
+  };
+  useEffect(focusBackLink, [similar]);
   useEffect(() => {
     if (deepLinkListingId == null) return;
     const idx = listings.findIndex(l => l && l.id === deepLinkListingId);
@@ -613,17 +616,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // listings}` or null when: no listings, system-listed (no seller id),
   // or seller has no other active items (batch 312).
   const [otherFromSeller, setOtherFromSeller] = useState(null);
-  useEffect(() => {
-    const href = backLinkLaterRef.current;
-    if (!href || !otherFromSeller) return;
-    backLinkLaterRef.current = null;
-    requestAnimationFrame(() => {
-      // Only while nothing else has taken focus since.
-      if (document.activeElement && document.activeElement !== document.body) return;
-      const link = [...document.querySelectorAll(MORE_FROM_LINKS)].find(el => el.getAttribute('href') === href);
-      if (link) link.focus({ preventScroll: restoreTop != null });
-    });
-  }, [otherFromSeller]);
+  useEffect(focusBackLink, [otherFromSeller, sellerTrust, listings]);
   // Pull the offer thread for the cheapest listing so buyers can see any
   // existing counter conversation before they bargain themselves. The
   // `alive` guard prevents a stale fetch from an earlier item/listing

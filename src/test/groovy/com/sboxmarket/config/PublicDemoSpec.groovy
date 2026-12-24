@@ -48,7 +48,7 @@ class PublicDemoSpec extends Specification {
         where:
         path << [
             '/api/admin', '/api/admin/', '/api/admin/stats', '/API/Admin/users/1/credit',
-            '//api//admin//stats', '/api/csr/tickets', '/api/database',
+            '//api//admin//stats', '/api/csr/tickets',
             '/api/stripe/webhook', '/api/auth/steam/dev-login',
             '/api/wallet/deposit', '/api/wallet/confirm-deposit',
             '/api/wallet/withdraw', '/api/wallet/withdraw/7/cancel',
@@ -67,6 +67,8 @@ class PublicDemoSpec extends Specification {
             '/', '/api/health', '/api/listings', '/api/items/3', '/api/wallet',
             '/api/wallet/transactions', '/api/auth/steam/login', '/api/auth/steam/me',
             '/api/cart', '/api/administrator-notes', '/api/wallet/deposits-help',
+            // The public item catalogue behind the Database page, not a staff tool.
+            '/api/database',
         ]
     }
 

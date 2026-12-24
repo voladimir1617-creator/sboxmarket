@@ -17,9 +17,11 @@ import org.springframework.web.filter.OncePerRequestFilter
  * The demo is reachable by anyone, has no Stripe account, and nobody on it is
  * staff. Rather than trust each controller's own checks, the routes that move
  * money (deposits, withdrawals, seller payout onboarding, the Stripe webhook)
- * and the staff consoles (admin, CSR, database info, dev-login) answer a plain
+ * and the staff consoles (admin, CSR, dev-login) answer a plain
  * 404 before any controller runs, the same answer as a route that does not
- * exist. Buying, listing, offers and the rest of the plain market stay open.
+ * exist. Buying, listing, offers and the rest of the plain market stay open,
+ * and so does /api/database: despite its name it is the public item catalogue
+ * behind the Database page, read-only, with the same fields as /api/items.
  *
  * Runs just after {@link CanonicalPathFilter}, so encoded or {@code ;}
  * smuggling has already been rejected. Matching is on the lower-cased path
@@ -36,7 +38,6 @@ class PublicDemoFilter extends OncePerRequestFilter {
     static final List<String> BLOCKED_PREFIXES = [
         '/api/admin',
         '/api/csr',
-        '/api/database',
         '/api/stripe',
         '/api/auth/steam/dev-login',
         '/api/wallet/deposit',

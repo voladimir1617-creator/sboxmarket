@@ -16,7 +16,9 @@ const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function patient(p, req, r) {
   if (p.includes('/stream')) return null;
   for (let i = 0; i < 15; i++) {
-    const res = await r.fetch();
+    let res;
+    // The page's last reads can still be out when the test ends.
+    try { res = await r.fetch(); } catch (_) { return null; }
     if (res.status() !== 429) return { response: res };
     await later(1000);
   }
@@ -38,7 +40,7 @@ async function useJar(page, { read = patient, write = () => json({ ok: true }) }
     }
     if (req.method() !== 'GET') return r.fulfill(await write(u.pathname, req));
     const body = await read(u.pathname, req, r);
-    return body ? r.fulfill(body) : r.fallback();
+    try { return await (body ? r.fulfill(body) : r.fallback()); } catch (_) { return; }
   });
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -72,6 +74,18 @@ test.describe('pass241c · Back focus on the item page (real jar, writes stubbed
     const href = await followAndBack(page, card, () => expect(page.locator('h1.modal-name')).not.toHaveText('Lunar Jacket 2026', { timeout: 20_000 }));
     await expect(page.locator('h1.modal-name')).toHaveText('Lunar Jacket 2026', { timeout: 20_000 });
     await expect(page.locator(`[data-more-from] + .similar-strip a[href="${href}"]`)).toBeFocused();
+  });
+
+  test('Back from a "More from" card focuses it while Similar offers is still loading', async ({ page }) => {
+    let hold = false;
+    await useJar(page, { read: async (p, req, r) => { if (hold && p.endsWith('/items/7/similar')) await later(15_000); return patient(p, req, r); } });
+    await page.goto(`${JAR}/item/7`);
+    const card = page.locator('[data-more-from] + .similar-strip a.similar-card').first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    hold = true;
+    const href = await followAndBack(page, card, () => expect(page.locator('h1.modal-name')).not.toHaveText('Lunar Jacket 2026', { timeout: 20_000 }));
+    await expect(page.locator(`[data-more-from] + .similar-strip a[href="${href}"]`)).toBeFocused();
+    await expect(page.getByTestId('similar-offers')).toHaveCount(0);
   });
 
   test('Back from the breadcrumb category link focuses it', async ({ page }) => {
