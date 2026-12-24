@@ -64,7 +64,7 @@ class AuctionStreamController {
         // affordance would silently break (no error, no fallback, the
         // UI just sits on its pre-load placeholder until polling fills
         // in). Field shape mirrors the public `bid` payload (and
-        // deliberately omits currentBidderId — same redaction rationale
+        // deliberately omits the bidder's id and name — same redaction rationale
         // the bus's onBid uses) so the existing bid handler ingests the
         // snapshot unchanged. The `kind: 'state'` payload field is the
         // discriminant a future panel revision could use to distinguish
@@ -75,7 +75,6 @@ class AuctionStreamController {
                     listingId        : listing.id,
                     kind             : 'state',
                     currentBid       : listing.currentBid?.toPlainString(),
-                    currentBidderName: listing.currentBidderName,
                     bidCount         : listing.bidCount,
                     expiresAt        : listing.expiresAt,
                     status           : listing.status,

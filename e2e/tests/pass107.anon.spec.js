@@ -67,7 +67,7 @@ test.describe('profile reviews pending view', () => {
       ? r.fulfill(json({ code: 'INTERNAL', message: 'boom' }, 500))
       : r.fulfill(json({ count: 0, items: [] })));
     await page.goto('/profile/reviews?view=pending');
-    await expect(page.getByText(/Maintenance in progress/)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Something went wrong' })).toHaveCount(0);
     const alert = page.getByRole('alert').filter({ hasText: /Couldn.t check for trades waiting on a review/ });
     await expect(alert).toBeVisible();
     await expect(page.getByRole('tab', { name: /Received/ })).toBeVisible();

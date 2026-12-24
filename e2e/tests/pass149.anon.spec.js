@@ -31,14 +31,14 @@ async function devLogin(page, userId = 2) {
   await page.request.get(`${base}/api/auth/steam/dev-login?userId=${userId}&next=/`);
 }
 
-test.describe('maintenance page after a crash (real app)', () => {
+test.describe('error page after a crash (real app)', () => {
   test('Contact support opens the Support page', async ({ page }) => {
     await noWrites(page);
     // A display name that is not text makes the header throw while rendering.
     let crash = true;
     await page.route('**/api/auth/steam/me', (r) => (crash ? r.fulfill(json({ ...ME, displayName: { bad: 1 } })) : r.fallback()));
     await page.goto(`${base}/market`);
-    const h1 = page.getByRole('heading', { level: 1, name: 'Maintenance in progress' });
+    const h1 = page.getByRole('heading', { level: 1, name: 'Something went wrong' });
     await expect(h1).toBeVisible({ timeout: 20_000 });
     crash = false;
     await page.getByRole('link', { name: 'Contact support' }).click();

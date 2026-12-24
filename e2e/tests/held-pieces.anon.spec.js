@@ -85,7 +85,7 @@ test.describe('market buy orders board', () => {
     await page.goto('/market');
     await page.getByRole('button', { name: 'Buy orders', exact: true }).click({ timeout: 15_000 });
     const board = page.getByTestId('market-buy-orders');
-    await expect(board).toContainText('2 items buyers want');
+    await expect(board).toContainText('2 items with open buy orders');
     await expect(board).toContainText('Buyers are never named.');
     const rows = board.getByTestId('market-buy-order-row');
     await expect(rows).toHaveCount(2);

@@ -1583,11 +1583,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // Deep-link: /loadout/:id lands here with `loadoutId` set. Jump
   // straight to the view tab with the right row loaded instead of
   // dumping the user on discover. Ignored when id is missing.
-  // B1 Boss-QA — when the requested id doesn't exist, fall through
-  // to the lowest available public loadout instead of a dead-end
-  // "not found" panel. Boss test path /loadout/1 always renders
-  // SOMETHING valuable now, even on an installation where ids 1
-  // and 2 were taken by deleted user loadouts.
+  // An id that doesn't exist (or is private) says so; it never opens
+  // another loadout under that address.
   const [deepRetry, setDeepRetry] = useState(0);
   // Back / Forward (or Clone) to another loadout keeps this page mounted:
   // drop the last one so its name, favorites and buttons don't stand in
@@ -1607,52 +1604,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     (async () => {
      // Audit fix — the first fetchLoadout() below was un-caught: a
      // network reject escaped this IIFE and left `viewing` at null,
-     // spinning forever. Wrap the whole body so any throw falls
-     // through to the __notFound sentinel, which renders a friendly
-     // panel with a "Browse public loadouts" escape.
+     // spinning forever.
      try {
       const data = await fetchLoadout(loadoutId, { strict: true });
       if (!alive) return;
-      if (data) {
-        // Backend now serves a server-side fallback for missing/private
-        // ids: the response carries `redirectedFrom: <originalId>` plus
-        // the resolved fallback loadout. Normalise to the same
-        // `__redirectedFrom` flag the JS-side recovery uses (line ~810)
-        // so the "Loadout #N doesn't exist" banner renders. Without
-        // this, the user lands on a different loadout silently — the
-        // URL still says /loadout/9999999 but the page shows id=3 with
-        // no explanation. Presence of `redirectedFrom` in the payload
-        // is itself the signal that a redirect happened (the API only
-        // sets it on the fallback path).
-        const apiRedirected = data.redirectedFrom != null
-          ? Number(data.redirectedFrom)
-          : null;
-        setViewing(apiRedirected != null
-          ? { ...data, __redirectedFrom: apiRedirected }
-          : data);
-        setTab('view');
-        return;
-      }
-      // Try a recovery fallback to the lowest-id public loadout so
-      // the page renders something useful instead of bouncing the
-      // user out to Discover.
-      try {
-        const pub = await fetchPublicLoadouts('');
-        const fallback = Array.isArray(pub) && pub.length > 0
-          ? pub.slice().sort((a, b) => (a.id || 0) - (b.id || 0))[0]
-          : null;
-        if (!alive) return;
-        if (fallback?.id) {
-          const fresh = await fetchLoadout(fallback.id);
-          if (!alive) return;
-          if (fresh) {
-            setViewing({ ...fresh, __redirectedFrom: String(loadoutId) });
-            setTab('view');
-            return;
-          }
-        }
-      } catch (_) {}
-      setViewing({ __notFound: true });
+      setViewing(data || { __notFound: true });
       setTab('view');
      } catch (_) {
       // The first fetchLoadout throws only when the load failed (a real
@@ -1683,7 +1639,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   })());
   useEffect(() => {
     const back = slotBackRef.current;
-    if (!back || !viewing || !viewing.loadout || viewing.__redirectedFrom != null) return;
+    if (!back || !viewing || !viewing.loadout) return;
     slotBackRef.current = null;
     // Used up, as the list's card place is: a reload, or Back here from the
     // list later, jumped down to that slot again and focused its item.
@@ -1700,14 +1656,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
   // Name the browser tab after the open loadout, like item and stall pages
   // do. The route-level title is a generic "Loadout · SkinBox", which
   // replaced the loadout's name the server put in the page title.
-  // `== null`: /loadout/0 redirects too, and 0 is falsy.
-  const viewingName = tab === 'view' && viewing && viewing.__redirectedFrom == null ? viewing.loadout?.name : null;
+  const viewingName = tab === 'view' && viewing ? viewing.loadout?.name : null;
   // Re-read in place (it went private or was deleted, or the re-read failed):
   // the tab still named the loadout that is no longer on screen.
   const viewTitle = tab !== 'view' || !viewing ? null
     : viewing.__error ? `Couldn't load loadout · ${BRAND.name}`
     : viewingName ? `${viewingName} · ${BRAND.name} Loadout`
-    : viewing.__redirectedFrom != null ? `Loadout · ${BRAND.name}` : null;
+    : viewing.__notFound ? `Loadout not found · ${BRAND.name}` : null;
   useEffect(() => {
     if (!viewTitle) return;
     const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -2109,18 +2064,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     );
   }
   if (tab === 'view' && viewing && viewing.__notFound) {
-    // Reflect the not-found state in the page title too so browser tab +
-    // history don't read as a generic "Loadout · SkinBox" placeholder.
-    try {
-      const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
-      document.title = currentPrefix + `Loadout not found · ${BRAND.name}`;
-    } catch (_) {}
     return h(InfoModal, { title: 'Loadout', onClose },
       h('div', { className: 'empty-inline empty-state' },
         h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'search_off', size: 38 })),
         h('h2', { className: 'empty-state-title' }, 'Loadout not found'),
         h('div', { className: 'empty-state-sub' },
-          "This loadout doesn't exist, was deleted, or is private. Try Discover to browse public sets."),
+          `Loadout #${loadoutId ?? viewingIdRef.current ?? ''} doesn't exist or is private.`.replace('# ', ' ')),
         h('button', { className: 'btn btn-accent', onClick: () => {
           // Discover with its tab focused; opened at /loadout/:id, leave that
           // URL too, as Back does, or the address bar and the browser tab
@@ -2140,25 +2089,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // isn't flagged __notFound must not crash the page with `.map of undefined`.
     // Mirrors the Array.isArray(viewing?.slots) guards used elsewhere here.
     const slotsBySlot = Object.fromEntries((Array.isArray(viewing.slots) ? viewing.slots : []).map(s => [s.slot, s]));
-    const redirectedFrom = viewing.__redirectedFrom;
 
     return h(InfoModal, { title: viewing.loadout.name, onClose },
-      // B1 Boss-QA — when /loadout/{missingId} silently redirected to
-      // a real public loadout, surface the redirect so the URL bar
-      // doesn't lie about what's on screen.
-      // != null: /loadout/0 redirects too; `0 && …` rendered a bare "0" and no notice.
-      redirectedFrom != null && h('div', {
-        className: 'dk-note' },
-        // The server answers a private id the same way as a missing one, so
-        // say both: an owner who signed out was told their loadout was gone.
-        h('strong', null,
-          `Loadout #${redirectedFrom} doesn't exist or is private`),
-        '. Here is another public loadout. ',
-        h('a', {
-          href: '/loadout',
-          // Lands on Discover with its tab focused, as "Browse public loadouts" does, not <body>.
-          onClick: (e) => { if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button)) loadoutReturn = { tab: 'discover', id: null }; } }, 'Browse all public loadouts', h('span', { 'aria-hidden': 'true' }, ' →'))
-      ),
       h('div', { className: 'loadout-action-row' },
         h('button', { className: 'btn btn-ghost', onClick: () => {
           // Back to the tab the loadout was opened from, focused on its card.
@@ -2530,7 +2462,10 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 )
               : h('div', { className: 'loadout-slot-empty' },
                   isOwner
-                    ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, allItems, poolErr, poolLoaded, onPick: (id) => handleSlot(slotName, id) })
+                    ? h(SlotPicker, { key: `${viewing.loadout.id}:${slotName}`, slot: slotName, poolErr, poolLoaded,
+                        // One item, one slot (the server refuses a repeat).
+                        allItems: allItems.filter(it => !SLOT_NAMES.some(n => slotsBySlot[n]?.itemId === it.id)),
+                        onPick: (id) => handleSlot(slotName, id) })
                     : h('span', { className: 'dk-sub' }, 'empty')
                 )
           );
@@ -3918,8 +3853,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             return {
               ...fresh,
               currentBid:        prev.currentBid,
-              currentBidderId:   prev.currentBidderId,
-              currentBidderName: prev.currentBidderName,
               bidCount:          prev.bidCount,
               expiresAt:         keepExpires,
               status:            prev.status ?? fresh.status,
@@ -3987,8 +3920,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
               return {
                 ...base,
                 currentBid:        data.currentBid != null ? data.currentBid : base?.currentBid,
-                currentBidderId:   data.currentBidderId   ?? base?.currentBidderId,
-                currentBidderName: data.currentBidderName ?? base?.currentBidderName,
                 bidCount:          data.bidCount          ?? base?.bidCount,
                 expiresAt:         nextExpires,
                 status:            data.status            ?? base?.status,
@@ -4165,7 +4096,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   // banner so the bidder knows whether they're currently winning, losing,
   // or yet to bid. Anti-sniping soft-close is server-side; this panel
   // just surfaces the state.
-  // The listing payload never carries currentBidderId (redacted
+  // The listing payload never says who is on top (redacted
   // server-side), so read "am I on top" from the viewer's own bid rows:
   // the leader's live row is WINNING, and the winner's row reads WON.
   const viewerIsTop = !!me && history.some(b =>
@@ -4329,7 +4260,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
                 'Paid ', fmt(wonRow.amount), ' — open Profile → Trades to confirm.')
             : h('span', null,
                 h('strong', null, 'Auction ended. '),
-                (view.currentBidderName || 'A bidder') + ' won at ' + fmt(wonRow.amount) + '.')
+                'Another bidder won at ' + fmt(wonRow.amount) + '.')
       )
     ),
     h('div', { className: 'auction-header' },
@@ -4346,8 +4277,8 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         h('div', { className: 'auction-label' },
           (view.bidCount > 0 || view.currentBid != null) ? 'Current bid' : 'Starting bid'),
         h('div', { className: 'auction-bid' }, fmt(view.currentBid || view.price)),
-        view.currentBidderName && h('div', { className: 'auction-bidder' },
-          viewerIsTop ? 'by you' : ('by ' + view.currentBidderName)),
+        // The leader is never named: only the viewer's own lead is theirs to see.
+        viewerIsTop && h('div', { className: 'auction-bidder' }, 'by you'),
         // 0-bid hint — explicit "be the first to bid" so the bidder
         // understands the displayed amount is the seller's reserve, not
         // an existing bid to beat.

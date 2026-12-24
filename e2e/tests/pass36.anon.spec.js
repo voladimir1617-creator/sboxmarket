@@ -93,9 +93,9 @@ test.describe('defect pass 36', () => {
     const chip = page.locator('.price-chip').first();
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.click();
-    await expect(page.getByLabel('Maximum price filter (USD-anchored)')).toHaveValue('1.99');
+    await expect(page.getByLabel('Maximum price filter (USD)')).toHaveValue('1.99');
     await page.locator('.price-chip').last().click();
-    await expect(page.getByLabel('Minimum price filter (USD-anchored)')).toHaveValue('10.01');
+    await expect(page.getByLabel('Minimum price filter (USD)')).toHaveValue('10.01');
   });
 
   test('the help center describes anti-snipe, Generate and buy-order money as the server does', async ({ page }) => {

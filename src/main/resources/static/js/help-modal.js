@@ -10,7 +10,7 @@ const FAQ = [
   {
     s: 'start',
     q: 'What is SkinBox?',
-    a: "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Sellers set their own price, and every listing is backed by a real Steam account. The platform is cheaper than going through the Steam store — a flat 2% on each sale vs Steam's 12%. Moving money in and out is separate and is not free: card deposits and bank payouts carry the payment processor's own charge, passed through at cost with no markup, and the wallet screen shows you the exact figure before you confirm. Test mode: no real money moves yet."
+    a: "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and SkinBox sells some items itself. The fee on a sale is a flat 2%. Moving money in and out is separate and is not free: card deposits and bank payouts carry the payment processor's own charge, passed through at cost with no markup, and the wallet screen shows you the exact figure before you confirm. Test mode: no real money moves yet."
   },
   {
     s: 'start',
@@ -64,8 +64,8 @@ const FAQ = [
   },
   {
     s: 'money',
-    q: 'Why is SkinBox cheaper than Steam?',
-    a: "Steam charges 12% on Workshop sales. SkinBox charges a flat 2% to the seller at sale time — that is the only fee every sale pays. The one other fee SkinBox keeps is optional: a buyer can add Trade Protection to a trade with a seller for 2% of the price ($0.25 minimum). Moving money is a separate cost and is not free: card deposits and bank payouts carry Stripe's own charge, which is passed through at cost with no markup added. The wallet screen shows the exact deduction and the exact amount you will receive before you confirm anything. The green '−X%' chip on each card shows how much you save versus the Steam store price. Test mode: no real money moves yet."
+    q: 'Is SkinBox cheaper than Steam?',
+    a: "It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games; Steam shows the exact fees when you list an item. SkinBox charges a flat 2% to the seller at sale time — that is the only fee every sale pays. The one other fee SkinBox keeps is optional: a buyer can add Trade Protection to a trade with a seller for 2% of the price ($0.25 minimum). Moving money is a separate cost and is not free: card deposits and bank payouts carry Stripe's own charge, which is passed through at cost with no markup added. The wallet screen shows the exact deduction and the exact amount you will receive before you confirm anything. The green '−X%' chip on a card compares its price with the last Steam Community Market price we read. Test mode: no real money moves yet."
   },
   {
     s: 'problems',

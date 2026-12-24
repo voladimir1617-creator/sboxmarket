@@ -573,62 +573,22 @@ class LoadoutControllerSpec extends Specification {
         0 * loadoutService.delete(_, _)
     }
 
-    // ── get() not-found fallback (Boss QA cycle 4 B1) ──────────────
+    // ── get() on an unknown or private id ──────────────────────────
 
-    def "get() falls back to the lowest-id PUBLIC loadout when the requested id 404s"() {
-        given:
-        def fallbackBody = [loadout: new Loadout(id: 2L), slots: []]
-        1 * req.session >> ses
-        1 * ses.getAttribute(SteamAuthController.SESSION_USER_ID) >> null
-        // Requested id is missing/private — service throws.
-        1 * loadoutService.getWithSlots(999L, null) >> {
-            throw new com.sboxmarket.exception.NotFoundException("Loadout", 999L)
-        }
-        // Fallback: lowest-id public loadout is id 2 (listing returns them unsorted).
-        1 * loadoutService.listPublic(null) >> [new Loadout(id: 9L), new Loadout(id: 2L)]
-        1 * loadoutService.getWithSlots(2L, null) >> fallbackBody
-
-        when:
-        def resp = controller.get(999L, req)
-
-        then: "the fallback payload is returned, tagged with the originally-requested id"
-        resp.body.loadout.id == 2L
-        resp.body.redirectedFrom == 999L
-    }
-
-    def "get() returns the {notFound:true} sentinel when no public loadout exists to fall back to"() {
+    def "get() says notFound for an unknown id, and never serves another loadout in its place"() {
         given:
         1 * req.session >> ses
         1 * ses.getAttribute(SteamAuthController.SESSION_USER_ID) >> null
         1 * loadoutService.getWithSlots(999L, null) >> {
             throw new com.sboxmarket.exception.NotFoundException("Loadout", 999L)
         }
-        1 * loadoutService.listPublic(null) >> []
 
         when:
         def resp = controller.get(999L, req)
 
         then:
-        resp.body == [notFound: true, id: 999L]
-    }
-
-    def "get() returns the sentinel when the fallback public loadout vanishes mid-request (race)"() {
-        given:
-        1 * req.session >> ses
-        1 * ses.getAttribute(SteamAuthController.SESSION_USER_ID) >> null
-        1 * loadoutService.getWithSlots(999L, null) >> {
-            throw new com.sboxmarket.exception.NotFoundException("Loadout", 999L)
-        }
-        1 * loadoutService.listPublic(null) >> [new Loadout(id: 2L)]
-        // The public loadout was deleted between the listing and the fetch.
-        1 * loadoutService.getWithSlots(2L, null) >> {
-            throw new com.sboxmarket.exception.NotFoundException("Loadout", 2L)
-        }
-
-        when:
-        def resp = controller.get(999L, req)
-
-        then: "falls through to the branded not-found sentinel rather than 500ing"
+        0 * loadoutService.listPublic(_)
+        resp.statusCode.value() == 200
         resp.body == [notFound: true, id: 999L]
     }
 

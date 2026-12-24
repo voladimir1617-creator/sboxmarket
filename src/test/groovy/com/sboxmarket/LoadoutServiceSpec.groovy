@@ -129,6 +129,31 @@ class LoadoutServiceSpec extends Specification {
         slot.snapshotPrice == BigDecimal.ZERO
     }
 
+    def "setSlot refuses an item that already fills another slot, and allows it again in its own"() {
+        given:
+        loadoutRepository.findById(1L) >> Optional.of(new Loadout(id: 1L, ownerUserId: 10L))
+        loadoutSlotRepository.findByLoadout(1L) >> [
+            new LoadoutSlot(id: 1L, loadoutId: 1L, slot: 'Hats', itemId: 42L),
+            new LoadoutSlot(id: 2L, loadoutId: 1L, slot: 'Wild')
+        ]
+        loadoutSlotRepository.save(_) >> { args -> args[0] }
+        itemRepository.findById(42L) >> Optional.of(new Item(id: 42L, name: 'Wizard Hat', lowestPrice: 5.00G))
+
+        when:
+        service.setSlot(10L, 1L, 'Wild', 42L)
+
+        then:
+        def e = thrown(BadRequestException)
+        e.code == 'ITEM_ALREADY_IN_LOADOUT'
+        e.message == 'Wizard Hat is already in the Hats slot. Pick another item.'
+
+        when:
+        def same = service.setSlot(10L, 1L, 'Hats', 42L)
+
+        then:
+        same.itemId == 42L
+    }
+
     def "setSlot forbids a non-owner"() {
         given:
         loadoutRepository.findById(_) >> Optional.of(new Loadout(id: 1L, ownerUserId: 10L))

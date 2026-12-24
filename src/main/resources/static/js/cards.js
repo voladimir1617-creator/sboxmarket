@@ -421,8 +421,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
             isHouse
               ? h('div', {
                   className: 'gc-online-row gc-house-row',
-                  title: 'Held by SkinBox: delivered in-platform, no seller to wait on'
-                }, h(MaterialIcon, { name: 'bolt', size: 14 }), 'Instant')
+                  title: isAuction ? 'Held by SkinBox: delivered once the auction ends' : 'Held by SkinBox: delivered in-platform, no seller to wait on'
+                }, !isAuction && h(MaterialIcon, { name: 'bolt', size: 14 }), isAuction ? 'Sold by SkinBox' : 'Instant')
               : isOnline
                 ? h('div', {
                     className: 'gc-online-row is-online',

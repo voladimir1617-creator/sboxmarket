@@ -49,9 +49,10 @@ test.describe('pass182 · bad deep-link ids (real jar, writes stubbed)', () => {
   test('/loadout/0 says the loadout does not exist instead of a bare "0"', async ({ browser }) => {
     const { context, page } = await jarContext(browser);
     await page.goto(`${JAR}/loadout/0`);
-    await expect(page.locator('.loadout-action-row')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Loadout not found' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.loadout-action-row')).toHaveCount(0);
     await expect(page.getByText(/Loadout #0 doesn.t exist/)).toBeVisible();
-    await expect(page.getByRole('link', { name: /^Browse all public loadouts$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Browse public loadouts' })).toBeVisible();
     // The tab is not named after a loadout the URL did not ask for.
     await expect(page).not.toHaveTitle(/Cardboard Connoisseur/);
     await context.close();
@@ -60,8 +61,8 @@ test.describe('pass182 · bad deep-link ids (real jar, writes stubbed)', () => {
   test('/loadout/<id too long for the server> reaches the not-found notice, not "Couldn.t load"', async ({ browser }) => {
     const { context, page } = await jarContext(browser);
     await page.goto(`${JAR}/loadout/99999999999999999999`);
-    // Settled: either a loadout (with the notice) or the error panel.
-    await expect(page.locator('.loadout-action-row, [data-loadout-retry]').first()).toBeVisible({ timeout: 20_000 });
+    // Settled: either the not-found panel or the error panel.
+    await expect(page.locator('.empty-state-title').first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Loadout #99999999999999999999 doesn.t exist/)).toBeVisible();
     await expect(page.getByText(/Couldn.t load this loadout/)).toHaveCount(0);
     await context.close();

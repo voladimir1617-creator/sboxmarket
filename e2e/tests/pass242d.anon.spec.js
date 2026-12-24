@@ -88,10 +88,10 @@ test.describe('pass242d · single loadout view (real jar, writes stubbed)', () =
     expect(await focused(page)).not.toBe(name);
   });
 
-  test('"Browse all public loadouts" on the doesn\'t-exist notice focuses the Discover tab', async ({ page }) => {
+  test('"Browse public loadouts" on the not-found page focuses the Discover tab', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/loadout/987654`);
-    const link = page.getByRole('link', { name: 'Browse all public loadouts', exact: true });
+    const link = page.getByRole('button', { name: 'Browse public loadouts', exact: true });
     await link.click({ timeout: 20_000 });
     await expect(page).toHaveURL(/\/loadout$/);
     await expect(page.getByRole('tab', { name: 'Discover' })).toBeFocused();

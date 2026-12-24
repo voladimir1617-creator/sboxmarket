@@ -58,10 +58,10 @@ test.describe('pass218b · away stall and private loadout wording (real jar, wri
     await expect(empty).toContainText(/away/);
   });
 
-  test('a redirected /loadout/:id says the loadout may be private, not only missing', async ({ page }) => {
+  test('an unknown /loadout/:id says the loadout may be private, not only missing', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/loadout/99999`);
-    await expect(page.locator('.loadout-action-row')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'Loadout not found' })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Loadout #99999 doesn.t exist or is private/)).toBeVisible();
   });
 });

@@ -50,7 +50,7 @@ class Listing {
     String status = "ACTIVE"  // ACTIVE, SOLD, CANCELLED
 
     @Column(nullable = false)
-    String condition = "Factory New"  // Factory New, Well-Worn, Battle-Scarred, etc.
+    String condition = ""  // s&box items have no wear levels; always blank
 
     @Column(nullable = false)
     BigDecimal rarityScore = BigDecimal.ZERO  // 0-1 like float value in CSFloat
@@ -123,12 +123,15 @@ class Listing {
      *  applies to third-party bid history AND the deliberate omission
      *  AuctionEventBus.onBid uses on the SSE stream (see the NOTE comment
      *  on that emitter). The display-name snapshot `currentBidderName`
-     *  remains exposed for the auction UI; only the user id is redacted. */
+     *  below is hidden for the same reason: bid history shows "Bidder #1"
+     *  to third parties, so no listing payload may name the leader. */
     @JsonIgnore
     @Column
     Long currentBidderId
 
-    /** Only set for AUCTION listings — display name snapshot of current highest bidder. */
+    /** Only set for AUCTION listings — display name snapshot of current highest
+     *  bidder, for the server's own use. Never serialized (see above). */
+    @JsonIgnore
     @Column
     String currentBidderName
 

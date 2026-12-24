@@ -198,14 +198,11 @@ class PublicEndpointsHttpSpec extends Specification {
         // Contract: missing/private loadout reads return 200, never 404 —
         // Chrome auto-logs every fetch 404 to the browser console regardless
         // of JS handling, which made every dead-share-link landing read as a
-        // phantom bug. Two recoverable 200 shapes satisfy the contract: when
-        // public loadouts exist (the normal seeded state) LoadoutController
-        // serves the lowest-id public loadout as a fallback carrying
-        // `redirectedFrom`; when none exist it returns the `{notFound:true}`
-        // sentinel. The SPA's `fetchLoadout` handles both — never a 404.
+        // phantom bug. The body is the `{notFound:true}` sentinel, never
+        // another loadout under the wrong address.
         r.response.status == 200
-        (r.response.contentAsString.contains('"notFound":true')
-            || r.response.contentAsString.contains('"redirectedFrom":999'))
+        r.response.contentAsString.contains('"notFound":true')
+        !r.response.contentAsString.contains('"slots"')
     }
 
     def "GET /api/items/999999999 returns 200 with a notFound sentinel for an unknown item id"() {

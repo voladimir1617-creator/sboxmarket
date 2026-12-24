@@ -397,6 +397,7 @@ class SeedServiceSpec extends Specification {
         saved.every { it.status == 'ACTIVE' }
         saved.every { it.listingType in ['BUY_NOW', 'AUCTION'] }
         saved.every { it.hidden == false }
+        saved.every { it.condition == '' }           // s&box items have no wear levels
         saved.every { it.sellerUserId == null }      // system / launch-seed rows
         saved.every { it.sellerName != null && !it.sellerName.isEmpty() }
         and: "AUCTION rows always have an expiry in the future and a non-null bid count"
@@ -698,10 +699,46 @@ class SeedServiceSpec extends Specification {
         and: "each loadout got the full 8-slot set"
         savedSlots.size() == 5 * 8
         savedSlots.every { it.slot in ['Hats','Jackets','Shirts','Pants','Gloves','Boots','Accessories','Wild'] }
+        and: "no loadout holds one item twice"
+        savedSlots.findAll { it.itemId != null }.groupBy { it.loadoutId }.values().every { slots ->
+            slots*.itemId.toUnique().size() == slots.size()
+        }
         and: "filled slots reference a seeded item (referential integrity)"
         savedSlots.findAll { it.itemId != null }.every { slot ->
             items.any { it.id == slot.itemId }
         }
+    }
+
+    def "a curated loadout an older seed left with one item in two slots gets another item in the second"() {
+        given:
+        walletRepository.count() >> 1L
+        listingRepository.count() >> 80L
+        listingRepository.countAllSold() >> 6L
+        listingRepository.findRecentSalesForItem(_, _) >> [new Listing(status: 'SOLD')]
+        def items = (1L..4L).collect { id ->
+            new Item(id: id, name: "Cat${id}", category: 'Hats', rarity: 'Standard', lowestPrice: new BigDecimal(id))
+        }
+        itemRepository.count() >> 4L
+        itemRepository.findAll() >> items
+        def seeded = new Loadout(id: 9L, ownerUserId: -100L, name: 'Plague Doctor', visibility: 'PUBLIC')
+        def users  = new Loadout(id: 10L, ownerUserId: 5L, name: 'Mine', visibility: 'PUBLIC')
+        loadoutRepository.findAll() >> [seeded, users]
+        def hats = new LoadoutSlot(loadoutId: 9L, slot: 'Hats', itemId: 3L, snapshotPrice: 3.00G)
+        def wild = new LoadoutSlot(loadoutId: 9L, slot: 'Wild', itemId: 3L, snapshotPrice: 3.00G)
+        def own  = [new LoadoutSlot(loadoutId: 10L, slot: 'Hats', itemId: 3L), new LoadoutSlot(loadoutId: 10L, slot: 'Wild', itemId: 3L)]
+        loadoutSlotRepository.findByLoadout(9L) >> [hats, wild]
+        loadoutSlotRepository.findByLoadout(10L) >> own
+
+        when:
+        service.seed()
+
+        then: 'the neighbour in price takes the second slot, and the total follows'
+        hats.itemId == 3L
+        wild.itemId == 4L
+        wild.itemName == 'Cat4'
+        seeded.totalValue == 7.00G
+        and: "a member's own loadout is left alone"
+        own*.itemId == [3L, 3L]
     }
 
     // ── seller-avatar initials helper (initialsFor) ──────────────────
