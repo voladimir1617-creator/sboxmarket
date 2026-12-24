@@ -907,33 +907,21 @@ export function DateRangeFilter({ from, to, onChange, compact }) {
     if (!y || !m || !d) return null;
     return Date.UTC(y, m - 1, d, 23, 59, 59, 999);
   };
-  const inputStyle = {
-    border:  '1px solid var(--border)',
-    background:  'var(--bg-card)',
-    color:   'var(--text-primary)',
-    borderRadius: 8,
-    padding: compact ? '3px 6px' : '4px 8px',
-    fontSize: 12,
-    fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)'
-  };
   const hasBound = from != null || to != null;
   return h('span', {
-    className: 'date-range-filter',
-    style: { display: 'inline-flex', alignItems: 'center', gap: 4 }
+    className: 'date-range-filter' + (compact ? ' is-compact' : '')
   },
-    h('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'From'),
+    h('span', null, 'From'),
     h('input', {
       type: 'date',
-      style: inputStyle,
       value: toIsoDay(from),
       max:   toIsoDay(to) || undefined,
       onChange: (e) => onChange({ from: fromStartOfDay(e.target.value), to }),
       'aria-label': 'Date range start'
     }),
-    h('span', { style: { fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' } }, 'To'),
+    h('span', null, 'To'),
     h('input', {
       type: 'date',
-      style: inputStyle,
       value: toIsoDay(to),
       min:   toIsoDay(from) || undefined,
       onChange: (e) => onChange({ from, to: fromEndOfDay(e.target.value) }),
@@ -941,8 +929,7 @@ export function DateRangeFilter({ from, to, onChange, compact }) {
     }),
     hasBound && h('button', {
       type: 'button',
-      className: 'btn btn-ghost',
-      style: { border: '1px solid var(--border)', padding: '2px 6px', fontSize: 10 },
+      className: 'btn btn-ghost btn-sm',
       onClick: () => onChange({ from: null, to: null }),
       title: 'Clear date filter',
       'aria-label': 'Clear date filter'

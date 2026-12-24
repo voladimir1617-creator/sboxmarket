@@ -448,6 +448,8 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-rollup .admin-stat { min-width: 0; }
   .stall-hero { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; }
   .stall-avatar { width: 64px; height: 64px; border-radius: var(--r-lg); }
+  .stall-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .stall-stat-grid .stall-stat { padding: 0; border: 0; }
   .stall-filter-row .stall-search { width: 100%; }
   .wl-alert-row { padding: 10px 0; }
   .wl-alert-name { flex-basis: 100%; }

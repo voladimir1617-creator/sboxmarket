@@ -105,6 +105,7 @@
 /* ── Ground ─────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--line-2) transparent; scroll-padding-top: calc(var(--nav-h) + var(--sub-h) + 16px); }
+@media (max-width: 760px) { html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
 body {
   margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink);
   font: 400 14px/1.5 var(--font-sans); font-variant-numeric: tabular-nums;
@@ -418,7 +419,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .site-footer-col > a { display: block; width: fit-content; padding: 5px 0; transition: color .15s; }
 .site-footer-col > a:hover { color: var(--ink); }
 .site-footer-title { margin-bottom: 10px; color: var(--ink); font-size: 14px; font-weight: 650; }
-.site-footer-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; max-width: calc(var(--container) - 2 * var(--gutter)); margin: 0 auto; padding: 22px 0 28px; border-top: 1px solid var(--line); font-size: 13px; }
+.site-footer-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; width: calc(100% - 2 * var(--gutter)); max-width: calc(var(--container) - 2 * var(--gutter)); margin: 0 auto; padding: 22px 0 28px; border-top: 1px solid var(--line); font-size: 13px; }
 .site-footer-socials { margin-left: auto; }
 .site-footer-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .site-footer-social { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-2); }
@@ -435,7 +436,6 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
   .wallet-btn-label, .wallet-btn-icon { display: none; }
   .wallet-btn { height: 38px; padding: 0 12px; }
   .site-footer-inner { padding-top: 44px; }
-  .site-footer-bottom { margin: 0 var(--gutter); }
   .site-footer-socials { margin-left: 0; }
   .notif-dropdown, .csfloat-cart-popover-container { position: fixed; top: var(--notif-top, calc(var(--nav-h) + 8px)); left: 12px; right: 12px; width: auto; }
   .notif-clear { min-height: 40px; }
@@ -590,6 +590,9 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .auction-countdown.ending .auction-countdown-dot { background: #fff; animation: pulse 1.2s infinite; }
 .grid-views { right: 10px; bottom: 10px; }
 .grid-star { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #3d434b; font-size: 19px; line-height: 1; transition: background .15s, color .15s; }
+.date-range-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
+.date-range-filter input { height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--bg-1); color: var(--ink); font-size: 13px; }
+.date-range-filter.is-compact input { height: 32px; padding: 0 8px; }
 .grid-star:hover { background: rgba(255, 255, 255, .55); color: #000; }
 .grid-star.on { color: #d3245b; }
 .grid-body { display: flex; flex-direction: column; padding: 14px 2px 0; }

@@ -4278,7 +4278,8 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         h(Avatar, {
           src: me.avatarUrl,
           name: shownName(me.displayName, 'Player'),
-          alt: shownName(me.displayName, 'Player')
+          alt: shownName(me.displayName, 'Player'),
+          style: { width: '100%', height: '100%', fontSize: 24 }
         })
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },

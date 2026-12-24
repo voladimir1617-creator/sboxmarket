@@ -1610,7 +1610,7 @@ function FindSellerBar() {
             s.verified && h('span', {
               title: VERIFIED_SELLER_RULE,
               style: {
-                background: 'var(--cta, #237bff)', color: '#fff',
+                background: 'var(--cta, #2b66f0)', color: '#fff',
                 fontSize: 10, fontWeight: 700, padding: '1px 5px',
                 borderRadius: 8, letterSpacing: 0.2, lineHeight: 1.2
               }
