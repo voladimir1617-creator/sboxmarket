@@ -16,7 +16,7 @@ import spock.lang.Specification
 
 /**
  * Pins the privacy contract on Listing serialization: the top bidder's
- * SteamUser.id must NEVER leave the server — not on the public listing
+ * SteamUser.id and display name must NEVER leave the server — not on the public listing
  * endpoints, not on item-detail, not on the seller's stall.
  *
  * Without the @JsonIgnore on Listing.currentBidderId, every anonymous
@@ -74,8 +74,9 @@ class ListingBidderIdRedactionSpec extends Specification {
         when: "Jackson serializes the Listing entity directly"
         def json = mapper.writeValueAsString(auction)
 
-        then: "the bidder's display name leaks (intended) but the user id does not"
-        json.contains('"currentBidderName":"TopBidder"')
+        then: "neither the bidder's display name nor the user id is in it"
+        !json.contains('currentBidderName')
+        !json.contains('TopBidder')
         !json.contains('"currentBidderId"')
         !json.contains('424242')
 
@@ -83,7 +84,8 @@ class ListingBidderIdRedactionSpec extends Specification {
         def httpJson = mockMvc.perform(MockMvcRequestBuilders.get("/api/listings/${auction.id}"))
             .andReturn().response.contentAsString
 
-        then: "the HTTP response also has no currentBidderId field"
+        then: "the HTTP response names no bidder either"
+        !httpJson.contains('TopBidder')
         !httpJson.contains('"currentBidderId"')
         !httpJson.contains('424242')
         // sanity: the response is the auction we asked for

@@ -274,12 +274,20 @@ class LoadoutService {
         if (loadout.ownerUserId != ownerUserId) throw new ForbiddenException("Not your loadout")
         if (!(slot in SLOTS)) throw new BadRequestException("INVALID_SLOT", "Unknown slot")
 
-        def existing = loadoutSlotRepository.findByLoadout(loadoutId).find { it.slot == slot }
+        def slots = loadoutSlotRepository.findByLoadout(loadoutId) ?: []
+        def existing = slots.find { it.slot == slot }
         def target = existing ?: new LoadoutSlot(loadoutId: loadoutId, slot: slot)
 
         if (itemId != null) {
             def item = itemRepository.findById(itemId).orElse(null)
             if (item == null) throw new NotFoundException("Item", itemId)
+            // One item, one slot: "Wild" takes any category, so the same hat
+            // could sit in Hats and Wild and count twice in the total.
+            def taken = slots.find { it.slot != slot && it.itemId == item.id }
+            if (taken != null) {
+                throw new BadRequestException("ITEM_ALREADY_IN_LOADOUT",
+                    "${item.name} is already in the ${taken.slot} slot. Pick another item.")
+            }
             target.itemId = item.id
             target.itemName = item.name
             target.itemEmoji = item.iconEmoji
@@ -633,10 +641,12 @@ class LoadoutService {
         // prices come from the current catalogue row so stale prices from the
         // source don't leak in.
         def sourceSlots = loadoutSlotRepository.findByLoadout(sourceLoadoutId).collectEntries { [(it.slot): it] }
+        // An older source can hold one item in two slots; copy it once.
+        Set<Long> copied = new HashSet<>()
         SLOTS.each { slotName ->
             def src = sourceSlots[slotName] as LoadoutSlot
             def fresh = new LoadoutSlot(loadoutId: copy.id, slot: slotName)
-            if (src?.itemId != null) {
+            if (src?.itemId != null && copied.add(src.itemId)) {
                 def item = itemRepository.findById(src.itemId).orElse(null)
                 if (item != null) {
                     fresh.itemId        = item.id

@@ -1,7 +1,7 @@
 // Top-level App component + ErrorBoundary.
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -158,6 +158,44 @@ function cleanPriceParam(raw) {
   const n = parseMoneyInput(t);
   if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
   return String(Math.round(n * 100) / 100);
+}
+
+// One price bound of the market filter. The box reads and takes the currency
+// the cards show; `value` stays the USD text the rest of the page works with.
+// The typed text is kept while it is still what `value` came from, so
+// "5," or "5.0" isn't rewritten under the cursor.
+function PriceBound({ side, value, onChange }) {
+  const code = currencyCode();
+  const [typed, setTyped] = useState(null);
+  const shown = typed && typed.usd === value && typed.code === code ? typed.text : usdBoundToLocal(value);
+  return h('input', {
+    className: 'price-input', placeholder: `${currencySymbol()} ${side === 'min' ? 'Min' : 'Max'}`,
+    value: shown,
+    onChange: e => {
+      const text = e.target.value;
+      const usd = localBoundToUsd(text, side);
+      setTyped({ text, usd, code });
+      onChange(usd);
+    },
+    'aria-label': `${side === 'min' ? 'Minimum' : 'Maximum'} price filter (${code})`, inputMode: 'decimal'
+  });
+}
+// Quick price ranges, in round numbers of the currency shown.
+function priceSteps() {
+  const code = currencyCode();
+  const [a, b, c] = code === 'JPY' ? [300, 750, 1500] : code === 'BRL' ? [10, 25, 50] : [2, 5, 10];
+  const sym = currencySymbol();
+  const unit = code === 'JPY' ? 1 : 0.01;
+  const show = (n) => sym + n.toLocaleString('en-US', { minimumFractionDigits: code === 'JPY' ? 0 : 2 });
+  const usd = (n, side) => localBoundToUsd(String(+n.toFixed(2)), side);
+  // The server filter is inclusive (>= min, <= max), so the strict "<" and
+  // ">" chips stop one step short: max=2 put a $2.00 item under "<$2" too.
+  return [
+    { min: '',                   max: usd(a - unit, 'max'), label: `<${show(a)}` },
+    { min: usd(a, 'min'),        max: usd(b - unit, 'max'), label: `${show(a)}–${show(b)}` },
+    { min: usd(b, 'min'),        max: usd(c, 'max'),        label: `${show(b)}–${show(c)}` },
+    { min: usd(c + unit, 'min'), max: '',                   label: `>${show(c)}` }
+  ];
 }
 
 // Search-box text -> the query the grid runs. Outer spaces are dropped and
@@ -1070,7 +1108,7 @@ function NavOffersBadge() {
 // selection. Click toggles a panel that lists options with a flag glyph,
 // code, full name, and a "Soon" badge for ones not yet wired. Closes on
 // outside click + Escape. Active option is highlighted.
-function NavPicker({ label, ariaLabel, options, onSelect }) {
+function NavPicker({ label, note, ariaLabel, options, onSelect }) {
   const [open, setOpen] = useState(false);
   const ref = React.useRef(null);
   // Stable id so the trigger's aria-controls points at the panel —
@@ -1116,13 +1154,13 @@ function NavPicker({ label, ariaLabel, options, onSelect }) {
       ref: chipRef,
       // The name sits on the button itself; on the role-less wrapper div
       // screen readers never announced it.
-      'aria-label': ariaLabel ? `${ariaLabel}: ${label}` : undefined,
+      'aria-label': ariaLabel ? `${ariaLabel}: ${label}${note ? ' ' + note : ''}` : undefined,
       onClick: () => setOpen(o => !o),
       'aria-haspopup': 'listbox',
       'aria-expanded': open,
       'aria-controls': panelId
     },
-      h('span', { className: 'nav-picker-label' }, label),
+      h('span', { className: 'nav-picker-label' }, label, note && h('span', { className: 'nav-picker-name' }, ' ' + note)),
       h('span', { className: 'nav-picker-caret', 'aria-hidden': true }, '▾')
     ),
     open && h('div', { className: 'nav-picker-panel', id: panelId, role: 'listbox' },
@@ -2050,7 +2088,7 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
       rows === null ? 'Loading buy orders…'
         : rows === false ? 'Buy orders unavailable'
         : h('span', null,
-            h('strong', null, shown.length), shown.length === 1 ? ' item buyers want' : ' items buyers want',
+            h('strong', null, shown.length), shown.length === 1 ? ' item with an open buy order' : ' items with open buy orders',
             category && category !== 'All' && h('span', null, ' in ', h('strong', null, category)),
             search && h('span', null, ' matching ', h('strong', null, `"${search}"`)))
     ),
@@ -3065,9 +3103,9 @@ export class ErrorBoundary extends React.Component {
         id: 'main', role: 'main', className: 'crash-page'
       },
         h('h1', null,
-          'Maintenance in progress'),
+          'Something went wrong'),
         h('p', null,
-          `${BRAND.name} is undergoing a brief maintenance window. Try refreshing the page, or come back in a few minutes — your wallet, listings and trades are safe.`),
+          'This page hit an unexpected error. Reload it to try again. If you were buying or selling, check Trades and Wallet before you repeat it.'),
         h('div', { className: 'crash-actions' },
           h('button', {
             className: 'btn btn-accent',
@@ -3368,15 +3406,13 @@ export function SiteFooter() {
           h('span', { className: 'nav-logo-text' }, BRAND.name)
         ),
         h('p', { className: 'site-footer-tag' },
-          'The s&box skin marketplace. Real-time prices, verified sellers, and escrowed trades — built for the Workshop community.'),
+          'The s&box skin marketplace. Buy from other players and from SkinBox, with your payment held until the item is yours.'),
         h('div', { className: 'site-footer-badges' },
           // No "Powered by stripe" badge until real Stripe keys are in: the
           // site processes no payments in test mode (revert-at-go-live list).
           h('span', { className: 'trust-badge' },
             h(MaterialIcon, { name: 'lock', size: 12 }),
-            // No TLS version here: that is set by whichever host serves the site,
-            // and nothing is deployed yet.
-            ' Webhook-signed'
+            ' Payments held in escrow'
           )
         )
       ),
@@ -3451,8 +3487,8 @@ export function SiteFooter() {
           const code = (() => { try { return localStorage.getItem('sb_currency') || 'USD'; } catch { return 'USD'; } })();
           return code === 'USD'
             ? h('span', null, 'All prices in USD')
-            : h('span', { title: 'Display values converted from USD using a static FX table; the underlying transaction currency is USD.' },
-                `Prices shown in ${code} · stored as USD`);
+            : h('span', { title: 'Converted from US dollars at a fixed rate, so the figure is a guide. You pay in US dollars.' },
+                `Prices in ${code} are approx. You pay in USD`);
         })(),
         h('span', { className: 'dot' }, '·'),
         // No processor is wired until go-live: deposits, purchases and
@@ -4094,7 +4130,7 @@ export function App() {
       minDiscountPct > 0 ? `≥${minDiscountPct}% off` : (dealsOnly ? 'Deals' : null),
       newOnly ? 'New' : null,
       affordableOnly ? 'Affordable' : null,
-      (minPrice || maxPrice) ? `$${minPrice || 0}–${maxPrice || '∞'}` : null
+      (minPrice || maxPrice) ? `${currencySymbol()}${usdBoundToLocal(minPrice) || 0}–${usdBoundToLocal(maxPrice) || '∞'}` : null
     ].filter(Boolean).join(' · ') || 'Untitled';
     setSaveSearchDraft(defaultName);
   };
@@ -5778,7 +5814,9 @@ export function App() {
       const [w, tx] = await Promise.all([fetchWallet(), fetchTransactions()]);
       if (seq !== walletSeqRef.current) return;
       setWallet(w);
-      setTransactions(Array.isArray(tx) ? tx : []);
+      // A failed refresh keeps the rows already read; the first read that
+      // fails leaves its .error flag, so the pages can say so.
+      setTransactions(prev => (Array.isArray(tx) ? (tx.error && prev.length > 0 ? prev : tx) : []));
     } catch (e) {
       console.error('loadWallet failed:', e);
       if (seq !== walletSeqRef.current) return;
@@ -7278,6 +7316,8 @@ export function App() {
             } catch (_) {}
             return 'USD';
           })(),
+          // Every converted price on the page is at a fixed rate.
+          note: currencyCode() === 'USD' ? null : 'approx.',
           ariaLabel: 'Currency selector',
           options: [
             { code: 'USD', flag: '$',  name: 'US Dollar',         active: true },
@@ -8473,32 +8513,11 @@ export function App() {
         h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
           h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price Range'),
           h('div', { className: 'price-inputs' },
-            // The currencySymbol() prefix ("$" / "CA$" / "€" etc.) keeps
-            // the placeholder readable in the operator's currency. Numeric
-            // VALUE the user types stays USD — the server filters on the
-            // raw USD-anchored amount so a "5" in the box always means
-            // "USD 5" regardless of display currency. (Matches the same
-            // anchor convention used by the price-range chips below.)
-            h('input', { className: 'price-input', placeholder: '$ Min', value: minPrice, onChange: e => setMinPrice(e.target.value), 'aria-label': 'Minimum price filter (USD-anchored)', inputMode: 'decimal' }),
-            h('input', { className: 'price-input', placeholder: '$ Max', value: maxPrice, onChange: e => setMaxPrice(e.target.value), 'aria-label': 'Maximum price filter (USD-anchored)', inputMode: 'decimal' })
+            h(PriceBound, { side: 'min', value: minPrice, onChange: setMinPrice }),
+            h(PriceBound, { side: 'max', value: maxPrice, onChange: setMaxPrice })
           ),
-          /* csfloat-style quick price chips. SBox prices cluster $1-$10 so the
-             ranges are scaled accordingly (csfloat uses <$10/$10-50/$50-250/>$250).
-             Backend filter ALWAYS uses USD numeric strings (min/max stay as
-             "2", "5", "10"); chip LABELS run through fmt() so they read in
-             the operator's selected currency (e.g. "<CA$2.74" when CAD). */
           h('div', { className: 'price-chips' },
-            [
-              // The server filter is inclusive (>= min, <= max), so the
-              // strict "<" and ">" chips stop a cent short: max=2 put a
-              // $2.00 item under "<$2" as well as "$2–$5".
-              // Labelled in dollars: the boxes they fill are USD.
-              { min: '',      max: '1.99', fmt: (lo, hi) => '<$2.00' },
-              { min: '2',     max: '4.99', fmt: (lo, hi) => '$2.00–$5.00' },
-              { min: '5',     max: '10',   fmt: (lo, hi) => '$5.00–$10.00' },
-              { min: '10.01', max: '',     fmt: (lo, hi) => '>$10.00' }
-            ].map(chip => {
-              const label = chip.fmt();
+            priceSteps().map(chip => {
               const isActive = String(minPrice || '') === chip.min && String(maxPrice || '') === chip.max;
               return h('button', {
                 key: chip.min + '-' + chip.max,
@@ -8506,7 +8525,7 @@ export function App() {
                 className: `price-chip ${isActive ? 'active' : ''}`,
                 onClick: () => { setMinPrice(chip.min); setMaxPrice(chip.max); },
                 'aria-pressed': isActive
-              }, label);
+              }, chip.label);
             })
           )
         ),
@@ -8734,10 +8753,10 @@ export function App() {
               h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
             rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
               h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(minPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMinPrice(''), 'aria-label': `Remove minimum price filter $${minPrice}` },
-              '≥ $', h('strong', null, minPrice), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(maxPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMaxPrice(''), 'aria-label': `Remove maximum price filter $${maxPrice}` },
-              '≤ $', h('strong', null, maxPrice), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(minPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMinPrice(''), 'aria-label': `Remove minimum price filter ${currencySymbol()}${usdBoundToLocal(minPrice)}` },
+              '≥ ' + currencySymbol(), h('strong', null, usdBoundToLocal(minPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(maxPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMaxPrice(''), 'aria-label': `Remove maximum price filter ${currencySymbol()}${usdBoundToLocal(maxPrice)}` },
+              '≤ ' + currencySymbol(), h('strong', null, usdBoundToLocal(maxPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
             // Batch 651 — removable min-discount chip.
             minDiscountPct > 0 && h('button', { className: 'filter-chip', onClick: () => setMinDiscountPct(0), 'aria-label': `Remove minimum discount filter: ${minDiscountPct}% off` },
               '≥ ', h('strong', null, minDiscountPct + '%'), ' off', h('span', { 'aria-hidden': true }, ' ✕')),
@@ -10363,6 +10382,7 @@ export function App() {
                 h('span', null, 'Total'),
                 h('span', { className: 'mono' }, privacy ? '$•••••' : fmt(cartTotal))
               ),
+              !privacy && approxNote(cartTotal) && h('div', { className: 'item-sub' }, approxNote(cartTotal)),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
                 h('button', { className: 'btn btn-ghost', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.empty-inline a.btn[href="/market"]'); clearCart(); } }, 'Clear'),
@@ -10978,7 +10998,7 @@ export function App() {
               )
             );
           })(),
-          h('div', { className: 'fee-calc-note' }, `Steam takes 12% on Workshop sales. ${BRAND.name} takes a flat 2% on each sale. Card deposits and payouts carry only the payment processor's fee, shown before you confirm.`)
+          h('div', { className: 'fee-calc-note' }, `${BRAND.name} takes a flat 2% on each sale. Steam's Community Market adds a 5% Steam fee plus a fee set by the game. Card deposits and payouts carry only the payment processor's fee, shown before you confirm.`)
         )
       ),
     ),

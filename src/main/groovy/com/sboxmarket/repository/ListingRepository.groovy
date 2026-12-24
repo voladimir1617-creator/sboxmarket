@@ -577,26 +577,34 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     int claimEndingSoonNotify(@Param("id") Long id)
 
-    /** Rows this user owns now. A purchase whose escrow trade is still open is
-     *  NOT owned yet: the seller may never send it, and SellService.relist
-     *  refuses it (ITEM_IN_ESCROW). All four owned-inventory queries below
-     *  share that rule, so the Sell page and the profile never count an item
-     *  the buyer has not received. */
-    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state NOT IN ('VERIFIED', 'CANCELLED')) ORDER BY l.soldAt DESC")
+    /** s&box items have no wear levels. Blanks the Counter-Strike ones older
+     *  demo seeds and the old column default wrote. */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("UPDATE Listing l SET l.condition = '' WHERE l.condition IN ('Factory New', 'Minimal Wear', 'Field-Tested', 'Well-Worn', 'Battle-Scarred')")
+    int clearWearConditions()
+
+    /** Rows SkinBox holds for this user now: house purchases and their own
+     *  listings handed back. Anything bought from another player through a
+     *  trade is out: while the trade is open the item is still the seller's,
+     *  and once it is VERIFIED the item is in the buyer's own Steam inventory
+     *  (listed again from the Steam tab, not here). Only a CANCELLED trade
+     *  doesn't count. All four owned-inventory queries below share that rule. */
+    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED') ORDER BY l.soldAt DESC")
     List<Listing> findOwnedBy(@Param("uid") Long uid)
 
     /** Paged variant — the /api/listings/inventory endpoint uses this
      *  to cap the hydrated set at 500 rows. A user with a very long
      *  purchase history otherwise forces the server to serialise
      *  thousands of Listings on every SellItemsModal open. */
-    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state NOT IN ('VERIFIED', 'CANCELLED')) ORDER BY l.soldAt DESC")
+    @Query("SELECT l FROM Listing l JOIN FETCH l.item WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED') ORDER BY l.soldAt DESC")
     List<Listing> findOwnedByPaged(@Param("uid") Long uid,
                                     org.springframework.data.domain.Pageable pageable)
 
     /** Count + floor-price-sum aggregates for the /profile inventory
      *  stat. Uses item.lowestPrice with steamPrice fallback — matches
      *  the inline formula the ProfileService used to run row-by-row. */
-    @Query("SELECT COUNT(l) FROM Listing l WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state NOT IN ('VERIFIED', 'CANCELLED'))")
+    @Query("SELECT COUNT(l) FROM Listing l WHERE l.buyerUserId = :uid AND l.status = 'SOLD' AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED')")
     long countOwnedBy(@Param("uid") Long uid)
 
     /**
@@ -618,7 +626,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         SELECT COALESCE(SUM(COALESCE(NULLIF(l.item.lowestPrice, 0), l.item.steamPrice, 0)), 0)
         FROM Listing l
         WHERE l.buyerUserId = :uid AND l.status = 'SOLD'
-          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state NOT IN ('VERIFIED', 'CANCELLED'))
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.buyerUserId = l.buyerUserId AND t.state <> 'CANCELLED')
     """)
     BigDecimal sumOwnedInventoryValueBy(@Param("uid") Long uid)
 

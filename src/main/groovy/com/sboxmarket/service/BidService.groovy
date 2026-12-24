@@ -778,14 +778,12 @@ class BidService {
     }
 
     /**
-     * Public bid history for a listing. Same anti-enumeration pattern as
-     * OfferService.thread — if the viewer is the listing seller or the
-     * bidder themselves they see every field, anyone else gets a redacted
-     * copy with bidderUserId nulled and bidderName rewritten to
-     * "Bidder #1", "Bidder #2", … so a third party cannot walk bid
-     * history to build up a trading profile of other users. The original
-     * Hibernate-managed entities are never mutated — we return fresh
-     * detached copies.
+     * Public bid history for a listing. A viewer sees their own rows as they
+     * are; every other bidder is "Bidder #1", "Bidder #2", … with no user id
+     * and no auto-bid cap, whoever is asking (a stranger, a rival bidder or
+     * the seller). Real names here let anyone who placed one small bid, or a
+     * seller looking for someone to shill against, read who was winning. The
+     * Hibernate-managed entities are never mutated: these are detached copies.
      *
      * Capped at HISTORY_PAGE_SIZE via the paged repository variant — the
      * unbounded findByListing call could ship hundreds of rows per
@@ -794,56 +792,10 @@ class BidService {
     List<Bid> historyFor(Long listingId, Long viewerUserId = null) {
         def all = bidRepository.findByListing(listingId,
             org.springframework.data.domain.PageRequest.of(0, HISTORY_PAGE_SIZE))
-        if (all.isEmpty()) return all
-
-        def listing = listingRepository.findById(listingId).orElse(null)
-        def isSeller = listing != null && listing.sellerUserId != null && listing.sellerUserId == viewerUserId
-        // Probe `all` first — the page returned to the caller almost always
-        // contains every active bidder of interest, so we save a roundtrip
-        // on the typical path. The DB count fallback only fires when the
-        // viewer's bid isn't on the returned page, which means a hot
-        // auction with > HISTORY_PAGE_SIZE bids has pushed their lowest-
-        // amount rows off the cap. Without the fallback those legitimate
-        // bidders fall through to the third-party branch and have their
-        // own identities aliased to "Bidder #N" — and lose visibility of
-        // their own auto-cap — in their own bid log.
-        def isBidder = viewerUserId != null && (
-            all.any { it.bidderUserId == viewerUserId } ||
-            bidRepository.countByListingAndBidder(listingId, viewerUserId) > 0L
-        )
-        if (isSeller || isBidder) {
-            // Strategic-secret leak fix: a participant (the seller, or any
-            // bidder in this auction) was previously handed the raw entity
-            // list, which serializes *every* bidder's `maxAmount` —
-            // i.e. every competing auto-bid ceiling. A rival bidder could
-            // then outbid by $0.01 over each opponent's exact cap; the
-            // seller could shill-bid up to it. Detach + null out
-            // `maxAmount` on rows the viewer doesn't own so each
-            // participant only ever sees their own auto-bid ceiling.
-            return all.collect { b ->
-                if (b.bidderUserId != null && b.bidderUserId == viewerUserId) return b
-                new Bid(
-                    id:           b.id,
-                    listingId:    b.listingId,
-                    bidderUserId: b.bidderUserId,
-                    bidderName:   b.bidderName,
-                    amount:       b.amount,
-                    maxAmount:    null,
-                    kind:         b.kind,
-                    status:       b.status,
-                    createdAt:    b.createdAt
-                )
-            }
-        }
-
-        def handles = [:]
-        int next = 0
+        Map<Long, String> handles = [:]
         all.collect { b ->
-            def handle = handles[b.bidderUserId]
-            if (handle == null) {
-                handle = "Bidder #${++next}".toString()
-                handles[b.bidderUserId] = handle
-            }
+            if (b.bidderUserId != null && b.bidderUserId == viewerUserId) return b
+            def handle = handles.computeIfAbsent(b.bidderUserId) { "Bidder #${handles.size() + 1}".toString() }
             new Bid(
                 id:           b.id,
                 listingId:    b.listingId,
@@ -1089,7 +1041,7 @@ class BidService {
             try {
                 notificationService?.push(uid, 'AUCTION_LOST',
                     "Auction ended · ${listing.item?.name ?: 'item'}",
-                    "${listing.currentBidderName} used Buy Now at \$${listing.buyNowPrice.toPlainString()}.",
+                    "Another buyer used Buy Now at \$${listing.buyNowPrice.toPlainString()}.",
                     listingId,
                     listing.item?.id != null ? "/item/${listing.item.id}" : null)
             } catch (Exception e) {

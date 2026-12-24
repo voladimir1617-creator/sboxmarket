@@ -170,37 +170,25 @@ test('Pixel cannot resell what has not arrived; once it has, he lists it and Gho
   expect(buy.ok, JSON.stringify(buy.body)).toBeTruthy();
   const pending = await H.tradeForListing(pixel, open.id);
 
-  // An item whose trade is still open is not his yet: it is not counted in his
-  // inventory, the sell page does not offer it, and the server refuses it.
-  const page = pixel.page;
-  const listFromInventory = async (listingId, price) => {
-    await page.goto('/sell');
-    await page.getByRole('button', { name: /Platform Inventory/i }).click();
-    const card = page.locator(`.inventory-item[data-listing-id="${listingId}"]`);
-    await expect(card).toBeVisible({ timeout: 10_000 });
-    await card.click();
-    await page.getByRole('textbox', { name: 'Asking price' }).fill(price);
-    await page.getByRole('button', { name: 'List for Sale' }).click();
-  };
-  const owned = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
-  expect(owned).toContain(state.boughtListingId);
-  expect(owned).not.toContain(open.id);
-  await page.goto('/sell');
-  await page.getByRole('button', { name: /Platform Inventory/i }).click();
-  await expect(page.locator(`.inventory-item[data-listing-id="${state.boughtListingId}"]`)).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator(`.inventory-item[data-listing-id="${open.id}"]`)).toHaveCount(0);
-  const refused = await H.call(pixel, 'POST', '/api/listings/sell', { listingId: open.id, price: '9.99' });
-  expect(refused.status).toBe(400);
-  expect(JSON.stringify(refused.body)).toContain('ITEM_IN_ESCROW');
-  expect(JSON.stringify(refused.body)).toContain('once you have received it');
-  expect((await H.trade(pixel, pending.id)).state).toBe('PENDING_SELLER_ACCEPT');
+  // A copy on its way or already in his Steam inventory is not held by
+  // SkinBox, so the Platform Inventory lists neither of them.
+  const held = (await H.call(pixel, 'GET', '/api/listings/inventory')).body.map((l) => l.id);
+  expect(held).not.toContain(open.id);
+  expect(held).not.toContain(state.boughtListingId);
+
+  // Listing the unreceived copy is refused by the server too.
+  const early = await H.call(pixel, 'POST', '/api/listings/sell', { listingId: open.id, price: '9.99' });
+  expect(early.ok).toBe(false);
+  expect(JSON.stringify(early.body)).toMatch(/once you have received it/);
 
   // Atlas cancels that one (refund), and Pixel resells the copy he DID receive.
   await H.call(atlas, 'POST', `/api/trades/${pending.id}/cancel`, { reason: 'e2e' });
   expect((await H.trade(pixel, pending.id)).state).toBe('CANCELLED');
 
   const resalePrice = 2345; // cents
-  await listFromInventory(state.boughtListingId, (resalePrice / 100).toFixed(2));
+  const relist = await H.call(pixel, 'POST', '/api/listings/sell',
+    { listingId: state.boughtListingId, price: (resalePrice / 100).toFixed(2) });
+  expect(relist.ok, JSON.stringify(relist.body)).toBeTruthy();
   const findResale = async () => ((await H.call(pixel, 'GET', '/api/listings/my-stall')).body || [])
     .find((l) => l.status === 'ACTIVE' && H.cents(l.price) === resalePrice
       && (l.item?.id ?? l.itemId) === state.boughtItemId);

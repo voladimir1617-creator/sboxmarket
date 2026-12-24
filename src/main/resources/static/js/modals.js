@@ -1,7 +1,7 @@
 // All modal dialogs. Each modal is a narrow component with a focused prop
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=31';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
@@ -1424,7 +1424,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               // a sale until the sweep, and is 0.00 for a sold-out item.
               floorPrice > 0
                 ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
-                : h('div', { className: 'modal-stat-val' }, 'Not listed')),
+                : h('div', { className: 'modal-stat-val' }, 'Not listed'),
+              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice))),
             h('div', { className: 'modal-stat-box item-steam' },
               h('div', { className: 'visually-hidden' }, 'Steam reference'),
               h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),
@@ -1517,7 +1518,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   }
                 },
                   h(MaterialIcon, { name: 'forum', size: 18 }),
-                  me ? (offerOpen ? 'Cancel Offer' : 'Bargain') : 'Sign in to bargain'
+                  me ? (offerOpen ? 'Close' : 'Bargain') : 'Sign in to bargain'
                 )
               ),
               gap > 0 && h('div', { className: 'item-note is-bad' },
@@ -2729,6 +2730,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             ),
             h('div', { className: 'cart-confirm-total-amt' }, fmt(price))
           ),
+          approxNote(price) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-approx' }, approxNote(price)),
           !buyConfirmIsHouse && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
             'Optional, after purchase and until the item is sent: Trade Protection (',
             tpFloored ? fmt(tradeProtection) + ' minimum' : '2%',
@@ -3442,7 +3444,7 @@ export function FaqModal({ onClose }) {
   }, []);
   const ENTRIES = [
     [`What is ${BRAND.name}?`,
-      `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. Every listing comes from a real seller who sets their own price — we're the middle layer that makes transactions safe, fast, and cheaper than going through the Steam store.`],
+      `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and ${BRAND.name} sells some items itself. Your payment is held until the item is yours.`],
     ['How do I sign in?',
       "Click the ‘Sign in through Steam’ button in the top-right. You'll bounce to steamcommunity.com, approve the login, and land back here already authenticated. Your Steam password never touches our servers — everything goes through OpenID."],
     ['How do I buy something?',
@@ -3451,8 +3453,8 @@ export function FaqModal({ onClose }) {
       "Open your Wallet, pick Deposit, enter an amount (anything from $1 to $10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, our webhook credits your balance automatically. Test mode: no real money moves yet."],
     ['How do withdrawals work?',
       "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Test mode: no real money moves yet."],
-    [`Why is ${BRAND.name} cheaper than Steam?`,
-      `Steam charges 12% in platform fees on Workshop sales and forces sellers into their pricing ladder. On ${BRAND.name}, sellers set whatever price they like. The green '−%' chip on each card shows exactly how much you save versus Steam.`],
+    [`Is ${BRAND.name} cheaper than Steam?`,
+      `It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games; Steam shows the exact fees when you list an item. On ${BRAND.name} the fee on a sale is a flat 2%. The green '−%' chip on a card compares its price with the last Steam Community Market price we read.`],
     ['Do s&box items have wear levels?',
       "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work. The item you pick is the exact item you receive."],
     ['Can I sell the items I own?',
@@ -3795,7 +3797,7 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
       }, 'Sign in with Steam')
     ),
     Section('Display'),
-    Row('Currency', 'Prices shown in your chosen currency (stored as USD)', h('select', {
+    Row('Currency', 'Prices shown in your chosen currency, approx. at a fixed rate. You pay in US dollars.', h('select', {
         className: 'sort-select', value: currency,
         'aria-label': 'Display currency',
         'aria-describedby': hint('Currency'),
@@ -4484,7 +4486,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         onMeChanged: onRefresh
       }),
       tab === 'listings'    && h(ProfileListingsTab, { me }),
-      tab === 'transactions' && h(ProfileTransactionsTab, { transactions, privacy }),
+      tab === 'transactions' && h(ProfileTransactionsTab, { transactions, privacy, onRetry: onRefresh }),
       tab === 'buyorders'   && h(ProfileBuyOrdersTab, null),
       tab === 'autobids'    && h(ProfileAutoBidsTab, null),
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
@@ -6658,7 +6660,24 @@ function ProfileListingsTab({ me }) {
   );
 }
 
-function ProfileTransactionsTab({ transactions, privacy }) {
+// The ledger didn't load. Said apart from "No transactions yet", which a
+// failed read used to claim to someone with money moving.
+function TransactionsError({ onRetry }) {
+  const [busy, setBusy] = useState(false);
+  return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
+    h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, 'Couldn’t load your transactions'),
+    h('div', { className: 'empty-state-sub' }, 'Your balance is not affected. Check your connection and try again.'),
+    h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined,
+      onClick: async () => {
+        if (busy) return;
+        setBusy(true);
+        try { onRetry && await onRetry(); } finally { setBusy(false); }
+      } }, busy ? 'Loading…' : 'Retry')
+  );
+}
+
+function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
   const [txFilter, setTxFilter] = useState('ALL');
   const [txSearch, setTxSearch] = useState('');
   // Month picker per CSFloat Visual Manual §24 — narrows the ledger to a
@@ -6666,6 +6685,7 @@ function ProfileTransactionsTab({ transactions, privacy }) {
   // Default blank so opening the tab shows the full history; user picks
   // a month explicitly when they want a specific period.
   const [txMonth, setTxMonth] = useState('');
+  if (transactions && transactions.error) return h(TransactionsError, { onRetry });
   if (!transactions || transactions.length === 0) {
     // Batch 902 — concrete CTAs for new users. Before: a bare "No
     // transactions yet." dead-end. Now: three on-ramps that cover
@@ -8159,9 +8179,10 @@ function ProfileTradesTab({ me, privacy }) {
   // the user accepted / marked sent answered after the post-action reload
   // and put the old step (and its Accept button) back on the row.
   const loadSeqRef = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     const seq = ++loadSeqRef.current;
-    setErr(false);
+    // quiet: a background re-read. If it fails the rows stay as they are.
+    if (!quiet) setErr(false);
     try {
       // Raw fetch (not fetchTradesWithTotal, which swallows non-2xx into an
       // empty result) so a server error surfaces the Retry card instead of a
@@ -8177,7 +8198,8 @@ function ProfileTradesTab({ me, privacy }) {
       const parsed = totalHeader != null ? parseInt(totalHeader, 10) : NaN;
       setTrades(rows);
       setTradesTotal(Number.isFinite(parsed) ? parsed : rows.length);
-    } catch (_) { if (aliveRef.current && seq === loadSeqRef.current) setErr(true); }
+      setErr(false);
+    } catch (_) { if (!quiet && aliveRef.current && seq === loadSeqRef.current) setErr(true); }
   }, []);
   useEffect(() => {
     aliveRef.current = true;
@@ -8188,9 +8210,7 @@ function ProfileTradesTab({ me, privacy }) {
   // for a buyer-confirm (or a buyer watching for a seller-send) hates
   // having to hit F5 to see the state flip. Mirrors the wallet's
   // visibilitychange handler: cheap single fetchTrades call each time
-  // the browser tab becomes visible again. No interval polling —
-  // the WebSocket-free design relies on user focus events so background
-  // tabs don't thrash the /api/trades endpoint.
+  // the browser tab becomes visible again.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') load();
@@ -8198,17 +8218,16 @@ function ProfileTradesTab({ me, privacy }) {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
-  // Exception to the no-polling rule above: a trade our bot is delivering
-  // moves on when the buyer accepts in Steam, with nothing pressed here, so
-  // "Delivering automatically" stayed up after the trade was verified. Poll
-  // only while such a trade is open, and only in a visible tab.
-  const botInFlight = (trades || []).some(t => t && t.botManaged
-    && ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM'].includes(t.state));
+  // While a trade is open the other side can move it at any moment (the
+  // seller accepts or sends, our bot delivers), with nothing pressed here.
+  // Re-read every 10s, only then and only in a visible tab.
+  const tradeOpen = (trades || []).some(t => t
+    && ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM', 'DISPUTED'].includes(t.state));
   useEffect(() => {
-    if (!botInFlight) return;
-    const id = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000);
+    if (!tradeOpen) return;
+    const id = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, 10_000);
     return () => clearInterval(id);
-  }, [botInFlight, load]);
+  }, [tradeOpen, load]);
 
   // React rules-of-hooks: every hook must run on every render in the same
   // order. Previously `markSentTrade`, `confirmTrade`, and `disputeTrade`
@@ -17763,6 +17782,9 @@ function customerFacingRef(ref) {
 }
 
 export function WalletModal({ wallet, transactions, me, onClose, onRefresh, initialTab, prefillAmount }) {
+  // Everything on this page is in dollars, as it is charged and stored: a
+  // euro balance over dollar presets mixed two currencies in one form. The
+  // viewer's currency shows once, marked approx., under the balance.
   const [tab, setTab]       = useState(initialTab || 'deposit');
   const [amount, setAmount] = useState(prefillAmount != null ? String(prefillAmount) : '');
   // Batch 991 — honour the sb_privacy toggle on the wallet hero too.
@@ -17770,7 +17792,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
   // privacy mode was on; the full WalletModal showed the real amount,
   // so privacy was half-effective (a screenshot / shoulder-surfing
   // user still saw the number the moment they opened the wallet).
-  // The maskMoney helper pairs with the privacy state so any `fmt()`
+  // The maskMoney helper pairs with the privacy state so any `fmtUsd()`
   // call in the hero + pending-chips + transaction rows substitutes
   // `$•••••` when the user has opted into masking.
   const [privacy, setPrivacy] = useState(() => {
@@ -17783,7 +17805,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const maskMoney = (v) => privacy ? '$•••••' : fmt(v);
+  const maskMoney = (v) => privacy ? '$•••••' : fmtUsd(v);
   // Wallet activity tiles — deposits, sales, purchases and withdrawals for
   // the chosen window. These used to be a purchase-only strip fed by
   // /wallet/spend, so a seller never saw a sale credit or a deposit here,
@@ -18031,7 +18053,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         // cleared and the balance updated, but a user clicking "Deposit
         // $50" got no explicit confirmation that the credit landed.
         // Mirrors the named-success pattern from buy/offer/bid handlers.
-        toast(`Deposited ${fmt(num)} — your wallet balance updated.`, 'ok');
+        toast(`Deposited ${fmtUsd(num)} — your wallet balance updated.`, 'ok');
       } else {
         const res = await withdrawFunds(num, undefined, totpCode);
         if (res.code || res.error) {
@@ -18065,11 +18087,11 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         // pays the bank on its own schedule); simulated, nothing is sent at
         // all. The old "pending staff review" toast described neither.
         if (res.status === 'PENDING') {
-          toast(`Withdrawal of ${fmt(num)} requested — pending review. Track status in History.`, 'ok');
+          toast(`Withdrawal of ${fmtUsd(num)} requested — pending review. Track status in History.`, 'ok');
         } else if (connect && connect.simulated) {
-          toast(`Test-mode withdrawal of ${fmt(num)} recorded — no real money was sent (no payment processor connected).`, 'ok');
+          toast(`Test-mode withdrawal of ${fmtUsd(num)} recorded — no real money was sent (no payment processor connected).`, 'ok');
         } else {
-          toast(`Withdrawal of ${fmt(num)} sent to your Stripe cash-out account. Stripe pays it on to your bank on its own payout schedule.`, 'ok');
+          toast(`Withdrawal of ${fmtUsd(num)} sent to your Stripe cash-out account. Stripe pays it on to your bank on its own payout schedule.`, 'ok');
         }
       }
     } catch (e) {
@@ -18133,6 +18155,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
           wallet.stripeLive ? '● STRIPE LIVE' : '● DEV MODE'),
         h('div', { className: 'wallet-hero-label' }, 'Wallet balance'),
         h('div', { className: 'wallet-hero-balance' }, maskMoney(wallet.balance)),
+        !privacy && currencySymbol() !== '$' && h('div', { className: 'wallet-hero-user' },
+          'US dollars · approx. ' + fmt(wallet.balance)),
         wallet.username && h('div', { className: 'wallet-hero-user' }, '@' + wallet.username),
         // Pending in-flight chips. Renders only when there's an actual
         // pending row so the wallet hero stays clean for users without
@@ -18306,7 +18330,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         id: 'wallet-panel-' + tab,
         'aria-labelledby': 'wallet-tab-' + tab
       },
-        tab === 'history'
+        tab === 'history' && transactions && transactions.error
+          ? h(TransactionsError, { onRetry: onRefresh })
+        : tab === 'history'
           ? (() => {
               // 7-day summary — computed over ALL transactions (not the
               // currently-filtered subset) so the card reflects a stable
@@ -18368,16 +18394,16 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   h('div', { className: 'wallet-7d-label' }, 'Last 7 days · ', last7.length, ' transaction', last7.length === 1 ? '' : 's'),
                   h('div', { className: 'wallet-7d-row' },
                     h('div', null,
-                      h('div', { className: 'wallet-7d-subtitle' }, 'Inbound'),
-                      h('div', { className: 'wallet-7d-val in' }, '+' + maskMoney(inbound7))
+                      h('div', { className: 'wallet-7d-subtitle' }, 'Money in'),
+                      h('div', { className: 'wallet-7d-val in' }, (inbound7 > 0 ? '+' : '') + maskMoney(inbound7))
                     ),
                     h('div', null,
-                      h('div', { className: 'wallet-7d-subtitle' }, 'Outbound'),
-                      h('div', { className: 'wallet-7d-val out' }, '−' + maskMoney(outbound7))
+                      h('div', { className: 'wallet-7d-subtitle' }, 'Money out'),
+                      h('div', { className: 'wallet-7d-val out' }, (outbound7 > 0 ? '−' : '') + maskMoney(outbound7))
                     ),
                     h('div', null,
                       h('div', { className: 'wallet-7d-subtitle' }, 'Net'),
-                      h('div', { className: `wallet-7d-val ${net7 >= 0 ? 'in' : 'out'}` }, (net7 >= 0 ? '+' : '−') + maskMoney(Math.abs(net7)))
+                      h('div', { className: `wallet-7d-val ${net7 >= 0 ? 'in' : 'out'}` }, (net7 > 0 ? '+' : net7 < 0 ? '−' : '') + maskMoney(Math.abs(net7)))
                     )
                   )
                 ),
@@ -18500,7 +18526,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                           h('div', { className: 'wallet-tx-right' },
                             // Honour privacy mode here too — the hero, pending
                             // chips, 7-day summary, and spend strip all mask
-                            // via maskMoney(), so a bare fmt() on the per-row
+                            // via maskMoney(), so a bare fmtUsd() on the per-row
                             // amount leaked the exact dollar values the user
                             // opted to hide (screenshot / shoulder-surf).
                             h('div', { className: `wallet-tx-amt ${inbound ? 'in' : 'out'}` }, (inbound ? '+' : '−') + maskMoney(tx.amount)),
@@ -18524,7 +18550,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                                 // money submit.
                                 const btn = e.currentTarget;
                                 if (btn.disabled) return;
-                                if (!confirm(`Cancel pending withdrawal for ${fmt(tx.amount)}? Your balance will be credited back.`)) return;
+                                if (!confirm(`Cancel pending withdrawal for ${fmtUsd(tx.amount)}? Your balance will be credited back.`)) return;
                                 btn.disabled = true;
                                 const amt = parseFloat(tx.amount);
                                 try {
@@ -18534,7 +18560,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                                   // Batch 921 — cite the amount + id so a
                                   // user cancelling one of several pending
                                   // withdrawals sees which row just reverted.
-                                  toast(`Withdrawal #${tx.id} cancelled — ${fmt(amt)} restored to your wallet.`, 'ok');
+                                  toast(`Withdrawal #${tx.id} cancelled — ${fmtUsd(amt)} restored to your wallet.`, 'ok');
                                 } catch (err) {
                                   btn.disabled = false;
                                   toast('Could not cancel withdrawal', 'err');
@@ -18552,7 +18578,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
               // sent the user here with a precomputed shortfall amount,
               // show what triggered the prefill so the typed number isn't
               // mysterious. Display amount in the user's currency via
-              // fmt() (it's a label, not the input) while the input itself
+              // fmtUsd() (it's a label, not the input) while the input itself
               // stays USD raw.
               tab === 'deposit' && prefillAmount != null && parseFloat(prefillAmount) > 0 && amount === String(prefillAmount) && h('div', {
                 className: 'wallet-prefill-source acct-note warn',
@@ -18561,7 +18587,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 h('span', { style: { fontSize: 14 } }, '→'),
                 h('div', { style: { flex: 1 } },
                   'Topping up to cover your cart shortfall · ',
-                  h('strong', null, fmt(parseFloat(prefillAmount))))
+                  h('strong', null, fmtUsd(parseFloat(prefillAmount))))
               ),
               // Email-verification gate for withdrawals. Must mirror
               // the server guard (WalletController.withdraw checks
@@ -18709,7 +18735,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                           className: 'wallet-amount-fx-hint',
                           style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, fontWeight: 500 },
                           title: 'Wallet ledger and Stripe charge are both denominated in USD. The approximate value in your selected display currency is shown for reference; your bank may apply its own FX rate at settlement.'
-                        }, '≈ ', fmt(amt), ' ', h('span', {
+                        }, 'approx. ', fmt(amt), ' ', h('span', {
                           style: { opacity: 0.75, fontWeight: 600 }
                         }, tab === 'deposit' ? '(charged in USD)' : '(paid out in USD)'))
                       ),
@@ -18739,7 +18765,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                           return h('button', {
                             key: 'max',
                             className: `wallet-preset-btn ${maxStr === amount ? 'active' : ''}`,
-                            title: `Fill with your full withdrawable balance (${fmt(maxable)})`,
+                            title: `Fill with your full withdrawable balance (${fmtUsd(maxable)})`,
                             onClick: () => setAmount(maxStr)
                           }, 'Max');
                         })()
@@ -18754,7 +18780,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     amt > 0 && h('div', { className: 'wallet-fee-breakdown' },
                       h('div', { className: 'wallet-fee-row' },
                         h('span', null, tab === 'deposit' ? 'Card charged' : 'Wallet debited'),
-                        // amt is the $-prefixed USD wallet input — literal USD, not fmt() (FX-converted). (wave-146)
+                        // amt is the $-prefixed USD wallet input — literal USD, not fmtUsd() (FX-converted). (wave-146)
                         h('strong', null, '$' + amt.toFixed(2))
                       ),
                       // The deduction line. Rendered ONLY when a fee is
@@ -18841,7 +18867,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // falsely claimed only item-sale proceeds could be
                         // withdrawn, which the server never enforced.
                         'You have ',
-                        h('strong', { style: { color: 'var(--ink)' } }, fmt(wallet.balance)),
+                        h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(wallet.balance)),
                         ' available to withdraw.'
                       )
                     )
@@ -18920,7 +18946,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     }, busy ? 'Processing…' :
                        tab === 'deposit'
                          ? (wallet.stripeLive ? 'Continue to Stripe →' : 'Deposit (dev mode)')
-                         : `Withdraw ${amt > 0 ? fmt(amt) : ''}`)
+                         : `Withdraw ${amt > 0 ? fmtUsd(amt) : ''}`)
                   )
                 )
               ),
@@ -18931,11 +18957,11 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 h('div', { style: { flex: 1 } },
                   wallet.dailyDepositRemaining > 0
                     ? h('span', null,
-                        h('b', null, fmt(wallet.dailyDepositRemaining)),
-                        ' of ', h('b', null, fmt(wallet.dailyDepositCap)),
+                        h('b', null, fmtUsd(wallet.dailyDepositRemaining)),
+                        ' of ', h('b', null, fmtUsd(wallet.dailyDepositCap)),
                         ' daily deposit cap remaining',
                         wallet.dailyDepositUsed > 0
-                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyDepositUsed), ' already deposited in the last 24h')
+                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmtUsd(wallet.dailyDepositUsed), ' already deposited in the last 24h')
                           : null)
                     : (() => {
                         // Batch 753 — real countdown based on the earliest
@@ -18960,7 +18986,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // banner already displays.
                         return h('span', null,
                           h('b', null, 'Daily deposit cap reached'),
-                          ' — ', fmt(wallet.dailyDepositUsed), ' deposited in the last 24h.',
+                          ' — ', fmtUsd(wallet.dailyDepositUsed), ' deposited in the last 24h.',
                           tail, ' ',
                           h('a', {
                             href: '/support?topic=cap-raise&kind=deposit&used=' +
@@ -18981,11 +19007,11 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 h('div', { style: { flex: 1 } },
                   wallet.dailyWithdrawRemaining > 0
                     ? h('span', null,
-                        h('b', null, fmt(wallet.dailyWithdrawRemaining)),
-                        ' of ', h('b', null, fmt(wallet.dailyWithdrawCap)),
+                        h('b', null, fmtUsd(wallet.dailyWithdrawRemaining)),
+                        ' of ', h('b', null, fmtUsd(wallet.dailyWithdrawCap)),
                         ' daily cap remaining',
                         wallet.dailyWithdrawUsed > 0
-                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmt(wallet.dailyWithdrawUsed), ' already requested in the last 24h')
+                          ? h('span', { style: { opacity: 0.7 } }, ' · ', fmtUsd(wallet.dailyWithdrawUsed), ' already requested in the last 24h')
                           : null)
                     : (() => {
                         // Batch 753 — same real-countdown treatment as the
@@ -19008,7 +19034,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // cap in the ticket context.
                         return h('span', null,
                           h('b', null, 'Daily withdrawal cap reached'),
-                          ' — ', fmt(wallet.dailyWithdrawUsed), ' requested in the last 24h.',
+                          ' — ', fmtUsd(wallet.dailyWithdrawUsed), ' requested in the last 24h.',
                           tail, ' ',
                           h('a', {
                             href: '/support?topic=cap-raise&kind=withdraw&used=' +

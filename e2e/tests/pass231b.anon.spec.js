@@ -34,12 +34,8 @@ async function useJar(page, { read = () => null, write = () => json({ ok: true }
   });
 }
 const signIn = (page, id) => page.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/`);
-// What the server answers for a loadout that went private: the lowest-id
-// public one, marked as a redirect from the id asked for.
-async function wentPrivate(r, id) {
-  const res = await r.fetch({ url: `${JAR}/api/loadouts/999999` });
-  return json({ ...(await res.json()), redirectedFrom: id });
-}
+// What the server answers for a loadout that went private.
+const wentPrivate = (r, id) => json({ notFound: true, id });
 // A loadout user 3 owns (stubbed read).
 const OWNED = { loadout: { id: 92311, ownerUserId: 3, ownerName: 'PixelPusher', name: 'Night set', visibility: 'PRIVATE', favorites: 0, totalValue: 0 }, slots: [], favorited: false, currentTotal: 0 };
 

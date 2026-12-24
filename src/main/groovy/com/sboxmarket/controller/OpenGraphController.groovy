@@ -536,7 +536,7 @@ class OpenGraphController {
      */
     private static final List<List<String>> FAQ_PAIRS = [
         ['What is SkinBox?',
-         "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Every listing comes from a real seller who sets their own price — we're the middle layer that makes transactions safe, fast, and cheaper than going through the Steam store."],
+         "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and SkinBox sells some items itself. Your payment is held until the item is yours."],
         ['How do I sign in?',
          "Click the 'Sign in through Steam' button in the top-right. You'll bounce to steamcommunity.com, approve the login, and land back here already authenticated. Your Steam password never touches our servers — everything goes through OpenID."],
         ['How do I buy something?',
@@ -545,8 +545,8 @@ class OpenGraphController {
          "Open your Wallet, pick Deposit, enter an amount (anything from \$1 to \$10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, our webhook credits your balance automatically."],
         ['How do withdrawals work?',
          "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm."],
-        ['Why is SkinBox cheaper than Steam?',
-         "Steam charges 12% in platform fees on Workshop sales and forces sellers into their pricing ladder. On SkinBox, sellers set whatever price they like — usually 10-30% below what the Steam store asks."],
+        ['Is SkinBox cheaper than Steam?',
+         "It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games. On SkinBox the fee on a sale is a flat 2%, so a seller can ask less and still receive the same."],
         ['Do s&box items have wear levels?',
          "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work."],
         ['Can I sell the items I own?',

@@ -16,7 +16,8 @@ import spock.lang.Specification
 
 /**
  * Two things a buyer saw wrong after a mixed cart checkout: the Platform
- * Inventory counted items no seller had sent yet, and items SkinBox holds
+ * Inventory counted items no seller had sent yet (and, once delivered, items
+ * that are in the buyer's own Steam inventory), and items SkinBox holds
  * itself were attributed to a seller who does not exist.
  */
 @SpringBootTest
@@ -55,15 +56,15 @@ class WatchdogFixesDbSpec extends Specification {
         l.id
     }
 
-    def "an item still in escrow is not in the buyer's inventory"() {
+    def "only what SkinBox holds is in the inventory: not an item in escrow, nor one delivered to Steam"() {
         given:
         def house = bought(null, null)
-        def delivered = bought(buyer + 1, 'VERIFIED')
-        ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM', 'DISPUTED'].each { bought(buyer + 1, it) }
+        def handedBack = bought(buyer, 'CANCELLED')
+        ['VERIFIED', 'PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM', 'DISPUTED'].each { bought(buyer + 1, it) }
 
         expect:
-        listingRepository.findOwnedBy(buyer)*.id as Set == [house, delivered] as Set
-        listingRepository.findOwnedByPaged(buyer, PageRequest.of(0, 50))*.id as Set == [house, delivered] as Set
+        listingRepository.findOwnedBy(buyer)*.id as Set == [house, handedBack] as Set
+        listingRepository.findOwnedByPaged(buyer, PageRequest.of(0, 50))*.id as Set == [house, handedBack] as Set
         listingRepository.countOwnedBy(buyer) == 2L
         listingRepository.sumOwnedInventoryValueBy(buyer) == 4.00G
     }
@@ -84,6 +85,21 @@ class WatchdogFixesDbSpec extends Specification {
         person.sellerName == 'Alice'
         person.sellerAvatar == 'AL'
         sales*.sellerName == ['SkinBox', 'Alice']
+    }
+
+    def "wear conditions left by an older demo seed are blanked"() {
+        given:
+        def id = bought(null, null)
+        def l = listingRepository.findById(id).get()
+        l.condition = 'Field-Tested'
+        listingRepository.save(l)
+
+        when:
+        listingRepository.clearWearConditions()
+
+        then:
+        listingRepository.findById(id).get().condition == ''
+        new Listing().condition == ''
     }
 
     def "a repeated half of an emoji is dropped, whole emoji and plain text are kept"() {

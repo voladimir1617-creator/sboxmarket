@@ -16,20 +16,10 @@ import spock.lang.Specification
 import spock.lang.Subject
 
 /**
- * Pins the contract that {@link BidService#historyFor} classifies a viewer
- * as a participant whenever they have at least one bid on the listing —
- * regardless of whether that bid landed inside the
- * {@link BidService#HISTORY_PAGE_SIZE}-row page returned to the caller.
- *
- * The old `all.any { it.bidderUserId == viewerUserId }` gate scanned only
- * the page, which is sorted {@code amount DESC, createdAt ASC}. On a hot
- * auction whose bid count exceeds the page cap, the lowest-amount rows
- * get pushed off the page; if all of a bidder's bids happen to live in
- * that tail they were misclassified as a third party — their own
- * identity scrubbed to "Bidder #N" and their own auto-cap stripped
- * inside their OWN history view. The fix probes {@code BidRepository
- * .countByListingAndBidder} as a fallback so a participant whose bid is
- * outside the page is still recognised.
+ * Pins what {@link BidService#historyFor} shows on a hot auction whose bid
+ * count exceeds the {@link BidService#HISTORY_PAGE_SIZE} cap: a viewer keeps
+ * their own rows that are on the page, and other bidders stay anonymous
+ * whether or not the viewer has a bid (on the page or pushed off it).
  */
 class BidServiceHistoryParticipantPaginationSpec extends Specification {
 
@@ -81,48 +71,31 @@ class BidServiceHistoryParticipantPaginationSpec extends Specification {
         )
     }
 
-    def "historyFor classifies a bidder as participant even when their bid is outside the returned page (DB count fallback)"() {
-        given: 'a hot auction whose returned page does NOT contain Charlie (he bid early and got pushed off the cap)'
+    def "a bidder whose own bid is off the page still sees the others as handles"() {
+        given: 'Charlie (uid=30) bid early and his row is past the cap'
         def alice = bid(1L, 10L, 'Alice', new BigDecimal('60'), new BigDecimal('80'))
         def bob   = bid(2L, 20L, 'Bob',   new BigDecimal('55'))
         bidRepository.findByListing(100L, _ as org.springframework.data.domain.Pageable) >> [alice, bob]
         listingRepository.findById(100L) >> Optional.of(auctionListing())
-        // Charlie really did bid on this listing — his bid just isn't on
-        // the top-N page that historyFor ships back. The DB count gate
-        // is the only signal that he is a real participant.
-        bidRepository.countByListingAndBidder(100L, 30L) >> 1L
 
-        when: 'Charlie (uid=30) requests the history'
+        when:
         def out = service.historyFor(100L, 30L)
 
-        then: 'he gets the participant view — bidder identities preserved, OTHER bidders\' maxAmount scrubbed'
-        out.size() == 2
-        // Before fix: bidderUserId/bidderName were anonymized to null / "Bidder #N"
-        // because Charlie missed the `all.any` gate; alice/bob would have come
-        // back as bidderUserId=null. Post-fix: Charlie is recognised as a
-        // participant and sees real bidder ids.
-        out[0].bidderUserId == 10L
-        out[0].bidderName == 'Alice'
-        out[1].bidderUserId == 20L
-        out[1].bidderName == 'Bob'
-        // Strategic-secret protection still holds: Charlie sees the FACT a
-        // competitor is auto-bidding (kind=AUTO) but never the cap value.
-        out[0].maxAmount == null
-        out[1].maxAmount == null
+        then:
+        out*.bidderUserId == [null, null]
+        out*.bidderName == ['Bidder #1', 'Bidder #2']
+        out*.maxAmount == [null, null]
         // Original Hibernate-managed entities are not mutated.
+        alice.bidderName == 'Alice'
         alice.maxAmount == new BigDecimal('80')
     }
 
-    def "historyFor still scrubs identities for a true third party whose count is zero"() {
+    def "historyFor still scrubs identities for a true third party"() {
         given:
         def alice = bid(1L, 10L, 'Alice', new BigDecimal('60'), new BigDecimal('80'))
         def bob   = bid(2L, 20L, 'Bob',   new BigDecimal('55'))
         bidRepository.findByListing(100L, _ as org.springframework.data.domain.Pageable) >> [alice, bob]
         listingRepository.findById(100L) >> Optional.of(auctionListing())
-        // Dave never bid — DB count is zero so the fallback gate must NOT
-        // promote him to participant. Otherwise the redaction layer
-        // collapses and any third party can read every bidder's id.
-        bidRepository.countByListingAndBidder(100L, 40L) >> 0L
 
         when:
         def out = service.historyFor(100L, 40L)
@@ -134,8 +107,8 @@ class BidServiceHistoryParticipantPaginationSpec extends Specification {
         out*.maxAmount == [null, null]
     }
 
-    def "historyFor short-circuits the count probe when the viewer's bid is on the returned page"() {
-        given: 'Bob\'s bid IS on the page, so `all.any` matches and the DB count is never hit'
+    def "a viewer's own row on the page keeps their name and cap"() {
+        given: 'Bob has a bid on the page'
         def alice = bid(1L, 10L, 'Alice', new BigDecimal('60'), new BigDecimal('80'))
         def bob   = bid(2L, 20L, 'Bob',   new BigDecimal('55'), new BigDecimal('70'))
         bidRepository.findByListing(100L, _ as org.springframework.data.domain.Pageable) >> [alice, bob]
@@ -144,8 +117,8 @@ class BidServiceHistoryParticipantPaginationSpec extends Specification {
         when:
         def out = service.historyFor(100L, 20L)
 
-        then: 'the DB count fallback is NOT invoked — `all.any` already proved participation'
-        0 * bidRepository.countByListingAndBidder(_, _)
+        then:
+        out*.bidderName == ['Bidder #1', 'Bob']
         out.size() == 2
         // Bob sees his own row's max…
         out[1].maxAmount == new BigDecimal('70')

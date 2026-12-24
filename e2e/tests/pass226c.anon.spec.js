@@ -30,12 +30,8 @@ async function useJar(page, { read = () => null, write = () => json({ ok: true }
   });
 }
 const signIn = (page, id) => page.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/`);
-// What the server answers for a loadout that went private: the lowest-id
-// public one, marked as a redirect from the id asked for.
-async function wentPrivate(r, id) {
-  const res = await r.fetch({ url: `${JAR}/api/loadouts/999999` });
-  return json({ ...(await res.json()), redirectedFrom: id });
-}
+// What the server answers for a loadout that went private.
+const wentPrivate = (r, id) => json({ notFound: true, id });
 
 test.describe('pass226c · a public loadout made private after it opened (real jar, writes stubbed)', () => {
   test('Favorite refused as not found says it went private and shows the loadout is gone', async ({ page }) => {

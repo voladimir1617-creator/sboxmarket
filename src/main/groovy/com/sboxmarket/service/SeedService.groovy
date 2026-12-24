@@ -1,6 +1,7 @@
 package com.sboxmarket.service
 
 import com.sboxmarket.model.Bid
+import com.sboxmarket.model.Item
 import com.sboxmarket.model.Listing
 import com.sboxmarket.model.Loadout
 import com.sboxmarket.model.LoadoutFavorite
@@ -88,6 +89,62 @@ class SeedService {
         backfillPublicLoadouts()
         reconcileSeededLoadoutFavorites()
         reconcileSeededTotalSold()
+        healSeededRows()
+    }
+
+    /** Databases seeded by an older version: blank the Counter-Strike wear
+     *  names, and swap the second copy of an item in a curated loadout. */
+    private void healSeededRows() {
+        try {
+            int cleared = listingRepository?.clearWearConditions() ?: 0
+            if (cleared > 0) log.info("Blanked a wear condition on ${cleared} listing rows")
+        } catch (Exception e) {
+            log.warn("Wear-condition cleanup skipped: ${e.message}", e)
+        }
+        if (loadoutRepository == null || loadoutSlotRepository == null || itemRepository == null) return
+        try {
+            List<Item> pool = null
+            (loadoutRepository.findAll() ?: []).findAll { it?.ownerUserId != null && it.ownerUserId < 0L }.each { l ->
+                def slots = loadoutSlotRepository.findByLoadout(l.id) ?: []
+                Set<Long> used = new HashSet<>()
+                def repeats = slots.findAll { it.itemId != null && !used.add(it.itemId) }
+                if (repeats.isEmpty()) return
+                pool = pool ?: byPriceDesc(itemRepository.findAll())
+                repeats.each { s ->
+                    def pick = nearestUnused(pool, pool.findIndexOf { it.id == s.itemId }, used)
+                    if (pick != null) used.add(pick.id)
+                    s.itemId        = pick?.id
+                    s.itemName      = pick?.name
+                    s.itemEmoji     = pick?.iconEmoji
+                    s.snapshotPrice = pick != null ? seedPrice(pick) : BigDecimal.ZERO
+                    loadoutSlotRepository.save(s)
+                }
+                l.totalValue = slots.inject(BigDecimal.ZERO) { BigDecimal acc, s -> acc + (s.snapshotPrice ?: BigDecimal.ZERO) }
+                loadoutRepository.save(l)
+            }
+        } catch (Exception e) {
+            log.warn("Repeated loadout item cleanup skipped: ${e.message}", e)
+        }
+    }
+
+    /** What a catalogue item costs for the loadout seed: its floor, else Steam. */
+    private static BigDecimal seedPrice(Item it) {
+        (it.lowestPrice && it.lowestPrice > BigDecimal.ZERO) ? it.lowestPrice : (it.steamPrice ?: BigDecimal.ZERO)
+    }
+
+    private static List<Item> byPriceDesc(Collection<Item> items) {
+        items.toList().sort(false) { Item a, Item b -> seedPrice(b) <=> seedPrice(a) }
+    }
+
+    /** The item at `idx`, or the closest one in price not in `used`. */
+    static Item nearestUnused(List<Item> pool, int idx, Set<Long> used) {
+        int n = pool.size()
+        for (int d = 0; d < n; d++) {
+            for (int i : [idx - d, idx + d]) {
+                if (i >= 0 && i < n && !used.contains(pool[i].id)) return pool[i]
+            }
+        }
+        null
     }
 
     /**
@@ -643,13 +700,6 @@ class SeedService {
         'EmberWolf', 'TradeHaven'
     ]
 
-    /** Plausible CS-style float conditions, weighted toward the middle so
-     *  the grid isn't all Factory New. Index drawn by the per-listing RNG. */
-    private static final List<String> SEED_CONDITIONS = [
-        'Factory New', 'Minimal Wear', 'Minimal Wear', 'Field-Tested',
-        'Field-Tested', 'Well-Worn', 'Battle-Scarred'
-    ]
-
     /**
      * Day-1 launch seed for the marketplace itself. `seedCatalogueItems()`
      * plants 32 catalogue rows but with `isListed=false` and ZERO Listing
@@ -734,9 +784,7 @@ class SeedService {
                     if (price <= BigDecimal.ZERO) price = new BigDecimal('0.25')
 
                     String handle = SEED_SELLERS[rng.nextInt(SEED_SELLERS.size())]
-                    String condition = SEED_CONDITIONS[rng.nextInt(SEED_CONDITIONS.size())]
-                    // rarityScore mirrors CSFloat's 0–1 float value — lower
-                    // (cleaner) scores skew toward Factory New listings.
+                    rng.nextInt(7)   // unused draw: keeps the seeded book identical
                     BigDecimal rarityScore = new BigDecimal(rng.nextInt(1000))
                             .divide(new BigDecimal('1000')).setScale(4, RoundingMode.HALF_UP)
                     // Spread listedAt across the past ~14 days so the
@@ -751,7 +799,7 @@ class SeedService {
                         sellerName:   handle,
                         sellerAvatar: initialsFor(handle),
                         status:       'ACTIVE',
-                        condition:    condition,
+                        condition:    '',        // s&box items have no wear levels
                         rarityScore:  rarityScore,
                         listingType:  isAuction ? 'AUCTION' : 'BUY_NOW',
                         sellerUserId: null,        // system / launch-seed listing
@@ -1115,8 +1163,8 @@ class SeedService {
      *
      * Per item: 3-6 SOLD rows, prices jittered +/-12% around the item's
      * {@code lowestPrice} (scale-2, never <= 0), {@code soldAt} spread over
-     * the past ~21 days newest-first, with plausible seller handles +
-     * conditions drawn from the same pools the listing seed uses.
+     * the past ~21 days newest-first, with plausible seller handles
+     * drawn from the same pool the listing seed uses.
      *
      * IDEMPOTENT: per item, skips if that item already has ANY SOLD row
      * (so the 6 items {@code backfillDemoSales} already sold, and any real
@@ -1158,7 +1206,7 @@ class SeedService {
                     if (price <= BigDecimal.ZERO) price = new BigDecimal('0.25')
 
                     String handle = SEED_SELLERS[rng.nextInt(SEED_SELLERS.size())]
-                    String condition = SEED_CONDITIONS[rng.nextInt(SEED_CONDITIONS.size())]
+                    rng.nextInt(7)   // unused draw: keeps the seeded book identical
                     BigDecimal rarityScore = new BigDecimal(rng.nextInt(1000))
                             .divide(new BigDecimal('1000')).setScale(4, RoundingMode.HALF_UP)
 
@@ -1173,7 +1221,7 @@ class SeedService {
                         sellerName:   handle,
                         sellerAvatar: initialsFor(handle),
                         status:       'SOLD',
-                        condition:    condition,
+                        condition:    '',        // s&box items have no wear levels
                         rarityScore:  rarityScore,
                         listingType:  'BUY_NOW',
                         sellerUserId: null,
@@ -1304,20 +1352,9 @@ class SeedService {
                 byCat[cat] = byCat[cat] ?: []
                 byCat[cat] << it
             }
-            byCat.each { k, list ->
-                list.sort { a, b ->
-                    BigDecimal pa = (a.lowestPrice && a.lowestPrice > BigDecimal.ZERO) ? a.lowestPrice : (a.steamPrice ?: BigDecimal.ZERO)
-                    BigDecimal pb = (b.lowestPrice && b.lowestPrice > BigDecimal.ZERO) ? b.lowestPrice : (b.steamPrice ?: BigDecimal.ZERO)
-                    return pb.compareTo(pa)  // DESC
-                }
-            }
+            byCat = byCat.collectEntries { k, list -> [(k): byPriceDesc(list as List<Item>)] }
             // Wild slot draws from any category — flatten and sort once.
-            def wildPool = allItems.toList()
-            wildPool.sort { a, b ->
-                BigDecimal pa = (a.lowestPrice && a.lowestPrice > BigDecimal.ZERO) ? a.lowestPrice : (a.steamPrice ?: BigDecimal.ZERO)
-                BigDecimal pb = (b.lowestPrice && b.lowestPrice > BigDecimal.ZERO) ? b.lowestPrice : (b.steamPrice ?: BigDecimal.ZERO)
-                return pb.compareTo(pa)
-            }
+            def wildPool = byPriceDesc(allItems)
             long now = System.currentTimeMillis()
             // Highest tier among the fixtures — normalises the tier->rank map.
             int maxTier = Math.max(1, fixtures.collect { ((it.tier ?: 0) as Integer) }.max())
@@ -1344,6 +1381,7 @@ class SeedService {
                 loadoutRepository.save(loadout)
                 BigDecimal total = BigDecimal.ZERO
                 int tier = (fx.tier as Integer) ?: 0
+                Set<Long> used = new HashSet<>()
                 slotsList.each { slotName ->
                     def slot = new LoadoutSlot(loadoutId: loadout.id, slot: slotName)
                     def pool = (slotName == 'Wild') ? wildPool : (byCat[slotName] ?: [])
@@ -1353,17 +1391,18 @@ class SeedService {
                         // price rank in the DESC-sorted category pool — tier 0 to
                         // the cheap end (last index), tier maxTier to the premium
                         // end (index 0). Every slot of one loadout takes the same
-                        // rank but from a different category pool, so its 8 items
-                        // are still all distinct, and loadout totals come out
+                        // rank but from a different category pool; Wild draws from
+                        // all of them, so it steps past an item already
+                        // placed. Loadout totals come out
                         // ordered by tier. Two fixtures only collide on a slot
                         // when that category holds fewer items than the tier span.
                         int n = pool.size()
                         int idx = (int) Math.round((double) (maxTier - tier) / maxTier * (n - 1))
-                        pick = pool[Math.max(0, Math.min(n - 1, idx))]
+                        pick = nearestUnused(pool, Math.max(0, Math.min(n - 1, idx)), used)
                     }
                     if (pick != null) {
-                        BigDecimal effective = (pick.lowestPrice && pick.lowestPrice > BigDecimal.ZERO)
-                            ? pick.lowestPrice : (pick.steamPrice ?: BigDecimal.ZERO)
+                        used.add(pick.id)
+                        BigDecimal effective = seedPrice(pick)
                         slot.itemId        = pick.id
                         slot.itemName      = pick.name
                         slot.itemEmoji     = pick.iconEmoji

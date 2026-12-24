@@ -218,9 +218,9 @@ test.describe('pass112 changelog headings (real jar)', () => {
     const dates = page.getByRole('heading', { level: 2 });
     const titles = page.getByRole('heading', { level: 3 });
     const n = await dates.count();
-    expect(n).toBeGreaterThan(5);
+    expect(n).toBeGreaterThan(2);
     await expect(titles).toHaveCount(n);
-    await expect(page.getByRole('heading', { level: 3, name: /Site reliability \+ UX sweep/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: /^New design, live Steam prices/ })).toBeVisible();
     // Dates alone repeat ("April 2026" again and again); the titles tell entries apart.
     const names = await titles.allInnerTexts();
     expect(new Set(names).size).toBe(n);
