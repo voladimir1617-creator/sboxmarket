@@ -147,12 +147,14 @@ test.describe('anonymous shop', () => {
     const put = (enabled) => seller.put('/api/profile/anonymous-shop', { headers: { 'X-CSRF-Token': csrf }, data: { enabled } });
     expect((await (await put(true)).json()).anonymousShop).toBe(true);
     try {
-      const masked = (await (await anonCtx.get(`/api/listings/item/${target.item.id}`)).json()).find((l) => l.id === target.id);
+      const copies = await (await anonCtx.get(`/api/listings/item/${target.item.id}`)).json();
+      const masked = copies.find((l) => l.id === target.id);
       expect(masked).toMatchObject({ sellerName: 'Anonymous seller', sellerUserId: 0, sellerAnonymous: true, sellerAvatar: null });
 
       await page.goto(`/item/${target.item.id}`);
       const list = page.locator('.modal-listings');
-      await expect(list.getByText('Anonymous seller')).toBeVisible({ timeout: 15_000 });
+      // One label per copy: a seller can have two of the same item up.
+      await expect(list.getByText('Anonymous seller')).toHaveCount(copies.filter((l) => l.sellerAnonymous).length, { timeout: 15_000 });
       await expect(list.locator(`a[href="/stall/${target.sellerUserId}"]`)).toHaveCount(0);
 
       await page.goto(`/stall/${target.sellerUserId}`);
