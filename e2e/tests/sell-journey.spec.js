@@ -79,7 +79,8 @@ test.describe('The seller journey', () => {
 
     const firstItem = page.locator('.inventory-item').first();
     await expect(firstItem).toBeVisible({ timeout: 15_000 });
-    const itemName = (await firstItem.innerText()).split('\n')[0].trim();
+    // Not the first text line: that is the picture's glyph when the image is blocked.
+    const itemName = (await firstItem.locator('.inventory-name').first().innerText()).trim();
     await firstItem.click();
 
     // 1. PRICE IT — and the form must show the fee, not just take a number.

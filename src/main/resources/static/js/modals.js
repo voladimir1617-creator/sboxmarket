@@ -3439,7 +3439,7 @@ export function FaqModal({ onClose }) {
     ['How do withdrawals work?',
       "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Test mode: no real money moves yet."],
     [`Why is ${BRAND.name} cheaper than Steam?`,
-      `Steam charges 12% in platform fees on Workshop sales and forces sellers into their pricing ladder. On ${BRAND.name}, sellers set whatever price they like — usually 10-30% below what the Steam store asks. The green '−%' chip on each card shows exactly how much you save versus Steam.`],
+      `Steam charges 12% in platform fees on Workshop sales and forces sellers into their pricing ladder. On ${BRAND.name}, sellers set whatever price they like. The green '−%' chip on each card shows exactly how much you save versus Steam.`],
     ['Do s&box items have wear levels?',
       "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work. The item you pick is the exact item you receive."],
     ['Can I sell the items I own?',
@@ -8679,7 +8679,7 @@ function ProfileTradesTab({ me, privacy }) {
                 h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 } },
                   'No trades yet'),
                 h('div', { className: 'empty-state-sub' },
-                  "Every Buy Now purchase and every auction you win or lose lands here. Browse the marketplace to get started."),
+                  "Every Buy Now purchase and every auction you win lands here. Browse the marketplace to get started."),
                 h('div', { style: { display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' } },
                   h('a', { className: 'btn btn-accent btn-sm', href: '/market' }, 'Browse marketplace'),
                   h('a', { className: 'btn btn-ghost btn-sm', href: '/sell' }, 'Sell an item')
@@ -12591,7 +12591,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     resetSellFormFields();
     gridScrollRef.current = window.scrollY;
     pickReturnRef.current = document.activeElement?.getAttribute?.('aria-label') || null;
-    setPicking({ kind: 'internal', item: l.item, listingId: l.id });
+    // Held by SkinBox itself: bought from its own stock, or this seller's own
+    // listing handed back. Same rule as SellService.isPlatformHeld.
+    const platformHeld = !l.assetId && (l.sellerUserId == null || (me && l.sellerUserId === me.id));
+    setPicking({ kind: 'internal', item: l.item, listingId: l.id, platformHeld });
     // Floor may be null for an item with no other live listings (first
     // seller back on a freshly-spawned skin). parseFloat(null) is NaN
     // and `.toFixed(2)` then yields the literal string "NaN" — which
@@ -12837,9 +12840,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // placeholder; anchor.basis === null means "do not quote a price".
     // Blocked, and why — computed once for the warning line and the button.
     const pickBlock = isSteam ? steamRowBlock(item) : null;
-    // With the bot on, the server refuses every relist (SellService.assertRelistNotBypassingEscrow),
-    // so say so before the seller fills the form in, in the server's own words.
-    const relistBlocked = !isSteam && custody.known && custody.shortLabel === 'escrow-protected';
+    // With the bot on, the server refuses to relist an item that sits in the
+    // seller's Steam (SellService.assertRelistNotBypassingEscrow); one SkinBox
+    // holds itself may go straight back on sale. Say a refusal before the
+    // seller fills the form in, in the server's own words.
+    const relistBlocked = !isSteam && !picking.platformHeld && custody.known && custody.shortLabel === 'escrow-protected';
     const relistMsg = 'Our bot has to hold an item before it can sell, and a relist gives us no Steam item to collect. List it from the Steam tab instead.';
     const anchor = priceAnchorFor(item, isSteam, pickedRecentMedian);
     const suggested = anchor.value > 0 ? anchor.value.toFixed(2) : '';
@@ -14963,11 +14968,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     } finally { setBulkAdjustBusy(false); }
   };
 
-  // Book value — sum of ask prices across every active listing. The
+  // Book value — sum of ask prices (live bid for an auction, as the
+  // profile's Portfolio figure counts it) across every active listing. The
   // "liquidation ceiling": if every row sold at ask (ignoring the 2%
   // fee), this is the seller's gross. Lives alongside the away toggle
   // so a seller sees their total exposure at a glance.
-  const stallBookValue = stall.reduce((s, l) => s + (parseFloat(l.price) || 0), 0);
+  const stallBookValue = stall.reduce((s, l) => s + (parseFloat(l.currentBid ?? l.price) || 0), 0);
   // Only this stall's active listings: an offer left PENDING on a listing
   // that just sold (the sold-listing sweep closes it minutes later) read
   // "3 listings with offers" over a 2-listing stall.
@@ -15198,7 +15204,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
              'Net-of-fee credits land in your Wallet transaction history.'
     },
       h('span', { style: { fontSize: 14 } }, 'ⓘ'),
-      h('span', { style: { color: 'var(--text-secondary)' } }, 'Your earnings ·'),
+      h('span', { style: { color: 'var(--text-secondary)' } }, 'Your sales, before fees ·'),
       h('span', null,
         'Lifetime: ',
         h('strong', { style: { color: 'var(--accent)' } }, maskEarn(earnings.lifetimeRevenue)),
@@ -15685,7 +15691,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                     // Name wraps: on a phone the column is ~80px and an ellipsis left
                     // "Scienti…" for both Scientist Gloves and Scientist Respirator.
                     h('div', { style: { fontWeight: 600, color: 'var(--text-primary)', overflowWrap: 'break-word', hyphens: 'auto' } }, row.itemName || `#${row.itemId}`),
-                    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${row.itemRarity || '—'} · ${row.category || '—'}`))),
+                    h('div', { style: { fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `${row.itemRarity === 'Off-Market' ? 'Scarce' : (row.itemRarity || '—')} · ${row.category || '—'}`))),
                 h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontWeight: 600 } }, fmt(row.price)),
                 h('div', { role: 'cell', style: { textAlign: 'right', fontFamily: "'Roboto Mono', 'JetBrains Mono', monospace", fontSize: 12, color: row.floorDelta == null ? 'var(--text-muted)' : (parseFloat(row.floorDelta) > 0 ? 'var(--down)' : (parseFloat(row.floorDelta) < 0 ? 'var(--up)' : 'var(--text-muted)')) } },
                   row.floorDelta == null ? '—' : (parseFloat(row.floorDelta) >= 0 ? '+' : '') + fmt(row.floorDelta)),
@@ -16211,7 +16217,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                   h('button', { className: 'btn btn-ghost', style: { padding: '7px 12px', fontSize: 11 }, onClick: () => setEditing(null), 'aria-label': 'Cancel price edit' }, '✕')
                 )
               : h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
-                  h('div', { className: 'price-val', style: { marginRight: 10 } }, fmt(l.price)),
+                  h('div', { className: 'price-val', style: { marginRight: 10 } }, fmt(l.currentBid ?? l.price)),
                   // Auctions with live bids are price-locked (server-side
                   // guard in ListingController.updateStall). Surface that
                   // up-front so the seller doesn't click Edit and hit a

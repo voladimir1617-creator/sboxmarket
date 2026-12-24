@@ -32,6 +32,11 @@ class AnonymousShopService {
     static final String LABEL = 'Anonymous seller'
     static final Long MASKED_SELLER_ID = 0L
 
+    /** Name shown for a listing with no seller account: SkinBox holds and
+     *  delivers it itself, and the page says so. Whatever name the row was
+     *  created with would point at a seller who does not exist. */
+    static final String HOUSE_LABEL = 'SkinBox'
+
     @Autowired SteamUserRepository steamUserRepository
 
     /** The ids among `sellerIds` that have Anonymous shop on. */
@@ -48,6 +53,12 @@ class AnonymousShopService {
     /** Masks every listing whose seller is anonymous and is not the viewer. */
     List<Listing> mask(List<Listing> rows, Long viewerId) {
         if (rows == null || rows.isEmpty()) return rows
+        rows.each { l ->
+            if (l != null && l.sellerUserId == null) {
+                l.sellerName = HOUSE_LABEL
+                l.sellerAvatar = null
+            }
+        }
         def anon = anonymousAmong(rows*.sellerUserId)
         if (anon.isEmpty()) return rows
         rows.each { l ->
@@ -67,6 +78,7 @@ class AnonymousShopService {
     /** Same mask for sale rows built as maps (`sellerName`, `sellerUserId`). */
     List<Map> maskSaleRows(List<Map> rows, Long viewerId) {
         if (rows == null || rows.isEmpty()) return rows
+        rows = rows.collect { r -> r.sellerUserId == null ? (r + [sellerName: HOUSE_LABEL]) : r }
         def anon = anonymousAmong(rows.collect { it.sellerUserId as Long })
         if (anon.isEmpty()) return rows
         rows.collect { r ->

@@ -1142,7 +1142,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 onClick: () => { setPicked(it); setMaxPrice(suggestedMax(it)); },
                 role: 'button',
                 tabIndex: 0,
-                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity} · floor ${fmt(it.lowestPrice)}`,
+                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · floor ${fmt(it.lowestPrice)}`,
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -1154,7 +1154,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 h('div', { className: 'db-thumb', style: { width: 36, height: 36 } }, h(ItemImage, { item: it, variant: 'mini' })),
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' } }, it.name),
-                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + it.rarity)
+                  h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + (it.rarity === 'Off-Market' ? 'Scarce' : it.rarity))
                 ),
                 h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--ink)' : 'var(--text-muted)' } },
                   parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
@@ -2181,7 +2181,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
         // say both: an owner who signed out was told their loadout was gone.
         h('strong', { style: { color: 'var(--text-primary)' } },
           `Loadout #${redirectedFrom} doesn't exist or is private`),
-        ' — showing the lowest-id public loadout instead. ',
+        '. Here is another public loadout. ',
         h('a', {
           href: '/loadout',
           // Lands on Discover with its tab focused, as "Browse public loadouts" does, not <body>.

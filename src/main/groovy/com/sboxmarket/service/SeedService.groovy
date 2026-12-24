@@ -613,6 +613,25 @@ class SeedService {
         }
     }
 
+    /** Drops unpaired surrogates. The Groovy compiler can repeat the first half
+     *  of an emoji literal that straddles its read buffer, which one catalogue
+     *  row (Prison Jumpsuit) then showed as a broken "?" box. */
+    static String wellFormed(String s) {
+        if (s == null) return null
+        def out = new StringBuilder(s.length())
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i)
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    out.append(c).append(s.charAt(++i))
+                }
+            } else if (!Character.isLowSurrogate(c)) {
+                out.append(c)
+            }
+        }
+        out.toString()
+    }
+
     /** Synthetic seller handles for seed Listings. Distinct from the
      *  "SIM · …" prefix AdminSimulatorService uses so an operator can
      *  still one-shot-clear simulator rows without touching the launch
@@ -1016,7 +1035,7 @@ class SeedService {
                 item.name         = fx[0]
                 item.category     = fx[1]
                 item.rarity       = fx[2]
-                item.iconEmoji    = fx[3]
+                item.iconEmoji    = wellFormed(fx[3] as String)
                 item.accentColor  = fx[4]
                 // Optional 7th element: a real Steam economy CDN render URL.
                 // Null/absent → the card + detail UI falls back to the
