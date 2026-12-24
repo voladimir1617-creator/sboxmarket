@@ -1454,9 +1454,10 @@ class TradeService {
                 "falling through to escrow refund: ${e.message}")
         }
         if (alreadyPaidByProtection) {
+            // The claim was paid out of this trade's escrow, so the escrow is
+            // already spent: no refund and nothing to book.
             log.info("Trade #{} cancel — protection already CLAIMED, skipping escrow refund " +
                 "to avoid a double payout to the buyer", t.id)
-            bookEscrowKept(t)
         } else {
             refundBuyer(t)
         }
@@ -1712,16 +1713,6 @@ class TradeService {
                 }
             }
         }
-    }
-
-    /**
-     * The buyer was already made whole from the treasury (a Trade Protection
-     * claim at dispute time), so the price this escrow held replaces that
-     * payout. Without this posting the cancel ended with the money in nobody's
-     * account and the treasury short by the item price.
-     */
-    private void bookEscrowKept(Trade t) {
-        platformLedgerService?.postProtectionEscrowKept(t.price, t.id, t.listingId)
     }
 
     /**
@@ -2152,8 +2143,7 @@ class TradeService {
             log.warn("Protection lock/check failed for auto-cancelling stale trade ${trade.id} — " +
                 "falling through to escrow refund: ${e.message}")
         }
-        if (alreadyPaidByProtection) bookEscrowKept(trade)
-        else refundBuyer(trade)
+        if (!alreadyPaidByProtection) refundBuyer(trade)
         returnListingToSeller(trade)
         trade.note = "Automatically cancelled — not sent within ${sellerResponseDays} days"
         trade.settledAt = System.currentTimeMillis()
@@ -2635,8 +2625,7 @@ class TradeService {
             log.warn("Protection lock/check failed for auto-cancelling banned-seller trade ${trade.id} — " +
                 "falling through to escrow refund: ${e.message}")
         }
-        if (alreadyPaidByProtection) bookEscrowKept(trade)
-        else refundBuyer(trade)
+        if (!alreadyPaidByProtection) refundBuyer(trade)
         returnListingToSeller(trade)
         trade.note = "Automatically cancelled — seller account banned"
         trade.settledAt = System.currentTimeMillis()
