@@ -21,6 +21,10 @@ interface ItemRepository extends JpaRepository<Item, Long> {
     @Query("SELECT i FROM Item i WHERE LOWER(i.name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'")
     List<Item> searchByName(@Param("q") String query)
 
+    /** [id, name, isListed] of every item, to find names near a typo. */
+    @Query("SELECT i.id, i.name, i.isListed FROM Item i")
+    List<Object[]> searchNames()
+
     /** Exact-match lookup for mapping a Steam inventory item name to our
      *  internal catalogue row. Uses the `idx_items_name` functional index
      *  on `LOWER(name)` from V1 baseline — O(log N) instead of the O(N)

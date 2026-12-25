@@ -1402,7 +1402,49 @@ const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\u
 const savedLoadoutName = (s) => String(s || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ')
   .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
 const loadoutsDiscoverPath = () => paths.loadouts() + (loadoutListQ ? '?q=' + encodeURIComponent(loadoutListQ) : '');
-export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
+// Share or copy a loadout's link: from its card and from its own page.
+async function shareLoadout(l, total) {
+  const url = `${window.location.origin}/loadout/${l.id}`;
+  // Batch 879 — personalise the share payload so a
+  // Discord/X preview reads "Wizard cosplay loadout on
+  // SkinBox · by @Bob · $47" instead of the raw name
+  // alone. Matches the stall-share improvement in
+  // batches 877–878.
+  const title = l.name
+    ? `${l.name} · ${BRAND.name} loadout`
+    : `${BRAND.name} loadout`;
+  const text = [
+    l.name ? `"${l.name}"` : 'Loadout',
+    l.ownerName ? `by @${l.ownerName}` : null,
+    total != null && parseFloat(total) > 0
+      ? `${fmt(total)} total`
+      : null
+  ].filter(Boolean).join(' · ') +
+    ` — clone or favorite it on ${BRAND.name}.`;
+  if (typeof navigator.share === 'function') {
+    try { await navigator.share({ title, text, url }); return; }
+    catch (e) {
+      // Closing the phone share sheet rejects with AbortError;
+      // that is the user saying no, not a reason for a pop-up.
+      if (e && e.name === 'AbortError') return;
+      // Any other refusal (the site's Permissions-Policy turns
+      // web-share off, so it always refuses) falls through to
+      // the clipboard, as the item page's Share does, instead
+      // of a "Copy this link" pop-up on every phone.
+    }
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      toast('Loadout link copied.', 'ok');
+    } else {
+      askCopy('Copy this loadout link', url);
+    }
+  } catch (_) {
+    askCopy('Copy this loadout link', url);
+  }
+}
+export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAddToCart, cartHas }) {
   // A shared /loadout/:id opens straight on its view (spinner until it
   // loads) instead of flashing the Discover list first.
   // /loadout?view=mine|favorites&q=… (kept in step below) so a reload stays put.
@@ -1999,6 +2041,35 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     } finally { dropBusy('gen:' + id); }
   };
 
+  // Put the cheapest copy of every item in the set in the cart, and name what
+  // could not go in: unlisted, auction-only, or the viewer's own listing.
+  const addingSet = busyKeys.has('cart:' + shownLoadoutId);
+  const handleAddSet = async () => {
+    const id = shownLoadoutId;
+    const filled = (Array.isArray(viewing?.slots) ? viewing.slots : []).filter(s => s && s.itemId != null);
+    if (!onAddToCart || !takeBusy('cart:' + id)) return;
+    try {
+      const reads = await Promise.all(filled.map(s => (s.buyNow
+        ? fetchListingsForItem(s.itemId).catch(() => null) : Promise.resolve([]))));
+      const left = [];
+      let added = 0, inCart = 0;
+      filled.forEach((s, i) => {
+        const skip = (why) => left.push(`${s.itemName} (${why})`);
+        if (!reads[i]) { skip('could not be checked, try again'); return; }
+        if (cartHas && reads[i].some(l => cartHas(l.id))) { inCart++; return; }
+        const fixed = reads[i].filter(l => l.listingType !== 'AUCTION');
+        const best = fixed.filter(l => !(me?.id != null && l.sellerUserId === me.id))
+          .sort((a, b) => parseFloat(a.price) - parseFloat(b.price))[0];
+        if (best) { onAddToCart(best, { quiet: true }); added++; return; }
+        skip(fixed.length > 0 ? 'your own listing' : !s.buyNow && parseFloat(s.currentPrice) > 0 ? 'auction only' : 'not listed');
+      });
+      toast([added > 0 && `Added ${added} item${added === 1 ? '' : 's'} to your cart.`,
+        inCart > 0 && `${inCart} ${inCart === 1 ? 'was' : 'were'} already in your cart.`,
+        !added && !inCart && 'Nothing added to your cart.'].filter(Boolean).join(' ')
+        + (left.length > 0 ? ` Not added: ${left.join(', ')}.` : ''), added + inCart > 0 ? 'ok' : 'err');
+    } finally { dropBusy('cart:' + id); }
+  };
+
   const handleDelete = async () => {
     if (!viewing) return;
     const name = viewing.loadout?.name || 'this loadout';
@@ -2089,6 +2160,22 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Mirrors the Array.isArray(viewing?.slots) guards used elsewhere here.
     const slotsBySlot = Object.fromEntries((Array.isArray(viewing.slots) ? viewing.slots : []).map(s => [s.slot, s]));
 
+    const filledSlots = SLOT_NAMES.map(n => slotsBySlot[n]).filter(s => s && s.itemId != null);
+    const unlisted = filledSlots.filter(s => s.currentPrice != null && !(parseFloat(s.currentPrice) > 0)).length;
+    const buyable = filledSlots.filter(s => s.buyNow).length;
+    // The total leaves out what nobody sells right now, so it says so.
+    const totalBox = h('div', { className: 'loadout-total' },
+      unlisted > 0 && `${unlisted} of ${filledSlots.length} not listed · `,
+      'Total value ',
+      h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+    );
+    const addSetBtn = onAddToCart && buyable > 0 && h('button', {
+      className: isOwner ? 'btn btn-ghost' : 'btn btn-accent',
+      'aria-disabled': addingSet || undefined,
+      title: 'Add the cheapest listing of each item to your cart',
+      onClick: handleAddSet
+    }, addingSet ? 'Adding…' : `Add ${buyable} item${buyable === 1 ? '' : 's'} to cart`);
+
     return h(InfoModal, { title: viewing.loadout.name, onClose },
       h('div', { className: 'loadout-action-row' },
         h('button', { className: 'btn btn-ghost', onClick: () => {
@@ -2107,6 +2194,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
         ),
+        // Hidden while private: the link opens for the owner only.
+        viewing.loadout.visibility !== 'PRIVATE' && h('button', {
+          className: 'btn btn-ghost',
+          title: 'Copy a link to this loadout',
+          onClick: (e) => { if (e.detail <= 1) shareLoadout(viewing.loadout, viewing.currentTotal); }
+        }, 'Copy link'),
         !isOwner && me && h('button', {
           className: 'btn btn-ghost',
           title: 'Copy this loadout to your own stable — starts as PRIVATE + unlocked so you can retune before publishing',
@@ -2274,10 +2367,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       ),
       // What the whole outfit costs is the first thing a visitor asks too.
       !isOwner && h('div', { className: 'loadout-tools' },
-        h('div', { className: 'loadout-total' },
-          'Total value ',
-          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
-        )
+        totalBox,
+        addSetBtn
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
@@ -2300,10 +2391,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           'aria-disabled': generatingLoadout ? 'true' : undefined,
           title: 'Auto-fill unlocked slots with the cheapest active listing per category, capped at the budget. Locked slots are preserved.'
         }, generatingLoadout ? 'Generating…' : 'Generate'),
-        h('div', { className: 'loadout-total' },
-          'Total value ',
-          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
-        )
+        totalBox,
+        addSetBtn
       ),
       // Batch 833 — inline rename panel. Replaces window.prompt.
       isOwner && renaming && h('div', {
@@ -2449,7 +2538,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   // its old price. Older payloads only carry snapshotPrice.
                   h('div', { className: 'loadout-slot-price' },
                     s.currentPrice == null ? fmt(s.snapshotPrice)
-                      : parseFloat(s.currentPrice) > 0 ? fmt(s.currentPrice) : 'Not listed'),
+                      : parseFloat(s.currentPrice) > 0 ? fmt(s.currentPrice) + (s.buyNow === false ? ' · auction' : '') : 'Not listed'),
                   // Lock toggle (owner-only). Locked slots survive the
                   // Generate autopicker — CSFloat-parity behaviour for a
                   // user who wants a specific item but is happy to
@@ -2726,49 +2815,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 className: 'loadout-card-share',
                 title: 'Copy link to this loadout',
                 'aria-label': `Copy link to ${l.name || 'this loadout'}`,
-                onClick: async (e) => {
+                onClick: (e) => {
                   e.stopPropagation();
                   // A double click copied twice and stacked two "copied" toasts.
                   if (e.detail > 1) return;
-                  const url = `${window.location.origin}/loadout/${l.id}`;
-                  // Batch 879 — personalise the share payload so a
-                  // Discord/X preview reads "Wizard cosplay loadout on
-                  // SkinBox · by @Bob · $47" instead of the raw name
-                  // alone. Matches the stall-share improvement in
-                  // batches 877–878.
-                  const title = l.name
-                    ? `${l.name} · ${BRAND.name} loadout`
-                    : `${BRAND.name} loadout`;
-                  const text = [
-                    l.name ? `"${l.name}"` : 'Loadout',
-                    l.ownerName ? `by @${l.ownerName}` : null,
-                    l.totalValue != null && parseFloat(l.totalValue) > 0
-                      ? `${fmt(l.totalValue)} total`
-                      : null
-                  ].filter(Boolean).join(' · ') +
-                    ` — clone or favorite it on ${BRAND.name}.`;
-                  if (typeof navigator.share === 'function') {
-                    try { await navigator.share({ title, text, url }); return; }
-                    catch (e) {
-                      // Closing the phone share sheet rejects with AbortError;
-                      // that is the user saying no, not a reason for a pop-up.
-                      if (e && e.name === 'AbortError') return;
-                      // Any other refusal (the site's Permissions-Policy turns
-                      // web-share off, so it always refuses) falls through to
-                      // the clipboard, as the item page's Share does, instead
-                      // of a "Copy this link" pop-up on every phone.
-                    }
-                  }
-                  try {
-                    if (navigator.clipboard?.writeText) {
-                      await navigator.clipboard.writeText(url);
-                      toast('Loadout link copied.', 'ok');
-                    } else {
-                      askCopy('Copy this loadout link', url);
-                    }
-                  } catch (_) {
-                    askCopy('Copy this loadout link', url);
-                  }
+                  shareLoadout(l, l.totalValue);
                 }
               }, h(MaterialIcon, { name: 'content_copy', size: 16 }))
             ))

@@ -46,6 +46,7 @@ class LoadoutService {
     @Autowired BanGuard banGuard
     @Autowired(required = false) NotificationService notificationService
     @Autowired(required = false) AuditService auditService
+    @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
 
     @Transactional
     Loadout create(Long ownerUserId, String ownerName, String name, String description, String visibility) {
@@ -207,7 +208,11 @@ class LoadoutService {
         // emoji-only render in the frontend when imageUrl is null.
         Map<Long, Map> itemDecor = [:]
         def itemIds = slots.findAll { it?.itemId != null }*.itemId
+        // Items with a listing to buy outright. An auction-only item has a
+        // current price too (its top bid), but it can't go in the cart.
+        Set<Long> buyNowIds = new HashSet<>()
         if (itemIds && !itemIds.isEmpty()) {
+            (listingRepository?.buyNowFloorsForItems(itemIds) ?: []).each { Object[] r -> buyNowIds.add(r[0] as Long) }
             itemRepository.findAllById(itemIds).each { Item it ->
                 itemDecor[it.id] = [imageUrl: it.imageUrl, accentColor: it.accentColor, lowestPrice: it.lowestPrice]
             }
@@ -239,6 +244,7 @@ class LoadoutService {
                 itemAccentColor: deco?.accentColor,
                 snapshotPrice : s.snapshotPrice,
                 currentPrice  : (s?.itemId != null) ? currentPrice(deco) : null,
+                buyNow        : s?.itemId != null && buyNowIds.contains(s.itemId),
                 locked        : s.locked
             ]
         }

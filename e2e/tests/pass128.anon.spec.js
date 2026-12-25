@@ -60,7 +60,7 @@ test.describe('pass128 · My Stall away mode return date (real jar)', () => {
       await schedule.click();
       await page.getByRole('button', { name: 'Set', exact: true }).click();
       await expect(page.getByText(/^Returns /)).toBeVisible();
-      await expect(sw).toBeFocused();
+      await expect(page.getByRole('button', { name: 'Change date', exact: true })).toBeFocused();
     } finally {
       if ((await sw.getAttribute('aria-checked')) === 'true') await sw.click();
       await expect(sw).toHaveAttribute('aria-checked', 'false');

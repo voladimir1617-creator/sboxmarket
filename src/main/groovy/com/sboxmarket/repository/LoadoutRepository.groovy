@@ -53,7 +53,9 @@ interface LoadoutRepository extends JpaRepository<Loadout, Long> {
      *
      *  Listed items only: the Steam price sync writes Steam's price into
      *  `lowestPrice` for items nobody sells here, and Generate promises the
-     *  cheapest active listing. */
+     *  cheapest active listing. One to buy outright: an item only in an
+     *  auction carries its top bid as `lowestPrice`, which is not a price
+     *  the set can be bought at. */
     @Query("""
         SELECT i FROM Item i
         WHERE (:category = '' OR i.category = :category)
@@ -62,6 +64,9 @@ interface LoadoutRepository extends JpaRepository<Loadout, Long> {
           AND i.lowestPrice > 0
           AND i.lowestPrice <= :budget
           AND i.id NOT IN :exclude
+          AND EXISTS (SELECT l.id FROM Listing l
+                      WHERE l.item = i AND l.status = 'ACTIVE' AND l.listingType = 'BUY_NOW'
+                        AND (l.hidden IS NULL OR l.hidden = false))
         ORDER BY i.lowestPrice ASC
     """)
     List<Item> findCheapestInBudgetExcluding(

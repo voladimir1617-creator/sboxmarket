@@ -1,6 +1,7 @@
 package com.sboxmarket.service
 
 import com.sboxmarket.model.Listing
+import com.sboxmarket.util.SearchWords
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import jakarta.persistence.Query
@@ -65,9 +66,15 @@ class MarketListingPager {
               Collection<Long> blockedSellerIds, int offset, int limit) {
         def where = new StringBuilder("l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
         Map<String, Object> params = [:]
-        if (search) {
-            where << " AND LOWER(i.name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'"
-            params.q = search
+        def words = SearchWords.parse(search)
+        words.eachWithIndex { word, n ->
+            where << " AND (LOWER(i.name) LIKE LOWER(CONCAT('%', :q$n, '%')) ESCAPE '\\'"
+            params["q$n".toString()] = word.text
+            if (word.category != null) {
+                where << " OR i.category = :qc$n"
+                params["qc$n".toString()] = word.category
+            }
+            where << ')'
         }
         if (category && category != 'All') { where << ' AND i.category = :category'; params.category = category }
         if (rarity && rarity != 'All')     { where << ' AND i.rarity = :rarity';     params.rarity = rarity }
@@ -96,7 +103,7 @@ class MarketListingPager {
         if (items.size() < limit && (offset == 0 || !items.isEmpty())) {
             total = offset + items.size()
         } else {
-            boolean usesItem = params.q || params.category || params.rarity
+            boolean usesItem = words || params.category || params.rarity
             def count = entityManager.createQuery(
                 "SELECT COUNT(l) FROM Listing l ${usesItem ? 'JOIN l.item i ' : ''}WHERE $where".toString(), Long)
             bind(count, params)

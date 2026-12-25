@@ -38,7 +38,7 @@ test.describe('defect pass 95 · a11y', () => {
       const current = page.locator('#trade-41 [aria-current="step"]');
       await expect(current).toHaveCount(1);
       await expect(current).toHaveClass(/\bcurrent\b/);
-      await expect(current).toContainText('Sends');
+      await expect(current).toContainText('Send');
     });
 
     test('(6) admin Announce fields have names of their own', async ({ page }) => {

@@ -54,6 +54,7 @@ class WalletController {
     // mirroring the SteamInventoryController posture.
     @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.service.SellerPayoutService sellerPayoutService
+    @Autowired(required = false) com.sboxmarket.service.EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
 
     /** Rolling 24-hour withdrawal cap. Sum of PENDING + COMPLETED
@@ -762,6 +763,15 @@ class WalletController {
             // recomputed, so this can never disagree with what was paid out.
             // Zero on the dev path and on any pre-pass-through row.
             def payoutFee = (tx.feeAmount ?: BigDecimal.ZERO) as BigDecimal
+            // A withdrawal made with a stolen session left no trace outside
+            // the site: no email and no bell.
+            if (emailService?.canSendSecurityTo(user)) {
+                try {
+                    emailService.sendWithdrawalMade(user.email, user.displayName, tx.amount, payoutFee)
+                } catch (Exception e) {
+                    log.warn("Withdrawal email failed for user ${user.id}: ${e.message}")
+                }
+            }
             return ResponseEntity.ok([
                 transactionId: tx.id,
                 status       : tx.status,

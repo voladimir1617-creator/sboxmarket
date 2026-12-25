@@ -6467,7 +6467,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           onClick: async () => {
             if (!await askConfirm({
               title: 'Sign out of every device?',
-              body: "This will end your session here and on every other browser or bot you've signed in from. You'll need to sign in with Steam again.",
+              body: "This will end your session here and on every other browser you've signed in from, and revoke all your API keys. You'll need to sign in with Steam again.",
               confirmLabel: 'Sign out everywhere', cancelLabel: 'Stay signed in', danger: true
             })) return;
             let res;
@@ -6592,7 +6592,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 onClick: async () => {
                   if (!await askConfirm({
                     title: 'Request account deletion?',
-                    body: 'Your account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.',
+                    body: 'Your account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Withdraw your wallet balance first: staff can\'t finish while there is money in it, a withdrawal is pending or a trade is open.',
                     confirmLabel: 'Request deletion', cancelLabel: 'Keep my account', danger: true
                   })) return;
                   const { requestAccountDeletion } = await import('./api.js');
@@ -10042,7 +10042,7 @@ function ProfileOffersTab() {
       // The server may charge less than the offer (the ask dropped below it).
       const paid = res?.finalPrice != null ? parseFloat(res.finalPrice) : parseFloat(o?.amount || 0);
       toast(o?.author === 'SELLER' ? `Accepted offer on ${label} for ${fmt(paid)} — trade opened.`
-        : `Sold ${label} for ${fmt(paid)}. Next: open Trades and send the item.`, 'ok');
+        : `Sold ${label} for ${fmt(paid)}. Next: open Trades to finish the sale.`, 'ok');
     } finally { setBusy(false); }
   };
   const doReject = async (id) => {
@@ -13527,8 +13527,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     const at = bulkSteam ? 'at Steam prices' : `at ${fmtUsd(p)} each`;
     if (!await askConfirm({
       title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} ${at} (Buy Now)${opts.maxDiscount != null ? ` with ${Math.round(opts.maxDiscount * 100)}% auto-accept` : ''}?`,
-      body: (bulkSteam ? rows.slice(0, 6).map(si => `${si.name}: ${fmtUsd(steamPriceOf(si))}`).join('\n')
-          + (rows.length > 6 ? `\nand ${rows.length - 6} more` : '')
+      body: (bulkSteam ? rows.map(si => `${si.name}: ${fmtUsd(steamPriceOf(si))}`).join('\n')
           + (left > 0 ? `\n\n${left} without a Steam price ${left === 1 ? 'is' : 'are'} left out.` : '') + '\n\n' : '')
         + 'You can change or cancel each listing in My Stall.',
       amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
@@ -16524,7 +16523,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
       // so "from <buyerName>" would name the viewer.
       const buyerBit = o?.author !== 'SELLER' && o?.buyerName ? ` from ${o.buyerName}` : '';
       toast(o?.author === 'SELLER' ? `Accepted ${label}${amtBit} — trade opened.`
-        : `Sold ${label}${amtBit}${buyerBit}. Next: open Trades and send the item.`, 'ok');
+        : `Sold ${label}${amtBit}${buyerBit}. Next: open Trades to finish the sale.`, 'ok');
     } finally { setBusy(false); }
   };
   // Reject flow (V45 / batch 387). `rejectFor` is the offer id the seller
@@ -18392,7 +18391,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
     const free = parseFloat(wallet && wallet.withdrawableNow);
     // Not when a part has freed up since this page loaded: the server decides.
     const stale = wallet && wallet.heldNextFreeAt && wallet.heldNextFreeAt <= Date.now();
-    if (tab === 'withdraw' && parseFloat(wallet && wallet.heldAmount) > 0 && Number.isFinite(free) && !stale && num > free + 0.004) {
+    // A dispute or claim pause has its own answer, and no date lifts it.
+    const paused = wallet && (wallet.disputeHoldCount > 0 || wallet.claimHoldCount > 0);
+    if (tab === 'withdraw' && !paused && parseFloat(wallet && wallet.heldAmount) > 0 && Number.isFinite(free) && !stale && num > free + 0.004) {
       const until = wallet.heldNextFreeAt
         ? ' More frees up on ' + new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
             { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';

@@ -158,6 +158,8 @@ class CartService {
         def cleaned = (incoming ?: []).findAll { it != null }.unique()
         if (cleaned.size() > MAX_PER_USER) cleaned = cleaned.take(MAX_PER_USER)
         if (cleaned.isEmpty()) return list(userId)
+        // Two tabs signing in at once: the second waits here (see add()).
+        steamUserRepository?.findByIdForUpdate(userId)
         // Pre-filter against the rows the user already has. This MUST be
         // the only guard against the UNIQUE (user_id, listing_id)
         // constraint (V31 `uq_cart_items_user_listing`): a JPA constraint

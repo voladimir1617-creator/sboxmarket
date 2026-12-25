@@ -562,7 +562,7 @@ function AdminDeletionsTab() {
         'No pending deletion requests.')));
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-note' },
-      `${rows.length} user${rows.length === 1 ? '' : 's'} have requested account deletion (GDPR/DSAR). Check the "open" columns before finalising — pending withdrawals and open trades must be resolved first.`),
+      `${rows.length} user${rows.length === 1 ? '' : 's'} have requested account deletion (GDPR/DSAR). Check the "open" columns before finalising — wallet balance, pending withdrawals and open trades must be cleared first.`),
     h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'User'),
@@ -573,21 +573,21 @@ function AdminDeletionsTab() {
         h('th', { className: 'right' }, 'Actions')
       )),
       h('tbody', null, rows.map(r => {
-        const blocked = r.pendingWithdrawals > 0 || r.openTrades > 0;
+        const blocked = r.walletBalance > 0 || r.pendingWithdrawals > 0 || r.openTrades > 0;
         return h('tr', { key: r.id, className: 'db-row' },
           h('td', null,
             h('div', { className: 'db-name' }, r.displayName || 'Player'),
             h('div', { className: 'db-sub' }, '#' + r.id + ' · ' + (r.email || 'no email'))
           ),
           h('td', { className: 'cell-sub' }, timeAgo(r.deletionRequestedAt)),
-          h('td', { className: 'right db-mono' }, fmt(r.walletBalance || 0)),
+          h('td', { className: r.walletBalance > 0 ? 'right db-mono is-bad' : 'right db-mono' }, fmt(r.walletBalance || 0)),
           h('td', { className: r.pendingWithdrawals > 0 ? 'right is-bad' : 'right is-muted' }, r.pendingWithdrawals),
           h('td', { className: r.openTrades > 0 ? 'right is-bad' : 'right is-muted' }, r.openTrades),
           h('td', { className: 'right' },
             h('button', {
               className: 'btn btn-danger btn-sm',
               disabled: busy || blocked,
-              title: blocked ? 'Resolve pending withdrawals + open trades first' : 'Scrub PII + ban account',
+              title: blocked ? 'Clear the wallet balance, pending withdrawals and open trades first' : 'Scrub PII + ban account',
               onClick: () => finalise(r)
             }, blocked ? 'Blocked' : 'Finalise')
           )

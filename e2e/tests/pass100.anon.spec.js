@@ -67,7 +67,7 @@ test.describe('Item page', () => {
     await page.goto('/item/31');
     const similar = page.getByTestId('similar-offers');
     await similar.scrollIntoViewIfNeeded({ timeout: 45000 });
-    await expect(similar.getByRole('link', { name: /^Busy Hat, \$0\.59, 4 offers$/ })).toBeVisible();
+    await expect(similar.getByRole('link', { name: /^Busy Hat, \$0\.59, 4 listings$/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Rail Hat, \$2\.00$/ })).toBeVisible();
   });
 });

@@ -155,6 +155,9 @@ class WatchlistAlertService {
         // through to the create-new path so the user's intent ("active
         // alert at $X") still lands as a brand-new ACTIVE row without
         // resurrecting the spent one.
+        // A double click: the second waits here, then updates the alert the
+        // first one created instead of tripping the unique index (a 500).
+        steamUserRepository?.findByIdForUpdate(userId)
         def existing = repo.findActiveFor(userId, itemId)
         if (existing.isPresent()) {
             def a = existing.get()

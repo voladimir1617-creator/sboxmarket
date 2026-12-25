@@ -67,8 +67,11 @@ test('Back to a scrolled item page keeps the place when the price history is slo
   });
   await page.goto('/item/9');
   const card = page.getByTestId('similar-offers').locator('a.similar-card').first();
+  // Every rail in first: one drawn later would move the place measured here.
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1500);
   await card.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(300);
   const before = (await card.boundingBox())?.y ?? 0;
   await card.click();
   await expect(page).not.toHaveURL(/\/item\/9$/);

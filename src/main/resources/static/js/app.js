@@ -20,9 +20,9 @@ import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
    route surfaces: the item page, wallet, profile, sell, database and so on.
    None of them is on the first screen, yet in the static graph they held the
    whole app back until they had downloaded and parsed (first content ~6.4s
-   on a throttled phone). They now load right after the first render, so by
-   the time anyone clicks they are usually already here; a route that needs
-   them before that waits for them, exactly as the whole app used to. */
+   on a throttled phone). They now load once the first screen's pictures are
+   in, so by the time anyone clicks they are usually already here; a route
+   that needs them before that waits for them. */
 let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=517'), import('./csfloat-modals.js'),
+      import('./modals.js?v=518'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -39,15 +39,40 @@ function loadRouteMods() {
   }
   return _routeModsPromise;
 }
-// Fetch them as soon as the page has loaded, so they are usually in hand
-// before the first click. A visit that opens on an item page needs them now.
+// Fetch them ahead of the first click, but after the pictures on the first
+// screen: sharing a phone's connection with them held those pictures back.
+// Pages that show no item pictures stop waiting after ROUTE_MODS_WAIT_MS
+// (counted from here: slow pictures can hold the load event back too), and
+// a mouse reaching a link asks at once. A visit that opens on an item page
+// needs them now.
+const ROUTE_MODS_WAIT_MS = 3500;
+function firstPicturesIn() {
+  const shown = [...document.querySelectorAll('img.item-img')].filter(img => {
+    const r = img.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
+  });
+  return shown.length > 0 && shown.every(img => img.complete);
+}
+function preloadRouteMods() {
+  const start = Date.now();
+  const overLink = e => { if (e.pointerType === 'mouse' && e.target.closest?.('a[href]')) go(); };
+  const timer = setInterval(() => {
+    if (firstPicturesIn() || Date.now() - start >= ROUTE_MODS_WAIT_MS) go();
+  }, 200);
+  function go() {
+    clearInterval(timer);
+    document.removeEventListener('pointerover', overLink);
+    loadRouteMods().catch(() => {});
+  }
+  document.addEventListener('pointerover', overLink);
+}
 if (/^\/item\/\d+\/?$/.test(location.pathname)) loadRouteMods().catch(() => {});
-else if (document.readyState === 'complete') setTimeout(() => loadRouteMods().catch(() => {}), 0);
-else window.addEventListener('load', () => loadRouteMods().catch(() => {}), { once: true });
-function lazyRouteModal(name, fallback) {
+else preloadRouteMods();
+function lazyRouteModal(name, fallback = pageSkeleton) {
   function LazyRouteModal(props) {
     const [, setLoaded] = useState(!!_routeMods);
     const [err, setErr] = useState(null);
+    const [attempt, setAttempt] = useState(0);
     useEffect(() => {
       // The preload can land between this component's render and this
       // effect: re-render then, or the page sat on its fallback for good.
@@ -55,13 +80,29 @@ function lazyRouteModal(name, fallback) {
       let alive = true;
       loadRouteMods().then(() => alive && setLoaded(true)).catch(e => alive && setErr(e));
       return () => { alive = false; };
-    }, []);
+    }, [attempt]);
     if (_routeMods) return h(_routeMods[name], props);
-    if (err) return h(LazyLoadFailed, { title: 'Page failed to load', onClose: props.onClose });
-    return fallback ? fallback(props) : null;
+    if (err) return h(LazyLoadFailed, { title: 'Page failed to load', onClose: props.onClose,
+      onRetry: () => { setErr(null); setAttempt(n => n + 1); } });
+    return fallback(props);
   }
   LazyRouteModal.displayName = 'Lazy(' + name + ')';
   return LazyRouteModal;
+}
+// Any other page's loading frame: without it a slow connection showed the
+// footer straight under the header, which read as an empty page.
+function pageSkeleton() {
+  return h('div', { className: 'modal-backdrop page-mode' },
+    h('main', {
+      className: 'modal item-page',
+      'aria-busy': 'true',
+      'aria-label': 'Loading page',
+      'data-testid': 'page-skeleton',
+      style: { minHeight: '100vh' }
+    },
+      h('div', { className: 'item-panel', 'aria-hidden': true },
+        ['name', 'block', 'block', 'block'].map((k, i) =>
+          h('div', { key: i, className: 'item-skel item-skel-' + k })))));
 }
 // The picture for a loading item page: the item itself when the app already
 // has it, else the address the server put in the page's head for this item
@@ -120,10 +161,13 @@ const NotificationsModal = lazyRouteModal('NotificationsModal');
    transfer cost. */
 let _staffModsPromise = null;
 function _loadStaffMods() {
-  if (!_staffModsPromise) _staffModsPromise = import('./staff-modals.js');
+  if (!_staffModsPromise) {
+    _staffModsPromise = import('./staff-modals.js')
+      .catch(e => { _staffModsPromise = null; throw e; });
+  }
   return _staffModsPromise;
 }
-function LazyLoadFailed({ title, onClose }) {
+function LazyLoadFailed({ title, onClose, onRetry }) {
   return h('div', { className: 'modal-backdrop', onClick: onClose },
     h('div', { className: 'modal sm', onClick: e => e.stopPropagation(),
       // Dialog semantics to match every other modal shell in the app
@@ -135,11 +179,14 @@ function LazyLoadFailed({ title, onClose }) {
         h('button', { className: 'modal-close', onClick: onClose, 'aria-label': 'Close' }, '✕')),
       h('div', { style: { padding: 22 } },
         h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 } },
-          'Refresh the page to retry. If it keeps failing, check your network or sign out and back in.'))));
+          'Part of this page could not be fetched. This is usually brief. If it keeps failing, check your connection and refresh the page.'),
+        h('div', { style: { marginTop: 16 } },
+          h('button', { type: 'button', className: 'btn btn-accent', onClick: onRetry }, 'Retry')))));
 }
 function LazyStaffPanel({ which, me, onClose }) {
   const [Mod, setMod] = useState(null);
   const [err, setErr] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     _loadStaffMods()
@@ -149,8 +196,9 @@ function LazyStaffPanel({ which, me, onClose }) {
       })
       .catch(e => alive && setErr(e));
     return () => { alive = false; };
-  }, [which]);
-  if (err) return h(LazyLoadFailed, { title: 'Staff panel failed to load', onClose });
+  }, [which, attempt]);
+  if (err) return h(LazyLoadFailed, { title: 'Staff panel failed to load', onClose,
+    onRetry: () => { setErr(null); setAttempt(n => n + 1); } });
   if (!Mod) return h('div', { className: 'modal-backdrop' },
     h('div', { className: 'modal sm', style: { padding: 28, textAlign: 'center' } },
       h('div', { style: { fontSize: 12, color: 'var(--text-secondary)' } }, 'Loading staff panel…')));
@@ -224,6 +272,18 @@ function priceSteps() {
 // show as nothing, so they search as nothing too.
 function cleanSearchText(raw) {
   return String(raw || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
+}
+// SearchWords.groovy in the page, for the Buy orders board: every word in the
+// name in any order, a plural finds the singular, a category's name finds it.
+function nameMatchesSearch(raw, name, category) {
+  const text = cleanSearchText(raw).toLowerCase();
+  if (!text) return true;
+  const words = text.split(/[\s-]+/).filter(Boolean).slice(0, 8);
+  const low = String(name || '').toLowerCase();
+  return (words.length ? words : [text]).every(w => {
+    const one = w.length < 4 ? w : /(ch|sh|ss|x)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w;
+    return low.includes(one) || (['hats', 'jackets', 'shirts', 'pants', 'gloves', 'boots', 'accessories'].includes(w) && w === String(category || '').toLowerCase());
+  });
 }
 // A seller's Steam name of only blank characters (U+3164 and the like) is no
 // name: the stall's heading, tab title and toasts read "'s Stall" and "@" with it.
@@ -1849,6 +1909,25 @@ function HottestRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas }) 
   );
 }
 
+// "Did you mean" links under a search that found nothing: skins whose names
+// are a typo away ("wizzard"), or that match but nobody is selling.
+function NearestNames({ q }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    setRows([]);
+    fetch(`/api/items?q=${encodeURIComponent(q)}&near=true`, { credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => { if (alive && Array.isArray(d)) setRows(d.slice(0, 3)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [q]);
+  if (!rows.length) return null;
+  return h('div', { className: 'empty-state-actions', role: 'group', 'aria-label': 'Did you mean', 'data-testid': 'market-empty-near' },
+    h('span', null, 'Did you mean'),
+    rows.map(i => h('a', { key: i.id, className: 'btn btn-ghost', href: paths.item(i.id) }, i.name)));
+}
+
 // "Popular right now" under a search that found nothing, so the shopper
 // has somewhere to go next. Same feed as HottestRail (/api/listings/
 // hottest: recent sales, topped up with most-watched then most-viewed
@@ -2084,9 +2163,8 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
   }, [retry]);
   const shown = useMemo(() => {
     if (!Array.isArray(rows)) return [];
-    const q = String(search || '').trim().toLowerCase();
     const out = rows.filter(r =>
-      (!q || String(r.itemName || '').toLowerCase().includes(q)) &&
+      nameMatchesSearch(search, r.itemName, r.category) &&
       (!category || category === 'All' || r.category === category) &&
       (!rarity || rarity === 'All' || r.rarity === rarity));
     if (sort === 'price_asc') out.sort((a, b) => parseFloat(a.bestPrice) - parseFloat(b.bestPrice));
@@ -4326,7 +4404,7 @@ export function App() {
     let alive = true;
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}`, { credentials: 'same-origin', retryRefused: false });
+        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}&near=true`, { credentials: 'same-origin', retryRefused: false });
         if (!alive) return;
         // A failed lookup (429, 5xx) must not leave the previous query's
         // items under the new text, where Enter would open one of them.
@@ -5291,7 +5369,8 @@ export function App() {
       })();
     }
   };
-  const addToCart = (listing) => {
+  // quiet: the caller adds several and says so once.
+  const addToCart = (listing, { quiet = false } = {}) => {
     if (me && listing.sellerUserId != null && listing.sellerUserId === me.id) {
       showToast("You can't add your own listing to your cart", 'err');
       return;
@@ -5335,7 +5414,7 @@ export function App() {
     // already did. Gated on !alreadyHad so re-clicking an item that's
     // already in the cart stays silent (no badge change, no toast). The
     // badge increments instantly via the optimistic setCart above.
-    if (!alreadyHad && typeof showToast === 'function') {
+    if (!alreadyHad && !quiet && typeof showToast === 'function') {
       showToast(`Added ${listing.item?.name || 'item'} to cart`, 'ok');
     }
     // Mirror to the server cart for cross-device sync. Anonymous users
@@ -8695,7 +8774,7 @@ export function App() {
                     // Hide-mine and type filters; the raw page did not.
                     const n = dedupedListings.reduce((sum, l) => sum + (l.__listingCount || 1), 0);
                     return n > dedupedListings.length
-                      ? h('span', { className: 'results-meta-listings' }, ` · ${n} listings`)
+                      ? h('span', { className: 'results-meta-listings' }, ` · ${n}${hasMore ? '+' : ''} listings`)
                       : null;
                   })(),
                   // Rows left over from a failed filter change belong to the
@@ -8911,7 +8990,7 @@ export function App() {
                 const onlyTypeFilter  = !hasQueryFilters && listingTypeFilter !== 'ALL' && !clientOn;
                 const hasClientFilters = !hasQueryFilters && clientOn;
                 const isError = !!loadError;
-                let title, sub;
+                let title, sub, nearQ = '';
                 if (isError) {
                   title = "Couldn't load listings";
                   // A dropped connection fails here too, so don't claim the server answered.
@@ -8942,6 +9021,7 @@ export function App() {
                   // may say nobody is selling it.
                   const onlySearch = !!q && category === 'All' && rarity === 'All' && !minPrice && !maxPrice && !(minDiscountPct > 0) &&
                     listingTypeFilter === 'ALL' && !clientOn;
+                  if (onlySearch && q.length > 1) nearQ = q;
                   title = onlySearch
                     ? 'No listings for "' + (q.length > 40 ? q.slice(0, 39) + '…' : q) + '"'
                     : 'No listings match your filters';
@@ -8970,6 +9050,7 @@ export function App() {
                     'data-testid': isError ? 'market-load-error' : 'market-empty'
                   }, title),
                   h('div', { className: 'empty-state-sub' }, sub),
+                  nearQ && h(NearestNames, { q: nearQ }),
                   h('div', { className: 'empty-state-actions' },
                     isError && h('button', {
                       className: 'btn btn-accent',
@@ -10816,7 +10897,7 @@ export function App() {
               : cartTradeUrlMissing
                 ? 'Add your Steam trade URL in Profile before checking out'
                 : undefined
-          }, cartBusy ? 'Placing order…' : `Confirm · ${fmt(cartTotal)}`)
+          }, cartBusy ? 'Placing order…' : !wallet && !walletFailed ? 'Checking your balance…' : `Confirm · ${fmt(cartTotal)}`)
         )
       )
     ),
@@ -10861,8 +10942,8 @@ export function App() {
     }),
     routeName === 'database'      && h(DatabaseModal,      { onClose: () => navigate(paths.market()), onPickItem: (item) => { navigate(paths.item(item.id)); }, me, onWatchlistIds: setWatchlist }),
     routeName === 'buyorders'     && h(BuyOrdersModal,     { onClose: () => { setPreselectedBuyItem(null); navigate(paths.market()); }, me, wallet, preselectedItem: preselectedBuyItem }),
-    routeName === 'loadouts'      && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded }),
-    routeName === 'loadout'       && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, loadoutId: route.params?.id }),
+    routeName === 'loadouts'      && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id) }),
+    routeName === 'loadout'       && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id), loadoutId: route.params?.id }),
     routeName === 'notifications' && h(NotificationsModal, { onClose: () => navigate(paths.market()), me }),
     routeName === 'support'       && h(ProfileModal,        { onClose: () => navigate(paths.market()), me, wallet, transactions, onRefresh: loadWallet, initialTab: 'support' }),
     // Staff panels — role-gated. Non-staff users who type the URL hit a

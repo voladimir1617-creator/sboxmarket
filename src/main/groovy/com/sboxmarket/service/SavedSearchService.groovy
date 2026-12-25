@@ -360,7 +360,7 @@ class SavedSearchService {
      *
      *   - category: 'All' or string match against listing.item.category
      *   - rarity:   'All' or string match against listing.item.rarity
-     *   - q:        empty or case-insensitive substring of listing.item.name
+     *   - q:        empty or its words match listing.item, as the market grid matches them
      *   - minPrice / maxPrice: empty or numeric bounds inclusive
      *
      * Static + null-safe so the spec can call it directly without
@@ -390,9 +390,9 @@ class SavedSearchService {
         // Rarity
         if (preset.rarity && preset.rarity != 'All' &&
             preset.rarity != item.rarity) return false
-        // Text query — substring match against the catalogue name
+        // Text query — the market grid's own rule
         def q = (preset.q ?: '').trim()
-        if (q && (item.name == null || !item.name.toLowerCase().contains(q.toLowerCase()))) {
+        if (q && !com.sboxmarket.util.SearchWords.matches(q, item.name, item.category)) {
             return false
         }
         // Price bounds — both stored as strings (legacy localStorage shape)

@@ -50,10 +50,10 @@ export function nextPayoutLine(p, now = Date.now()) {
     return { date: null, text: 'You can request a payout now.' };
   }
   if (num(p.held) > 0 && p.heldNextFreeAt) {
-    return { date: Math.max(p.heldNextFreeAt, now), text: 'Your recent money can be withdrawn from' };
+    return { date: Math.max(p.heldNextFreeAt, now), text: 'Your waiting money frees up on' };
   }
   if (p.nextReleaseAt) {
-    return { date: Math.max(p.nextReleaseAt, now), text: 'Your next sale releases to your balance by' };
+    return { date: Math.max(p.nextReleaseAt, now), text: 'Your next sale money arrives by' };
   }
   return { date: null, text: 'Request one once a sale is delivered and confirmed.' };
 }

@@ -5,6 +5,7 @@ import com.sboxmarket.model.Item
 import com.sboxmarket.model.PriceHistory
 import com.sboxmarket.repository.ItemRepository
 import com.sboxmarket.model.SteamPricePoint
+import com.sboxmarket.util.SearchWords
 import com.sboxmarket.repository.PriceHistoryRepository
 import com.sboxmarket.repository.SteamPricePointRepository
 import groovy.util.logging.Slf4j
@@ -80,13 +81,45 @@ class ItemService {
 
     private static boolean priced(Item i) { i?.lowestPrice != null && i.lowestPrice > 0 }
 
+    /** @param q LIKE-escaped. The rarest-looking word asks the database, the
+     *  rest are checked here. */
+    private List<Item> byWords(String q) {
+        def words = SearchWords.parse(q)
+        def named = words.findAll { it.category == null }.max { it.text.length() }
+        List<Item> found
+        if (named != null) {
+            found = itemRepository.searchByName(named.text)
+        } else {
+            found = (itemRepository.findByCategory(words[0].category) ?: []) +
+                    (itemRepository.searchByName(words[0].text) ?: [])
+            found = found.unique { it.id }
+        }
+        if (words.size() < 2) return found
+        def plain = SearchWords.parse(SearchWords.unescapeLike(q))
+        found.findAll { SearchWords.matches(plain, it.name, it.category) }
+    }
+
+    /** Skins whose names are a typo away from {@code q} (plain text), closest
+     *  first and ones for sale before ones that are not. For a search that
+     *  found nothing: "wizzard" offers Wizard Hat. */
+    List<Item> closestByName(String q, int limit) {
+        def near = itemRepository.searchNames().collect { row ->
+            [id: row[0] as Long, name: row[1] as String, unlisted: row[2] ? 0 : 1,
+             off: SearchWords.typoDistance(q, row[1] as String)]
+        }.findAll { it.off >= 0 }.sort { a, b ->
+            a.off <=> b.off ?: a.unlisted <=> b.unlisted ?: a.name <=> b.name
+        }.take(limit)
+        def rows = itemRepository.findAllById(near*.id).collectEntries { [it.id, it] }
+        near.collect { rows[it.id] }.findAll { it != null } as List<Item>
+    }
+
     List<Item> search(String q, String category, String rarity, String sort,
                       BigDecimal minPrice, BigDecimal maxPrice) {
 
         List<Item> items
 
         if (q) {
-            items = itemRepository.searchByName(q)
+            items = byWords(q)
         } else if (category && category != 'All' && rarity && rarity != 'All') {
             items = itemRepository.findByCategoryAndRarity(category, rarity)
         } else if (category && category != 'All') {

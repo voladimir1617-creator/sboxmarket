@@ -122,7 +122,12 @@ class ListingService {
         // — so Postgres can use the idx_listings_status + idx_items_category
         // indexes instead of pulling the whole active set and filtering
         // in Groovy.
-        def q    = (search   != null && !search.isEmpty())     ? search   : ''
+        // One plain word is the query's own LIKE; anything else is matched
+        // below by the rule MarketListingPager runs in the database.
+        def words = com.sboxmarket.util.SearchWords.parse(com.sboxmarket.util.SearchWords.unescapeLike(search))
+        boolean plain = words.size() == 1 && words[0].category == null &&
+            words[0].text == com.sboxmarket.util.SearchWords.unescapeLike(search)
+        def q    = plain ? search : ''
         def cat  = (category != null && category != 'All')     ? category : ''
         def rar  = (rarity   != null && rarity   != 'All')     ? rarity   : ''
         // Whitelist the listingType — only BUY_NOW / AUCTION are valid
@@ -130,6 +135,9 @@ class ListingService {
         // the empty-string sentinel that disables the filter.
         def lt   = (listingType in ['BUY_NOW', 'AUCTION'])      ? listingType : ''
         def listings = listingRepository.findActivePublic(q, cat, rar, lt, minPrice, maxPrice)
+        if (words && !plain) {
+            listings = listings.findAll { com.sboxmarket.util.SearchWords.matches(words, it.item?.name, it.item?.category) }
+        }
 
         // JPQL returns price ASC; flip/sort in-memory for the non-default
         // cases. After the WHERE filter the result set is small so the
@@ -1155,6 +1163,10 @@ class ListingService {
         // before the listing read so a banned caller never even touches
         // the row. Null-safe for unit specs that don't wire BanGuard.
         banGuard?.assertNotBanned(reporterUserId)
+        // Reports on one listing take turns. Unlocked, a double click was a
+        // 500, and a second person reporting at the same moment lost the
+        // report and was told someone else had bought the listing.
+        listingRepository.findByIdForUpdate(listingId)
         def listing = listingRepository.findById(listingId)
             .orElseThrow { new NotFoundException("Listing", listingId) }
         if (listing.sellerUserId != null && listing.sellerUserId == reporterUserId) {

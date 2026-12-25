@@ -278,6 +278,19 @@ class OpenGraphController {
         at < 0 ? html : html.substring(0, at) + link + '  ' + html.substring(at)
     }
 
+    /** The first page of the market, asked for from the page head: app.js reads
+     *  exactly this address when nothing is filtered, but only after all of its
+     *  code has arrived. A visit with filters in its address asks for something
+     *  else, so it gets no preload. {@code crossorigin} is what makes the
+     *  browser hand the answer to fetch() instead of asking twice. */
+    static final String FIRST_LISTINGS_LINK =
+        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc">'
+
+    private static String injectFirstListings(String html, HttpServletRequest req) {
+        int at = req.queryString || html == null ? -1 : html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + '  ' + FIRST_LISTINGS_LINK + '\n' + html.substring(at)
+    }
+
     /**
      * Server-built, crawler-readable item summary (name, lowest price, active
      * listing count) for the /item/{id} shell. Wrapped in a {@code <noscript>}
@@ -594,7 +607,7 @@ class OpenGraphController {
     ResponseEntity<String> homePage(HttpServletRequest req) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
-        String out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
+        String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             // Weak, so the server may still gzip it; a repeat visit is a 304.
@@ -651,6 +664,8 @@ class OpenGraphController {
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
+
+        out = injectFirstListings(out, req)
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)

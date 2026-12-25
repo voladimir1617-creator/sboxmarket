@@ -513,7 +513,7 @@ class CsrService {
         ))
 
         notificationService?.push(targetUserId, 'CSR_CREDIT',
-            "Goodwill credit · +\$${amount.toPlainString()}",
+            "Goodwill credit · +${com.sboxmarket.util.MoneyText.usd(amount)}",
             note, null, '/wallet')
 
         // Audit-log the goodwill credit (batch 484). The transaction
@@ -536,6 +536,8 @@ class CsrService {
     @Transactional
     Map flagListing(Long csrUserId, Long listingId, String reason) {
         requireCsr(csrUserId)
+        // Same turn-taking as ListingService.reportListing.
+        listingRepository.findByIdForUpdate(listingId)
         def listing = listingRepository.findById(listingId)
             .orElseThrow { new NotFoundException("Listing", listingId) }
         // The admin queue lists ACTIVE listings only: flagging a sold or

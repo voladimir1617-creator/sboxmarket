@@ -1869,6 +1869,29 @@ class EmailServiceSpec extends Specification {
         noExceptionThrown()
     }
 
+    def "account emails say what really happened to keys, listings and money"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+        def texts = [:].asSynchronized()
+        mailSender.send(_ as MimeMessage) >> { MimeMessage m -> def f = fields(m); texts[f.to[0]] = f.text }
+
+        when:
+        svc.sendForceLogout('logout@example.com', 'Alice', null)
+        svc.sendAccountUnbanned('unban@example.com', 'Alice')
+        svc.sendDeletionRequested('delete@example.com', 'Alice')
+        svc.sendTradeUrlChanged('url@example.com', 'Alice', null)
+        svc.awaitSmtpForTests()
+
+        then: 'staff sign-out also ends the API keys'
+        texts['logout@example.com'].contains('revoked all of your API keys')
+        and: 'the ban cancelled the listings, not the user'
+        !texts['unban@example.com'].contains('you had cancelled')
+        and: 'staff cannot finish a deletion while there is money in the wallet'
+        texts['delete@example.com'].contains('/wallet/withdraw')
+        and: 'nothing can be redirected to a URL that is gone'
+        !texts['url@example.com'].contains('redirecting')
+    }
+
     def "every backfilled template short-circuits on a null recipient"() {
         given:
         def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')

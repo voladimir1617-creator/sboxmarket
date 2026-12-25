@@ -36,6 +36,9 @@ class SimultaneousRequestsDbSpec extends Specification {
     @Autowired SavedSearchService savedSearchService
     @Autowired ReviewService reviewService
     @Autowired LoadoutService loadoutService
+    @Autowired WatchlistAlertService alertService
+    @Autowired ListingService listingService
+    @Autowired CsrService csrService
     @Autowired com.sboxmarket.service.security.BanGuard banGuard
     @Autowired ReviewRepository reviewRepo
     @Autowired ReviewHelpfulVoteRepository voteRepo
@@ -160,6 +163,112 @@ class SimultaneousRequestsDbSpec extends Specification {
         'Save search'  | { t, me, s, l -> t.savedSearchService.upsert(me.id, [name: 'mine', q: 'hat']) }
     }
 
+    def "a double click on Unfollow is not an error"() {
+        expect:
+        10.times {
+            def me = user()
+            def seller = user()
+            followService.follow(me.id, seller.id)
+            assert !together([{ followService.unfollow(me.id, seller.id); 1 }] * 3).any { it instanceof Exception }
+        }
+    }
+
+    /** Runs {@code first} in an open transaction while {@code late} is already
+     *  under way; returns whether late waited for it, and late's outcome. */
+    private Map queued(Closure first, Closure late) {
+        def out = null
+        Thread t = null
+        boolean waited = false
+        new TransactionTemplate(tm).executeWithoutResult {
+            first()
+            t = Thread.start { try { out = late() } catch (Exception e) { out = e } }
+            t.join(700)
+            waited = t.alive
+        }
+        t.join()
+        [waited: waited, out: out]
+    }
+
+    @Unroll
+    def "#what waits for the same user's other request, so neither inserts a duplicate"() {
+        given:
+        def seller = user()
+        def me = user()
+        def l = listing(seller)
+
+        when:
+        def r = queued({ click(this, me, l) }) { click(this, me, l) }
+
+        then:
+        r.waited
+        !(r.out instanceof Exception)
+
+        where:
+        what                     | click
+        'a price alert'          | { t, w, i -> t.alertService.upsertAlert(w.id, i.item.id, 5G) }
+        'the watchlist sign-in merge' | { t, w, i -> t.watchlistService.bulkMerge(w.id, [i.item.id]) }
+        'the cart sign-in merge' | { t, w, i -> t.cartService.bulkMerge(w.id, [i.id]) }
+    }
+
+    def "two people reporting one listing at the same moment are both counted, a double click once"() {
+        given:
+        def l = listing(user())
+        def ann = user()
+        def bob = user()
+
+        when:
+        def other = queued({ listingService.reportListing(l.id, ann.id, 'Other', 'n') }) {
+            listingService.reportListing(l.id, bob.id, 'Other', 'n')
+        }
+
+        then:
+        other.out instanceof Map
+        listingRepo.findById(l.id).get().reportCount == 2
+
+        when:
+        def cat = user()
+        def again = queued({ listingService.reportListing(l.id, cat.id, 'Other', 'n') }) {
+            listingService.reportListing(l.id, cat.id, 'Other', 'n')
+        }
+
+        then:
+        again.out.code == 'ALREADY_REPORTED'
+        listingRepo.findById(l.id).get().reportCount == 3
+    }
+
+    def "a staff member's double click on Flag files one report"() {
+        given:
+        def staff = user()
+        staff.role = 'CSR'
+        userRepo.save(staff)
+        def l = listing(user())
+
+        when:
+        def r = queued({ csrService.flagListing(staff.id, l.id, 'bad') }) { csrService.flagListing(staff.id, l.id, 'bad') }
+
+        then:
+        r.out instanceof Map
+        listingRepo.findById(l.id).get().reportCount == 1
+    }
+
+    @Unroll
+    def "a row the database refused with SQL state #state answers #status #code"() {
+        when:
+        def r = new GlobalExceptionHandler().handleDataIntegrity(
+            new org.springframework.dao.DataIntegrityViolationException('x', new RuntimeException(new java.sql.SQLException('y', state))),
+            new MockHttpServletRequest('PUT', '/api/profile/email'))
+
+        then:
+        r.statusCode.value() == status
+        r.body.code == code
+
+        where:
+        state   | status | code
+        '23505' | 409    | 'TRY_AGAIN'
+        '22021' | 400    | 'INVALID_TEXT'
+        '23502' | 500    | 'INTERNAL_ERROR'
+    }
+
     def "a double click on a review's Helpful counts once and never fails"() {
         expect:
         10.times {
@@ -257,5 +366,7 @@ class SimultaneousRequestsDbSpec extends Specification {
         '/api/offers/1/accept'       | 'LISTING_CHANGED'
         '/api/listings/1/buy'        | 'LISTING_NOT_AVAILABLE'
         '/api/bids'                  | 'BID_CONFLICT'
+        '/api/admin/users/5/wallet/freeze' | 'TRY_AGAIN'
+        '/api/loadouts/7'            | 'TRY_AGAIN'
     }
 }

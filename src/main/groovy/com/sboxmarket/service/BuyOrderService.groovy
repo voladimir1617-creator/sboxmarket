@@ -297,7 +297,7 @@ class BuyOrderService {
         if (order.id != null) {
             order = findFreshForUpdate(order.id) ?: order
         }
-        if (order.status != 'ACTIVE' || order.quantity <= 0) return
+        if (order.status != 'ACTIVE' || order.quantity <= 0 || pastIdleLimit(order)) return
         def candidates = listingRepository.findMatchingForBuyOrder(
             order.itemId, order.category, order.rarity, order.maxPrice,
             org.springframework.data.domain.PageRequest.of(0, 50)
@@ -1022,7 +1022,7 @@ class BuyOrderService {
                 // Falls back to the in-hand order when the lock query is
                 // unconfigured (a Mock repo in a unit test).
                 def locked = findFreshForUpdate(order.id) ?: order
-                if (locked.status != 'ACTIVE' || locked.quantity <= 0) continue
+                if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) continue
                 // Cap guard — never auto-buy above the order's ceiling.
                 // buy() charges whatever the listing says with no cap
                 // knowledge; the locked re-load can also surface a
@@ -1118,6 +1118,12 @@ class BuyOrderService {
      *  the right one" patience is respected, short enough that
      *  abandoned orders don't snipe a buyer's wallet months later. */
     private static final long IDLE_EXPIRE_MS = 30L * 24L * 60L * 60L * 1000L
+
+    /** The sweep below runs once a day, so an order can stay ACTIVE after the
+     *  expiry time its owner was shown. It must not buy in between. */
+    private static boolean pastIdleLimit(BuyOrder order) {
+        order.updatedAt != null && order.updatedAt < System.currentTimeMillis() - IDLE_EXPIRE_MS
+    }
 
     /**
      * Daily sweep that auto-expires ACTIVE buy orders idle for >30

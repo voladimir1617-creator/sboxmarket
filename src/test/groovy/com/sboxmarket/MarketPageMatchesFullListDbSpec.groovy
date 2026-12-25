@@ -118,6 +118,7 @@ class MarketPageMatchesFullListDbSpec extends Specification {
         label               | q                          | category   | rarity    | type      | min    | max    | blocked
         'no filter'         | null                       | 'All'      | 'All'     | null      | null   | null   | []
         'search'            | { it }                     | null       | null      | null      | null   | null   | []
+        'words any order'   | { "hats $it".toString() }  | null       | null      | null      | null   | null   | []
         'search any case'   | { "$it ALPHA".toString() } | 'All'      | 'All'     | null      | null   | null   | []
         'escaped wildcards' | { '50\\%\\_X' }            | 'All'      | 'All'     | null      | null   | null   | []
         'no match'          | { "$it nope".toString() }  | 'All'      | 'All'     | null      | null   | null   | []
