@@ -62,4 +62,41 @@ class StaticAssetServingSpec extends Specification {
         then:
         res.status == 404
     }
+
+    def "a ready gzip copy is sent as it is, and only to a browser that takes gzip"() {
+        given: 'a script with its .gz beside it, as the boot jar has'
+        def dir = new File(new File(getClass().getResource('/').toURI()), 'static/js')
+        dir.mkdirs()
+        def js = new File(dir, 'gzip-probe.js')
+        js.text = 'export const plain = 1;'
+        def packed = new ByteArrayOutputStream()
+        new java.util.zip.GZIPOutputStream(packed).withCloseable { it << js.bytes }
+        def gz = new File(dir, 'gzip-probe.js.gz')
+        gz.bytes = packed.toByteArray()
+        def ask = { String coding ->
+            def r = MockMvcRequestBuilders.get('/js/gzip-probe.js?v=1')
+            if (coding) r.header('Accept-Encoding', coding)
+            mockMvc.perform(r).andReturn().response
+        }
+
+        when:
+        def small = ask('gzip, deflate, br')
+        def plain = ask(null)
+
+        then:
+        small.status == 200
+        small.getHeader('Content-Encoding') == 'gzip'
+        small.contentAsByteArray == packed.toByteArray()
+        small.contentType.contains('javascript')
+        small.getHeaders('Vary').any { it.contains('Accept-Encoding') }
+        small.getHeader('Cache-Control').contains('immutable')
+
+        and:
+        plain.getHeader('Content-Encoding') == null
+        plain.contentAsString == js.text
+
+        cleanup:
+        js?.delete()
+        gz?.delete()
+    }
 }

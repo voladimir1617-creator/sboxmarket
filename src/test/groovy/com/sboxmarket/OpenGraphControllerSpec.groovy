@@ -347,6 +347,50 @@ class OpenGraphControllerSpec extends Specification {
         ld.contains('\\u003c')
     }
 
+    // ── What a stranger's link preview says ──────────────────────
+
+    def "an item preview names the game, and calls an auction's price a bid"() {
+        given:
+        def listings = Mock(com.sboxmarket.repository.ListingRepository)
+        controller.listingRepository = listings
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Wizard Hat', category: 'Hats', lowestPrice: 4.00G))
+        listings.buyNowFloorsForItems([7L]) >> floors
+
+        when:
+        def body = controller.itemPage('7', req()).body as String
+
+        then:
+        body.contains('og:description" content="Wizard Hat — ' + line)
+        body.contains('"brand":{"@type":"Brand","name":"s&box"}')
+
+        where:
+        floors                           | line
+        [[7L, 4.00G] as Object[]]        | 's&amp;box skin from $4.00 on SkinBox. Your payment is held'
+        []                               | 's&amp;box skin up for auction on SkinBox, bidding at $4.00. Your payment is held'
+    }
+
+    def "a page kept out of search does not also claim to be the home page"() {
+        given:
+        controller.template = TEMPLATE.replace('</head>', '  <link rel="canonical" href="https://skinbox.market/">\n</head>')
+        itemRepository.findById(9L) >> Optional.empty()
+
+        expect:
+        !(controller.itemPage('9', req()).body as String).contains('rel="canonical"')
+        !(controller.privateShell(req()).body as String).contains('rel="canonical"')
+    }
+
+    def "the changelog and status pages name this site's address, and keep the support mailbox"() {
+        when:
+        def changelog = controller.changelogPage(req()).body as String
+        def status = controller.statusPage(req()).body as String
+
+        then:
+        changelog.contains('<link rel="canonical" href="https://skinbox.test/changelog.html">')
+        changelog.contains('og:image" content="https://skinbox.test/img/share-card.jpg"')
+        status.contains('<link rel="canonical" href="https://skinbox.test/status.html">')
+        status.contains('mailto:support@skinbox.market')
+    }
+
     // ── /stall/{id} ──────────────────────────────────────────────
 
     def "stall and market link previews promise no Stripe payouts or Stripe checkout (pass 35)"() {
@@ -358,7 +402,7 @@ class OpenGraphControllerSpec extends Specification {
         def market = controller.marketPage(req()).body as String
 
         then:
-        stall.contains("Browse AliceBob&#39;s active listings on SkinBox. Your payment is held until the item is yours.")
+        stall.contains("See the s&amp;box skins AliceBob is selling on SkinBox. Your payment is held until the item is yours.")
         !stall.contains('Stripe payouts')
         market.contains('Your payment is held until the item is yours.')
         !market.contains('Stripe checkout')
@@ -745,5 +789,20 @@ class OpenGraphControllerSpec extends Specification {
         and: 'an address with filters wants other listings, so nothing is fetched for nothing'
         !controller.homePage(filtered).body.contains('as="fetch"')
         !controller.marketPage(filtered).body.contains('as="fetch"')
+    }
+
+    def "the front page also asks early for the read its opening pictures come from"() {
+        given:
+        def link = OpenGraphController.FRONT_PAGE_LINK
+        def filtered = req()
+        filtered.queryString = 'category=Hats'
+        def js = new File('src/main/resources/static/js/app.js').text
+
+        expect: 'the very address app.js reads, or it would be fetched twice'
+        js.contains("fetch('/api/listings?sort=price_desc&limit=8')")
+        link.contains('href="/api/listings?sort=price_desc&amp;limit=8"')
+        controller.homePage(req()).body.count(link) == 1
+        !controller.homePage(filtered).body.contains(link)
+        !controller.marketPage(req()).body.contains(link)
     }
 }

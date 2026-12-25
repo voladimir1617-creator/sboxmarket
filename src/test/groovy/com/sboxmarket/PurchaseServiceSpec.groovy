@@ -134,7 +134,7 @@ class PurchaseServiceSpec extends Specification {
 
         then:
         // Buyer's own ITEM_PURCHASED fires (batch 631: via safePush)
-        1 * notifier.safePush(999L, 'ITEM_PURCHASED', _, _, _, _)
+        1 * notifier.safePush(999L, 'ITEM_PURCHASED', _, _, _, '/sell?source=internal')
         // CART_ITEM_SOLD fans out to each of the 3 other holders
         1 * notifier.push(42L, 'CART_ITEM_SOLD', _, _, 5L, '/item/10')
         1 * notifier.push(77L, 'CART_ITEM_SOLD', _, _, 5L, '/item/10')
@@ -241,7 +241,7 @@ class PurchaseServiceSpec extends Specification {
         service.buy(1L, 999L, 5L)
 
         then:
-        1 * notifier.safePush(999L, 'ITEM_PURCHASED', _, _, _, _)
+        1 * notifier.safePush(999L, 'ITEM_PURCHASED', _, _, _, '/sell?source=internal')
         0 * notifier.push(_, 'CART_ITEM_SOLD', _, _, _, _)
         // The bulk DELETE still fires even with no OTHER cart-holders —
         // the buyer's OWN cart row (if any) still needs scrubbing on the

@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=34';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=35';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -190,6 +190,17 @@ function isWalletDebit(t) {
   if (type === 'REFUND') return t.listingId == null;
   return type === 'PURCHASE' || type === 'WITHDRAW' || type === 'WITHDRAWAL' || type === 'ADJUSTMENT_DEBIT';
 }
+
+// Ledger rows of type PURCHASE that buy no item: the Trade Protection fee, and
+// a protection payout taken back when support sides with the seller.
+const PROTECTION_ROW_LABEL = {
+  trade_protection: 'Protection fee',
+  trade_protection_reversal: 'Refund taken back'
+};
+function protectionRowLabel(t) {
+  return (t && t.type === 'PURCHASE' && PROTECTION_ROW_LABEL[t.stripeReference]) || null;
+}
+function isItemPurchase(t) { return !!t && t.type === 'PURCHASE' && !protectionRowLabel(t); }
 
 // ── Item detail ──────────────────────────────────────────────────
 /** "3h" / "25m" / "2d" — a median delay, rounded the way a person says it. */
@@ -455,19 +466,18 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       else setDeepLinkListingId(null);
     } catch (_) { /* no listing in the URL */ }
   }, [item?.id, window.location.search]);
-  // Phone item pages: once the Buy / Cart row scrolls off the top, a slim
-  // bar pinned above the bottom navigation keeps the price and Buy in
-  // reach. Desktop already keeps the whole right rail sticky, so the bar
+  // Phone item pages: while the Buy button is not wholly on screen (under
+  // the picture on arrival, scrolled away later), a slim bar pinned above
+  // the bottom navigation keeps the price and Buy in reach. Desktop already keeps the whole right rail sticky, so the bar
   // is hidden there by CSS.
   const [buyRailEl, setBuyRailEl] = useState(null);
   const [buyRailOut, setBuyRailOut] = useState(false);
   useEffect(() => {
     if (!buyRailEl || typeof IntersectionObserver === 'undefined') { setBuyRailOut(false); return; }
-    const io = new IntersectionObserver(([e]) => setBuyRailOut(!e.isIntersecting && e.boundingClientRect.top < 0),
-      // The area reaches far below the screen, so a jump straight past the
-      // button (End key) still counts as leaving it.
-      { rootMargin: '0px 0px 100000px 0px' });
-    io.observe(buyRailEl);
+    const io = new IntersectionObserver(([e]) => setBuyRailOut(e.intersectionRatio < .98),
+      // The header and the tab bar cover the screen's first and last 60px.
+      { rootMargin: '-58px 0px -61px 0px', threshold: .98 });
+    io.observe(buyRailEl.firstElementChild || buyRailEl);
     return () => io.disconnect();
   }, [buyRailEl]);
   // Desktop: the buy panel sticks under the header. Taller than the window,
@@ -1195,6 +1205,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // busyRef guard trapped the user in a non-dismissable dialog when a buy
     // request hung; the Confirm handler's own `if (busy) return` still blocks
     // a real double-submit, and the fetch timeout bounds any in-flight POST.
+    if (buyConfirmBusyRef.current) toast("Your purchase was already sent and can't be stopped here. We'll tell you how it ends.", 'warn');
     setBuyConfirm(null);
   }, []);
   useBackToClose(offerOpen, () => setOfferOpen(false));
@@ -1505,7 +1516,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             // "Standard" alone did not say the link opens the market.
             'aria-label': `Browse all ${rarityLabel} items`
           }, rarityLabel),
-          h('h1', { className: 'modal-name' }, item.name),
+          // Focusable by script only: focus lands here after a purchase.
+          h('h1', { className: 'modal-name', tabIndex: -1 }, item.name),
           h('div', { className: 'modal-stats' },
             // An auction's own panel below carries the bid as its big number.
             !auctionOnly && h('div', { className: 'modal-stat-box item-price' },
@@ -1640,7 +1652,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               ? h(React.Fragment, null,
                   onCreateBuyOrder && h('button', { className: 'btn btn-accent', onClick: () => onCreateBuyOrder(item) }, 'Place Buy Order'),
                   renderAlertButton('btn btn-ghost'))
-              : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in with Steam')),
+              : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in for a restock alert')),
           // Without a trade URL the server refuses a purchase, bid or offer
           // on a person's listing, so say it before the click.
           needsUrlNote && h('div', { className: 'item-note is-warn' },
@@ -1771,10 +1783,14 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               ? h('div', { className: 'item-empty' },
                   h('h3', null, 'No active listings'),
                   h('p', null,
-                    me ? 'Set a buy order at your max price and the next matching listing is bought for you, or browse '
-                       : 'Sign in to set a restock alert or place a standing buy order, or browse ',
+                    me ? 'Set a buy order at your max price and the next matching listing is bought for you. '
+                       : 'Sign in to set a restock alert or place a standing buy order. ',
+                    'Or see ',
+                    h('a', { href: item?.category ? '/market?category=' + encodeURIComponent(item.category) : '/market' },
+                      item?.category ? `${item.category} for sale now` : 'what is for sale now'),
+                    ', or find it in the ',
                     h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0' }, 'Database'),
-                    ' to look it up.'))
+                    '.'))
               : (showAllListings ? listings : listings.slice(0, 6)).map(withLiveBid).map(l => {
                 // Prefer the inline sellerRating attached by ListingController
                 // (single GROUP BY for all sellers in the request) over the
@@ -1887,7 +1903,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                       // An auction is priced at its current bid, not its start price.
                       const p = parseFloat(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0;
                       if (ref <= 0 || p <= 0 || p >= ref) return null;
-                      const pct = Math.round((1 - p / ref) * 100);
+                      const pct = discountPct(p, ref);
                       if (pct < 5) return null;
                       return h('span', { className: 'listing-cost-note is-up', title: `Listed at ${pct}% below Steam market (${fmt(ref)})` }, '−' + pct + '% vs Steam');
                     })(),
@@ -2853,7 +2869,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               // BLOCKER): disabling Cancel on busy trapped the user when a
               // request hung. The Confirm guard below still blocks double-submit.
               onClick: () => closeBuyConfirm()
-            }, 'Cancel'),
+            }, buyConfirmBusy ? 'Close' : 'Cancel'),
             h('button', {
               className: 'btn btn-accent',
               disabled: buyConfirmBusy || (needsTradeUrl && !confirmTradeUrl.trim()),
@@ -3342,6 +3358,17 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
   const [note, setNote]     = useState('');
   const [busy, setBusy]     = useState(false);
   const [err, setErr]       = useState('');
+  // A protected buyer is normally paid the cover the moment they dispute, so
+  // "funds stay locked until staff reviews" was wrong for them.
+  const [cover, setCover] = useState(null);
+  useEffect(() => {
+    if (isSeller) return;
+    let live = true;
+    fetchTradeProtection(trade.id).then(r => {
+      if (live && r?.protection?.status === 'ACTIVE') setCover(r.protection.coverageAmount);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [trade.id, isSeller]);
   // The trade stores "reason — details" in a 500-character
   // note. The box used to allow 1500, and everything past ~450 was cut off
   // without a word, so staff lost the evidence. Cap it at what fits.
@@ -3397,7 +3424,9 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller }) {
       h('div', { className: 'dlg-body' },
       h('div', {
         className: 'acct-note bad'
-      }, 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
+      }, cover != null
+        ? `Your Trade Protection refunds ${fmt(cover)} to your wallet at once, unless Steam shows the offer was accepted or our bot’s offer is still open. Your purchases and withdrawals are paused until staff settle the dispute. `
+        : 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
         'Use this only when the counterparty has actually broken the deal. False disputes are tracked.'),
       h('div', { className: 'dlg-label' }, 'Reason'),
       h('select', {
@@ -4396,7 +4425,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           src: me.avatarUrl,
           name: shownName(me.displayName, 'Player'),
           alt: shownName(me.displayName, 'Player'),
-          style: { width: '100%', height: '100%', fontSize: 24 }
+          style: { width: '100%', height: '100%', borderRadius: 'inherit', border: 0, fontSize: 24 }
         })
       ),
       h('div', { style: { flex: 1, minWidth: 0 } },
@@ -4453,7 +4482,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
         ),
         h('div', { className: 'profile-id' },
           'Steam ID · ',
-          h('span', null, me.steamId64),
+          h('span', { style: { marginRight: 10 } }, me.steamId64),
           // Member-since chip — pulled from the profile's createdAt so
           // veterans get a subtle tenure signal (and brand-new users get
           // a nudge that they're fresh). Rendered next to Steam ID so
@@ -4463,9 +4492,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           (() => {
             const createdAt = profile?.user?.createdAt || me.createdAt;
             return createdAt && h('span', {
-              style: { marginLeft: 10, fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 },
+              style: { display: 'inline-block', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 },
               title: 'Account created ' + new Date(createdAt).toLocaleString()
-            }, ' · Member since ', new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }));
+            }, 'Member since ', new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }));
           })(),
           // Self-rating chip (batch 491). Renders the user's own seller
           // rating next to their tenure so sellers see their score at a
@@ -6653,7 +6682,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // wallet hasn't been loaded yet (anon demo) we render nothing.
     (() => {
       if (!transactions || transactions.length === 0) return null;
-      const purchases = transactions.filter(t => t.type === 'PURCHASE').slice(0, 5);
+      const purchases = transactions.filter(isItemPurchase).slice(0, 5);
       if (purchases.length === 0) return null;
       return h('div', { style: { marginTop: 22, paddingTop: 20, borderTop: '1px solid var(--border)' } },
         h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-muted)', marginBottom: 10 } },
@@ -6881,7 +6910,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
     ALL:      null,
     IN:       { has: (_type, t) => isWalletCredit(t) },
     OUT:      { has: (_type, t) => isWalletDebit(t) },
-    PURCHASE: new Set(['PURCHASE']),
+    PURCHASE: { has: (_type, t) => isItemPurchase(t) },
     SALE:     new Set(['SALE']),
     DEPOSIT:  new Set(['DEPOSIT']),
     WITHDRAW: new Set(['WITHDRAW','WITHDRAWAL']),
@@ -7035,7 +7064,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
       h('tbody', null,
         visibleTx.map(tx => h('tr', { key: tx.id, className: 'db-row' },
           h('td', { className: 'db-rank' }, '#' + tx.id),
-          h('td', { className: 'acct-caps' }, tx.type),
+          h('td', { className: 'acct-caps' }, protectionRowLabel(tx) || tx.type),
           h('td', { style: { fontSize: 13, color: 'var(--text-muted)', width: '100%' } }, tx.description || customerFacingRef(tx.stripeReference)),
           (() => {
             // Signed + coloured amount so a credit and a debit of the
@@ -7285,7 +7314,7 @@ function ProfileBuyOrdersTab() {
         ' potential outlay across ', counts.ACTIVE, ' active order', counts.ACTIVE === 1 ? '' : 's'
       ),
       counts.FILLED > 0 && h('span', {
-        style: { marginLeft: 'auto', color: 'var(--text-muted)' },
+        style: { color: 'var(--text-muted)' },
         title: 'Upper-bound lifetime spend on filled buy orders. Rows with partial fills are capped at original-quantity × max-price.'
       },
         'Lifetime: ~', h('strong', { style: { color: 'var(--text)' } }, fmt(filledSpend))
@@ -7843,7 +7872,7 @@ function ProfileAutoBidsTab() {
         ' outbid'
       ),
       maxExposure > 0 && h('span', {
-        style: { marginLeft: 'auto', color: 'var(--text-muted)' },
+        style: { color: 'var(--text-muted)' },
         title: 'Upper-bound: sum of auto-raise caps (or current bid when no cap is set) across every auction you are still in. This is the most your wallet owes if every auction runs up to your ceiling.'
       },
         'Max: ~', h('strong', { style: { color: 'var(--text)' } }, fmt(maxExposure))
@@ -8436,7 +8465,7 @@ function ProfileTradesTab({ me, privacy }) {
     setConfirmTrade(null);
   }, []);
   useDialogA11y(confirmPanelRef, confirmClose, !!confirmTrade);
-  // Accept and Mark sent swap the button that was pressed for the next
+  // Accept, Mark sent, Confirm, Cancel and Dispute swap the button that was pressed for the next
   // step's, so focus fell to the page. Once the reloaded row is drawn and
   // no longer busy, land on its next action, or on its new state line.
   const focusRowRef = useRef(null);
@@ -8515,6 +8544,13 @@ function ProfileTradesTab({ me, privacy }) {
       await load();
     } finally { setBusy(false); }
   };
+  // The server refused: usually the other side moved the trade while this page
+  // was open. Say why, then draw the row as it now stands, or its old button
+  // stays there to be refused again.
+  const refused = async (res, fallback) => {
+    toast(res.message || res.error || fallback, 'err');
+    if (res.code) await load(true);
+  };
   // Batch 888 — replace tradeOp wrapper for Accept so the seller gets
   // a named confirmation. Accept is the step that debits the buyer's
   // wallet and opens escrow, so silent success was misleading.
@@ -8528,7 +8564,7 @@ function ProfileTradesTab({ me, privacy }) {
     setBusy(true);
     try {
       const res = await tradeAccept(id);
-      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Accept failed', 'err'); if (res.code === 'TRADE_SEND_EXPIRED') await load(); return; }
+      if (res && (res.error || res.code)) { await refused(res, 'Accept failed'); return; }
       focusRowRef.current = id;
       await load();
       const label = t?.itemName ? `"${t.itemName}"` : `trade #${id}`;
@@ -8565,10 +8601,10 @@ function ProfileTradesTab({ me, privacy }) {
     try {
       const res = await tradeMarkSent(id, url || undefined);
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Mark sent failed', 'err');
         // Nothing to correct in the drawer: show the row as it now stands.
-        if (res.code === 'TRADE_SEND_EXPIRED') { setMarkSentTrade(null); await load(); }
-        return; // keep drawer open
+        if (res.code === 'TRADE_SEND_EXPIRED' || res.code === 'INVALID_STATE') setMarkSentTrade(null);
+        await refused(res, 'Mark sent failed');
+        return; // otherwise keep the drawer open
       }
       setMarkSentTrade(null);
       focusRowRef.current = id;
@@ -8611,10 +8647,12 @@ function ProfileTradesTab({ me, privacy }) {
     try {
       const res = await tradeConfirm(id);
       if (res && (res.error || res.code)) {
-        toast(res.message || res.error || 'Confirm failed', 'err');
-        return;  // keep the confirm modal mounted so the buyer can retry
+        if (res.code === 'INVALID_STATE') setConfirmTrade(null);
+        await refused(res, 'Confirm failed');
+        return;  // otherwise keep the confirm modal mounted so the buyer can retry
       }
       setConfirmTrade(null);
+      focusRowRef.current = id;
       await load();
       const label = itemName ? `"${itemName}"` : `trade #${id}`;
       // The seller is credited price MINUS the platform fee (the modal the
@@ -8677,9 +8715,10 @@ function ProfileTradesTab({ me, privacy }) {
       // The reason lands in the counterparty's notification and email
       // ("Reason: …"); a bare "User cancelled" didn't say which side ended it.
       const res = await tradeCancel(id, iAmBuyer ? 'Cancelled by the buyer' : 'Cancelled by the seller');
-      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Cancel failed', 'err'); return; }
+      if (res && (res.error || res.code)) { await refused(res, 'Cancel failed'); return; }
       // The refund moved the buyer's balance; refresh the header figure.
       try { window.dispatchEvent(new Event('sb:wallet-changed')); } catch (_) {}
+      focusRowRef.current = id;
       await load();
       const label = t?.itemName ? `"${t.itemName}"` : `trade #${id}`;
       const priceBit = t?.price != null ? ` — ${fmt(t.price)} refunded to ${iAmBuyer ? 'your wallet' : 'the buyer'}` : '';
@@ -8699,6 +8738,39 @@ function ProfileTradesTab({ me, privacy }) {
     VERIFIED:               { label: 'Verified · funds released', color: 'var(--up)', step: 6 },
     DISPUTED:               { label: 'Disputed',                  color: 'var(--down)', step: 0 },
     CANCELLED:              { label: 'Cancelled',                 color: 'var(--ink-3)', step: 0 },
+  };
+
+  // What the buyer does next, by when, and where the money is meanwhile.
+  const buyerNext = (t, late) => {
+    const money = privacy ? 'payment' : fmt(t.price);
+    const by = t.expiresAt && new Date(t.expiresAt).toLocaleString(undefined,
+      { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const over = !by || t.expiresAt <= Math.max(nowTick, serverNow());
+    if (late) return `Your ${money} is still held in escrow. It goes back to your wallet when the trade is cancelled, usually within the hour.`;
+    if (['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(t.state)) {
+      return `Your ${money} is held in escrow. If the item is not sent by ${by}, the trade cancels and the money goes back to your wallet.`;
+    }
+    if (t.state === 'PENDING_BUYER_CONFIRM') {
+      return `Your ${money} is held in escrow. Accept the offer in Steam, then press Confirm receipt. If you do nothing, the money goes to the seller automatically ${over ? 'at any moment now' : 'on ' + by}; if the item is missing or wrong, open a dispute first.`;
+    }
+    return null;
+  };
+
+  // The seller's side of the same line: what they are paid, when, and what the
+  // trade waits for. The row's price is what the buyer paid, before the fee.
+  const sellerNext = (t, late) => {
+    if (late || t.price == null || t.feeAmount == null) return null;
+    const pay = privacy ? 'your payment' : `${fmt(Number(t.price) - Number(t.feeAmount))} (after the ${fmt(t.feeAmount)} fee)`;
+    const over = !t.expiresAt || t.expiresAt <= Math.max(nowTick, serverNow());
+    const by = !over && new Date(t.expiresAt).toLocaleString(undefined,
+      { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    if (['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(t.state)) {
+      return by ? `Send the item by ${by}, or the trade cancels and the buyer is refunded. You get ${pay} once the buyer confirms.` : null;
+    }
+    if (t.state === 'PENDING_BUYER_CONFIRM') {
+      return `Waiting for the buyer. You get ${pay} when they confirm, or automatically ${by ? 'on ' + by : 'at any moment now'}.`;
+    }
+    return null;
   };
 
   // Summary chips above the state filter. Counts derived from the
@@ -9173,7 +9245,14 @@ function ProfileTradesTab({ me, privacy }) {
                         });
                       })()
                     ),
-                t.note && h('div', { className: 'trade-note' }, '"' + t.note + '"'),
+                // The deadline and what it does to the money were only in the
+                // countdown's hover title, which a phone never shows.
+                !automated && isBuyer && buyerNext(t, late) &&
+                  h('div', { className: 'trade-note', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, buyerNext(t, late)),
+                !automated && isSeller && sellerNext(t, late) &&
+                  h('div', { className: 'trade-note', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, sellerNext(t, late)),
+                // The chip above already says who cancelled it.
+                t.note && !(t.state === 'CANCELLED' && /^Cancelled by the (buyer|seller)$/.test(t.note)) && h('div', { className: 'trade-note' }, '"' + t.note + '"'),
                 // Counterparty Steam trade URL — only shown during the
                 // active escrow window (not after VERIFIED/CANCELLED). For
                 // a seller this is the buyer's trade URL (so the seller
@@ -9845,6 +9924,7 @@ function ProfileTradesTab({ me, privacy }) {
         // "staff will review".
         const label = disputeTrade.itemName ? `"${disputeTrade.itemName}"` : `trade #${disputeTrade.id}`;
         setDisputeTrade(null);
+        focusRowRef.current = disputeTrade.id;
         // A protected buyer's dispute pays the cover out at once; refresh the
         // header balance so it doesn't show the pre-payout figure.
         try { window.dispatchEvent(new Event('sb:wallet-changed')); } catch (_) {}
@@ -14262,7 +14342,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       const rowValue = (it) => {
         const f = parseFloat(it?.lowestPrice);
         if (Number.isFinite(f) && f > 0) return { v: f, kind: 'floor' };
-        const s = parseFloat(it?.steamPrice);
+        // The last known Steam price, however old: this is an estimate, not a
+        // "% below Steam" claim, and a pause in Steam's answers must not make
+        // the inventory look worthless.
+        const s = parseFloat(it?.steamPrice ?? it?.steamReference);
         if (Number.isFinite(s) && s > 0) return { v: s, kind: 'est' };
         return { v: 0, kind: 'none' };
       };
@@ -14286,7 +14369,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             h('span', { className: 'sell-summary-num' }, internalList.length), ' total'),
           intEstValue > 0 && h('div', {
             className: 'sell-summary-chip accent',
-            title: 'Approximate market value across every platform-inventory item — the live floor price where the item has active listings, otherwise the Steam Market reference price. Actual sale prices can land above or below.'
+            title: 'Approximate market value across every platform-inventory item — the live floor price where the item has active listings, otherwise the last known Steam Market price. Actual sale prices can land above or below.'
           }, h('span', { className: 'sell-summary-num' }, localStorage.getItem('sb_privacy') === '1' ? '$•••••' : fmt(intEstValue)), ' est. value'),
           intLiquidCount > 0 && h('div', {
             className: 'sell-summary-chip ok',
@@ -14306,15 +14389,15 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-pressed': sellRarityFilter === r,
             onClick: () => setSellRarityFilter(r)
           }, `${r === 'Off-Market' ? 'Scarce' : r} · ${internalList.filter(l => (l.item?.rarity || 'Standard') === r).length}`))),
-          h('div', { className: 'dk-grow' },
-            h('input', {
-              className: 'price-input',
-              placeholder: 'Filter inventory…',
-              'aria-label': 'Filter your inventory',
-              value: sellSearch,
-              onChange: e => setSellSearch(e.target.value)
-            })
-          ),
+          // The Steam tab's search box: a full row on a phone, where this one
+          // was squeezed beside the rarity chips to about seven letters.
+          h('input', {
+            className: 'sell-filter-search',
+            placeholder: 'Search items…',
+            'aria-label': 'Filter your inventory',
+            value: sellSearch,
+            onChange: e => setSellSearch(e.target.value)
+          }),
           (sellRarityFilter !== 'All' || sellSearch) && h('button', {
             className: 'btn btn-ghost btn-sm',
             // The button goes away with the filter; keep focus in the search box.
@@ -14348,7 +14431,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                   return h('div', {
                     className: 'inventory-floor',
                     title: rv.kind === 'est'
-                      ? 'No active listings right now — showing the Steam Market reference price'
+                      ? `No active listings right now. ${steamPriceNote(l.item)}`
                       : rv.kind === 'none' ? 'No price reference available yet' : null
                   }, rv.kind === 'floor' ? 'Floor ' + fmt(rv.v)
                    : rv.kind === 'est'   ? 'Est. ' + fmt(rv.v)
@@ -14574,6 +14657,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // True when the away-mode lookup failed: the switch then can't say which
   // way it is set, so it says so instead of "listings visible".
   const [awayErr, setAwayErr] = useState(false);
+  const awayTouchedRef = React.useRef(false);
   // Vacation-mode resume timestamp — null = no scheduled return. Read
   // from /api/listings/away on mount so a returning seller sees the
   // chip without flipping the toggle. Updated optimistically when the
@@ -14810,6 +14894,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         if (!alive) return;
         if (!data) { setAwayErr(true); return; }
         setAwayErr(false);
+        // A slow first read must not undo a switch the seller has since flipped.
+        if (awayTouchedRef.current) return;
         setAway(!!data.hidden);
         setAwayUntil(data.until || null);
       } catch (_) {}
@@ -15034,8 +15120,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     awayInFlight.add('away');
     try { await toggleAwayOnce(); } finally { awayInFlight.delete('away'); }
   };
+  // Away mode never hides an auction with bids (its bidders would be locked
+  // out), so it still sells and the seller has to deliver: say so.
+  const awayKept = (stall || []).filter(l => l && l.listingType === 'AUCTION' && (l.bidCount || 0) > 0 && !l.hidden).length;
+  const awayKeptNote = awayKept ? ` ${awayKept === 1 ? '1 auction with bids stays' : awayKept + ' auctions with bids stay'} live and will settle.` : '';
   const toggleAwayOnce = async () => {
     const next = !away;
+    awayTouchedRef.current = true;
     setAway(next);
     // Toggle-OFF clears any scheduled return time on the server too.
     if (!next) {
@@ -15052,7 +15143,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // stalls + grids until Off; the seller's stall shows an "away"
     // banner instead of the usual grid. Off → listings re-surface.
     toast(next
-      ? 'Away mode ON — your listings are hidden from public stalls + grids until you flip it off.'
+      ? 'Away mode ON — your listings are hidden from public stalls + grids until you flip it off.' + awayKeptNote
       : 'Away mode OFF — your listings are public again.',
       'ok');
   };
@@ -15094,7 +15185,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       return;
     }
     load();
-    toast(`Stall hidden until ${new Date(until).toLocaleDateString()}.`, 'ok');
+    toast(`Stall hidden until ${new Date(until).toLocaleDateString()}.${awayKeptNote}`, 'ok');
   };
 
   // The From/To boxes narrow the visible sales (and their totals), not just
@@ -15189,7 +15280,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // seller sees exactly what the bulk pass did. Distinguishes a
       // markup from a discount and cites the % that landed server-side
       // (which may be the clamp'd version of what they typed).
-      const dirLabel = pct > 0 ? `marked up ${pct}%` : `discounted ${Math.abs(pct)}%`;
+      const dirLabel = pct > 0 ? `Marked up ${pct}%` : `Discounted ${Math.abs(pct)}%`;
       const touched = res.touched || 0;
       const skipped = res.skipped || 0;
       toast(`${dirLabel} across ${touched} listing${touched === 1 ? '' : 's'}${skipped > 0 ? ` (skipped ${skipped} auction${skipped === 1 ? '' : 's'} / unchanged)` : ''}.`, 'ok');
@@ -15445,7 +15536,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       h('span', { className: 'stall-away-text' },
         'Away Mode — ', awayErr
           ? "couldn't load whether it is on. Reload the page to try again."
-          : (away ? 'all listings hidden' : 'listings visible')
+          : (away
+            ? 'all listings hidden' + (awayKept ? ` except ${awayKept} auction${awayKept === 1 ? '' : 's'} with bids` : '')
+            : 'listings visible')
       ),
       // Share-stall quick link (batch 406). Tries the native Web Share
       // API first (native share sheet on mobile + desktop Chrome/Safari)
@@ -18677,7 +18770,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
-        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds']
+        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection']
           .some(k => all[k] && Number(all[k].count) > 0);
         if (!hasAny) return null;
         const win = (activity.windows && activity.windows[activityWindow]) || all;
@@ -18685,6 +18778,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         const amt = (b) => parseFloat((b && b.amount) || 0) || 0;
         const plural = (c, one, many) => c === 0 ? 'none' : c + ' ' + (c === 1 ? one : many);
         const refunds = win.refunds;
+        const protection = win.protection;
         const tiles = [
           { key: 'deposits', label: 'Deposited', dir: 'in', b: win.deposits,
             sub: plural(n(win.deposits), 'deposit', 'deposits'),
@@ -18694,8 +18788,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
             tip: 'What your sales credited to this wallet: the sale price minus the 2% platform fee.' },
           { key: 'purchases', label: 'Bought', dir: 'out', b: win.purchases,
             sub: plural(n(win.purchases), 'purchase', 'purchases')
+              + (n(protection) > 0 ? ' · ' + maskMoney(amt(protection)) + ' protection fees' : '')
               + (n(refunds) > 0 ? ' · ' + maskMoney(amt(refunds)) + ' refunded' : ''),
-            tip: 'What left this wallet for purchases. Refunds are credited back separately and shown here when there are any.' },
+            tip: 'What left this wallet for items. Trade Protection fees and refunds are not in this figure; they are named here when there are any.' },
           { key: 'withdrawals', label: 'Withdrawn', dir: 'out', b: win.withdrawals,
             sub: plural(n(win.withdrawals), 'withdrawal', 'withdrawals'),
             tip: 'Completed withdrawals out of this wallet.' }
@@ -18782,6 +18877,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     const t = (tx.type || '').toUpperCase();
                     if (txTypeFilter === 'WITHDRAWAL') return t === 'WITHDRAW' || t === 'WITHDRAWAL';
                     if (txTypeFilter === 'ADJUST') return t.startsWith('ADJUSTMENT_');
+                    if (txTypeFilter === 'PURCHASE') return isItemPurchase(tx);
                     return t === txTypeFilter;
                   });
               // Month filter (batch 638) — YYYY-MM applied to the tx's
@@ -18855,7 +18951,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   h('input', {
                     className: 'sell-filter-search',
                     style: { flex: 1, minWidth: 140, maxWidth: 260 },
-                    placeholder: 'Search description…',
+                    placeholder: 'Search…',
                     'aria-label': 'Search transactions',
                     value: txSearch,
                     onChange: e => setTxSearch(e.target.value)
@@ -18895,7 +18991,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                           h('div', { className: `wallet-tx-icon ${inbound ? 'in' : 'out'}` }, inbound ? '↓' : '↑'),
                           h('div', { className: 'wallet-tx-main' },
                             h('div', { className: 'wallet-tx-type' },
-                              prettyType,
+                              protectionRowLabel(tx) || prettyType,
                               // Batch 754 — relative timestamp next to the
                               // type label. Pure UX — a user scanning the
                               // history wants "2h ago" at a glance, not a

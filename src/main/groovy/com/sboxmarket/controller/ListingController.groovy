@@ -94,6 +94,8 @@ class ListingController {
             @RequestParam(name = "discount", required = false, defaultValue = "0") int minDiscountPct,
             @RequestParam(name = "new", required = false, defaultValue = "false") boolean newOnly,
             @RequestParam(name = "aff", required = false, defaultValue = "false") boolean affordableOnly,
+            // "Hide mine": the signed-in viewer's own listings left out. Signed out, no filter.
+            @RequestParam(name = "hideMine", required = false, defaultValue = "false") boolean hideMine,
             HttpServletRequest req
     ) {
         // Cap limit defensively — never let a client ask for the entire DB.
@@ -169,7 +171,8 @@ class ListingController {
             (userBlockService.blockedIdsFor(viewer) ?: []) : []
         def quick = new com.sboxmarket.service.MarketListingPager.QuickFilters(
             deals: dealsOnly, minDiscountPct: Math.min(Math.max(minDiscountPct, 0), 99), newOnly: newOnly,
-            budget: affordableOnly ? spendableBalance(viewer) : null)
+            budget: affordableOnly ? spendableBalance(viewer) : null,
+            hideSellerId: hideMine ? viewer : null)
         def result = listingService.getActiveListingsPage(sort, category, rarity, min, max,
             searchEscaped, typeParam, blockedIds, safeOffset, safeLimit, quick)
         // A first-page search that finds nothing is a buyer wanting an item

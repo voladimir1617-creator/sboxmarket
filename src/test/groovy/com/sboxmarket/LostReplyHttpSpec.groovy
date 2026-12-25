@@ -63,14 +63,16 @@ class LostReplyHttpSpec extends Specification {
         listingRepo.save(new Listing([item: item(), sellerUserId: seller.id, sellerName: seller.displayName, condition: '',
             price: price, status: 'ACTIVE', listingType: 'BUY_NOW'] + extra))
     }
-    private Map post(SteamUser u, String path, Map body, String key, Long check = null) {
+    private Map post(SteamUser u, String path, Map body, String key, Long check = null, Long sender = null) {
         def session = new MockHttpSession()
         session.setAttribute(SteamAuthController.SESSION_USER_ID, u.id)
         def req = Req.post(path).session(session).contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(body))
         if (key) req.header('X-Request-Key', key)
         if (check != null) req.header('X-Request-Check', String.valueOf(check))
+        if (sender != null) req.header('X-Request-User', String.valueOf(sender))
         def r = mvc.perform(req).andReturn().response
-        [status: r.status, json: r.contentAsString ? new JsonSlurper().parseText(r.contentAsString) : null, text: r.contentAsString]
+        [status: r.status, json: r.contentAsString ? new JsonSlurper().parseText(r.contentAsString) : null, text: r.contentAsString,
+         settled: r.getHeader('X-Request-Answer') == '1']
     }
     private String get(SteamUser u, String path) {
         def session = new MockHttpSession()
@@ -139,6 +141,41 @@ class LostReplyHttpSpec extends Specification {
 
         expect:
         post(user(), '/api/cart/checkout', [listingIds: [1]], key(), 60_000L).json.code == 'REQUEST_UNKNOWN'
+    }
+
+    def "a request sent while the copy before this one was still serving is not called lost"() {
+        given: 'this copy started 90 seconds ago; the first try was 20 seconds ago'
+        filter.startedAt = System.currentTimeMillis() - 90_000L
+
+        expect:
+        post(user(), '/api/cart/checkout', [listingIds: [1]], key(), 20_000L).json.code == 'REQUEST_UNKNOWN'
+
+        when: 'well after any deploy'
+        filter.startedAt = System.currentTimeMillis() - 10 * 60_000L
+
+        then:
+        post(user(), '/api/cart/checkout', [listingIds: [1]], key(), 20_000L).json.code == 'REQUEST_NOT_RECEIVED'
+    }
+
+    def "only a reply about the request itself is marked as settling it"() {
+        given:
+        def buyer = user()
+        def body = [itemId: item().id, maxPrice: 1.18, quantity: 1]
+        def k = key()
+
+        expect: 'the first answer is plain, its repeat and a "never arrived" are marked'
+        !post(buyer, '/api/buy-orders', body, k).settled
+        post(buyer, '/api/buy-orders', body, k, 1000L).settled
+        post(buyer, '/api/buy-orders', body, key(), 1000L).settled
+
+        and: 'another account signed in since says nothing about it'
+        def other = post(user(), '/api/buy-orders', body, k, 1000L, buyer.id)
+        other.status == 409 && other.json.code == 'REQUEST_OTHER_USER' && !other.settled
+
+        and: 'nor does being signed out'
+        def out = mvc.perform(Req.post('/api/buy-orders').header('X-Request-Key', k).header('X-Request-Check', '1000')
+            .contentType(MediaType.APPLICATION_JSON).content('{}')).andReturn().response
+        out.status >= 400 && out.getHeader('X-Request-Answer') == null
     }
 
     def "a refusal is repeated to a check, and pressing again tries again"() {

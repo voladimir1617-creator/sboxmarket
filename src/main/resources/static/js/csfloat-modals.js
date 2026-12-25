@@ -1087,7 +1087,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     tradeUrlMissing && h('div', {
       className: 'acct-note warn', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
     },
-      h('span', null,
+      h('span', { style: { flex: '1 1 200px' } },
         h('strong', null, 'Steam trade URL needed'),
         ' — a buy order auto-purchases on match; sellers can\'t ship without your URL.'),
       h('a', {
@@ -3605,7 +3605,7 @@ export function NotificationsModal({ onClose, me }) {
               // losing the row. Only shown on READ rows (unread rows
               // already surface their unread state via the dot). Icon
               // flips to show what the click will DO, not the current
-              // state: 📥 for mark-unread.
+              // state: an inbox for mark-unread.
               n.read && h('button', {
                 className: 'btn btn-ghost notif-feed-act',
                 title: 'Mark as unread',
@@ -3637,7 +3637,7 @@ export function NotificationsModal({ onClose, me }) {
                     await load();
                   } finally { rowBusyRef.current.delete(key); }
                 }
-              }, '📥'),
+              }, h(MaterialIcon, { name: 'inbox', size: 18 })),
               // Per-row dismiss. Hardest-to-mis-click target so use a
               // tiny ✕ with generous padding. stopPropagation so the
               // outer row's open() doesn't fire.

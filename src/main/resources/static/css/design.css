@@ -88,15 +88,14 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
 
   /* names the components' inline styles use */
-  --bg-primary: var(--bg); --bg-secondary: var(--bg-1); --bg-card: var(--bg-1); --bg-elevated: var(--bg-2);
-  --bg-elev: var(--bg-2); --bg-input: var(--bg-1); --bg-page-2: var(--bg-1); --surface: var(--bg-1);
+  --bg-card: var(--bg-1); --bg-elevated: var(--bg-2);
+  --bg-elev: var(--bg-2); --surface: var(--bg-1);
   --border: var(--line); --border-light: var(--line-2); --border-soft: var(--line);
   --text: var(--ink); --text-primary: var(--ink); --text-secondary: var(--ink-2); --text-muted: var(--ink-3); --text-faint: var(--ink-4);
   --accent: var(--blue-t); --accent-dim: var(--blue-soft); --accent-border: rgba(134, 171, 255, .4);
-  --cta: var(--blue); --cta-ink: #fff;
-  --green: var(--up); --green-dim: var(--up-soft); --red: var(--down); --red-dim: var(--down-soft); --err: var(--down);
-  --amber: var(--warn); --yellow: var(--warn);
-  --ui: var(--font-sans); --mono: var(--font-sans); --serif: var(--font-sans);
+  --cta: var(--blue);
+  --green: var(--up); --green-dim: var(--up-soft); --red: var(--down); --red-dim: var(--down-soft);
+  --yellow: var(--warn);
 }
 @media (max-width: 760px) {
   :root { --nav-h: 58px; --gutter: 16px; }
@@ -238,7 +237,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .tab:focus-visible { outline-offset: -3px; }
 
 /* segmented control: two to four choices that swap one view */
-.seg, .type-toggle, .view-btns { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--bg-2); }
+.type-toggle, .view-btns { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--bg-2); }
 .type-toggle-btn, .view-btn { display: grid; place-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; color: var(--ink-3); font-weight: 550; white-space: nowrap; transition: color .15s, background .15s; }
 .type-toggle-btn:hover, .view-btn:hover { color: var(--ink); }
 .type-toggle-btn.active, .view-btn.active { background: var(--line-2); color: var(--ink); }
@@ -386,7 +385,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .cart-tray { position: fixed; left: 50%; bottom: 24px; z-index: 58; display: flex; align-items: center; gap: 14px; width: min(440px, calc(100vw - 24px)); padding: 10px 10px 10px 18px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-2); box-shadow: var(--shadow-2); transform: translateX(-50%); }
 .cart-tray-icon { color: var(--ink-3); }
 .cart-tray-info { display: flex; flex: 1; align-items: baseline; justify-content: space-between; gap: 12px; }
-.cart-tray-count { color: var(--ink-2); }
+.cart-tray-count { color: var(--ink-2); white-space: nowrap; }
 .cart-tray-total { font-size: 17px; font-weight: 700; }
 .user-menu { width: 250px; overflow-y: auto; }
 .user-menu-divider { height: 1px; margin: 6px 0; background: var(--line-2); }
@@ -423,34 +422,33 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .footer-sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--up); }
 
 @media (max-width: 1080px) { .nav-inner { gap: 18px; } .nav-link { padding: 0 9px; } .nav-link.active::after { left: 9px; right: 9px; } .user-chip-name { display: none; } .user-chip { padding-right: 5px; } }
-@media (max-width: 900px) { .site-footer { padding-bottom: 72px; } .nav-links { display: none; } .site-footer-inner { grid-template-columns: repeat(2, 1fr); gap: 32px 24px; } .site-footer-brand { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .site-footer { padding-bottom: 72px; } .site-footer-inner { grid-template-columns: repeat(2, 1fr); gap: 32px 24px; } .site-footer-brand { grid-column: 1 / -1; } }
+/* a small tablet has no tab bar, so the links stay and the rest makes room */
+@media (max-width: 1000px) { .nav-link { padding: 0 6px; } .nav-link.active::after { left: 6px; right: 6px; } .nav-links { gap: 0; } .nav-picker, .wallet-btn-label, .wallet-btn-icon { display: none; } .wallet-btn { padding: 0 12px; } }
 @media (max-width: 760px) {
-  .nav-right { gap: 2px; }
   .nav-inner { gap: 10px; }
-  .nav-picker { display: none; }
-  .wallet-btn-label, .wallet-btn-icon { display: none; }
-  .wallet-btn { height: 38px; padding: 0 12px; }
+  .nav-links { display: none; }
+  .wallet-btn { height: 38px; }
   .site-footer-inner { padding-top: 44px; }
   .site-footer-socials { margin-left: 0; }
   .notif-dropdown, .csfloat-cart-popover-container { position: fixed; top: var(--notif-top, calc(var(--nav-h) + 8px)); left: 12px; right: 12px; width: auto; }
-  .notif-clear { min-height: 40px; }
   .csfloat-cart-popover-container .remove { width: 40px; height: 40px; }
   .cart-tray { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   .user-menu { max-height: calc(100dvh - var(--nav-h) - 90px); overflow-y: auto; overscroll-behavior: contain; }
-  .site-footer-col > a { padding: 8px 0; }
 }
-@media (max-width: 760px) { .nav-logo-text { font-size: 17px; } .steam-btn { height: 38px; margin-left: 4px; padding: 0 12px; gap: 8px; font-size: 0; } .steam-btn::after { content: 'Sign in'; font-size: 14px; } }
-/* signed in, a phone bar holds the balance and avatar too: the cube stands alone */
-@media (max-width: 480px) { .nav-inner:has(.user-chip) .nav-logo-text { display: none; } }
+@media (max-width: 1000px) { .nav-logo-text { font-size: 17px; } .steam-btn { height: 38px; margin-left: 4px; padding: 0 12px; gap: 8px; font-size: 0; } .steam-btn::after { content: 'Sign in'; font-size: 14px; } }
+/* signed in, a narrow bar holds the balance and avatar too: the cube stands alone */
+@media (max-width: 480px), (min-width: 761px) and (max-width: 1000px) { .nav-inner:has(.user-chip) .nav-logo-text { display: none; } }
 
 /* phone tab bar */
 .csfloat-mobile-nav { display: none; }
 @media (max-width: 760px) {
-  .csfloat-mobile-nav { position: fixed; inset: auto 0 0; z-index: 70; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg-1); }
+  .csfloat-mobile-nav { position: fixed; inset: auto 0 0; z-index: 70; display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg-1); }
   .csfloat-mobile-nav-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; border-radius: var(--r-ctl); color: var(--ink-4); font-size: 11px; font-weight: 600; }
   .csfloat-mobile-nav-link.is-active { color: var(--ink); }
   .csfloat-mobile-nav-link-fab { color: var(--blue-t); }
-  .csfloat-mobile-nav-link { position: relative; }
+  .csfloat-mobile-nav-link { position: relative; min-width: 0; }
+  .csfloat-mobile-nav-link > :nth-child(2) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .csfloat-mobile-nav-link-icon { display: grid; place-items: center; height: 20px; }
   .csfloat-mobile-nav-link-badge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
   .site-footer { padding-bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
@@ -563,7 +561,7 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
   .btn-sm { min-height: 40px; }
   .toast-stack, .site-root > .sale-toast { left: 16px; right: 16px; }
   .sale-toast { width: auto; max-width: none; }
-  .sale-toast-close { width: 40px; height: 40px; margin: -8px -10px -8px auto; }
+  .sale-toast-close { margin: -8px -10px -8px auto; }
   .app-back-to-top, .cookie-pill { right: 16px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   .site-root:has(.cookie-pill) .app-back-to-top { right: 70px; }
   .site-root:has(.cart-tray) .app-back-to-top, body:has(.item-buy-bar) .app-back-to-top { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
@@ -895,7 +893,6 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .trend { color: var(--ink-4); font-size: 13px; white-space: nowrap; }
 .trend.up { color: var(--up); }
 .trend.down { color: var(--down); }
-.buy-btn { min-width: 72px; }
 td .auction-countdown { position: static; height: auto; padding: 0; background: none; font-size: 13px; }
 .order-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .order-row .item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -942,7 +939,7 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
   .view-btns { grid-area: view; }
   .type-toggle { grid-area: types; justify-self: start; }
   .mobile-filters-fab { grid-area: filters; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 18px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink); font-weight: 600; }
-  .mobile-filters-fab[aria-expanded="true"] { position: fixed; inset: auto var(--gutter) calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 97; min-height: 50px; border-color: transparent; background: var(--ink); color: var(--bg); }
+  .mobile-filters-fab[aria-expanded="true"] { position: fixed; inset: auto var(--gutter) calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 97; justify-self: stretch; min-height: 50px; border-color: transparent; background: var(--ink); color: var(--bg); }
   .mobile-filters-backdrop { position: fixed; inset: 0; z-index: 95; display: block; background: var(--scrim); animation: fade .15s; }
   .sidebar { display: none; }
   .sidebar.mobile-drawer-open { position: fixed; inset: auto 0 0; top: auto; z-index: 96; display: block; max-height: 86dvh; padding: 10px var(--gutter) calc(90px + env(safe-area-inset-bottom, 0px)); border-radius: 20px 20px 0 0; background: var(--bg-1); box-shadow: var(--shadow-3); overscroll-behavior: contain; animation: rise .25s var(--ease); }
@@ -1003,6 +1000,7 @@ body:has(.ask) { overflow: hidden; }
   .pending-trade-nudge-cta { padding-block: 12px; }
   .pending-trade-nudge-more { display: block; overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .nav-right { gap: 0; }
+  .user-chip { padding-right: 0; }
   .wallet-btn { margin-left: 8px; }
   .nav-logo { min-width: 44px; min-height: 44px; }
   .site-footer-col > a { padding: 12px 0; }

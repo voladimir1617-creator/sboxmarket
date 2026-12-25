@@ -297,34 +297,143 @@ function writesLanded(group, id) {
 // A buy, bid, order, listing or withdrawal whose reply is lost (a phone out of
 // signal) may well have gone through. Each is named with a key, so the server
 // can be asked what became of it instead of the page guessing "try again".
-// The second and later asks only check: they never carry out the request, so
-// one the buyer has since cancelled is not sent again behind their back.
+// Asking never carries out the request. Until the answer is known the question
+// stays open (sessionStorage, so a reload keeps it): it is asked again when the
+// connection returns, and before any other money request is sent.
 const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw)$/;
 const ASK_AGAIN_MS = [1000, 3000, 8000];
-const moneyUnsure = new Map();
+const OPEN_KEY = 'sb_money_open';
+// What each is called, and the page that shows whether it happened.
+const MONEY_KINDS = [
+  [/withdraw$/, 'withdrawal', 'Wallet › History', '/wallet/history'],
+  [/sell$/, 'listing', 'My Stall', '/me/stall'],
+  [/buy-orders$/, 'buy order', 'Buy Orders', '/buy-orders'],
+  [/accept$/, 'acceptance of the offer', 'Profile › Trades', '/profile/trades'],
+  [/offers$/, 'offer', 'Offers', '/offers'],
+  [/bids$/, 'bid', 'Profile › Bids', '/profile/bids'],
+  [/checkout$/, 'cart checkout', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades'],
+  [/./, 'purchase', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades']
+];
+const kindOf = (q) => MONEY_KINDS.find(([re]) => re.test(q.url));
+let moneyUser = null;
+let openMoney = [];
+try { openMoney = JSON.parse(sessionStorage.getItem(OPEN_KEY) || '[]').map(q => ({ ...q, lost: true })); } catch (_) {}
+function keepMoney() {
+  try {
+    sessionStorage.setItem(OPEN_KEY, JSON.stringify(openMoney.map(({ key, url, what, amount, uid, at }) => ({ key, url, what, amount, uid, at }))));
+  } catch (_) {}
+}
+const unsure = (q) => ({ code: 'NETWORK_ERROR',
+  error: `The connection dropped before we got an answer, so your ${kindOf(q)[1]} may have gone through. We'll keep asking and tell you here. Until then, check ${kindOf(q)[2]} before you try again.` });
+// No answer from our own server: nothing at all, a 5xx or 408 without one of
+// our codes (a proxy's page), or a 2xx that isn't ours (a Wi-Fi sign-in page).
+const unclear = (r) => !r || r.code === 'NETWORK_ERROR' || (r.code === 'SERVER_ERROR' && (r.httpStatus >= 500 || r.httpStatus === 408));
+let lastAsked = 0;
+/** The result of an open question, or null while it is still not known. */
+function askMoney(q) {
+  if (q.done) return Promise.resolve(q.done);
+  if (q.asking) return q.asking;
+  lastAsked = Date.now();
+  const headers = { 'X-Request-Key': q.key, 'X-Request-Check': String(Date.now() - q.at) };
+  if (q.uid != null) headers['X-Request-User'] = String(q.uid);
+  q.asking = writeJsonOnce(q.url, { method: 'POST', credentials: 'same-origin', headers }, 25_000).then((r) => {
+    q.asking = null;
+    // A refusal counts only when it is about the request asked for (`answered`):
+    // a 401, 429 or 503 met on the way says nothing about it.
+    if (!r || (r.error && !r.answered)) return null;
+    q.done = r.code === 'REQUEST_UNKNOWN'
+      ? { ...r, message: undefined, error: `We could not confirm your ${kindOf(q)[1]}. Check ${kindOf(q)[2]} before you try again.` } : r;
+    openMoney = openMoney.filter(x => x !== q);
+    keepMoney();
+    return q.done;
+  });
+  return q.asking;
+}
+function moneyNews(q, res) {
+  const [, name, , href] = kindOf(q);
+  if (res.code === 'REQUEST_UNKNOWN') return { text: res.error, kind: 'err', href };
+  if (res.code === 'REQUEST_NOT_RECEIVED') return { text: `Your ${name} did not go through. You can try again.`, kind: 'err' };
+  if (res.error) return { text: `Your ${name} did not go through: ${res.message || res.error}`, kind: 'err' };
+  const price = parseFloat(res.price ?? q.amount);
+  const what = res.results ? `${res.successful || 0} bought${res.failed ? `, ${res.failed} not bought` : ''}`
+    : [res.itemName && `"${res.itemName}"`, price > 0 && `$${price.toFixed(2)}`].filter(Boolean).join(', ');
+  return { text: `Your ${name} went through${what ? `: ${what}` : ''}.${res.status === 'OUTBID' ? " You've since been outbid." : ''}`,
+    kind: res.failed || res.status === 'OUTBID' ? 'warn' : 'ok', href: res.tradeOpened === false ? '/sell?source=internal' : href };
+}
+function tellMoney(q, res) {
+  try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: { ...moneyNews(q, res), res } })); } catch (_) {}
+}
+// `held`: the press that sent it, or a later one, is waiting and will report it.
+const waitingMoney = () => openMoney.filter(q => q.lost && !q.held && q.uid === moneyUser);
+let recheckTimer = 0, recheckMs = 5000;
+// Answered a moment ago: a press made before the buyer could read it still
+// counts as asking.
+let justTold = null;
+async function recheckMoney() {
+  for (const q of waitingMoney()) {
+    const res = await askMoney(q);
+    if (res && !q.held && !q.told) { q.told = Date.now(); justTold = q; tellMoney(q, res); }
+  }
+  clearTimeout(recheckTimer);
+  if (!waitingMoney().length) { recheckMs = 5000; return; }
+  recheckTimer = setTimeout(recheckMoney, recheckMs);
+  recheckMs = Math.min(recheckMs * 2, 60_000);
+}
+window.addEventListener('online', () => { recheckMs = 5000; recheckMoney(); });
+window.addEventListener('sb:service-restored', () => { if (Date.now() - lastAsked > 3000) recheckMoney(); });
+/** Who is signed in: a question is only ever asked for the account that sent it. */
+export function setMoneyUser(id) {
+  moneyUser = id ?? null;
+  if (moneyUser === null) return;
+  // Sent before this page knew who was signed in.
+  for (const q of openMoney) q.uid ??= moneyUser;
+  recheckMoney();
+}
 async function writeMoney(url, opts) {
   if ((opts?.method || '').toUpperCase() !== 'POST') return writeJsonOnce(url, opts);
+  let body = {};
+  try { body = JSON.parse(opts.body || '{}'); } catch (_) {}
   // The two-step code changes every 30 s; the withdrawal is the same one.
-  const what = url + ' ' + String(opts.body || '').replace(/,"totpCode":"[^"]*"/, '');
-  const key = moneyUnsure.get(what) || (crypto.randomUUID ? crypto.randomUUID()
-    : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
-  const send = (more, ms) => writeJsonOnce(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': key, ...more } }, ms);
-  const lost = (r) => r?.code === 'NETWORK_ERROR' || r?.code === 'REQUEST_IN_PROGRESS' || [502, 504].includes(r?.httpStatus);
-  const start = Date.now();
-  let res = await send();
-  let asked = false;
+  delete body.totpCode;
+  const what = url + ' ' + JSON.stringify(body);
+  const recent = justTold && Date.now() - justTold.told < 3000 ? [justTold] : [];
+  justTold = null;
+  for (const old of openMoney.concat(recent).filter(q => q.lost && q.uid === moneyUser)) {
+    const same = old.what === what;
+    // Listing another item can't repeat anything, so it need not wait.
+    if (!same && /sell$/.test(url)) continue;
+    const held = old.held;
+    old.held = true;
+    const res = await askMoney(old);
+    old.held = held;
+    if (!res) return unsure(old);
+    old.told = Date.now();
+    if (res.code === 'REQUEST_UNKNOWN') return res;
+    if (res.error) continue;
+    if (same) return res;
+    tellMoney(old, res);
+    return { code: 'EARLIER_REQUEST_DONE', error: `${moneyNews(old, res).text} Nothing else was sent. Press again if you still want this one too.` };
+  }
+  const key = crypto.randomUUID ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  const q = { key, url, what, amount: body.amount ?? body.maxPrice ?? body.price ?? body.expectedPrice, uid: moneyUser, at: Date.now(), held: true };
+  openMoney.push(q);
+  keepMoney();
+  const first = await writeJsonOnce(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': key } });
+  if (!unclear(first)) {
+    openMoney = openMoney.filter(x => x !== q);
+    keepMoney();
+    return first;
+  }
+  q.lost = true;
   for (const wait of ASK_AGAIN_MS) {
-    if (!lost(res)) break;
     await new Promise(r => setTimeout(r, wait));
-    asked = true;
-    res = await send({ 'X-Request-Check': String(Date.now() - start) }, 25_000);
+    const res = await askMoney(q);
+    if (res) return res;
   }
-  if (lost(res) || (asked && res?.code === 'RATE_LIMITED')) {
-    moneyUnsure.set(what, key);
-    return { error: 'The connection dropped before we got an answer. Check your balance and history before you try again.', code: 'NETWORK_ERROR' };
-  }
-  moneyUnsure.delete(what);
-  return res;
+  q.held = false;
+  recheckMoney();
+  return unsure(q);
 }
 async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
   try {
@@ -345,7 +454,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
         try { window.dispatchEvent(new CustomEvent('sb:session-expired')); } catch (_) {}
         return {
           error: body?.error || body?.message || 'Your session expired — sign in again to continue.',
-          code:  'SESSION_EXPIRED'
+          code:  'SESSION_EXPIRED', answered: r.headers.get('X-Request-Answer') === '1'
         };
       }
       // 429 friendly message (batch 423). The server emits a Retry-After
@@ -359,7 +468,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
         return {
           error: (body?.message || 'Too many requests.') + tail,
           code:  'RATE_LIMITED',
-          retryAfter: wait
+          retryAfter: wait, answered: r.headers.get('X-Request-Answer') === '1'
         };
       }
       // Batch 711 — 503 on write mirrors the 503-on-read broadcast.
@@ -410,6 +519,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
       // passed through so callers that read `res.message` (pre-refactor
       // mixed-shape code in app.js + modals.js) keep working.
       return { error: messageWithRef, code, httpStatus: r.status, correlationId: cid,
+               answered: r.headers.get('X-Request-Answer') === '1',
                message: body?.message, details: body?.details };
     }
     // Any 2xx clears the banner (service-restored), same as reads.
@@ -1859,11 +1969,13 @@ export async function adminTicketReply(id, body) {
     body: JSON.stringify({ body })
   });
 }
-export async function adminCloseTicket(id) {
-  return writeJson(`${API}/admin/tickets/${id}/close`, { method: 'POST', credentials: 'same-origin' });
+// `seen` is the newest message on the screen: the server refuses the close
+// (TICKET_HAS_NEW_MESSAGE) when the user has written since.
+export async function adminCloseTicket(id, seen) {
+  return writeJson(`${API}/admin/tickets/${id}/close${seen ? '?lastSeenMessageId=' + seen : ''}`, { method: 'POST', credentials: 'same-origin' });
 }
-export async function adminTrades(state = 'ALL') {
-  const data = await safeJson(`${API}/admin/trades?state=${encodeURIComponent(state)}`);
+export async function adminTrades(state = 'ALL', id = null) {
+  const data = await safeJson(`${API}/admin/trades?state=${encodeURIComponent(state)}${id ? '&id=' + id : ''}`);
   // null = the load failed; the Trades tab must not read that as an empty queue.
   return Array.isArray(data) ? data : null;
 }
@@ -1935,6 +2047,7 @@ export async function adminClearDispute(txId, reason) {
     body: JSON.stringify({ reason: reason || '' })
   });
 }
+export async function adminDeposit(id) { return safeJson(`${API}/admin/deposits/${id}`); }
 export async function adminRefundDeposit(id, amount) {
   return writeJson(`${API}/admin/deposits/${id}/refund`, {
     method: 'POST', credentials: 'same-origin',
@@ -2362,8 +2475,8 @@ export async function csrTicketReply(id, body) {
     body: JSON.stringify({ body })
   });
 }
-export async function csrCloseTicket(id) {
-  return writeJson(`${API}/csr/tickets/${id}/close`, { method: 'POST', credentials: 'same-origin' });
+export async function csrCloseTicket(id, seen) {
+  return writeJson(`${API}/csr/tickets/${id}/close${seen ? '?lastSeenMessageId=' + seen : ''}`, { method: 'POST', credentials: 'same-origin' });
 }
 export async function csrGoodwill(userId, amount, note) {
   return writeJson(`${API}/csr/users/${userId}/goodwill`, {

@@ -163,6 +163,10 @@ class RateLimitFilter extends OncePerRequestFilter {
         '/api/sellers'        // ?q= on /search does a LIKE scan (batch 666)
     ]
 
+    // Built from the whole catalogue on every read. Crawlers want it a few
+    // times a day, so the write budget (20 per 10 s) is ample.
+    private static final String SITEMAP = '/sitemap.xml'
+
     // GETs that leak per-user or per-id state. These are rate-limited even
     // without a search/q param because the attack is walking ids, not
     // crafting free-text payloads. Matches prefix-style so /stall/{n},
@@ -409,6 +413,7 @@ class RateLimitFilter extends OncePerRequestFilter {
                     guarded = GUARDED_READS.find { path == it || path.startsWith(it + '?') || path.startsWith(it + '/') }
                     if (guarded) budget = MAX_READ
                 }
+                if (path == SITEMAP) guarded = SITEMAP
             }
         } else {
             guarded = GUARDED_PREFIXES.find { path.startsWith(it) }

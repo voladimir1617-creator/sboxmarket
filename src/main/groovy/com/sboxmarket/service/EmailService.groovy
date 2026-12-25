@@ -1349,14 +1349,17 @@ notifications to stop these.
      *  window (trade.seller-response-days) so the buyer knows when their wallet hold drops if
      *  the seller goes silent. Gated on the TRADES bucket. */
     void sendOfferAccepted(String toEmail, String displayName, String itemName,
-                           BigDecimal amount, Long tradeId) {
+                           BigDecimal amount, Long tradeId, BigDecimal charged = null) {
         if (!toEmail || amount == null) return
+        // The asking price can drop below a waiting offer; the buyer then
+        // pays the lower price, and that is what is in escrow.
+        boolean paidLess = charged != null && charged < amount
         def subject = "Offer accepted · ${itemName ?: 'your trade'} · trade #${tradeId ?: '—'}"
         def body = """\
 Hi ${displayName ?: 'there'},
 
 Your ${usd(amount)} offer on ${itemName ?: 'the listing'} was accepted.
-A trade has been opened${tradeId ? " — #${tradeId}" : ''} and ${usd(amount)} is now in escrow.
+A trade has been opened${tradeId ? " — #${tradeId}" : ''} and ${usd(paidLess ? charged : amount)} is now in escrow.${paidLess ? '\nThe asking price had dropped below your offer, so you paid the lower price.' : ''}
 
 What happens next:
   · The item comes to you as a Steam trade offer within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}.

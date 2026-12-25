@@ -832,4 +832,17 @@ class RateLimitFilterSpec extends Specification {
         allowed == 60
         blocked == 0
     }
+
+    def "the sitemap, built from the whole catalogue, has its own small limit"() {
+        when:
+        def codes = (1..25).collect {
+            def resp = new MockHttpServletResponse()
+            filter.doFilter(get('/sitemap.xml'), resp, chain)
+            resp.status
+        }
+
+        then:
+        codes.count(200) == 20
+        codes.count(429) == 5
+    }
 }

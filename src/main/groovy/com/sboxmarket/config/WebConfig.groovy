@@ -13,6 +13,8 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
+import org.springframework.web.servlet.resource.EncodedResourceResolver
+import org.springframework.web.servlet.resource.PathResourceResolver
 
 @Configuration
 class WebConfig implements WebMvcConfigurer {
@@ -142,8 +144,17 @@ class WebConfig implements WebMvcConfigurer {
         // here would overwrite it with a bare `max-age` and ship stale bundles
         // after every deploy — exactly what f6f7548 would have done once its
         // 404s were fixed.
-        registry.addResourceHandler('/css/**').addResourceLocations('classpath:/static/css/')
-        registry.addResourceHandler('/js/**').addResourceLocations('classpath:/static/js/')
+        //
+        // The boot jar carries a ready `.gz` beside each script and stylesheet
+        // (build.gradle, shrinkShippedStatic). Where there is one it is sent as
+        // it is; without one (tests, bootRun) Tomcat compresses as before.
+        ['css', 'js'].each { dir ->
+            registry.addResourceHandler("/${dir}/**".toString())
+                    .addResourceLocations("classpath:/static/${dir}/".toString())
+                    .resourceChain(false)
+                    .addResolver(new EncodedResourceResolver(contentCodings: ['gzip'], extensions: [gzip: '.gz']))
+                    .addResolver(new PathResourceResolver())
+        }
         registry.addResourceHandler('/img/**').addResourceLocations('classpath:/static/img/')
         registry.addResourceHandler('/fonts/**').addResourceLocations('classpath:/static/fonts/')
         // Everything else — the static-root files (favicon.ico, manifest.json,

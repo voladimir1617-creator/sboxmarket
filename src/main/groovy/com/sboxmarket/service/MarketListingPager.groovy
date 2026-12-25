@@ -43,8 +43,10 @@ class MarketListingPager {
         boolean newOnly
         /** Shown price at most this much: the viewer's balance. */
         BigDecimal budget
+        /** Leave out this seller's listings: the viewer's own ("Hide mine"). */
+        Long hideSellerId
 
-        boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null }
+        boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null || hideSellerId != null }
     }
 
     static final long NEW_FOR_MS = 24L * 60L * 60L * 1000L
@@ -121,6 +123,10 @@ class MarketListingPager {
         }
         if (quick?.newOnly) { where << ' AND l.listedAt >= :newSince'; params.newSince = now - NEW_FOR_MS }
         if (quick?.budget != null) { where << " AND ($SHOWN_PRICE) <= :budget"; params.budget = quick.budget }
+        if (quick?.hideSellerId != null) {
+            where << ' AND (l.sellerUserId IS NULL OR l.sellerUserId <> :hideSeller)'
+            params.hideSeller = quick.hideSellerId
+        }
 
         def select = entityManager.createQuery(
             "SELECT l FROM Listing l JOIN FETCH l.item i WHERE $where ORDER BY ${ORDER[sort] ?: TIE}".toString(),

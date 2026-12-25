@@ -251,6 +251,13 @@ tasks.register('shrinkShippedStatic') {
         }
         shrink('static/js', '.js', ['--minify'])
         shrink('static/css', '.css', ['--minify-whitespace'])
+
+        // A ready gzip copy beside each script and stylesheet. WebConfig serves
+        // it, so the server does not compress the same 1.7 MB again for every
+        // first visit.
+        project.fileTree(out) { include 'static/js/**/*.js', 'static/css/**/*.css' }.files.sort().each { File f ->
+            new java.util.zip.GZIPOutputStream(new FileOutputStream(f.path + '.gz')).withCloseable { it << f.bytes }
+        }
     }
 }
 

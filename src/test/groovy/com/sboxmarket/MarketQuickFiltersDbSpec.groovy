@@ -24,7 +24,7 @@ import spock.lang.Specification
 import spock.lang.Unroll
 
 /**
- * Deals, minimum discount, New and Affordable are filters of the market's
+ * Deals, minimum discount, New, Affordable and Hide mine are filters of the market's
  * query. They used to run in the browser over the rows already loaded, so a
  * match on page 2 read as "nothing found".
  */
@@ -158,6 +158,38 @@ class MarketQuickFiltersDbSpec extends Specification {
         and: "an answer that depends on the balance is not kept by the browser"
         response([aff: 1], viewer).getHeader('Cache-Control').contains('no-store')
         response([:], viewer).getHeader('Cache-Control').contains('max-age=10')
+    }
+
+    def "Hide mine leaves out the signed-in viewer's own listings, and nobody else's"() {
+        given:
+        def it = item('mine')
+        def me = viewerWith(null)
+        def other = viewerWith(null)
+        list(it, 1G, [sellerUserId: me])
+        def theirs = list(it, 2G, [sellerUserId: other])
+        def system = list(it, 3G)
+        list(it, 4G, [sellerUserId: me, listingType: 'AUCTION'])
+
+        expect:
+        ids(get([sort: 'price_asc', hideMine: 1], me)) == [theirs.id, system.id]
+        (0..2).collect { n -> get([limit: 1, offset: n, hideMine: 1], me).total } == [2, 2, 2]
+
+        and: "without the button, and signed out, everything shows"
+        get([:], me).total == 4
+        get([hideMine: 1]).total == 4
+    }
+
+    def "a full page of the viewer's own listings doesn't hide the others behind it"() {
+        given:
+        def me = viewerWith(null)
+        def it = item('stall')
+        listingRepo.saveAll((1..120).collect { n ->
+            new Listing(item: it, sellerName: 's', sellerUserId: me, price: 500G + n, status: 'ACTIVE', listingType: 'BUY_NOW', listedAt: 1000L)
+        })
+        def other = list(it, 4G)
+
+        expect: "the grid's own first request"
+        new ObjectMapper().readValue(response([sort: 'price_desc', hideMine: 1], me).contentAsString, List)*.id*.longValue() == [other.id]
     }
 
     def "matches behind a full page of dearer listings are on page one"() {

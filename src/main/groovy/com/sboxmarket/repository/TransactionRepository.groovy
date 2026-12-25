@@ -185,12 +185,18 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
      *  refunds) cost three queries, not thirty. PENDING and FAILED rows are
      *  excluded so the tiles only ever show money that actually moved. */
     @Query("""
-        SELECT (CASE WHEN t.type = 'REFUND' AND t.listingId IS NULL THEN 'DEPOSIT_REFUND' ELSE t.type END),
+        SELECT (CASE WHEN t.type = 'REFUND' AND t.listingId IS NULL THEN 'DEPOSIT_REFUND'
+                     WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection' THEN 'PROTECTION_FEE'
+                     WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection_reversal' THEN 'PROTECTION_REVERSAL'
+                     ELSE t.type END),
                COUNT(t), COALESCE(SUM(t.amount), 0) FROM Transaction t
         WHERE t.walletId = :walletId
           AND t.status = 'COMPLETED'
           AND t.createdAt >= :since
-        GROUP BY (CASE WHEN t.type = 'REFUND' AND t.listingId IS NULL THEN 'DEPOSIT_REFUND' ELSE t.type END)
+        GROUP BY (CASE WHEN t.type = 'REFUND' AND t.listingId IS NULL THEN 'DEPOSIT_REFUND'
+                     WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection' THEN 'PROTECTION_FEE'
+                     WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection_reversal' THEN 'PROTECTION_REVERSAL'
+                     ELSE t.type END)
     """)
     List<Object[]> summarizeCompletedByTypeSince(
         @Param('walletId') Long walletId,

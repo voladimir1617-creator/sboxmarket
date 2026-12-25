@@ -13,7 +13,7 @@ import {
   adminGrantCsr, adminRevokeCsr, adminReset2fa, adminReadNotes, adminWriteNotes,
   adminDeletionRequests, adminFinalizeDeletion,
   adminCreditWallet, adminFreezeWallet, adminUnfreezeWallet, adminRemoveListing, adminReportedListings, adminDismissReports, adminTickets, adminTicket,
-  adminTicketReply, adminCloseTicket, adminRefundDeposit, adminAudit,
+  adminTicketReply, adminCloseTicket, adminDeposit, adminRefundDeposit, adminAudit,
   adminFraudSignals, adminApiKeyLookup,
   adminTrades, adminReleaseTrade, adminCancelTrade, adminDeleteTradeMessage, fetchTradeMessagesOrNull,
   adminSimulateListings, adminClearSimulated, adminCountSimulated, adminSyncScmm,
@@ -39,6 +39,32 @@ function showTab(id) {
 
 // PENDING_SELLER_SEND -> "Pending seller send", for filter buttons.
 const sentence = (code) => code.charAt(0) + code.slice(1).replace(/_/g, ' ').toLowerCase();
+
+// Freezing stops money leaving and buying, not selling. Nothing on the screen
+// said so, and staff took a frozen seller for a stopped one.
+const FREEZE_FACTS = [
+  'Stops: deposits, withdrawals, buying, new bids and offers.',
+  'Does not stop selling. Their listings stay up and can be bought, and they can list more. Sale money goes into the frozen wallet and stays there until you unfreeze it.',
+  'To stop the sales too, remove their listings or ban the account.'
+].join('\n\n');
+// Neither role can promise this: a CSR has no refund button, and an admin
+// decides only after looking at the trade.
+const REFUND_TEMPLATE = `I'm checking whether this trade can be refunded. Nothing is decided yet, so please don't count on it. If it is refunded, the money goes to your ${BRAND.name} wallet and you get a notification.`;
+const NOTE_HINT = "The user sees that staff changed their balance, not this note. It is part of the account data they can download.";
+
+// Where a trade stands, in the words staff need before moving its money.
+// `unsent`: the seller never marked the item sent, so the buyer has nothing.
+function tradeStanding(r) {
+  const sent = !!r.sentAt || r.state === 'PENDING_BUYER_CONFIRM';
+  const unsent = !sent && !r.botHeld;
+  const lead = r.state === 'DISPUTED' ? 'This trade is in dispute. ' : '';
+  const where = r.botHeld ? 'Our Steam bot handles the delivery of this item.'
+    : r.state === 'PENDING_SELLER_ACCEPT' ? 'The seller has not accepted this sale and has not sent the item.'
+    : r.state === 'PENDING_SELLER_SEND' ? 'The seller accepted this sale but has not sent the item.'
+    : unsent ? 'The seller never marked the item sent.'
+    : `The seller marked the item sent${r.sentAt ? ' ' + timeAgo(r.sentAt) : ''}, and the buyer has not confirmed getting it.`;
+  return { unsent, text: lead + where + (r.buyerHasItem ? ' Steam shows the buyer accepted the item.' : '') };
+}
 
 const ADMIN_TAB_IDS = ['dashboard', 'withdrawals', 'trades', 'users', 'tickets', 'refunds', 'catalogue',
   'simulator', 'fraud', 'disputes', 'reported', 'deletions', 'announce', 'health', 'audit'];
@@ -759,7 +785,7 @@ function AdminReportedTab() {
           ? `Force-cancel listing #${actionDraft.row.id} — ${actionDraft.row.itemName}`
           : `Dismiss ${actionDraft.row.reportCount} report${actionDraft.row.reportCount === 1 ? '' : 's'} on #${actionDraft.row.id}`,
         hint: actionDraft.kind === 'remove'
-          ? 'Seller sees this reason in the listing-removed notification. Logged in the audit trail.'
+          ? 'The seller gets the item back and sees this reason in a notification. Logged in the audit trail.'
           : 'Logged for audit. Keeps the listing live, clears the report queue.',
         initial: actionDraft.kind === 'remove'
           ? (actionDraft.row.topReasons?.[0] || 'Policy violation')
@@ -1494,7 +1520,7 @@ function AdminDisputesTab() {
               // owner user id (shouldn't happen but belt-and-braces).
               r.userId && !r.walletFrozen && h('button', {
                 className: 'btn btn-ghost btn-sm',
-                title: 'Freeze this wallet — refuses deposit/withdraw/purchase. Softer than a ban.',
+                title: 'Freeze this wallet: no deposits, withdrawals or buying. Their listings keep selling.',
                 'aria-haspopup': 'dialog',
                 'aria-expanded': !!(actionDraft && actionDraft.kind === 'freeze' && actionDraft.row.id === r.id),
                 onClick: () => setActionDraft(
@@ -1517,7 +1543,7 @@ function AdminDisputesTab() {
             : `Freeze wallet for ${actionDraft.row.userDisplayName || ('#' + actionDraft.row.userId)}`,
           hint: actionDraft.kind === 'clear'
             ? 'Logged in the audit trail. Lifts the withdrawal hold for the user.'
-            : 'Reason is shown to the user and logged in the audit trail. Freezes deposit/withdraw/purchase.',
+            : [h('div', { key: 'r' }, 'Reason is shown to the user and logged in the audit trail.'), ...FREEZE_FACTS.split('\n\n').map(p => h('div', { key: p }, p))],
           initial: actionDraft.kind === 'clear'
             ? 'Stripe dispute resolved in our favour'
             : `Active chargeback #${actionDraft.row.id} under investigation`,
@@ -1644,6 +1670,11 @@ function AdminTradesTab() {
       return ['ALL','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].includes(s) ? s : 'DISPUTED';
     } catch { return 'DISPUTED'; }
   });
+  // An audit row links to one trade; it may be older than any list here.
+  const [only, setOnly] = useState(() => {
+    const id = new URLSearchParams(window.location.search).get('trade');
+    return /^\d{1,18}$/.test(id || '') ? id : null;
+  });
   const [busy, setBusy]     = useState(false);
   // Age sort toggle — defaults off (uses backend's newest-first), flips
   // to oldest-first so ops can attack the tail of the queue without
@@ -1691,10 +1722,10 @@ function AdminTradesTab() {
   const load = useCallback(async () => {
     const reqId = ++tradesReqId.current;
     setRows(null);
-    const data = await adminTrades(filter);
+    const data = await adminTrades(only ? 'ALL' : filter, only);
     if (reqId !== tradesReqId.current) return;
     setRows(Array.isArray(data) ? data : false);
-  }, [filter]);
+  }, [filter, only]);
   useEffect(() => { load(); }, [load]);
 
   const submitTradeAction = async (reason) => {
@@ -1705,7 +1736,7 @@ function AdminTradesTab() {
       if (kind === 'release') {
         const res = await adminReleaseTrade(row.id, reason);
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
-        toast(`Trade #${row.id} force-released — seller paid out, user notified.`);
+        toast(`Trade #${row.id} force-released — seller paid out, both sides notified.`);
       } else {
         const res = await adminCancelTrade(row.id, reason);
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
@@ -1727,10 +1758,11 @@ function AdminTradesTab() {
     h('div', { className: 'staff-bar' },
       STATES.map(s => h('button', {
         key: s,
-        className: `offer-tab ${filter === s ? 'active' : ''}`,
-        'aria-pressed': filter === s,
-        onClick: () => setFilter(s)
+        className: `offer-tab ${!only && filter === s ? 'active' : ''}`,
+        'aria-pressed': !only && filter === s,
+        onClick: () => { setOnly(null); setFilter(s); }
       }, sentence(s))),
+      only && h('button', { className: 'wallet-tx-filter-chip active', onClick: () => setOnly(null), 'aria-label': `Showing trade #${only} only. Show the queue` }, `Trade #${only} ✕`),
       h('div', { className: 'staff-end' }),
       h('button', {
         className: `wallet-tx-filter-chip ${oldestFirst ? 'active' : ''}`,
@@ -1755,7 +1787,7 @@ function AdminTradesTab() {
       : display.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'swap_horiz', size: 26 })),
-            h('div', null, `No ${filter.toLowerCase()} trades.`))
+            h('div', null, only ? `There is no trade #${only}.` : `No ${filter.toLowerCase()} trades.`))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'),
@@ -1923,15 +1955,20 @@ function AdminTradesTab() {
         title: actionDraft.kind === 'release'
           ? `Force-release trade #${actionDraft.row.id}${actionDraft.row.itemName ? ' — ' + actionDraft.row.itemName : ''}`
           : `Force-cancel trade #${actionDraft.row.id}${actionDraft.row.itemName ? ' — ' + actionDraft.row.itemName : ''}`,
-        hint: actionDraft.kind === 'release'
+        hint: [h('strong', { key: 's', className: tradeStanding(actionDraft.row).unsent && actionDraft.kind === 'release' ? 'is-bad' : undefined },
+            tradeStanding(actionDraft.row).text
+            + (actionDraft.kind === 'release' && tradeStanding(actionDraft.row).unsent
+              ? ` The buyer paid ${fmt(actionDraft.row.price)} and has nothing for it. Releasing gives that money to the seller and the buyer gets no refund. To refund the buyer, close this and press the red Cancel on the trade's row.` : '')),
+          h('div', { key: 'h' }, actionDraft.kind === 'release'
           ? (actionDraft.row.protectionStatus === 'CLAIMED'
               ? 'Seller gets paid and the Trade Protection payout is taken back from the buyer; '
               : 'Seller gets paid; ') + 'this reason is shown on the trade to both parties. Logged in the audit trail.'
           : (actionDraft.row.protectionStatus === 'CLAIMED'
               ? 'Trade Protection already refunded the buyer, so no more money moves; both parties'
-              : 'Buyer is refunded; both parties') + ' receive a notification with this reason. Logged in the audit trail.',
+              : 'Buyer is refunded; both parties') + ' receive a notification with this reason. Logged in the audit trail.')],
         initial: '',
-        cta: actionDraft.kind === 'release' ? 'Force-release trade' : 'Force-cancel trade',
+        cta: actionDraft.kind !== 'release' ? 'Force-cancel trade'
+          : tradeStanding(actionDraft.row).unsent ? 'Pay seller, item not sent' : 'Force-release trade',
         busy,
         onCancel: () => setActionDraft(null),
         onSubmit: submitTradeAction
@@ -1939,6 +1976,16 @@ function AdminTradesTab() {
     )
   );
 }
+
+// Every TRADE_ event carries the trade's id, except a removed chat message,
+// which carries the message's and names the trade in its text.
+function auditTradeId(r) {
+  if (!/^TRADE_/.test(r.eventType || '')) return null;
+  return r.eventType === 'TRADE_MESSAGE_DELETED' ? (/ in trade #?(\d+)/.exec(r.summary || '') || [])[1] || null : r.resourceId;
+}
+const auditUser = (id, name, none) => id
+  ? h('a', { className: 'staff-link', href: `/admin?tab=users&q=${encodeURIComponent('#' + id)}`, title: `Open user #${id}` }, name || '#' + id)
+  : name || none;
 
 function AdminAuditTab() {
   const [rows, setRows] = useState(null);
@@ -2022,7 +2069,7 @@ function AdminAuditTab() {
       const summary = (r.summary || '').toLowerCase();
       const actor   = (r.actorName || '').toLowerCase();
       const subject = (r.subjectName || '').toLowerCase();
-      return summary.includes(q) || actor.includes(q) || subject.includes(q);
+      return summary.includes(q) || actor.includes(q) || subject.includes(q) || (auditTradeId(r) && `trade #${auditTradeId(r)}` === q);
     });
   })();
 
@@ -2095,9 +2142,11 @@ function AdminAuditTab() {
             h('tbody', null, displayRows.slice(0, 200).map(r => h('tr', { key: r.id, className: 'db-row' },
               h('td', { className: 'db-rank' }, timeAgo(r.createdAt)),
               h('td', { className: 'cell-state' }, r.eventType),
-              h('td', { className: 'db-mono' }, r.actorName || (r.actorUserId ? '#' + r.actorUserId : 'system')),
-              h('td', { className: 'db-mono cell-name' }, r.subjectName || (r.subjectUserId ? '#' + r.subjectUserId : '—')),
-              h('td', { className: 'cell-sub cell-clip' }, r.summary || '—'),
+              h('td', { className: 'db-mono' }, auditUser(r.actorUserId, r.actorName, 'system')),
+              h('td', { className: 'db-mono cell-name' }, auditUser(r.subjectUserId, r.subjectName, '—')),
+              h('td', { className: 'cell-sub' },
+                auditTradeId(r) && h('a', { className: 'staff-link', href: `/admin?tab=trades&trade=${auditTradeId(r)}` }, `Trade #${auditTradeId(r)}`),
+                h('div', { className: 'cell-note', dir: 'auto' }, r.summary || '—')),
               h('td', { className: 'db-mono cell-sub' }, r.ipAddress || '—')
             )))
           ),
@@ -2728,7 +2777,7 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
 
 function AdminUsersTab({ me }) {
   const [rows, setRows] = useState(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   // Role/status chip filter — applied client-side on the loaded rows so
   // admins can narrow to "show me every CSR" or "show me the banned
   // accounts" without a server round-trip. Backend still filters by
@@ -2928,11 +2977,11 @@ function AdminUsersTab({ me }) {
   const doCredit = async (u) => {
     const label = u.displayName || u.steamId64;
     const form = await askForm({
-      title: `Adjust wallet for ${label}`, confirmLabel: 'Review adjustment', cancelLabel: 'Leave wallet as is',
+      title: `Adjust wallet for ${label}`, body: NOTE_HINT, confirmLabel: 'Review adjustment', cancelLabel: 'Leave wallet as is',
       fields: [
         { name: 'amount', label: 'Amount in $ (positive credits, negative debits)', required: true,
           validate: v => moneyInputError(v) || (isNaN(parseMoneyInput(v)) ? 'Enter a number' : parseMoneyInput(v) === 0 ? 'Amount must be non-zero' : null) },
-        { name: 'note', label: 'Note (audit trail)' }
+        { name: 'note', label: 'Note (internal, audit log)' }
       ]
     });
     if (!form) return;
@@ -2965,7 +3014,7 @@ function AdminUsersTab({ me }) {
       h('input', {
         className: 'price-input staff-grow', 
         placeholder: 'Search by name, Steam ID…',
-        'aria-label': 'Search by name, Steam ID',
+        'aria-label': 'Search by name, Steam ID or #user id',
         value: search,
         onChange: e => setSearch(e.target.value),
         onKeyDown: e => { if (e.key === 'Enter') load(); }
@@ -3203,7 +3252,7 @@ function AdminUsersTab({ me }) {
               const note = await askText({
                 title: `Reset 2FA for ${label}?`,
                 body: "They'll need to re-enrol from Profile → Personal Info next time they sign in.",
-                label: 'Audit note', required: true,
+                label: 'Note (internal, audit log)', required: true,
                 confirmLabel: 'Reset 2FA', cancelLabel: 'Keep 2FA', danger: true
               });
               if (!note) return;
@@ -3230,13 +3279,13 @@ function AdminUsersTab({ me }) {
           // wrong click is a no-op.
           h('button', {
             className: 'btn btn-ghost btn-sm',
-            title: 'Freeze this wallet — refuses deposit / withdraw / purchase. Softer than a ban.',
+            title: 'Freeze this wallet: no deposits, withdrawals or buying. Their listings keep selling.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
               // Capture target — same drawer-switch race as Reset 2FA above.
               const targetId = detailUser.id;
               const reason = await askText({
-                title: `Freeze wallet for ${label}?`, label: 'Reason (shown to the user)', required: true,
+                title: `Freeze wallet for ${label}?`, body: FREEZE_FACTS, label: 'Reason (shown to the user)', required: true,
                 confirmLabel: 'Freeze wallet', cancelLabel: 'Leave it open', danger: true
               });
               if (!reason) return;
@@ -3254,7 +3303,7 @@ function AdminUsersTab({ me }) {
               // "Wallet frozen." reading made bulk triaging harder.
               toast(res.noChange
                 ? `${label}'s wallet already frozen — no-op.`
-                : `${label}'s wallet frozen — deposit/withdraw/purchase blocked, user sees the reason banner.`,
+                : `${label}'s wallet frozen: no deposits, withdrawals or buying. Their listings can still be bought. The user sees the reason.`,
                 'ok');
             }
           }, 'Freeze'),
@@ -3487,6 +3536,7 @@ function AdminUsersTab({ me }) {
                 h('div', { className: 'staff-scroll' },
                   h('table', { className: 'db-table' },
                     h('thead', null, h('tr', null,
+                      h('th', null, 'ID'),
                       h('th', null, 'When'),
                       h('th', null, 'Type'),
                       h('th', { className: 'right' }, 'Amount'),
@@ -3496,6 +3546,9 @@ function AdminUsersTab({ me }) {
                     h('tbody', null, detailData.transactions.map(tx => {
                       const inbound = tx.type === 'DEPOSIT' || tx.type === 'SALE' || tx.type === 'REFUND' || tx.type === 'ADJUSTMENT_CREDIT';
                       return h('tr', { key: tx.id, className: 'db-row' },
+                        h('td', { className: 'db-mono' }, tx.type === 'DEPOSIT' && tx.status === 'COMPLETED'
+                          ? h('a', { className: 'staff-link', href: `/admin?tab=refunds&deposit=${tx.id}`, title: 'Open this deposit on the Refunds tab' }, '#' + tx.id)
+                          : '#' + tx.id),
                         h('td', { className: 'db-mono cell-sub' },
                           new Date(tx.createdAt).toLocaleString()),
                         h('td', null, tx.type),
@@ -3652,8 +3705,15 @@ function AdminTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-    const res = await adminCloseTicket(t.id);
-    if (res && res.error) { toast(res.error, 'err'); return; }
+    const seen = viewing.messages?.at(-1)?.id;
+    const res = await adminCloseTicket(t.id, seen);
+    if (res && res.error) {
+      // The user wrote while this thread was open: show it before asking again.
+      const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await adminTicket(t.id);
+      if (now && now.ticket) setView(now);
+      toast(res.error, 'err');
+      return;
+    }
     // The Close button goes away once the ticket is resolved.
     threadHeadRef.current?.focus();
     // Guard the refetch — same reasoning as sendReply: the close already
@@ -3697,7 +3757,7 @@ function AdminTicketsTab() {
           { id: 'greet',     label: 'Greet',     body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
           { id: 'deposit',   label: 'Deposit',   body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
           { id: 'trade',     label: 'Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page. Let me know if you need me to nudge them.' },
-          { id: 'refund',    label: 'Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it — Stripe-side chargebacks would go through your card issuer instead.` },
+          { id: 'refund',    label: 'Refund',    body: REFUND_TEMPLATE },
           { id: 'resolved',  label: 'Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
         ].map(tpl => h('button', {
           key: tpl.id,
@@ -3822,55 +3882,83 @@ function AdminTicketsTab() {
 }
 
 function AdminRefundsTab() {
-  const [txId, setTxId]   = useState('');
+  const [txId, setTxId]   = useState(() => new URLSearchParams(window.location.search).get('deposit') || '');
   const [amount, setAmt]  = useState('');
   const [busy, setBusy]   = useState(false);
   const [result, setRes]  = useState(null);
+  // The deposit the typed id names: null = none yet, false = it failed to load.
+  const [dep, setDep]     = useState(null);
+  const id = /^\s*#?(\d{1,18})\s*$/.exec(txId)?.[1] || null;
+  const seqRef = React.useRef(0);
+  // Offers what is left of the deposit, not its full size: after a part
+  // refund the full amount is refused.
+  const look = useCallback(async () => {
+    const seq = ++seqRef.current;
+    setDep(null); setAmt('');
+    if (!id) return;
+    const d = await adminDeposit(id);
+    if (seq !== seqRef.current) return;
+    setDep(d && d.id ? d : false);
+    if (d && d.remaining > 0) setAmt(Number(d.remaining).toFixed(2));
+  }, [id]);
+  useEffect(() => {
+    // The old deposit goes at once, so its amount can't be sent to a new id.
+    seqRef.current++; setDep(null); setAmt('');
+    const t = setTimeout(look, 300);
+    return () => clearTimeout(t);
+  }, [look]);
+  const left = dep ? Number(dep.remaining) : 0;
+  const asked = amount.trim() ? parseMoneyInput(amount) : left;
+  const short = dep && dep.walletBalance != null && asked > Number(dep.walletBalance) ? asked - Math.max(0, Number(dep.walletBalance)) : 0;
 
   const run = async () => {
-    if (busy) return;
-    // Validate before firing — a NaN tx id or amount would otherwise be
-    // posted straight to an irreversible Stripe refund call.
-    const tx = parseInt(txId, 10);
-    if (!Number.isFinite(tx) || tx <= 0) { toast('Enter a valid deposit transaction id', 'err'); return; }
-    let amt = null;
-    if (amount.trim()) {
-      if (moneyInputError(amount)) { toast(moneyInputError(amount), 'err'); return; }
-      amt = parseMoneyInput(amount);
-      if (!Number.isFinite(amt) || amt <= 0) { toast('Refund amount must be a positive number, or blank for a full refund', 'err'); return; }
-    }
-    // Confirm — the banner warns this hits Stripe with no undo, but the
-    // button fired immediately. Every other destructive action in this
-    // file gates behind a confirm; the irreversible one must too.
+    if (busy || !dep || !(left > 0)) return;
+    // Validate before firing: this is an irreversible Stripe refund call.
+    if (amount.trim() && moneyInputError(amount)) { toast(moneyInputError(amount), 'err'); return; }
+    if (!Number.isFinite(asked) || asked <= 0) { toast('Refund amount must be a positive number', 'err'); return; }
+    if (asked > left) { toast(`Only ${usdAmount(left)} of deposit #${dep.id} is left to refund`, 'err'); return; }
     if (!await askConfirm({
-      title: `Refund deposit transaction #${tx}` + (amt != null ? ` for $${amt.toFixed(2)}` : ' in full') + '?',
-      body: 'This hits Stripe immediately and cannot be undone.',
-      confirmLabel: amt != null ? `Refund $${amt.toFixed(2)}` : 'Refund in full', cancelLabel: "Don't refund", danger: true
+      title: `Refund ${usdAmount(asked)} of deposit #${dep.id}?`,
+      body: `${dep.userName || 'User #' + dep.userId} paid ${usdAmount(dep.amount)}; ${usdAmount(left - asked)} would be left to refund.\n\nThis hits Stripe immediately and cannot be undone.`,
+      confirmLabel: `Refund ${usdAmount(asked)}`, cancelLabel: "Don't refund", danger: true
     })) return;
     setBusy(true); setRes(null);
     try {
-      const res = await adminRefundDeposit(tx, amt);
+      const res = await adminRefundDeposit(dep.id, asked);
       setRes(res);
+      await look();
     } finally { setBusy(false); }
   };
 
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-banner warning' },
-      'Refunds hit Stripe immediately — there is no undo. Enter the deposit transaction id from the user\'s Transactions tab. Leave amount blank for a full refund.'
+      'Refunds hit Stripe immediately — there is no undo. The deposit ID is the # beside it in the user\'s wallet history (Users, then View).'
     ),
-    h('div', { className: 'wallet-input-label staff-block' }, 'Deposit transaction ID'),
+    h('div', { className: 'wallet-input-label staff-block' }, 'Deposit ID'),
     // Editing either field clears the previous result — otherwise the
     // green "Refund complete" banner for tx #42 lingers while the admin
     // types #99, which reads as if #99 already processed.
-    h('input', { className: 'wallet-amount-input', value: txId, onChange: e => { setTxId(e.target.value); setRes(null); }, placeholder: 'e.g. 42' }),
-    h('div', { className: 'wallet-input-label' }, 'Refund amount (blank = full)'),
-    h('input', { className: 'wallet-amount-input', inputMode: 'decimal', value: amount, onChange: e => { setAmt(e.target.value); setRes(null); }, placeholder: 'Leave blank for full refund' }),
-    h('button', { className: 'btn btn-accent wallet-submit', disabled: busy || !txId, onClick: run }, busy ? 'Processing…' : 'Process Refund'),
+    h('input', { className: 'wallet-amount-input', 'aria-label': 'Deposit ID', inputMode: 'numeric', value: txId, onChange: e => { setTxId(e.target.value); setRes(null); }, placeholder: 'e.g. 42' }),
+    h('div', { role: 'status', className: 'staff-result' },
+      !txId.trim() ? null
+        : !id ? h('span', { className: 'is-bad' }, 'A deposit ID is a number.')
+        : dep === null ? 'Looking up the deposit…'
+        : dep === false ? h('span', { className: 'is-bad' }, `Couldn't find deposit #${id}. `, h('button', { className: 'btn btn-ghost btn-sm', onClick: look }, 'Retry'))
+        : dep.type !== 'DEPOSIT' ? h('span', { className: 'is-bad' }, `#${dep.id} is not a deposit (${sentence(dep.type).toLowerCase()}).`)
+        : dep.status !== 'COMPLETED' ? h('span', { className: 'is-bad' }, `Deposit #${dep.id} is ${sentence(dep.status)}. Only a completed deposit can be refunded.`)
+        : h('span', null, h('strong', null, `${usdAmount(left)} left to refund`),
+            ` · deposit #${dep.id} by ${dep.userName || 'user #' + dep.userId}, ${usdAmount(dep.amount)} on ${new Date(dep.createdAt).toLocaleDateString()}`,
+            Number(dep.refunded) > 0 && ` · ${usdAmount(dep.refunded)} already refunded`,
+            short > 0 && h('div', { className: 'is-warn' }, `Their wallet holds ${usdAmount(dep.walletBalance)}, so ${usdAmount(short)} of this refund could not be taken back from it.`))
+    ),
+    h('div', { className: 'wallet-input-label' }, 'Refund amount (blank = all that is left)'),
+    h('input', { className: 'wallet-amount-input', 'aria-label': 'Refund amount', inputMode: 'decimal', value: amount, disabled: !(left > 0), onChange: e => { setAmt(e.target.value); setRes(null); } }),
+    h('button', { className: 'btn btn-accent wallet-submit', disabled: busy || !(left > 0), onClick: run }, busy ? 'Processing…' : 'Process Refund'),
     result && h('div', {
       className: 'staff-result ' + (result.error || result.code ? 'is-bad' : 'is-ok') },
       (result.error || result.code)
         ? h('span', { className: 'is-bad' }, result.message || result.error)
-        : h('span', { className: 'is-ok' }, `Refund complete. Stripe refund: ${result.stripeRefund || 'dev'} · New balance: $${result.newBalance}`)
+        : h('span', { className: 'is-ok' }, `Refund complete. Stripe refund: ${result.stripeRefund || 'dev'} · New balance: ${usdAmount(result.newBalance)}`)
     )
   );
 }
@@ -4108,14 +4196,14 @@ function CsrLookupTab() {
     const label = u.displayName || u.steamId64;
     if (busy) return;
     const form = await askForm({
-      title: `Goodwill credit for ${label}`, body: 'The max per CSR adjustment applies.',
+      title: `Goodwill credit for ${label}`, body: 'The max per CSR adjustment applies.\n\n' + NOTE_HINT,
       confirmLabel: 'Review credit', cancelLabel: "Don't credit",
       fields: [
         // Guard the parse — a non-numeric entry would otherwise post NaN to
         // the goodwill endpoint. Mirrors AdminUsersTab.doCredit.
         { name: 'amount', label: 'Amount in $', initial: '5.00', required: true, inputMode: 'decimal',
           validate: v => moneyInputError(v) || (parseMoneyInput(v) > 0 && Number.isFinite(parseMoneyInput(v)) ? null : 'Enter a positive number') },
-        { name: 'note', label: 'Reason / note (for audit)', required: true }
+        { name: 'note', label: 'Note (internal, audit log)', required: true }
       ]
     });
     if (!form) return;
@@ -4303,8 +4391,15 @@ function CsrTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-    const res = await csrCloseTicket(t.id);
-    if (res && res.error) { toast(res.error, 'err'); return; }
+    const seen = viewing.messages?.at(-1)?.id;
+    const res = await csrCloseTicket(t.id, seen);
+    if (res && res.error) {
+      // The user wrote while this thread was open: show it before asking again.
+      const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await csrTicket(t.id);
+      if (now && now.ticket) setView(now);
+      toast(res.error, 'err');
+      return;
+    }
     // The Close button goes away once the ticket is resolved.
     threadHeadRef.current?.focus();
     // Guard the refetch — the close already succeeded; a failed refresh
@@ -4343,7 +4438,7 @@ function CsrTicketsTab() {
           { id: 'greet',    label: 'Greet',    body: 'Hi — thanks for reaching out. I\'m looking into this now and will follow up within 24 hours.' },
           { id: 'deposit',  label: 'Deposit',  body: 'Can you share the Stripe session id from your Wallet → History tab? Most deposits clear within 2 minutes; if yours hasn\'t, I\'ll check the Stripe side for a hold or decline.' },
           { id: 'trade',    label: 'Trade',     body: 'Trades sit in escrow until the buyer confirms, or at most 8 days after the item is marked sent, when they release automatically. If the seller hasn\'t sent the Steam offer yet, their trade URL is on their stall page.' },
-          { id: 'refund',   label: 'Refund',    body: `I can issue a refund to your ${BRAND.name} wallet balance for this trade. Confirm you'd like that and I'll process it.` },
+          { id: 'refund',   label: 'Refund',    body: REFUND_TEMPLATE },
           { id: 'resolved', label: 'Resolved',  body: 'Glad that\'s sorted. If nothing else comes up this ticket closes on its own. Reply here any time if you need more help.' }
         ].map(tpl => h('button', {
           key: tpl.id,
@@ -4392,8 +4487,8 @@ function CsrTicketsTab() {
               // Urgency: waiting-staff ticket with no CSR reply in >2h.
               // Lets the lead CSR spot the tail of the queue at a glance
               // and prioritise old tickets before they blow SLA.
-              const urgent = t.status === 'WAITING_STAFF' &&
-                (Date.now() - (t.updatedAt || 0)) > 2 * 3600_000;
+              const waitedH = t.status === 'WAITING_STAFF' ? (Date.now() - (t.updatedAt || 0)) / 3600_000 : 0;
+              const urgent = waitedH > 2;
               return h('tr', {
                 key: t.id,
                 className: `db-row${urgent ? ' urgent-row' : ''}`,
@@ -4453,7 +4548,7 @@ function CsrTicketsTab() {
                 })()),
                 h('td', { className: 'cell-state' },
                   t.status,
-                  urgent && h('span', { className: 'withdraw-urgent', title: 'No staff reply in over 2 hours' }, 'over 24h')
+                  urgent && h('span', { className: 'withdraw-urgent', title: 'Time since the user last wrote' }, waitedH > 24 ? 'over 24h' : 'over 2h')
                 ),
                 h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
               );

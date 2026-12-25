@@ -1636,7 +1636,7 @@ class TradeServiceSpec extends Specification {
         then:
         // A bare "Trade cancelled" didn't say which of several trades ended.
         1 * notificationService.safePush(10L, 'TRADE_CANCELLED',
-            'Trade cancelled · refund issued · Wizard Hat', 'out of stock', 1L, '/profile?tab=trades')
+            'Trade cancelled · refund issued · Wizard Hat', '$50.00 is back in your wallet. out of stock', 1L, '/profile?tab=trades')
         1 * notificationService.safePush(20L, 'TRADE_CANCELLED',
             'Trade cancelled · Wizard Hat', 'out of stock', 1L, '/profile?tab=trades')
     }

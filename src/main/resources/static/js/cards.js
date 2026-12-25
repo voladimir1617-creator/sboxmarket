@@ -510,8 +510,9 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
     h('td', { className: 'center', title: trendFlat ? 'No 30-day Steam price change on record' : 'Steam price, last 30 days' },
       // The arrow glyphs carry the direction; say it in words.
       h('span', { className: `trend ${trendFlat ? 'flat' : trendUp ? 'up' : 'down'}`, role: 'img',
-        'aria-label': trendFlat ? 'No change on record' : trendUp ? `Up ${trend}%` : `Down ${Math.abs(trend)}%` },
-        trendFlat ? '—' : trendUp ? `▲ ${trend}%` : `▼ ${Math.abs(trend)}%`
+        'aria-label': trendFlat ? 'No change on record' : trendUp ? `Up ${trend}%${trend >= 99 ? ' or more' : ''}` : `Down ${Math.abs(trend)}%` },
+        // The server stops counting at 99, so a price that tripled is "99%+".
+        trendFlat ? '—' : trendUp ? `▲ ${trend}%${trend >= 99 ? '+' : ''}` : `▼ ${Math.abs(trend)}%`
       )
     ),
     h('td', null,

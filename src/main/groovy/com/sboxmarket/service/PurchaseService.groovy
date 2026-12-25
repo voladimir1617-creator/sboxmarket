@@ -252,8 +252,8 @@ class PurchaseService {
                 walletRepository.findByUsername("steam_${_resolvedSellerUser.steamId64}") : null
             if (_resolvedSellerWallet == null) {
                 throw new BadRequestException("SELLER_WALLET_MISSING",
-                    "This listing can't be purchased right now — the seller's payout account isn't set up. " +
-                    "We've notified them; try again later or pick a different listing.")
+                    "This listing can't be bought right now: the seller's payout account isn't set up. " +
+                    "Try again later or pick a different listing.")
             }
         }
 
@@ -395,9 +395,9 @@ class PurchaseService {
                 def bell = NotificationService.claimActionBell(buyerUserId)
                 notificationService.safePush(buyerUserId, 'ITEM_PURCHASED',
                     (bell?.title ?: "Purchased ${listing.item.name}") as String,
-                    (bell?.lead ?: "Paid ${MoneyText.usd(listing.price)} from balance") as String,
+                    (bell?.lead ?: "Paid ${MoneyText.usd(listing.price)} from balance${listing.sellerUserId == null ? '. It is in your Platform Inventory now' : ''}") as String,
                     listing.id,
-                    listing.sellerUserId != null ? '/profile?tab=trades' : '/sell')
+                    listing.sellerUserId != null ? '/profile?tab=trades' : '/sell?source=internal')
             }
             // For P2P trades, the seller notification is sent by
             // TradeService.open() as TRADE_REQUESTED — don't duplicate

@@ -68,13 +68,16 @@ function friendlyError(res) {
 // Per-status presentation for an already-protected trade. ACTIVE = cover
 // is live; CLAIMED = the buyer was paid out; EXPIRED = the trade settled
 // fine and cover lapsed unused.
-function statusLine(status, coverageAmount) {
+function statusLine(status, coverageAmount, disputed, isBuyer) {
   const cover = fmt(coverageAmount != null ? coverageAmount : 0);
   switch (status) {
     case 'ACTIVE':
-      return { text: `Covered for ${cover}`, color: 'var(--green)' };
+      // Disputed but not paid out: the claim was held back for staff.
+      return { text: `Covered for ${cover}` + (disputed ? '. The payment stays held in escrow until support settles the dispute.' : ''), color: 'var(--green)' };
     case 'CLAIMED':
-      return { text: 'Protection paid out', color: 'var(--accent)' };
+      return { text: disputed
+        ? `Protection paid out: ${cover} is back in ${isBuyer ? 'your' : 'the buyer’s'} wallet. Support still settles the dispute${isBuyer ? '; until then your purchases and withdrawals are paused' : ''}.`
+        : 'Protection paid out', color: 'var(--accent)' };
     case 'EXPIRED':
       return { text: 'Cover completed', color: 'var(--text-muted)' };
     default:
@@ -85,7 +88,7 @@ function statusLine(status, coverageAmount) {
 // ── Protected badge ────────────────────────────────────────────
 // Shown to BOTH buyer and seller once a trade carries protection.
 // Read-only — a tasteful shield row, no actions.
-function ProtectedBadge({ protection }) {
+function ProtectedBadge({ protection, isBuyer, disputed }) {
   const status = (protection && protection.status) || 'ACTIVE';
   // reverseClaim moves a clawed-back claim to EXPIRED with a "Claim
   // reversed — …" reason. Without this check the badge read "Trade
@@ -94,7 +97,7 @@ function ProtectedBadge({ protection }) {
   const reversed = status === 'EXPIRED' && reason.startsWith('Claim reversed');
   const line = reversed
     ? { text: reason, color: 'var(--text-muted)' }
-    : statusLine(status, protection && protection.coverageAmount);
+    : statusLine(status, protection && protection.coverageAmount, disputed, isBuyer);
   return h('div', {
     className: 'trade-protection-badge',
     style: { gridColumn: '1 / -1', marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 'var(--r-sm)', background: reversed ? 'var(--bg-elevated)' : 'var(--up-soft)', border: reversed ? '1px solid var(--border)' : '1px solid var(--line-2)' }
@@ -314,7 +317,7 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
 
   // Protected → badge for buyer AND seller.
   if (protection) {
-    return h(ProtectedBadge, { protection });
+    return h(ProtectedBadge, { protection, isBuyer, disputed: trade.state === 'DISPUTED' });
   }
 
   // Unprotected + buyer + in escrow → opt-in panel.
@@ -329,7 +332,10 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
       style: { gridColumn: '1 / -1', marginTop: 6, fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }
     },
       h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--text-muted)' }),
-      h('span', null, 'This trade was not protected.')
+      // A frozen payment is the buyer's own money: say where it is.
+      h('span', null, trade.state === 'DISPUTED'
+        ? `Your ${fmt(trade.price)} stays held in escrow until support refunds you or releases it to the seller. This trade was not protected.`
+        : 'This trade was not protected.')
     );
   }
 

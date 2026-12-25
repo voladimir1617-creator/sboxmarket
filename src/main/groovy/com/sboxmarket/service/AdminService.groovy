@@ -1,6 +1,7 @@
 package com.sboxmarket.service
 
 import com.sboxmarket.util.MoneyText
+import com.sboxmarket.util.StaffNotes
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -116,6 +117,7 @@ class AdminService {
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.ApiKeyRepository apiKeyRepository
     @Autowired(required = false) ApiKeyService apiKeyService
+    @Autowired(required = false) TotpService totpService
     @Autowired(required = false) SteamMarketPriceService steamMarketPriceService
     @Autowired(required = false) com.sboxmarket.config.BackupFreshnessReporter backupFreshnessReporter
     @Autowired(required = false) @Lazy StripeService stripeService
@@ -981,6 +983,12 @@ class AdminService {
         def sort = org.springframework.data.domain.Sort.by(
             org.springframework.data.domain.Sort.Direction.DESC, 'createdAt')
         def page = org.springframework.data.domain.PageRequest.of(0, 200, sort)
+        // "#42" is how user ids are written on these screens.
+        def byId = search?.trim() =~ /^#(\d{1,18})$/
+        if (byId) {
+            def u = steamUserRepository.findById(byId[0][1] as Long).orElse(null)
+            return u == null ? [] : [u]
+        }
         if (search) {
             // Escape LIKE wildcards to match the query's ESCAPE '\\' clause.
             def likeQ = search.trim().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -1543,6 +1551,32 @@ class AdminService {
     }
 
     /**
+     * One deposit as the refund form needs it. `remaining` is computed as
+     * StripeService.refundDeposit computes it, so the amount the form offers
+     * is one the refund accepts. Reads only.
+     */
+    Map depositForRefund(Long adminUserId, Long depositTxId) {
+        requireAdmin(adminUserId)
+        def tx = transactionRepository.findById(depositTxId).orElseThrow { new NotFoundException("Transaction", depositTxId) }
+        def refunded = (transactionRepository.sumRefundsByDeposit(tx.id) ?: BigDecimal.ZERO)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+        def left = (tx.amount - refunded).max(BigDecimal.ZERO)
+        def owner = walletOwnerUser(tx.walletId)
+        [
+            id:            tx.id,
+            type:          tx.type,
+            status:        tx.status,
+            amount:        tx.amount,
+            refunded:      refunded,
+            remaining:     tx.type == 'DEPOSIT' && tx.status == 'COMPLETED' ? left : BigDecimal.ZERO,
+            createdAt:     tx.createdAt,
+            userId:        owner?.id,
+            userName:      owner?.displayName,
+            walletBalance: walletRepository.findById(tx.walletId).orElse(null)?.balance
+        ]
+    }
+
+    /**
      * Admin-to-user direct message (batch 580). Pushes one
      * ADMIN_MESSAGE notification to a single target user. Useful for
      * one-off heads-ups ("we noticed you haven't verified your email
@@ -2039,7 +2073,12 @@ class AdminService {
             "Your 2FA was reset by staff",
             "Two-factor authentication has been disabled on your account. Please re-enrol from Profile → Personal Info next time you sign in.",
             null, '/profile')
-        // Security alert email (batch 575). Admin-reset-2FA is a
+        // The wrong codes typed before asking for help keep both locks shut
+        // for 15 minutes, on the authenticator they are about to set up too.
+        totpService?.clearFails(targetUserId)
+        com.sboxmarket.controller.ProfileController.forgetFailedCodes(targetUserId)
+        // Security alert email (batch 575), without the staff note: that is
+        // for the audit log. Admin-reset-2FA is a
         // high-impact action — an attacker with stolen staff creds
         // could disable a user's second factor silently unless the
         // user sees an out-of-band notification. Fire to the
@@ -2048,7 +2087,7 @@ class AdminService {
         // as batches 503 / 513 for email-change + trade-url-change).
         try {
             if (emailService != null && emailService.canSendSecurityTo(target)) {
-                emailService.sendTwoFactorReset(target.email, target.displayName, cleanNote)
+                emailService.sendTwoFactorReset(target.email, target.displayName, null)
             }
         } catch (Exception e) {
             log.warn("2FA-reset email failed for user ${targetUserId}: ${e.message}")
@@ -2197,8 +2236,8 @@ class AdminService {
                 "Admin adjustments require a note for the audit trail")
         }
         // Sanitize + length-cap before persisting — note ends up in
-        // Transaction.description (user-visible in wallet history) AND
-        // in the push-notification body. Every other admin reason field
+        // Transaction.description, which staff read; the owner's screens
+        // show StaffNotes.ADJUSTED instead. Every other admin reason field
         // (freezeWallet, banUser, forceCancelListing, etc.) runs through
         // textSanitizer.medium(); this path was the only one writing raw
         // operator input into a user-facing record. Uncapped raw text
@@ -2260,7 +2299,7 @@ class AdminService {
         notificationService?.push(targetUserId,
             amount > BigDecimal.ZERO ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
             "Wallet adjusted by staff · ${amount > 0 ? '+' : '-'}${MoneyText.usd(amount.abs())}",
-            cleanNote, null, '/wallet')
+            "${StaffNotes.ADJUSTED}. ${StaffNotes.CONTACT}".toString(), null, '/wallet')
 
         auditService?.log(AuditService.ADMIN_CREDIT, adminUserId, targetUserId, wallet.id,
             "Adjusted wallet ${wallet.username} by \$${amount}: ${cleanNote}")
@@ -2416,6 +2455,11 @@ class AdminService {
             throw new BadRequestException("NOT_ACTIVE", "Listing is not active")
         }
         def cleanReason = textSanitizer.medium(reason) ?: 'policy violation'
+        // The seller keeps the item unless it is in Steam bot custody (the
+        // custody sweep sends that one back on Steam) or a buyer's trade on it
+        // could not be cancelled below.
+        boolean returnItem = listing.sellerUserId != null &&
+            escrowedItemRepository?.findByListingId(listingId) == null
         // Trade-in-escrow guard — must run BEFORE we flip the listing to
         // CANCELLED. If a buyer has already been escrowed against this
         // listing, tradeService.cancel refunds them and returns the item
@@ -2430,15 +2474,25 @@ class AdminService {
                         "Staff removed listing: ${cleanReason}")
                 }
             } catch (Exception e) {
+                returnItem = false
                 log.warn("Admin force-cancel trade refund failed for listing ${listingId}: ${e.message}")
             }
         }
-        listing.status = 'CANCELLED'
+        // Same row a seller's own unlist leaves (SellService.cancelListing):
+        // owned by the seller, so it is back in inventory and can be relisted.
+        // CANCELLED with no owner lost the item for good.
+        if (returnItem) {
+            listing.status = 'SOLD'
+            listing.buyerUserId = listing.sellerUserId
+            listing.soldAt = System.currentTimeMillis()
+        } else {
+            listing.status = 'CANCELLED'
+        }
         listingRepository.save(listing)
         if (listing.sellerUserId != null) {
             notificationService?.push(listing.sellerUserId, 'LISTING_REMOVED',
                 "Your listing was removed by staff",
-                "${listing.item?.name}: ${cleanReason}", listing.id,
+                "${listing.item?.name}: ${cleanReason}" + (returnItem ? ' · The item is back in your inventory.' : ''), listing.id,
                 listing.item?.id != null ? "/item/${listing.item.id}" : '/me/stall')
         }
         // Live-offer cleanup — same pattern as SellService.cancelListing.
@@ -2643,9 +2697,9 @@ class AdminService {
         def all = q.isEmpty()
             ? (supportTicketRepository.findForAdmin(status) ?: [])
             : (supportTicketRepository.searchForAdmin(status, q) ?: [])
-        // Newest first, but the waiting queue keeps its OLDEST 500 so the
-        // longest-waiting tickets are never the ones cut off.
-        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500) : all.take(500)
+        // Newest first, but the waiting queue keeps its OLDEST 500, longest
+        // wait on top, so the next ticket to answer is the first one.
+        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500).reverse() : all.take(500)
         if (rows.isEmpty()) return []
         // Fraud-signal enrichment (batch 525). Same pattern as batch 514
         // (withdrawals) and 515 (disputes) — give staff triage context
@@ -2767,7 +2821,7 @@ class AdminService {
     }
 
     @Transactional
-    SupportTicket closeTicket(Long adminUserId, Long ticketId) {
+    SupportTicket closeTicket(Long adminUserId, Long ticketId, Long lastSeenMessageId = null) {
         requireAdmin(adminUserId)
         def t = supportTicketRepository.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
         // State-machine guard — mirror SupportService.resolve. Re-resolving
@@ -2776,6 +2830,7 @@ class AdminService {
         if (t.status == 'RESOLVED') {
             throw new BadRequestException("ALREADY_RESOLVED", "Ticket is already resolved")
         }
+        SupportService.requireNothingUnread(supportMessageRepository, ticketId, lastSeenMessageId)
         t.status = 'RESOLVED'
         t.updatedAt = System.currentTimeMillis()
         supportTicketRepository.save(t)
@@ -2814,6 +2869,16 @@ class AdminService {
         // (thousands on "all") just to keep 500 of them.
         def trades = tradeRepository.findForAdmin(state,
             org.springframework.data.domain.PageRequest.of(0, 500)) ?: []
+        tradeRows(trades)
+    }
+
+    /** The queue row of one trade, however old: an audit row links here. */
+    List<Map> findTradeRow(Long tradeId) {
+        def t = tradeRepository?.findById(tradeId)?.orElse(null)
+        t == null ? [] : tradeRows([t])
+    }
+
+    private List<Map> tradeRows(List<com.sboxmarket.model.Trade> trades) {
         if (trades.isEmpty()) return []
         // Fraud-signal enrichment (batch 526). Batches buyer + seller
         // user lookups so dispute triage has the context inline: who's
@@ -2858,6 +2923,7 @@ class AdminService {
         // staff buttons do (cancel refunds nothing more, release takes it back).
         def protectionByTradeId = (tradeProtectionRepository == null ? [] :
             (tradeProtectionRepository.findByTradeIdIn(trades*.id) ?: [])).collectEntries { [(it.tradeId): it] }
+        def botListings = steamEscrowService?.botDeliveredListingIds(trades*.listingId.findAll { it != null }) ?: ([] as Set)
         trades.collect { t ->
             def buyer = userById[t.buyerUserId]
             def seller = userById[t.sellerUserId]
@@ -2883,6 +2949,8 @@ class AdminService {
                 // URL so admin trades-tab + dispute triage can link straight
                 // to the exact offer without digging through Steam inboxes.
                 tradeOfferUrl: t.tradeOfferUrl,
+                // Our bot holds or delivered the item, so "the seller has not sent" is not the story.
+                botHeld:      botListings.contains(t.listingId),
                 protectionStatus: protectionByTradeId[t.id]?.status,
                 protectionCover:  protectionByTradeId[t.id]?.coverageAmount,
                 // Steam says the buyer has the item. Until now only the bell
@@ -2956,7 +3024,7 @@ class AdminService {
         // (the victim being made whole) buried genuine seller-misconduct trails
         // under the wrong account's audit filter.
         auditService?.log(AuditService.TRADE_FORCE_CANCELLED, adminUserId, cancelled.sellerUserId, cancelled.id,
-            "Force-cancelled: ${reason ?: '(no reason)'}")
+            "Force-cancelled trade #${cancelled.id}: ${reason ?: '(no reason)'}")
         [id: cancelled.id, state: cancelled.state]
     }
 

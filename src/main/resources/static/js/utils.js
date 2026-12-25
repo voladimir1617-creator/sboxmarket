@@ -481,8 +481,11 @@ export function discountPct(listingPrice, steamPrice) {
   // card. The comparisons `s <= 0` / `p >= s` are both false for NaN,
   // so they do not catch it on their own.
   if (!Number.isFinite(s) || !Number.isFinite(p)) return 0;
-  if (s <= 0 || p >= s) return 0;
-  return Math.round((1 - p / s) * 100);
+  // Whole cents and rounded down, as the server's "N% off or more" counts it:
+  // rounding up put "−10%" on a 9.5% saving and "−100%" on a cent-priced item.
+  const sc = Math.round(s * 100), pc = Math.round(p * 100);
+  if (sc <= 0 || pc >= sc) return 0;
+  return Math.min(99, Math.floor((sc - pc) * 100 / sc));
 }
 
 /** One line on where an item's Steam price stands, from the API's Steam

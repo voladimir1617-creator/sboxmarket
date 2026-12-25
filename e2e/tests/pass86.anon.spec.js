@@ -56,7 +56,7 @@ test.describe('defect pass 86 · tickets', () => {
   test('CSR Close keeps keyboard focus in the ticket thread', async ({ page }) => {
     await csr(page);
     let closed = false;
-    await page.route('**/api/csr/tickets/41/close', (r) => { closed = true; r.fulfill(json({ ok: true })); });
+    await page.route('**/api/csr/tickets/41/close**', (r) => { closed = true; r.fulfill(json({ ok: true })); });
     await page.route('**/api/csr/tickets/41', (r) => r.fulfill(json(thread(closed ? 'RESOLVED' : 'WAITING_STAFF'))));
     await page.goto('/csr?tab=tickets');
     await page.getByRole('button', { name: /Open ticket #41/ }).click();

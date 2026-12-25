@@ -52,7 +52,10 @@ class RefusalsReachTheCustomerSpec extends Specification {
                  // Trade-URL refusals: a buyer who pasted the wrong link was
                  // told only "Request could not be completed" while saving
                  // the URL the seller needs to deliver his purchase.
-                 'INVALID_TRADE_URL', 'TRADE_URL_TAKEN', 'TRADE_URL_NOT_YOURS']
+                 'INVALID_TRADE_URL', 'TRADE_URL_TAKEN', 'TRADE_URL_NOT_YOURS',
+                 // Cancel pressed on a page the seller had since moved on, and
+                 // a purchase paused by a deposit dispute or a frozen wallet.
+                 'BUYER_CANT_CANCEL_AFTER_ACCEPT', 'PURCHASE_DISPUTE_HOLD', 'WALLET_FROZEN']
     }
 
     def "an unlisted long message is still swallowed, so the guard is not simply gone"() {
