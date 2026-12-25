@@ -1,5 +1,6 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.config.PublicBaseUrl
 import com.sboxmarket.repository.ItemRepository
 import com.sboxmarket.repository.ListingRepository
 import com.sboxmarket.repository.LoadoutRepository
@@ -7,6 +8,7 @@ import groovy.util.logging.Slf4j
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -69,15 +71,28 @@ class SitemapController {
         [loc: '/legal/responsible-disclosure.html', freq: 'yearly', priority: '0.3']
     ]
 
+    /** robots.txt and the browser search-box file name absolute addresses, so
+     *  they follow the public URL too. Same files, same text otherwise. */
+    @GetMapping(value = '/robots.txt', produces = 'text/plain')
+    ResponseEntity<String> robots(HttpServletRequest req) {
+        rebasedFile('robots.txt', 'text/plain; charset=utf-8', req)
+    }
+
+    @GetMapping(value = '/opensearch.xml', produces = 'application/xml')
+    ResponseEntity<String> openSearch(HttpServletRequest req) {
+        rebasedFile('opensearch.xml', 'application/xml; charset=utf-8', req)
+    }
+
+    private ResponseEntity<String> rebasedFile(String name, String type, HttpServletRequest req) {
+        String text = new ClassPathResource('static/' + name).inputStream.getText('UTF-8')
+        ResponseEntity.ok()
+            .header('Content-Type', type)
+            .header('Cache-Control', 'public, max-age=3600')
+            .body(PublicBaseUrl.rebase(text, resolveBaseUrl(req)))
+    }
+
     @GetMapping(value = '/sitemap.xml', produces = 'application/xml')
     ResponseEntity<String> sitemap(HttpServletRequest req) {
-        // Derive base URL from the actual request, not the env var.
-        // Same container serves http://localhost:8082 (dev) AND
-        // https://skinbox.market (Cloudflare tunnel) — the env var
-        // can only be one of those, but the request itself tells us
-        // exactly which audience is asking. Falls back to publicUrl
-        // when no Host header (shouldn't happen in HTTP/1.1+ but
-        // belt-and-suspenders).
         def base = resolveBaseUrl(req)
         def sb = new StringBuilder()
         sb.append('<?xml version="1.0" encoding="UTF-8"?>\n')
@@ -205,78 +220,9 @@ class SitemapController {
             .body(sb.toString())
     }
 
-    /**
-     * Strict shape for an inbound Host / X-Forwarded-Host header.
-     * Accepts only hostname[:port] with hostname = label.label.label
-     * (each label = alphanum + internal hyphens) and an optional 1-5
-     * digit port. Crucially REJECTS anything containing XML/URL
-     * meta-characters — `<`, `>`, `"`, `'`, `/`, `&`, spaces, CR/LF —
-     * which would otherwise be concatenated directly into the
-     * `<loc>...</loc>` body. A request with
-     *   X-Forwarded-Host: a.com</loc><loc>https://phishing.com
-     * would have been stitched into the sitemap verbatim and (because
-     * the response is `Cache-Control: public, max-age=3600`) cached by
-     * Cloudflare for an hour, served to Googlebot, and indexed as a
-     * SkinBox URL pointing at the attacker. Reject the header outright
-     * and fall back to the trusted `publicUrl` constant rather than try
-     * to escape — the XML/URL escaping rules for `<loc>` differ in
-     * subtle ways and a deny-list invites bypass.
-     *
-     * Anchored end-to-end. ASCII only; we never serve from an IDN host.
-     */
-    private static final java.util.regex.Pattern SAFE_HOST = ~/^[A-Za-z0-9]([A-Za-z0-9\-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,62}[A-Za-z0-9])?)*(:[0-9]{1,5})?$/
-
-    /**
-     * Build the canonical base URL ("https://skinbox.market") from the
-     * incoming request. Honors X-Forwarded-{Proto,Host} so Cloudflare-
-     * tunneled requests get https://skinbox.market even though the
-     * underlying tunnel hop is plain HTTP. Falls back to the configured
-     * APP_PUBLIC_URL when no Host header is available OR when the
-     * inbound Host fails SAFE_HOST validation (host-header injection
-     * guard — see SAFE_HOST docs).
-     *
-     * Strips trailing slash so callers can `base + '/path'` cleanly.
-     * Package-scope so spec can exercise the resolution.
-     */
+    /** See {@link PublicBaseUrl}: APP_PUBLIC_URL, not whatever host was typed. */
     String resolveBaseUrl(HttpServletRequest req) {
-        String proto = req.getHeader('X-Forwarded-Proto')
-            ?: req.getHeader('X-Forwarded-Scheme')
-            ?: req.scheme
-        String host = req.getHeader('X-Forwarded-Host')
-            ?: req.getHeader('Host')
-            ?: req.serverName
-        // Host-header injection guard. The Host / X-Forwarded-Host value
-        // is attacker-controllable (Cloudflare sets a clean hostname,
-        // but a request that bypasses the WAF — or any non-prod proxy
-        // hop — can submit anything). Reject anything that isn't a
-        // bare hostname[:port], fall back to publicUrl so a malicious
-        // header can't poison the cached sitemap.xml served to Googlebot.
-        if (host && !SAFE_HOST.matcher(host).matches()) {
-            log.warn("Sitemap: rejecting malformed Host header (host-injection guard); falling back to publicUrl")
-            host = null
-        }
-        if (proto && !(proto == 'http' || proto == 'https')) {
-            // X-Forwarded-Proto is similarly attacker-controllable and
-            // gets concatenated into the scheme://host:port URL. Allow
-            // only the two real-world values; anything else falls back.
-            proto = null
-        }
-        // Production-host scheme upgrade — cloudflared → nginx is plain HTTP
-        // and nginx overwrites `X-Forwarded-Proto` with its own `$scheme`
-        // (`http`). Sitemap entries previously leaked as `http://skinbox.market/...`
-        // which fed crawlers a non-canonical URL. Force https for the
-        // production host; local dev (`localhost:8082`) is unaffected.
-        if (host && (host.equalsIgnoreCase('skinbox.market') || host.equalsIgnoreCase('www.skinbox.market'))) {
-            proto = 'https'
-        }
-        if (host && proto) {
-            // Strip port from host if it's the default for the scheme
-            // (Cloudflare always sends just the hostname, but local dev
-            // would send "localhost:8082" which we want to keep).
-            String url = "${proto}://${host}".toString()
-            return url.endsWith('/') ? url.substring(0, url.length() - 1) : url
-        }
-        return publicUrl.endsWith('/') ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl
+        PublicBaseUrl.resolve(publicUrl, req)
     }
 
     /**

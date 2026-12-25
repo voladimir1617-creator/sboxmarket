@@ -103,6 +103,51 @@ class BidServiceSpec extends Specification {
         listing.bidCount == 1
     }
 
+    @Unroll
+    def "placeBid refuses #amount while Buy Now is open at 50 (current bid #currentBid)"() {
+        given: 'the bid would cost the bidder at least as much as buying outright'
+        def listing = auctionListing(currentBid: currentBid, currentBidderId: currentBid ? 77L : null)
+        listing.buyNowPrice = new BigDecimal('50')
+        listingRepository.findById(100L) >> Optional.of(listing)
+
+        when:
+        service.placeBid(10L, 'Alice', 100L, amount, null)
+
+        then:
+        def ex = thrown(BadRequestException)
+        ex.code == 'BID_ABOVE_BUY_NOW'
+        ex.message.contains('50')
+        0 * bidRepository.save(_)
+
+        where:
+        currentBid             | amount
+        null                   | new BigDecimal('50')
+        null                   | new BigDecimal('75')
+        new BigDecimal('49.9') | new BigDecimal('60')
+    }
+
+    @Unroll
+    def "placeBid takes #amount with a 50 Buy Now price and current bid #currentBid"() {
+        given: 'below Buy Now, or past it so Buy Now is already closed'
+        def listing = auctionListing(currentBid: currentBid, currentBidderId: currentBid ? 10L : null)
+        listing.buyNowPrice = new BigDecimal('50')
+        listingRepository.findById(100L) >> Optional.of(listing)
+        bidRepository.findByListing(_) >> []
+        bidRepository.save(_) >> { Bid b -> b.id = 1L; b }
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        def bid = service.placeBid(10L, 'Alice', 100L, amount, null)
+
+        then:
+        bid.amount == amount
+
+        where:
+        currentBid           | amount
+        null                 | new BigDecimal('49.99')
+        new BigDecimal('55') | new BigDecimal('70')
+    }
+
     def "placeBid refuses a bidder whose wallet is frozen (batch 510)"() {
         given:
         def bidder = new SteamUser(id: 10L, steamId64: '7656117', displayName: 'Alice', tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc')
@@ -774,6 +819,91 @@ class BidServiceSpec extends Specification {
         result.bidderUserId == 10L
         result.status == 'OUTBID'
         1 * notificationService.push(10L, 'AUCTION_OUTBID', _, _, 100L, _)
+    }
+
+    @Unroll
+    def "auto-bid caps #capA and #capB stop under an open Buy Now price of 50 (leader #leader at #top)"() {
+        given: 'A leads at 20 with a cap; B bids 25 with a cap'
+        def listing = auctionListing(currentBid: new BigDecimal('20'), currentBidderId: 7L, bidCount: 1)
+        listing.buyNowPrice = new BigDecimal('50')
+        def existing = new Bid(id: 5L, listingId: 100L, bidderUserId: 7L, bidderName: 'A',
+                               amount: new BigDecimal('20'), maxAmount: capA, kind: 'AUTO', status: 'WINNING')
+        listingRepository.findById(_) >> Optional.of(listing)
+        bidRepository.findByListing(100L) >> [existing]
+        steamUserRepository.findById(_) >> Optional.empty()
+        bidRepository.save(_) >> { Bid b -> b }
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        def result = service.placeBid(10L, 'B', 100L, new BigDecimal('25'), capB)
+
+        then:
+        listing.currentBid == top
+        listing.currentBid < listing.buyNowPrice
+        listing.currentBidderId == leader
+        result.tied == tied
+
+        where: 'the higher cap wins under Buy Now; two caps over it tie and the earlier one leads'
+        capA                    | capB                    || leader | top                      | tied
+        new BigDecimal('80')    | new BigDecimal('120')   || 7L     | new BigDecimal('49.99')  | true
+        new BigDecimal('120')   | new BigDecimal('80')    || 7L     | new BigDecimal('49.99')  | true
+        new BigDecimal('49.90') | new BigDecimal('120')   || 10L    | new BigDecimal('49.99')  | false
+        new BigDecimal('120')   | new BigDecimal('49.90') || 7L     | new BigDecimal('49.99')  | false
+        new BigDecimal('30')    | new BigDecimal('80')    || 10L    | new BigDecimal('30.25')  | false
+    }
+
+    def "caps run free again once bidding is already past the Buy Now price"() {
+        given:
+        def listing = auctionListing(currentBid: new BigDecimal('55'), currentBidderId: 7L, bidCount: 1)
+        listing.buyNowPrice = new BigDecimal('50')
+        def existing = new Bid(id: 5L, listingId: 100L, bidderUserId: 7L, bidderName: 'A',
+                               amount: new BigDecimal('55'), maxAmount: new BigDecimal('80'), kind: 'AUTO', status: 'WINNING')
+        listingRepository.findById(_) >> Optional.of(listing)
+        bidRepository.findByListing(100L) >> [existing]
+        steamUserRepository.findById(_) >> Optional.empty()
+        bidRepository.save(_) >> { Bid b -> b }
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        service.placeBid(10L, 'B', 100L, new BigDecimal('60'), new BigDecimal('70'))
+
+        then:
+        listing.currentBid == new BigDecimal('70.50')
+        listing.currentBidderId == 7L
+    }
+
+    def "one step under an open Buy Now price, a low bid is pointed at Buy Now, not at an impossible minimum"() {
+        given:
+        def listing = auctionListing(currentBid: new BigDecimal('49.99'), currentBidderId: 7L)
+        listing.buyNowPrice = new BigDecimal('50')
+        listingRepository.findById(100L) >> Optional.of(listing)
+
+        when:
+        service.placeBid(10L, 'B', 100L, new BigDecimal('49.99'), null)
+
+        then:
+        def ex = thrown(BadRequestException)
+        ex.code == 'BID_ABOVE_BUY_NOW'
+        ex.message.contains('Use Buy Now for $50')
+    }
+
+    def "a tie is described as a tie, not as being raised past"() {
+        given:
+        def listing = auctionListing(currentBid: new BigDecimal('20'), currentBidderId: 7L, bidCount: 1)
+        def existing = new Bid(id: 5L, listingId: 100L, bidderUserId: 7L, bidderName: 'A',
+                               amount: new BigDecimal('20'), maxAmount: new BigDecimal('40'), kind: 'AUTO', status: 'WINNING')
+        listingRepository.findById(_) >> Optional.of(listing)
+        bidRepository.findByListing(100L) >> [existing]
+        steamUserRepository.findById(_) >> Optional.empty()
+        bidRepository.save(_) >> { Bid b -> b }
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        def result = service.placeBid(10L, 'B', 100L, new BigDecimal('40'), null)
+
+        then:
+        result.tied
+        1 * notificationService.push(10L, 'AUCTION_OUTBID', _, { it.toString().contains('was there first') }, 100L, _)
     }
 
     // ── buyNowAuction ──────────────────────────────────────────────
@@ -2265,4 +2395,17 @@ class BidServiceSpec extends Specification {
         BidService.incrementFor(null) == new BigDecimal("0.05")
     }
 
+    def "a live bid carries the item's name and picture for the Active Bids row"() {
+        given:
+        def item = new Item(id: 5L, name: 'Wizard Hat', imageUrl: 'https://img.test/hat.png')
+        bidRepository.findLiveBidsForUser(7L) >> [new Bid(id: 1L, listingId: 9L, bidderUserId: 7L, amount: 2.00, status: 'WINNING')]
+        listingRepository.findAllById([9L]) >> [new Listing(id: 9L, item: item)]
+
+        when:
+        def row = service.liveBidsForUser(7L)[0]
+
+        then:
+        row.itemName == 'Wizard Hat'
+        row.itemImageUrl == 'https://img.test/hat.png'
+    }
 }

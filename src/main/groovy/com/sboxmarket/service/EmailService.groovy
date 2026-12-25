@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.config.ProdConfigValidator
 import com.sboxmarket.model.SteamUser
 import groovy.util.logging.Slf4j
@@ -387,7 +388,7 @@ is exactly the one we need to reach if your account is being taken over.
      *  Wallet → Transactions the next day wondering what happened. */
     void sendRefundIssued(String toEmail, String displayName, BigDecimal amount, BigDecimal newBalance) {
         if (!toEmail || amount == null) return
-        def subject = "Deposit refunded · \$${amount.toPlainString()}"
+        def subject = "Deposit refunded · ${MoneyText.usd(amount)}"
         def body = """\
 Hi ${displayName ?: 'there'},
 
@@ -417,7 +418,7 @@ surprise, reply to this email and we'll pull up the transaction.
         def body = """\
 Hi ${displayName ?: 'there'},
 
-A chargeback was filed against your \$${(amount ?: BigDecimal.ZERO).toPlainString()} SkinBox
+A chargeback was filed against your ${MoneyText.usd(amount ?: BigDecimal.ZERO)} SkinBox
 deposit. While the dispute is open, your wallet cannot withdraw, buy, or
 send offers.
 
@@ -498,7 +499,7 @@ email${appealUrl ? ' or by visiting ' + appealUrl : ''}. Appeals are reviewed wi
      *  follow up on. */
     void sendWithdrawalApproved(String toEmail, String displayName, BigDecimal amount, String payoutRef) {
         if (!toEmail || amount == null) return
-        def subject = "Withdrawal approved · \$${amount.toPlainString()}"
+        def subject = "Withdrawal approved · ${MoneyText.usd(amount)}"
         def body = """\
 Hi ${displayName ?: 'there'},
 
@@ -555,7 +556,7 @@ support ticket.
         def floorStr = (currentFloor ?: BigDecimal.ZERO).toPlainString()
         def coreLine = isRestock
             ? "${itemName} is back in stock — listed at \$${floorStr}."
-            : "${itemName} just dropped to \$${floorStr} —\nat or below your \$${(targetPrice ?: BigDecimal.ZERO).toPlainString()} alert target."
+            : "${itemName} just dropped to \$${floorStr} —\nat or below your ${MoneyText.usd(targetPrice ?: BigDecimal.ZERO)} alert target."
         def body = """\
 Hi ${displayName ?: 'there'},
 
@@ -626,7 +627,7 @@ Hi ${displayName ?: 'there'},
 
 You've been outbid on ${itemName ?: 'an auction you were winning'}.
 
-Current top bid: \$${(newTopBid ?: BigDecimal.ZERO).toPlainString()}
+Current top bid: ${MoneyText.usd(newTopBid ?: BigDecimal.ZERO)}
 
 You can place a new bid or set an auto-bid cap from the item detail
 page${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
@@ -938,7 +939,7 @@ Hi ${displayName ?: 'there'},
 
 Your standing buy order for ${itemName ?: 'an item'} sat idle for 30 days and has been automatically expired. No funds were moved.
 
-Your cap was: \$${(maxCap ?: BigDecimal.ZERO).toPlainString()}
+Your cap was: ${MoneyText.usd(maxCap ?: BigDecimal.ZERO)}
 
 If you still want the item, re-create the buy order from:
 ${publicUrl}/profile?tab=buyorders
@@ -1016,7 +1017,7 @@ Hi ${displayName ?: 'there'},
 
 ${itemName ?: 'An auction'} you're watching / have bid on is ending in about ${minutesLeft} minute${minutesLeft == 1L ? '' : 's'}.
 
-Current top bid: \$${(topBid ?: BigDecimal.ZERO).toPlainString()}
+Current top bid: ${MoneyText.usd(topBid ?: BigDecimal.ZERO)}
 
 If you want to raise your bid or confirm your auto-bid cap, open the item now${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 
@@ -1090,7 +1091,8 @@ ${opening}
 been released from escrow. Your wallet was credited ${usd(netCredit)}
 (sale price minus the 2% platform fee).
 
-You can cash out to Stripe from your wallet at any time${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
+You can spend it on SkinBox now. Money from a sale can be withdrawn once
+its waiting time ends; your wallet shows the date${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
 
 — The SkinBox team
 """.stripIndent()
@@ -1269,7 +1271,7 @@ stop these.
                             BigDecimal yourOffer, BigDecimal sellerCounter,
                             String sellerNote) {
         if (!toEmail || sellerCounter == null) return
-        def subject = "Seller countered · \$${sellerCounter.toPlainString()} on ${itemName ?: 'your offer'}"
+        def subject = "Seller countered · ${MoneyText.usd(sellerCounter)} on ${itemName ?: 'your offer'}"
         def cleanNote = sellerNote?.trim() ?: null
         def noteBlock = cleanNote
             ? "\nSeller's note:\n  \"${cleanNote.length() > 240 ? TextSanitizer.cap(cleanNote, 237) + '…' : cleanNote}\"\n"
@@ -1281,7 +1283,7 @@ The seller came back with a counter-offer.
 
   · Item:               ${itemName ?: 'your offer'}
   · Your offer:         ${yourOffer != null ? '$' + yourOffer.toPlainString() : '—'}
-  · Seller's counter:   \$${sellerCounter.toPlainString()}
+  · Seller's counter:   ${MoneyText.usd(sellerCounter)}
 ${noteBlock}
 Accept, counter again, or walk away from:
 ${publicUrl}/offers/outgoing
@@ -1397,7 +1399,7 @@ Profile → Email notifications.
                                 BigDecimal bid, String itemUrl) {
         if (!toEmail || bid == null) return
         def name = itemName ?: 'an item you list'
-        def subject = "A buyer wants ${name} at \$${bid.toPlainString()}"
+        def subject = "A buyer wants ${name} at ${MoneyText.usd(bid)}"
         def body = """\
 Hi ${displayName ?: 'there'},
 

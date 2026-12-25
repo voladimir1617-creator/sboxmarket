@@ -105,11 +105,13 @@
     if (!res.ok) return null;
     const j = await res.json();
     if (!j || j.success !== true) return null;
-    const raw = j.lowest_price || j.median_price;
-    if (!raw) return null;
-    // "$1.23" → 1.23 ; "1,23€" → 1.23 (strip anything non-numeric except the sep)
-    const num = parseFloat(String(raw).replace(/[^\d.]/g, ''));
-    return isNaN(num) ? null : num;
+    // Same rule as the site: the lower of the ask and the median sale, and no
+    // price at all when nothing sold (one seller can ask anything). Always US
+    // dollars, "$1,234.56".
+    const usd = raw => parseFloat(String(raw ?? '').replace(/[^\d.]/g, ''));
+    const median = usd(j.median_price), ask = usd(j.lowest_price);
+    if (!(median > 0)) return null;
+    return ask > 0 ? Math.min(ask, median) : median;
   }
 
   // ── SkinBox lookup ──────────────────────────────────────────

@@ -164,11 +164,16 @@ class Listing {
     @Column(length = 500)
     String description
 
-    /** Aggregate count of user-submitted reports. Admins surface high-count listings first. */
+    /** Aggregate count of user-submitted reports. Admins surface high-count listings first.
+     *  @JsonIgnore on this and lastReportedAt: the public listing API sent both to
+     *  everyone, so a scammer could watch how close a listing was to review. Staff
+     *  read them through AdminService, which builds its own rows. */
+    @JsonIgnore
     @Column(name = "report_count", nullable = false)
     Integer reportCount = 0
 
     /** Epoch ms of the most recent report — lets us age out stale signals client-side. */
+    @JsonIgnore
     @Column(name = "last_reported_at")
     Long lastReportedAt
 

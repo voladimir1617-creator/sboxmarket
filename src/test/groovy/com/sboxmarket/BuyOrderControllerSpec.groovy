@@ -82,7 +82,7 @@ class BuyOrderControllerSpec extends Specification {
                              maxPrice: new BigDecimal('45.00'), quantity: 2,
                              originalQuantity: 3, status: 'ACTIVE',
                              createdAt: 1700L, updatedAt: 1700L)
-        def item = new Item(id: 42L, lowestPrice: new BigDecimal('50.00'))
+        def item = new Item(id: 42L, imageUrl: 'https://img.test/hat.png', lowestPrice: new BigDecimal('50.00'))
         authedSession(100L)
         1 * buyOrderService.listForBuyer(100L) >> [o]
         1 * itemRepository.findAllById([42L]) >> [item]
@@ -102,6 +102,7 @@ class BuyOrderControllerSpec extends Specification {
         resp.headers.getFirst('X-Total-Count') == '1'
         def row = resp.body[0]
         row.id == 1L
+        row.itemImageUrl == 'https://img.test/hat.png' // the row's picture
         row.currentFloor == new BigDecimal('50.00')
         row.floorGap == new BigDecimal('5.00')      // 50 − 45
         row.queuePosition == 3L                      // 2 ahead + 1

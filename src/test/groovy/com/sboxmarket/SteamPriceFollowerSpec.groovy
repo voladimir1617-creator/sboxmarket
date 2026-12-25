@@ -197,6 +197,114 @@ class SteamPriceFollowerSpec extends Specification {
         f.lastRunSummary.failed == 1
     }
 
+    // ── two servers, outages, cold start ─────────────────────────────
+
+    def "two servers share one pace, one pause and one queue"() {
+        given: "a deploy overlaps the old server; both read the same rows"
+        def cat = (1L..4L).collect { item(id: it, isListed: true) }
+        SteamSyncState row = null
+        states.save(_) >> { SteamSyncState s -> row = s; s }
+        states.findById(1L) >> { Optional.ofNullable(row) }
+        items.updateSteamQuote(*_) >> { args -> cat.find { it.id == args[0] }.steamCheckedAt = args[7] as Long; 1 }
+        def a = follower(cat), b = follower(cat)
+        def tick = { long t -> a.clock = t; b.clock = t; [a.syncNextItem(), b.syncNextItem()] }
+
+        when:
+        def first = tick(T0)
+        b.clock = T0 + 11_000
+        def other = b.syncNextItem()
+        a.clock = T0 + 30_000
+        def third = a.syncNextItem()
+
+        then: "never both at once, and never the same item twice"
+        first == [1L, null]
+        other == 2L
+        third == 3L
+
+        when: "one of them is told to back off"
+        a.clock = T0 + 60_000
+        a.answers = [[rateLimited: true]]
+        a.syncNextItem()
+        b.clock = T0 + 120_000
+
+        then: "the other stops too"
+        b.syncNextItem() == null
+        b.asked == ['item 2']
+    }
+
+    def "Steam answering 'not listed' for everything is an outage and wipes nothing"() {
+        given: "priced items that each already had two odd misses"
+        def f = follower((1L..6L).collect {
+            item(id: it, isListed: true, steamPrice: 2.00G, steamUpdatedAt: T0 - 2 * HOUR, steamCheckedAt: T0 - 2 * HOUR, steamMisses: it > 2 ? 2 : 0) })
+        f.answers = (1..6).collect { [lowest: null, median: null, volume: null] }
+
+        when:
+        6.times { f.syncNextItem(); f.clock += 20_000 }
+
+        then:
+        0 * items.updateSteamQuote(*_)
+        2 * items.updateSteamMiss(*_)
+        f.lastRunSummary.failed >= 3
+    }
+
+    def "one 'not listed' does not wipe a known asking price either"() {
+        given:
+        def f = follower([item(id: 1, steamStatus: 'ASK_ONLY', steamLowest: 79.99G, steamUpdatedAt: T0 - 9 * HOUR)])
+        f.answers = [[lowest: null, median: null, volume: null]]
+
+        when:
+        f.syncNextItem()
+
+        then:
+        0 * items.updateSteamQuote(*_)
+        1 * items.updateSteamMiss(1L, 1, T0)
+    }
+
+    def "a first 'not listed' is asked again after an hour, a confirmed one after twelve"() {
+        given:
+        def denim = item(id: 1, isListed: true)
+        items.updateSteamQuote(*_) >> { args -> denim.steamStatus = args[5]; denim.steamCheckedAt = args[7] as Long; 1 }
+        def f = follower([denim])
+        f.answers = (1..3).collect { [lowest: null, median: null, volume: null] }
+
+        when:
+        f.syncNextItem()
+        f.clock = T0 + HOUR + 1
+        f.syncNextItem()
+        f.clock = T0 + 5 * HOUR
+        f.syncNextItem()
+
+        then:
+        f.asked.size() == 2
+    }
+
+    def "after an empty restart, an item someone opens is asked for within a minute or so"() {
+        given:
+        def f = follower((1L..100L).collect { item(id: it, isListed: true) })
+        f.syncNextItem()
+
+        when: "a visitor opens an item at the back of a 20-minute queue"
+        f.noteViewed(100L)
+        5.times { f.clock += 15_000; f.syncNextItem() }
+
+        then:
+        f.asked.contains('item 100')
+    }
+
+    def "an empty demo catalogue of 39 is fully priced within ten minutes"() {
+        given:
+        def cat = (1L..39L).collect { item(id: it, isListed: it != 10L) }
+        items.updateSteamQuote(*_) >> { args -> cat.find { it.id == args[0] }.steamCheckedAt = args[7] as Long; 1 }
+        def f = follower(cat)
+
+        when:
+        200.times { f.syncPricesFromSteam(); f.clock += 3_000 }
+
+        then:
+        f.asked.toSet().size() == 39
+        f.asked[38] == 'item 10'
+    }
+
     // ── what is stored ───────────────────────────────────────────────
 
     def "a quote stores ask, median, volume and time apart, plus one reference; the SkinBox floor is never written"() {
@@ -283,11 +391,32 @@ class SteamPriceFollowerSpec extends Specification {
         500    | '{"success":false}'                                                                | [lowest: null, median: null, volume: null]
         200    | 'null'                                                                             | [error: true]
         200    | '<html>busy</html>'                                                                | [error: true]
+        200    | '{"success":true,"lowest_price":"1,23\u20ac","median_price":"1,10\u20ac"}'             | [error: true]
+        200    | '{"success":true,"lowest_price":"R$ 12,30"}'                                      | [error: true]
+        200    | '{"success":true,"lowest_price":"$2.87 USD"}'                                     | [lowest: 2.87G, median: null, volume: null]
         502    | null                                                                               | [error: true]
         503    | '{"success":false}'                                                                | [error: true]
         429    | 'null'                                                                             | [rateLimited: true, retryAfterMs: null]
         403    | null                                                                               | [rateLimited: true, retryAfterMs: null]
         why = "$status $body"
+    }
+
+    def "names with special characters reach Steam intact: #name"() {
+        given:
+        String asked = null
+        def f = new SteamMarketPriceService() { protected Map ask(String url) { asked = url; [error: true] } }
+
+        when:
+        f.fetchSteamPrice(name)
+
+        then:
+        URLDecoder.decode(asked.split('market_hash_name=')[1], 'UTF-8') == name
+        asked.endsWith(encoded)
+
+        where:
+        name                    | encoded
+        'Salt & Pepper 50% #1'  | 'Salt%20%26%20Pepper%2050%25%20%231'
+        'A+B / "Caf\u00e9"'      | 'A%2BB%20%2F%20%22Caf%C3%A9%22'
     }
 
     def "a gzip body is unpacked, which Steam sends without being asked"() {

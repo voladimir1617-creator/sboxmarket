@@ -55,4 +55,45 @@ test.describe('pass222b · market cards and item pages (real jar, writes stubbed
     // The rail the shopper left from is on screen again.
     await expect(card).toBeInViewport();
   });
+
+  test('Back still reaches the Similar offers rail when the other rails get no answer', async ({ page }) => {
+    await useJar(page);
+    // The way back is answered from the first visit's replies, so the server's
+    // own read limit cannot make the page any shorter than this test does.
+    const seen = new Map();
+    const keep = async (r) => {
+      if (!r.ok() || !r.url().startsWith(`${JAR}/api/`) || r.url().includes('/stream/')) return;
+      try { seen.set(r.url(), { contentType: r.headers()['content-type'], body: await r.text() }); } catch (_) {}
+    };
+    page.on('response', keep);
+    await page.goto(`${JAR}/item/7?listing=14`);
+    const card = page.getByTestId('similar-offers').locator('a.similar-card').first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    page.off('response', keep);
+    const left = await scrollTop(page);
+    const href = await card.getAttribute('href');
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(href.replace('?', '\\?') + '$'));
+    await expect(page.locator('h1.modal-name')).toBeVisible({ timeout: 20_000 });
+    // A busy server refuses the side reads, so the page stays shorter than it
+    // was when the shopper left it.
+    let refused = 0;
+    await page.route(`${JAR}/api/**`, (r) => {
+      const was = seen.get(r.request().url());
+      return was ? r.fulfill({ status: 200, ...was }) : r.fallback();
+    });
+    await page.route(/\/api\/(sellers|buy-orders|reviews|offers|bids|items\/batch)\b/, async (r) => {
+      refused += 1;
+      await r.fulfill({ status: 429, contentType: 'application/json', body: '{}' });
+    });
+    await page.goBack();
+    await expect(page.locator('h1.modal-name')).toHaveText('Lunar Jacket 2026', { timeout: 20_000 });
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(left - 40);
+    await expect(card).toBeInViewport();
+    expect(refused).toBeGreaterThan(0);
+  });
 });

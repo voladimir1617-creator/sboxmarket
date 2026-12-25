@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -32,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class BuyOrderService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired BuyOrderRepository buyOrderRepository
     @Autowired ItemRepository itemRepository
     @Autowired WalletRepository walletRepository
@@ -975,6 +977,8 @@ class BuyOrderService {
             }
             def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
             if (wallet == null || wallet.balance < listing.price) continue
+            // Money backing an auction they're winning is not the order's to spend.
+            if (auctionFundsService != null && auctionFundsService.free(wallet, user.id) < listing.price) continue
 
             // Wallet-freeze / dispute-hold fast path (batch 517). Without
             // this, a frozen or disputed wallet's order sits ACTIVE
@@ -1054,7 +1058,7 @@ class BuyOrderService {
     private static Map fillBellFor(com.sboxmarket.model.Listing listing, BigDecimal cap) {
         [
             title: "Buy order auto-filled · ${listing.item?.name}".toString(),
-            lead : "Paid \$${listing.price.toPlainString()} (cap \$${cap.toPlainString()})".toString()
+            lead : "Paid ${MoneyText.usd(listing.price)} (cap ${MoneyText.usd(cap)})".toString()
         ]
     }
 

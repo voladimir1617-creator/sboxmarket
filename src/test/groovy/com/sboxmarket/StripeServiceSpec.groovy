@@ -13,6 +13,7 @@ import com.sboxmarket.service.StripeService
 import com.stripe.model.Dispute
 import spock.lang.Specification
 import spock.lang.Subject
+import spock.lang.Unroll
 
 /**
  * Coverage for the dev-mode and non-Stripe-SDK paths of StripeService:
@@ -186,6 +187,29 @@ class StripeServiceSpec extends Specification {
         tx.type == 'WITHDRAW'
         tx.status == 'COMPLETED'
         tx.amount == new BigDecimal("40")
+    }
+
+    @Unroll
+    def "a #amount deposit with #used already used says #says"() {
+        given:
+        service.dailyDepositCap = new BigDecimal('5000')
+        walletRepository.findByIdForUpdate(_) >> Optional.of(new Wallet(id: 500L, balance: BigDecimal.ZERO))
+        transactionRepository.sumDepositsSince(_, _) >> new BigDecimal(used)
+
+        when:
+        service.devModeDeposit(500L, new BigDecimal(amount))
+
+        then:
+        def ex = thrown(com.sboxmarket.exception.BadRequestException)
+        ex.code == 'DEPOSIT_DAILY_CAP'
+        ex.message.contains(says)
+        ex.message.contains('cap reached') == reached
+
+        where:
+        amount    | used      || says                      | reached
+        '5000.01' | '0'       || 'deposit up to $5,000.00' | false
+        '4000.01' | '1000.00' || 'deposit up to $4,000.00' | false
+        '10'      | '5000.00' || '$5,000.00 of $5,000 used'| true
     }
 
     def "requestWithdrawal refuses if wallet is short"() {

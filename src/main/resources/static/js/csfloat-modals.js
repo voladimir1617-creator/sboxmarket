@@ -1093,15 +1093,15 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
       }, 'Open Profile')
     ),
-    h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
+    // No trade URL: the notice above holds the one thing to do next. A dead
+    // Create button under it read as a second, broken way forward.
+    !tradeUrlMissing && h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
       h('button', {
         // Once the form is open this button only closes it, so it steps
         // down to the ghost style every other Cancel uses; as a solid
         // accent button it out-shouted "Place Buy Order" below it.
         className: creating ? 'btn btn-ghost' : 'btn btn-accent',
         style: creating ? { border: '1px solid var(--border)' } : undefined,
-        disabled: tradeUrlMissing,
-        title: tradeUrlMissing ? 'Set your Steam trade URL in Profile first' : null,
         onClick: () => { setCreating(c => !c); setErr(''); }
       }, creating ? 'Cancel' : '+ Create Buy Order')
     ),
@@ -1333,6 +1333,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }
             return h('div', { className: 'buyorder-list' },
               filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
+              h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: o.itemName || o.category || 'Item', category: o.category, imageUrl: o.itemImageUrl }, alt: '', variant: 'mini' })),
               h('div', { className: 'buyorder-main' },
                 h('div', { className: 'buyorder-title' },
                   o.itemName || ('Any ' + (o.category || 'item'))
@@ -2270,6 +2271,13 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
             } finally { setAdminRemoveBusy(false); }
           }
         })
+      ),
+      // What the whole outfit costs is the first thing a visitor asks too.
+      !isOwner && h('div', { className: 'loadout-tools' },
+        h('div', { className: 'loadout-total' },
+          'Total value ',
+          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+        )
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
@@ -3720,7 +3728,7 @@ function kindIcon(kind) {
     AUCTION_OUTBID: '↑', AUCTION_ENDING: '◐', AUCTION_CANCELLED: '✕',
     AUCTION_EXPIRED_NO_BIDS: '—',
     // Offers ⇆
-    OFFER_RECEIVED: '✉', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
+    OFFER_RECEIVED: '⇆', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
     // Buy orders ↗
     BUY_ORDER_FILLED: '↗', BUY_ORDER_EXPIRED: '—', LISTING_MATCH: '↗',
     // Wallet $
@@ -4032,6 +4040,11 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   };
   const minNext = (hasBid ? (floor + bidIncrementFor(floor)) : floor).toFixed(2);
 
+  // Auto-bids stop a cent under an open Buy Now price. When the next bid
+  // would reach it the server takes no more bids, only Buy Now.
+  const buyNowAt = parseFloat(view.buyNowPrice) || 0;
+  const onlyBuyNow = buyNowAt > 0 && hasBid && floor < buyNowAt && parseFloat(minNext) >= buyNowAt;
+
   const submit = async () => {
     setErr('');
     if (!me) { setErr('Sign in to bid'); return; }
@@ -4040,7 +4053,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // Bids are typed and sent in USD (the inputs say so); the converted
     // figure is shown alongside for a viewer browsing in another currency.
     if (!a || a < parseFloat(minNext)) {
-      setErr(`Minimum bid is $${minNext} USD` + (currencySymbol() !== '$' ? ` (≈ ${fmt(minNext)})` : ''));
+      setErr(`Minimum bid is ${fmtUsd(minNext)} USD` + (currencySymbol() !== '$' ? ` (≈ ${fmt(minNext)})` : ''));
       return;
     }
     // Auto-bid cap guard. The server only treats maxAmount as an AUTO cap
@@ -4069,7 +4082,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       setAmount(''); setMax('');
       // Another bidder's auto-bid cap out-raised this bid on the spot.
       if (res.status === 'OUTBID') {
-        toast(`Bid ${fmt(a)} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
+        toast(res.tied
+          ? `Bid ${fmt(a)} placed, but another bidder's auto-bid goes just as high and was there first, so it stays in front. You're outbid.`
+          : `Bid ${fmt(a)} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
         load();
         onPlaced && onPlaced();
         return;
@@ -4205,7 +4220,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     },
             h('span', null,
         h('strong', null, "You're the top bidder — "),
-        'staying on top is automatic if you set an auto-bid cap.'
+        yourAutoCap != null && yourAutoCap > parseFloat(view.currentBid || 0)
+          ? 'your auto-bid cap is set.'
+          : 'staying on top is automatic if you set an auto-bid cap.'
       )
     ),
     viewerIsLosing && h('div', {
@@ -4380,7 +4397,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
               if (!hasTradeUrl) return;
               if (busyRef.current) return;
               if (!await askConfirm({
-                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: 'Closes the auction instantly and transfers the item to you.',
+                title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: view.sellerUserId != null
+                  // Not a hand-over: a seller's item still has to be sent.
+                  ? 'Ends the auction now and opens an escrow trade. Your money is held until the item reaches you.'
+                  : 'Ends the auction now and adds the item to your Platform Inventory.',
                 amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice) },
                 confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
               })) return;
@@ -4439,17 +4459,20 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       }, 'Open Profile')
     ),
     // No bid form on your own auction — the server refuses seller bids.
-    !ended && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
+    !ended && onlyBuyNow && h('div', { className: 'item-note', 'data-testid': 'only-buy-now' },
+      h('span', null, 'The next bid would reach the Buy Now price, so bidding stops here. Use Buy Now for ',
+        h('strong', null, fmt(buyNowAt)), ', or wait for the auction to end.')),
+    !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05', min: minNext,
         inputMode: 'decimal', enterKeyHint: 'send',
         'aria-label': 'Bid amount in US dollars',
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
-        placeholder: `Min $${minNext} USD`, value: amount, onChange: e => setAmount(e.target.value) }),
+        placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars',
-        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => setMax(e.target.value) }),
+        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); } }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid. Min button just echoes the minimum, +$0.50 / +$5 add to
       // it, +10% is percentage-based for higher-value auctions where
@@ -4459,6 +4482,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         (() => {
           const base = parseFloat(minNext) || 0;
           if (!(base > 0)) return null;
+          // A chip at or above an open Buy Now price offers to pay more than
+          // buying outright; the server refuses that bid.
+          const bn = parseFloat(view.buyNowPrice) || 0;
+          const buyNowOpen = view.currentBid != null && parseFloat(view.currentBid) >= bn ? 0 : bn;
           // The chips fill the USD bid field, so they read in dollars: a
           // "+€0.50" chip that added $0.50 and showed a converted total
           // put a different number on the chip than in the field.
@@ -4467,16 +4494,16 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             { label: '+$0.50',        v: +(base + 0.50).toFixed(2) },
             { label: '+$5',           v: +(base + 5.00).toFixed(2) },
             { label: '+10%',          v: +(base * 1.10).toFixed(2) }
-          ];
+          ].filter(c => !(buyNowOpen > 0 && c.v >= buyNowOpen));
           return chips.map((c, i) => h('button', {
             key: i,
             type: 'button',
             className: 'price-suggest-chip',
-            onClick: () => setAmount(c.v.toFixed(2)),
-            title: `Set bid to $${c.v.toFixed(2)} USD`
+            onClick: () => { setAmount(c.v.toFixed(2)); setErr(''); },
+            title: `Set bid to ${fmtUsd(c.v)} USD`
           },
             h('span', { className: 'price-suggest-chip-label' }, c.label),
-            h('span', { className: 'price-suggest-chip-amt' }, '$' + c.v.toFixed(2))
+            h('span', { className: 'price-suggest-chip-amt' }, fmtUsd(c.v))
           ));
         })()
       ),

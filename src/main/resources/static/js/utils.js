@@ -467,7 +467,7 @@ export function discountPct(listingPrice, steamPrice) {
 export function steamPriceNote(item) {
   if (!item) return '';
   const age = item.steamUpdatedAt ? timeAgo(item.steamUpdatedAt).replace(/^Just now$/, 'just now') : '';
-  if (item.steamStatus === 'NOT_LISTED') return 'Not on the Steam Market';
+  if (item.steamStatus === 'NOT_LISTED') return 'Not for sale on the Steam Market';
   if (item.steamStatus === 'ASK_ONLY' && item.steamLowest != null) {
     return `Steam ask ${fmt(item.steamLowest)}, no recent sales · checked ${age}`;
   }
@@ -499,7 +499,7 @@ export function highlightMatch(text, query) {
     if (idx > cursor) parts.push(str.slice(cursor, idx));
     parts.push(h('mark', {
       key: 'm-' + idx,
-      style: { background: 'rgba(30,165,255,0.35)', color: 'inherit', padding: '0 1px', borderRadius: 2 }
+      style: { background: 'var(--line-2)', color: 'inherit', padding: '0 1px', borderRadius: 2 }
     }, str.slice(idx, idx + q.length)));
     cursor = idx + q.length;
   }

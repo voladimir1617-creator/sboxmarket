@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.InsufficientBalanceException
 import com.sboxmarket.exception.ListingNotAvailableException
@@ -34,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class PurchaseService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired ListingRepository listingRepository
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
@@ -205,6 +207,7 @@ class PurchaseService {
         if (buyerWallet.balance < listing.price) {
             throw new InsufficientBalanceException(listing.price, buyerWallet.balance)
         }
+        auctionFundsService?.assertFree(buyerWallet, buyerUserId, listing.price)
         // Bot-held listing whose skin has left the bot (reversed, traded out
         // by hand): the sale would take the money and then fail to deliver on
         // every retry, while the hourly bot check had not caught it yet. Ask
@@ -254,14 +257,10 @@ class PurchaseService {
             }
         }
 
-        // Debit buyer
-        buyerWallet.balance = buyerWallet.balance - listing.price
-        walletRepository.save(buyerWallet)
-
         // Mark listing sold + transfer ownership.
         //
         // saveAndFlush (NOT plain save) is load-bearing for concurrency
-        // correctness. The wallet debit above and this listing update are
+        // correctness. The wallet debit below and this listing update are
         // both versioned (@Version on Wallet + Listing). With a plain
         // save() the UPDATEs stay buffered in the persistence context and
         // are only pushed to the DB at the first auto-flush point — which,
@@ -281,6 +280,15 @@ class PurchaseService {
         listing.soldAt = System.currentTimeMillis()
         listing.buyerUserId = buyerUserId
         listingRepository.saveAndFlush(listing)
+
+        // Debit buyer. After the listing, never before it: accepting an offer
+        // and settling an auction write the listing first too, and two sales
+        // that lock the same listing and wallet in opposite order deadlock on
+        // PostgreSQL (one of them failed with a 500 after a second). Flushed
+        // here for the same reason as the listing above.
+        buyerWallet.balance = buyerWallet.balance - listing.price
+        walletRepository.save(buyerWallet)
+        walletRepository.flush()
 
         // Record the sale price in the item's price-history table so the
         // item-detail sparkline reflects real buyer-paid prices, not just
@@ -387,7 +395,7 @@ class PurchaseService {
                 def bell = NotificationService.claimActionBell(buyerUserId)
                 notificationService.safePush(buyerUserId, 'ITEM_PURCHASED',
                     (bell?.title ?: "Purchased ${listing.item.name}") as String,
-                    (bell?.lead ?: "Paid \$${listing.price.toPlainString()} from balance") as String,
+                    (bell?.lead ?: "Paid ${MoneyText.usd(listing.price)} from balance") as String,
                     listing.id,
                     listing.sellerUserId != null ? '/profile?tab=trades' : '/sell')
             }

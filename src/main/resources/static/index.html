@@ -53,14 +53,14 @@
   <link rel="canonical" href="https://skinbox.market/">
   <meta property="og:title" content="SkinBox — s&box Skin Marketplace">
   <meta property="og:description" content="Trade Workshop items and cosmetics with lower fees than Steam. Escrowed trades.">
-  <meta property="og:image" content="https://skinbox.market/img/favicon-512.png">
+  <meta property="og:image" content="https://skinbox.market/img/share-card.jpg">
   <!-- og:image:width / og:image:height let Facebook + LinkedIn render the
        preview immediately on first share instead of withholding the card
-       until they fetch + measure the image themselves. The image is the
-       512×512 square logo, so both dimensions are 512. -->
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:type" content="image/png">
+       until they fetch + measure the image themselves. The image is
+       the 1200×630 share card. -->
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:type" content="website">
   <!-- og:url must match <link rel="canonical"> above exactly — both point at
        the homepage. The trailing slash keeps the two in sync so Facebook /
@@ -68,16 +68,12 @@
        canonical the rest of the head (and OpenGraphController) emits. -->
   <meta property="og:url" content="https://skinbox.market/">
   <meta property="og:site_name" content="SkinBox">
-  <!-- Twitter card type matches the image's aspect ratio. The favicon-512
-       source is a 512×512 square; `summary_large_image` expects a 2:1
-       landscape banner (1200×628 recommended) and will reject / letterbox
-       a square. `summary` correctly renders the square crate alongside
-       the title + description. Same treatment as changelog.html +
-       status.html which both already use `summary`. -->
-  <meta name="twitter:card" content="summary">
+  <!-- The share card is a 1200×630 banner. OpenGraphController puts item and
+       stall pages back on `summary`: their picture is square. -->
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SkinBox — s&box Skin Marketplace">
   <meta name="twitter:description" content="Trade Workshop items and cosmetics with lower fees than Steam. Escrowed trades.">
-  <meta name="twitter:image" content="https://skinbox.market/img/favicon-512.png">
+  <meta name="twitter:image" content="https://skinbox.market/img/share-card.jpg">
   <meta name="color-scheme" content="dark">
   <meta name="format-detection" content="telephone=no">
   <meta name="robots" content="index, follow">
@@ -128,9 +124,11 @@
        card, stall hero, and item modal pulls at least one image from
        these hosts. Preconnect starts the TCP + TLS handshake in parallel
        with the JS bundle download so the first image render doesn't pay
-       a full RTT for the connection setup. -->
-  <link rel="preconnect" href="https://steamcommunity-a.akamaihd.net" crossorigin>
-  <link rel="preconnect" href="https://avatars.fastly.steamstatic.com" crossorigin>
+       a full RTT for the connection setup. No `crossorigin`: pictures are
+       plain <img> loads, and a crossorigin preconnect opens a separate
+       connection they never use. -->
+  <link rel="preconnect" href="https://steamcommunity-a.akamaihd.net">
+  <link rel="preconnect" href="https://avatars.fastly.steamstatic.com">
   <link rel="dns-prefetch" href="https://community.cloudflare.steamstatic.com">
   <!-- Typography — SELF-HOSTED Roboto + Roboto Mono (the csfloat-parity font),
        served same-origin from /fonts via /css/fonts.css. Previously loaded from
@@ -141,18 +139,19 @@
        Fraunces CDN request (a dead leftover from the pre-Roboto redesign) was
        dropped entirely. Self-hosted = reliable, fast, private, identical
        everywhere. -->
-  <link rel="modulepreload" href="/js/main.js?v=538">
-  <link rel="modulepreload" href="/js/app.js?v=568">
+  <link rel="modulepreload" href="/js/main.js?v=539">
+  <link rel="modulepreload" href="/js/app.js?v=569">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=32">
+  <link rel="modulepreload" href="/js/cards.js?v=33">
   <link rel="modulepreload" href="/js/nav-widgets.js">
   <link rel="modulepreload" href="/js/help-modal.js">
   <link rel="modulepreload" href="/js/router.js">
   <link rel="modulepreload" href="/js/info-modal.js">
   <link rel="modulepreload" href="/js/dialog-a11y.js">
   <link rel="modulepreload" href="/js/brand.js">
+  <link rel="modulepreload" href="/js/ask.js">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Material Symbols Rounded (the ~80-icon subset, 36KB woff2) is now
        SELF-HOSTED in /css/fonts.css alongside Roboto — same reliability +
@@ -163,12 +162,12 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=412">
-  <link rel="stylesheet" href="/css/item.css?v=3">
-  <link rel="stylesheet" href="/css/account.css?v=2">
-  <link rel="stylesheet" href="/css/sell.css?v=3">
-  <link rel="stylesheet" href="/css/info.css?v=3">
-  <link rel="stylesheet" href="/css/staff.css?v=2">
+  <link rel="stylesheet" href="/css/design.css?v=413">
+  <link rel="stylesheet" href="/css/item.css?v=4">
+  <link rel="stylesheet" href="/css/account.css?v=3">
+  <link rel="stylesheet" href="/css/sell.css?v=4">
+  <link rel="stylesheet" href="/css/info.css?v=4">
+  <link rel="stylesheet" href="/css/staff.css?v=3">
   <!-- Boss QA cycle 12 — inline critical CSS so the first paint on slow 3G
        isn't a UA-default WHITE flash. design.css is ~2MB and on slow
        networks paints 1-3s after first byte; before this block, the
@@ -250,6 +249,10 @@
     </div>
   </noscript>
 
+  <!-- If any of the app's files fails to arrive, say so with a way to retry
+       instead of leaving the grey loading shapes up for good. -->
+  <script src="/js/boot-check.js"></script>
+
   <!--
     React + React-DOM 18.2.0, served from our own /js/vendor/ (byte-identical
     to the unpkg builds; the SRI hashes below are unchanged). Serving them
@@ -264,6 +267,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=538"></script>
+  <script type="module" src="/js/main.js?v=539"></script>
 </body>
 </html>

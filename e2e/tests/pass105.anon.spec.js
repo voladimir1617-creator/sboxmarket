@@ -108,7 +108,8 @@ test.describe('pass 105: truncated names on a phone', () => {
     const name = page.locator('.stall-row .item-name').first();
     await name.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await expect(name).toBeInViewport();
-    expect(await name.evaluate(cut)).toBe(true);
+    // The name wraps on a phone: a tooltip alone is no use without a mouse.
+    expect(await name.evaluate(cut)).toBe(false);
     expect(await name.evaluate(hoverText)).toContain(LONG);
   });
 

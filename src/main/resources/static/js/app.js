@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders
 } from './api.js';
 import { ItemImage, MaterialIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=32';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=33';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, fmtDelay } from './dialog-a11y.js';
@@ -27,15 +27,22 @@ let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
   if (!_routeModsPromise) {
-    _routeModsPromise = Promise.all([import('./modals.js?v=515'), import('./csfloat-modals.js')])
+    // The small files modals.js imports are named here too: left to the import
+    // graph they were only discovered once all of modals.js had arrived, one
+    // more round trip before the page could open.
+    _routeModsPromise = Promise.all([
+      import('./modals.js?v=516'), import('./csfloat-modals.js'),
+      ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
+    ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
   }
   return _routeModsPromise;
 }
 // Fetch them as soon as the page has loaded, so they are usually in hand
-// before the first click.
-if (document.readyState === 'complete') setTimeout(() => loadRouteMods().catch(() => {}), 0);
+// before the first click. A visit that opens on an item page needs them now.
+if (/^\/item\/\d+\/?$/.test(location.pathname)) loadRouteMods().catch(() => {});
+else if (document.readyState === 'complete') setTimeout(() => loadRouteMods().catch(() => {}), 0);
 else window.addEventListener('load', () => loadRouteMods().catch(() => {}), { once: true });
 function lazyRouteModal(name, fallback) {
   function LazyRouteModal(props) {
@@ -51,14 +58,24 @@ function lazyRouteModal(name, fallback) {
     }, []);
     if (_routeMods) return h(_routeMods[name], props);
     if (err) return h(LazyLoadFailed, { title: 'Page failed to load', onClose: props.onClose });
-    return fallback ? fallback() : null;
+    return fallback ? fallback(props) : null;
   }
   LazyRouteModal.displayName = 'Lazy(' + name + ')';
   return LazyRouteModal;
 }
+// The picture for a loading item page: the item itself when the app already
+// has it, else the address the server put in the page's head for this item
+// (OpenGraphController), so the picture does not wait for the page's code.
+function loadingPicture(item) {
+  if (item && item.imageUrl) return item;
+  const link = document.querySelector('link[data-item-image]');
+  const here = /^\/item\/(\d+)\/?$/.exec(location.pathname);
+  return link && here && link.dataset.itemImage === here[1] ? { imageUrl: link.href } : null;
+}
 // The item page's loading frame: shown while the item loads, and while the
 // item page's own code is still on its way.
-function itemPageSkeleton() {
+function itemPageSkeleton({ item } = {}) {
+  const picture = loadingPicture(item);
   return h('div', { className: 'modal-backdrop page-mode' },
     // In-page loading state: the item page's own frame (preview
     // column + buy column) in the grid's skeleton classes, so the
@@ -75,7 +92,8 @@ function itemPageSkeleton() {
     },
       h('div', { className: 'item-skel item-skel-crumb' }),
       h('div', { className: 'item-layout' },
-        h('div', { className: 'plate modal-preview' }),
+        h('div', { className: 'plate modal-preview' },
+          picture && h(ItemImage, { item: picture, variant: 'hero', alt: '' })),
         h('div', { className: 'item-panel', 'aria-hidden': true },
           ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
             h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
@@ -275,11 +293,12 @@ function PendingTradeReminder({ me }) {
     h('span', { className: 'pending-trade-nudge-icon' }, '⇄'),
     h('div', { className: 'pending-trade-nudge-text' },
       h('strong', null, isSeller ? 'Buyer is waiting on you' : 'Confirm your trade'),
-      ' — "', t.itemName || ('Trade #' + t.id), '": ', action,
+      h('span', { className: 'pending-trade-nudge-sep' }, ' — '),
+      h('span', { className: 'pending-trade-nudge-more' }, '"', t.itemName || ('Trade #' + t.id), '": ', action,
       // Seller states end in a cancel and buyer refund after the seller
       // response window (TradeService.sellerResponseDays); only the buyer's
       // confirm step ends in an auto-release to the seller.
-      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the auto-release window.'
+      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the auto-release window.')
     ),
     h('a', {
       className: 'pending-trade-nudge-cta',
@@ -3567,7 +3586,7 @@ export function PreSigninModal({ onClose, onAccept }) {
       h('div', { className: 'presignin-inner' },
         h('div', { className: 'presignin-logo' },
           h('img', {
-            src: '/img/logo-square.png',
+            src: '/img/logo.svg',
             alt: BRAND.name,
             onError: (e) => { e.target.style.display = 'none'; }
           })
@@ -3925,7 +3944,9 @@ export function App() {
   // or the poll), so the front page's count and empty state come back too.
   const homeReadRef = useRef('idle');
   useEffect(() => {
-    if (loadError || homeReadRef.current !== 'idle') return;
+    // Only the front page draws from this read; an item or stall link opened
+    // from outside used to pay for it before its own data.
+    if (routeName !== 'home' || loadError || homeReadRef.current !== 'idle') return;
     homeReadRef.current = 'reading';
     fetch('/api/listings?sort=price_desc&limit=8')
       .then(r => r.ok ? r.json() : null)
@@ -3939,7 +3960,7 @@ export function App() {
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
       .catch(() => { homeReadRef.current = 'idle'; });
-  }, [loadError]);
+  }, [loadError, routeName]);
   // Batch 812 — grid/table view choice is persisted in localStorage so
   // a user who prefers the table view (wider density, more fields per
   // row) doesn't have to flip the toggle every session.
@@ -6757,7 +6778,10 @@ export function App() {
         if (res.code === 'INSUFFICIENT_BALANCE' && res.details?.shortfall) {
           const short = parseFloat(res.details.shortfall);
           if (Number.isFinite(short) && short > 0) {
-            msg = `Top up ${fmt(short)} to complete this purchase.`;
+            const onBids = parseFloat(res.details.onBids);
+            msg = onBids > 0
+              ? `Top up ${fmt(short)} to complete this purchase. ${fmt(onBids)} of your balance is backing auctions you're winning.`
+              : `Top up ${fmt(short)} to complete this purchase.`;
           }
         }
         if (res.code === 'LISTING_NOT_AVAILABLE') {
@@ -10870,7 +10894,7 @@ export function App() {
     ),
     routeName === 'item' && (selected || modalLoading) && (
       modalLoading
-        ? itemPageSkeleton()
+        ? itemPageSkeleton({ item: listings.find(l => String(l.item?.id) === String(route.params?.id))?.item })
         : h(ItemModal, {
             item: selected.item,
             listings: selected.listings,

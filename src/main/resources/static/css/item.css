@@ -87,7 +87,7 @@
 .seller-trust-presence.is-online { color: var(--up); }
 .seller-trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-5); }
 .seller-trust-presence.is-online .seller-trust-dot { background: var(--up); }
-.seller-trust-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px 20px; margin-top: 14px; }
+.seller-trust-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; }
 .seller-trust-stat { display: flex; flex-direction: column; }
 .seller-trust-val { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 650; }
 .seller-trust-label { color: var(--ink-3); font-size: 12px; }
@@ -156,7 +156,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .listing-offer-btn:hover, .listing-offer-btn.is-open { background: var(--bg-2); color: var(--ink); }
 .buy-btn { min-width: 74px; background: var(--bg-3); }
 .buy-btn:hover:not(:disabled) { background: var(--blue); color: #fff; }
-.buy-btn:disabled { background: var(--bg-3); color: var(--ink-4); }
+.buy-btn:disabled { opacity: 1; background: var(--bg-2); color: var(--ink-4); }
 .buy-btn.is-own { background: transparent; border: 1px solid var(--line-2); }
 .listing-report-btn { display: grid; place-items: center; width: 32px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-4); }
 .listing-report-btn:hover { background: var(--bg-2); color: var(--ink); }
@@ -233,6 +233,8 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 /* ── Auction panel ──────────────────────────────────────────────────── */
 .auction-panel { display: grid; gap: 14px; }
 .modal-body .auction-panel { margin-top: 32px; padding: 24px; border-radius: var(--r-xl); background: var(--bg-1); }
+.auction-copy-head { margin-top: 32px; }
+.auction-copy-head + .auction-panel { margin-top: 14px; }
 .auction-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .auction-label { color: var(--ink-3); font-size: 13px; }
 .auction-bid { font-size: 48px; font-weight: 700; font-stretch: 108%; letter-spacing: -.03em; line-height: 1.08; }
@@ -278,7 +280,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .offer-drawer-math.is-down { color: var(--down); }
 
 /* ── Confirm and report dialogs ─────────────────────────────────────── */
-.cart-confirm-panel > .delivery-expectation { margin: 18px 0 0; padding-top: 18px; }
+.cart-confirm-panel > .delivery-expectation { margin: 18px 0 14px; padding-top: 18px; }
 .cart-confirm-panel > .item-note { margin: 16px 0 0; }
 .cart-confirm-list { max-height: 264px; margin-top: 18px; overflow-y: auto; }
 .cart-confirm-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; }
@@ -356,6 +358,17 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 /* ── Buy bar on phones ──────────────────────────────────────────────── */
 .item-buy-bar { display: none; }
 
+/* ── From tablets up ────────────────────────────────────────────────── */
+@media (min-width: 761px) {
+  /* a square picture on a wide plate: its top and bottom end at the plate, its sides melt into it */
+  .modal-preview .item-img { inset: 0; height: 100%; mask: linear-gradient(90deg, transparent 13.9%, #000 17%, #000 83%, transparent 86.1%); }
+  .auction-bid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-alert-panel .price-suggest-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .item-offer-drawer .price-suggest-chip { justify-content: space-between; min-height: 36px; }
+  .item-alert-panel .price-suggest-chip { justify-content: center; min-height: 36px; padding: 0; }
+}
+
 /* ── Narrower ───────────────────────────────────────────────────────── */
 @media (max-width: 1180px) {
   .item-layout { grid-template-columns: minmax(0, 1fr) 360px; gap: 0 36px; }
@@ -383,6 +396,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 }
 @media (max-width: 760px) {
   .modal-breadcrumb { margin-bottom: 14px; }
+  .item-skel-crumb { margin-bottom: 14px; }
   .modal-preview { aspect-ratio: 1; margin-inline: calc(var(--gutter) * -1); border-radius: 0; }
   .item-section { margin-top: 44px; }
   .item-rails { margin-top: 52px; }
@@ -412,4 +426,16 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   html:has(.item-page) { scroll-padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
   .site-root:has(.item-page) .app-back-to-top { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
   .site-root:has(.item-page) .site-footer { padding-bottom: calc(204px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 760px) {
+  .modal-breadcrumb-link, .item-more-link, .modal-seller-name { display: inline-flex; align-items: center; min-height: 44px; }
+  .modal-breadcrumb { margin-block: -14px 2px; }
+  .item-skel-crumb { margin-bottom: 14px; }
+  .chart-range-btn, .price-suggest-chip, .cart-row .cart-save { min-height: 44px; }
+  .item-panel .modal-name-rarity { min-height: 32px; }
+  .steam-market-link.compact { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -8px; }
+  .cart-row .cart-remove { width: 44px; height: 44px; }
+  /* the buy bar is already there; a second floating button covered row controls */
+  .site-root:has(.item-page) .app-back-to-top { display: none; }
 }

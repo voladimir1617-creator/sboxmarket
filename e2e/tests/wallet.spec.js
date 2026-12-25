@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { answer, question } = require('./ask');
 
 // Wallet deposit form (signed in). Verifies the deposit step renders, a preset
 // chip fills the amount input, and a payment method is offered. Does NOT submit
@@ -55,6 +56,15 @@ test('withdraw submits without a destination box and without an empty 2FA code',
   await expect(page.locator('input[placeholder*="Stripe Connect ID"]')).toHaveCount(0);
   await amount.fill('0.01');
   await page.getByRole('button', { name: /^Withdraw \$0\.01$/ }).click();
+  // It asks before sending: "Not now" sends nothing.
+  await expect(question(page)).toBeVisible();
+  expect(sent).toBeNull();
+  const said = await answer(page, 'Not now');
+  expect(said).toMatch(/Withdraw \$0\.01\?/);
+  expect(said).toMatch(/You receive \$\d/);
+  expect(sent).toBeNull();
+  await page.getByRole('button', { name: /^Withdraw \$0\.01$/ }).click();
+  await answer(page, 'Withdraw $0.01');
   await expect.poll(() => sent, { timeout: 8_000 }).not.toBeNull();
   expect(Number(sent.amount)).toBe(0.01);
   expect(sent).not.toHaveProperty('totpCode');

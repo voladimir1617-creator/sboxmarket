@@ -72,6 +72,16 @@ class SteamMarketPriceServiceSpec extends Specification {
         invoke('¥150') == new BigDecimal('150')
     }
 
+    def "a dot that belongs to the currency is not a decimal point"() {
+        expect:
+        service.parseSteamPrice(raw) == expected
+
+        where:
+        raw                          | expected
+        '1 234,56 p\u0443\u0431.'      | 1234.56G
+        'S/.1.50'                    | 1.50G
+    }
+
     def "parseSteamPrice returns null for null input"() {
         expect:
         invoke(null) == null

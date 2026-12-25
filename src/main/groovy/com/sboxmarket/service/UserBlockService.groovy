@@ -62,6 +62,10 @@ class UserBlockService {
         if (blockerUserId == blockedUserId) {
             throw new BadRequestException('CANT_BLOCK_SELF', "You can't block yourself")
         }
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote. Catching the unique-index error below is not enough,
+        // because that error has already doomed the transaction (a 500).
+        steamUserRepository.findByIdForUpdate(blockerUserId)
         if (userBlockRepository.existsBlock(blockerUserId, blockedUserId)) {
             // Re-block is a no-op — the user's block stays, we just
             // return the pre-existing row so the caller can render it.

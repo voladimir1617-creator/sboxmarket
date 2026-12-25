@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.config.MoneyMode
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -67,6 +68,17 @@ class StripeService {
     @Value('${stripe.connect.country:US}')
     String connectCountry
 
+    /** "Reached" only when nothing is left; otherwise name what still fits. */
+    private String depositCapMessage(BigDecimal used24h, BigDecimal remaining) {
+        String cap = MoneyText.usd(dailyDepositCap ?: BigDecimal.ZERO)
+        if (remaining > BigDecimal.ZERO) {
+            return "That is over your daily deposit limit. You can still deposit up to ${MoneyText.usd(remaining.setScale(2, java.math.RoundingMode.DOWN))} now " +
+                "(limit ${cap} in any 24 hours). For more, open a support ticket."
+        }
+        "Daily deposit cap reached — ${MoneyText.usd(used24h)} of ${cap} used in the last 24h. " +
+            "Try again in 24 hours or open a support ticket for a temporary limit raise."
+    }
+
     /** Rolling 24-hour deposit cap per wallet (batch 497). Defense against
      *  card-testing + stolen-card drain: even if an attacker obtains a
      *  valid card number, they can't push more than this past Stripe in
@@ -81,6 +93,20 @@ class StripeService {
      *  be spent on the market). 0 turns the hold off. */
     @Value('${wallet.card-withdrawal-hold-days:7}')
     Long cardHoldDays = 7L
+
+    /** Off until the owner approves it: the refusal to withdraw money backing
+     *  leading bids, and the finer card-hold dates (refunds and settled
+     *  disputes free the hold). The sale-money hold is approved and always
+     *  applies ({@link #saleHoldDays}). */
+    @Value('${wallet.new-withdrawal-rules:false}')
+    boolean newWithdrawalRules = false
+
+    /** Sale-money withdrawal hold, in days. Steam lets a trade be reversed
+     *  for 7 days after it completes, so a seller's proceeds can be spent on
+     *  the market at once but not cashed out until this long after the sale
+     *  settled. 0 turns the hold off. */
+    @Value('${wallet.sale-withdrawal-hold-days:8}')
+    Long saleHoldDays = 8L
 
     /**
      * Pass-through processor fee on a deposit of {@code gross} — the amount
@@ -199,6 +225,7 @@ class StripeService {
         (sum as BigDecimal) > BigDecimal.ZERO
     }
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
 
@@ -829,7 +856,7 @@ class StripeService {
         if (platformLedgerService != null && platformLedgerService.feeExceedsAmount(amount, processingFee)) {
             log.warn("DEPOSIT_BELOW_FEE for wallet ${walletId}: \$${amount} deposit vs \$${processingFee} processing fee")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_BELOW_FEE",
-                "A \$${amount.toPlainString()} deposit does not cover the \$${processingFee.toPlainString()} payment-processing fee. " +
+                "A ${MoneyText.usd(amount)} deposit does not cover the ${MoneyText.usd(processingFee)} payment-processing fee. " +
                 "Deposit a larger amount.")
         }
         // Derived minimum deposit. The fee-swallow refusal above stops the
@@ -848,7 +875,7 @@ class StripeService {
             // the money path. The sentence loses a clause; the refusal holds.
             def sharePct = platformLedgerService?.maxFeeShare
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_BELOW_MINIMUM",
-                "The minimum deposit is \$${minDepositAmt.toPlainString()}." +
+                "The minimum deposit is ${MoneyText.usd(minDepositAmt)}." +
                 (sharePct != null
                     ? " Below that, more than " +
                       "${sharePct.multiply(new BigDecimal('100')).stripTrailingZeros().toPlainString()}% " +
@@ -891,8 +918,7 @@ class StripeService {
             // and support (legitimate high-volume user asking for a raise).
             log.warn("DEPOSIT_DAILY_CAP hit for wallet ${walletId}: attempted \$${amount}, used \$${used24h}/\$${dailyDepositCap ?: 0} in 24h (remaining \$${remaining})")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_DAILY_CAP",
-                "Daily deposit cap reached — \$${used24h.toPlainString()} of \$${(dailyDepositCap ?: BigDecimal.ZERO).toPlainString()} used in the last 24h. " +
-                "\$${remaining.toPlainString()} remaining. Try again in 24 hours or open a support ticket for a temporary limit raise.")
+                depositCapMessage(used24h, remaining))
         }
 
         long amountCents = (amount * 100).longValue()
@@ -1240,8 +1266,8 @@ class StripeService {
                         // Batch 632: safePush so a bell failure can't roll
                         // back the admin-initiated refund + wallet credit.
                         notificationService.safePush(user.id, 'REFUND_ISSUED',
-                            "Deposit refunded · \$${amount.toPlainString()}",
-                            "A deposit on your wallet was refunded. New balance: \$${wallet.balance.toPlainString()}.",
+                            "Deposit refunded · ${MoneyText.usd(amount)}",
+                            "A deposit on your wallet was refunded. New balance: ${MoneyText.usd(wallet.balance)}.",
                             refundTx.id, '/wallet')
                         if (emailService != null && emailService.canSendSecurityTo(user)) {
                             try {
@@ -1786,9 +1812,11 @@ class StripeService {
         if (wallet.balance < amount) {
             throw new IllegalStateException("Insufficient balance: have \$${wallet.balance}, need \$${amount}")
         }
-        // Fresh-card hold: card money can be spent on the market at once but
-        // not cashed out until cardHoldDays after the deposit completed.
+        // Fresh-card and fresh-sale holds: the money can be spent on the market
+        // at once but not cashed out while the card charge or the Steam trade
+        // behind it can still be reversed.
         assertCardHoldAllowsWithdrawal(walletId, wallet.balance, amount)
+        assertBidsAllowWithdrawal(wallet, amount)
 
         // ── Connect-onboarding gate (live mode) ──────────────────────
         // A real money-out movement REQUIRES an onboarded, payouts-enabled
@@ -1892,7 +1920,7 @@ class StripeService {
                 && platformLedgerService.feeExceedsAmount(amount, payoutFeeCharged)) {
             log.warn("WITHDRAWAL_BELOW_FEE for wallet ${walletId}: \$${amount} withdrawal vs \$${payoutFeeCharged} payout fee")
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAWAL_BELOW_FEE",
-                "A \$${amount.toPlainString()} withdrawal does not cover the \$${payoutFeeCharged.toPlainString()} payout fee. " +
+                "A ${MoneyText.usd(amount)} withdrawal does not cover the ${MoneyText.usd(payoutFeeCharged)} payout fee. " +
                 "Withdraw a larger amount.")
         }
         // ORDER: this runs AFTER the fee-swallow refusal above, deliberately.
@@ -1929,8 +1957,8 @@ class StripeService {
             log.warn("WITHDRAW_BELOW_MINIMUM for wallet ${walletId}: \$${amount} vs \$${minWithdrawAmt} minimum " +
                      "(balance \$${balanceNow})")
             throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BELOW_MINIMUM",
-                "The minimum withdrawal is \$${minWithdrawAmt.toPlainString()} right now. " +
-                "You can also take your whole \$${balanceNow.toPlainString()} balance out in one go at any " +
+                "The minimum withdrawal is ${MoneyText.usd(minWithdrawAmt)} right now. " +
+                "You can also take your whole ${MoneyText.usd(balanceNow)} balance out in one go at any " +
                 "amount the fees still leave something of - a full-balance withdrawal is never blocked by " +
                 "this minimum.")
         }
@@ -2181,13 +2209,13 @@ class StripeService {
                             + perAccountCost) as BigDecimal
                 platformLedgerService.postPassThroughProcessing(
                     cost, payoutFeeCharged, stripeRef,
-                    ("Estimated payout cost on \$${amount.toPlainString()} withdrawal" +
+                    ("Estimated payout cost on ${MoneyText.usd(amount)} withdrawal" +
                         (perAccountCost > BigDecimal.ZERO
-                            ? " (incl. \$${perAccountCost.toPlainString()} monthly per-account charge" +
+                            ? " (incl. ${MoneyText.usd(perAccountCost)} monthly per-account charge" +
                               (perAccountCharge > BigDecimal.ZERO ? ', passed through)' : ', absorbed)')
                             : '')).toString(),
-                    ("Payout fee recovered from user on \$${amount.toPlainString()} withdrawal " +
-                        "(paid out \$${netPayout.toPlainString()})").toString())
+                    ("Payout fee recovered from user on ${MoneyText.usd(amount)} withdrawal " +
+                        "(paid out ${MoneyText.usd(netPayout)})").toString())
             } catch (Exception e) {
                 log.error("Payout-cost estimate failed for withdrawal tx ${tx.id} " +
                           "(payout unaffected; platform margin misstated by this row): ${e.message}", e)
@@ -2523,33 +2551,107 @@ class StripeService {
      * already has the Wallet in scope, so we just take it directly.
      */
     /**
-     * Fresh-card withdrawal hold. A card deposit can be spent on the market
-     * straight away, but the money cannot be cashed out until
-     * {@link #cardHoldDays} after the deposit completed: a stolen card's
-     * charge is usually disputed within days, and cash already paid out
-     * cannot be pulled back.
+     * Money in this wallet that can be spent but not cashed out yet, soonest
+     * free first: each row is {@code [kind: 'card'|'sale', amount, freeAt]}.
      *
-     * Conservative, computed rule (no new column): the withdrawal may not
-     * exceed the balance minus the net credit of every Checkout (card)
-     * deposit completed inside the hold window, floored at zero. Spending
-     * is not tracked per deposit, so money spent since is still counted as
-     * held until the deposit ages out. Dev-mode credits (no card) are not
-     * held. Refuses with WITHDRAW_CARD_HOLD naming the date the amount
-     * becomes withdrawable.
+     * <ul>
+     *   <li><b>card</b>: the net credit of every Checkout deposit completed
+     *       inside {@link #cardHoldDays}. A stolen card's charge is usually
+     *       disputed within days, and cash already paid out cannot be pulled
+     *       back. Dev-mode credits (no card) are not held.</li>
+     *   <li><b>sale</b>: sale proceeds credited inside {@link #saleHoldDays}.
+     *       Steam can reverse a trade for 7 days, and a buyer funding a second
+     *       account's "sale" from a stolen card is caught by the same wait.</li>
+     * </ul>
+     *
+     * Computed from the ledger, no column of its own. Spending is not tracked
+     * per credit, so money spent since is still counted as held until the
+     * credit behind it ages out.
+     */
+    List<Map> withdrawalHolds(Long walletId, long now = System.currentTimeMillis()) {
+        List<Map> holds = []
+        long dayMs = 24L * 60L * 60L * 1000L
+        if (cardHoldDays != null && cardHoldDays > 0L) {
+            long ms = cardHoldDays * dayMs
+            // updatedAt is when the deposit completed, but a dispute closing in
+            // the user's favour moves it too. A once-disputed deposit is dated
+            // by its checkout, which lives at most a day. Only those: a bank
+            // payment can arrive days after checkout and must wait in full.
+            Closure<Long> freeAt = { Transaction t ->
+                if (!newWithdrawalRules) return t.updatedAt + ms
+                boolean disputed = (t.description ?: '').toLowerCase(Locale.ENGLISH).contains('dispute')
+                (disputed && t.createdAt != null ? Math.min(t.updatedAt, t.createdAt + dayMs) : t.updatedAt) + ms
+            }
+            def cards = (transactionRepository.findCompletedDepositsUpdatedSince(walletId, now - ms) ?: [])
+                .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null && freeAt(it) > now }
+            // Money already sent back to the card is not here to be held.
+            Map<String, BigDecimal> refunded = [:].withDefault { BigDecimal.ZERO }
+            if (newWithdrawalRules && !cards.isEmpty()) {
+                (transactionRepository.findCompletedRefundsSince(walletId, cards*.createdAt.findAll { it != null }.min() ?: 0L) ?: []).each { r ->
+                    def m = (r.description ?: '') =~ /Refund of deposit #(\d+)(?: |$)/
+                    if (m.find()) refunded[m.group(1)] = refunded[m.group(1)] + (r.amount ?: BigDecimal.ZERO)
+                }
+            }
+            cards.each { Transaction t ->
+                BigDecimal n = (t.amount ?: BigDecimal.ZERO) - (t.feeAmount ?: BigDecimal.ZERO) - refunded[String.valueOf(t.id)]
+                if (n > BigDecimal.ZERO) holds << [kind: 'card', amount: n, freeAt: freeAt(t)]
+            }
+        }
+        if (saleHoldDays != null && saleHoldDays > 0L) {
+            long ms = saleHoldDays * dayMs
+            (transactionRepository.findCompletedSalesSince(walletId, now - ms) ?: [])
+                .findAll { it?.createdAt != null && it.amount != null && it.amount > BigDecimal.ZERO }
+                .each { Transaction t -> holds << [kind: 'sale', amount: t.amount, freeAt: t.createdAt + ms] }
+        }
+        holds.sort { it.freeAt as Long }
+    }
+
+    /** What {@link #requestWithdrawal} would let out of this wallet today, and
+     *  when the next held money frees up. For the wallet and payouts screens. */
+    Map withdrawalHoldSummary(Wallet wallet) {
+        BigDecimal balance = wallet.balance
+        List<Map> holds = withdrawalHolds(wallet.id)
+        Closure<BigDecimal> sum = { String kind ->
+            holds.findAll { it.kind == kind }.inject(BigDecimal.ZERO) { BigDecimal a, Map m -> a + (m.amount as BigDecimal) } as BigDecimal
+        }
+        BigDecimal bal = balance ?: BigDecimal.ZERO
+        BigDecimal withdrawable = bal - sum('card') - sum('sale')
+        if (withdrawable < BigDecimal.ZERO) withdrawable = BigDecimal.ZERO
+        // Held money the user has already spent is not theirs to wait for:
+        // quote only the part of the balance that is really waiting, and skip
+        // the credits whose ageing-out frees none of it.
+        BigDecimal waiting = bal - withdrawable
+        Long nextAt = null
+        if (waiting > BigDecimal.ZERO) {
+            BigDecimal still = sum('card') + sum('sale')
+            for (Map m : holds) {
+                still -= (m.amount as BigDecimal)
+                if (bal - still > withdrawable) { nextAt = m.freeAt as Long; break }
+            }
+        }
+        // One dollar can be both waiting and backing a bid, so the larger of
+        // the two is what stays behind, not their sum.
+        BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
+        BigDecimal unbid = bal - onBids
+        if (unbid < BigDecimal.ZERO) unbid = BigDecimal.ZERO
+        if (newWithdrawalRules && unbid < withdrawable) withdrawable = unbid
+        [withdrawable: withdrawable, onBids: onBids.min(bal), held: waiting, nextFreeAt: nextAt,
+         allFreeAt: waiting > BigDecimal.ZERO ? holds.last().freeAt : null,
+         saleHoldDays: saleHoldDays ?: 0L, cardHoldDays: cardHoldDays ?: 0L]
+    }
+
+    /**
+     * Refuses a withdrawal that would take out money from
+     * {@link #withdrawalHolds}: it may not exceed the balance minus everything
+     * held, floored at zero. WITHDRAW_CARD_HOLD when only card money is in the
+     * way, WITHDRAW_SALE_HOLD once sale money is; both name the date the
+     * amount becomes withdrawable.
      */
     void assertCardHoldAllowsWithdrawal(Long walletId, BigDecimal balance, BigDecimal amount) {
-        if (cardHoldDays == null || cardHoldDays <= 0L || amount == null || balance == null) return
-        long holdMs = cardHoldDays * 24L * 60L * 60L * 1000L
-        long now = System.currentTimeMillis()
-        List<Transaction> fresh = (transactionRepository.findCompletedDepositsUpdatedSince(walletId, now - holdMs) ?: [])
-                .findAll { it?.stripeReference?.startsWith('cs_') && it.updatedAt != null }
-                .sort { it.updatedAt }
-        if (fresh.isEmpty()) return
-        Closure<BigDecimal> net = { Transaction t ->
-            BigDecimal n = (t.amount ?: BigDecimal.ZERO) - (t.feeAmount ?: BigDecimal.ZERO)
-            n < BigDecimal.ZERO ? BigDecimal.ZERO : n
-        }
-        BigDecimal held = fresh.inject(BigDecimal.ZERO) { BigDecimal acc, Transaction t -> acc + net(t) }
+        if (amount == null || balance == null) return
+        List<Map> holds = withdrawalHolds(walletId)
+        if (holds.isEmpty()) return
+        BigDecimal held = holds.inject(BigDecimal.ZERO) { BigDecimal acc, Map m -> acc + (m.amount as BigDecimal) }
         BigDecimal withdrawable = balance - held
         if (withdrawable < BigDecimal.ZERO) withdrawable = BigDecimal.ZERO
         if (amount <= withdrawable) return
@@ -2557,20 +2659,40 @@ class StripeService {
         // this amount, assuming the balance does not change meanwhile.
         Long freeAt = null
         BigDecimal stillHeld = held
-        for (Transaction t : fresh) {
-            stillHeld -= net(t)
-            if (balance - stillHeld >= amount) { freeAt = t.updatedAt + holdMs; break }
+        for (Map m : holds) {
+            stillHeld -= (m.amount as BigDecimal)
+            if (balance - stillHeld >= amount) { freeAt = m.freeAt as Long; break }
         }
-        if (freeAt == null) freeAt = fresh.last().updatedAt + holdMs
+        if (freeAt == null) freeAt = holds.last().freeAt as Long
         String on = java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy, HH:mm', java.util.Locale.ENGLISH)
                 .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(freeAt)) + ' UTC'
-        String dayWord = cardHoldDays == 1L ? 'day' : 'days'
-        log.info("WITHDRAW_CARD_HOLD wallet=${walletId}: asked \$${amount}, withdrawable \$${withdrawable} " +
-                 "(\$${held} card money under ${cardHoldDays}d hold), free at ${on}")
-        throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_CARD_HOLD",
-            "Card deposits can be spent on the market right away but can't be withdrawn for ${cardHoldDays} ${dayWord}. " +
-            "You can withdraw up to \$${withdrawable.setScale(2, java.math.RoundingMode.DOWN).toPlainString()} now; " +
+        boolean card = holds.any { it.kind == 'card' }
+        boolean sale = holds.any { it.kind == 'sale' }
+        Closure<String> days = { Long n -> "${n} ${n == 1L ? 'day' : 'days'}".toString() }
+        String why = sale && card
+            ? "Sale money can't be withdrawn for ${days(saleHoldDays)}, because Steam can still reverse a trade, " +
+              "and card deposits can't be withdrawn for ${days(cardHoldDays)}. Both can be spent on the market right away. "
+            : sale
+            ? "Sale money can be spent on the market right away but can't be withdrawn for ${days(saleHoldDays)}, " +
+              "because Steam can still reverse a trade. "
+            : "Card deposits can be spent on the market right away but can't be withdrawn for ${days(cardHoldDays)}. "
+        String code = sale ? 'WITHDRAW_SALE_HOLD' : 'WITHDRAW_CARD_HOLD'
+        log.info("${code} wallet=${walletId}: asked \$${amount}, withdrawable \$${withdrawable} " +
+                 "(\$${held} under hold), free at ${on}")
+        throw new com.sboxmarket.exception.BadRequestException(code,
+            why + "You can withdraw up to ${MoneyText.usd(withdrawable.setScale(2, java.math.RoundingMode.DOWN))} now; " +
             "this amount becomes withdrawable on ${on}.")
+    }
+
+    /** Refuses a withdrawal of money backing auctions the user is winning. */
+    void assertBidsAllowWithdrawal(Wallet wallet, BigDecimal amount) {
+        if (!newWithdrawalRules) return
+        BigDecimal onBids = auctionFundsService?.committedFor(wallet) ?: BigDecimal.ZERO
+        if (onBids > BigDecimal.ZERO && wallet.balance - onBids < amount) {
+            throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_BID_HOLD",
+                "${MoneyText.usd(onBids.min(wallet.balance))} of your ${MoneyText.usd(wallet.balance)} is backing auctions you're winning. " +
+                "It frees up if you're outbid.")
+        }
     }
 
     /** The wallet owner's email when, and only when, they verified it; null
@@ -2744,8 +2866,8 @@ class StripeService {
                         // Batch 632: safePush so a bell failure can't roll back
                         // the webhook-driven refund + wallet debit.
                         notificationService.safePush(user.id, 'REFUND_ISSUED',
-                            "Deposit refunded · \$${amount.toPlainString()}",
-                            "A deposit on your wallet was refunded. New balance: \$${wallet.balance.toPlainString()}.",
+                            "Deposit refunded · ${MoneyText.usd(amount)}",
+                            "A deposit on your wallet was refunded. New balance: ${MoneyText.usd(wallet.balance)}.",
                             refundTx.id, '/wallet')
                         // Email (batch 522) — refund is a money-out
                         // event on the same tier as withdrawal approval,
@@ -3688,9 +3810,9 @@ class StripeService {
                 def cost = platformLedgerService.estimateProcessingCost(tx.amount)
                 platformLedgerService.postPassThroughProcessing(
                     cost, depositFeeCharged, sessionId,
-                    "Estimated processing cost on \$${tx.amount?.toPlainString()} deposit".toString(),
-                    "Processing fee recovered from user on \$${tx.amount?.toPlainString()} deposit " +
-                        "(credited \$${credited.toPlainString()})".toString())
+                    "Estimated processing cost on ${MoneyText.usd(tx.amount)} deposit".toString(),
+                    "Processing fee recovered from user on ${MoneyText.usd(tx.amount)} deposit " +
+                        "(credited ${MoneyText.usd(credited)})".toString())
             } catch (Exception e) {
                 log.error("Processing-cost estimate failed for deposit tx ${tx.id} " +
                           "(wallet credit unaffected; platform margin understated by this row): ${e.message}", e)
@@ -3847,8 +3969,7 @@ class StripeService {
         if (amount > remaining) {
             log.warn("DEPOSIT_DAILY_CAP hit (dev-mode) for wallet ${walletId}: attempted \$${amount}, used \$${used24h}/\$${dailyDepositCap ?: 0} in 24h (remaining \$${remaining})")
             throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_DAILY_CAP",
-                "Daily deposit cap reached — \$${used24h.toPlainString()} of \$${(dailyDepositCap ?: BigDecimal.ZERO).toPlainString()} used in the last 24h. " +
-                "\$${remaining.toPlainString()} remaining. Try again in 24 hours or open a support ticket for a temporary limit raise.")
+                depositCapMessage(used24h, remaining))
         }
         wallet.balance = wallet.balance + amount
         walletRepository.save(wallet)

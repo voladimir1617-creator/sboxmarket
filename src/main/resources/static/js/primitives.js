@@ -204,6 +204,11 @@ export function Money({ value, className }) {
   return h('span', { className: cls }, s.slice(0, dot), h('span', { className: 'money-cents' }, s.slice(dot)));
 }
 
+// Addresses already drawn on this visit. A picture drawn again in a new place
+// (the item page taking over from its loading frame) shows at once instead of
+// fading in from nothing a second time.
+const drawnPictures = new Set();
+
 /**
  * Lazy-loading image with a proper skeleton and category-based fallback.
  * Variants:
@@ -223,7 +228,6 @@ export function ItemImage({ item, alt, variant = 'card' }) {
   const failed = !!srcKey && failedKey === srcKey;
   const loaded = !!srcKey && loadedKey === srcKey;
   const setFailed = () => setFailedKey(srcKey);
-  const setLoaded = () => setLoadedKey(srcKey);
   if (!item) return h('span', null, '—');
 
   const url = item.imageUrl && !failed
@@ -239,6 +243,8 @@ export function ItemImage({ item, alt, variant = 'card' }) {
         variant === 'thumb' ? '330x192'  :
         variant === 'mini'  ? '96x96'    : '512x384')
     : null;
+  const setLoaded = () => { drawnPictures.add(url); setLoadedKey(srcKey); };
+  const shown = loaded || drawnPictures.has(url);
 
   if (!url) {
     // Poster fallback. The `mini` variant has no dedicated CSS size rule
@@ -279,7 +285,7 @@ export function ItemImage({ item, alt, variant = 'card' }) {
     // consumer (cards, /db rows, modal hero) that shares this primitive.
     referrerPolicy: 'no-referrer',
     draggable: false,
-    className: `item-img ${loaded ? 'loaded' : 'loading'}`,
+    className: `item-img ${shown ? 'loaded' : 'loading'}`,
     // ref-callback mount guard: an <img> whose src already 404'd on a prior
     // render (browser HTTP cache remembers the failure) can mount in the
     // `complete` state with naturalWidth 0 and fire NEITHER onLoad nor

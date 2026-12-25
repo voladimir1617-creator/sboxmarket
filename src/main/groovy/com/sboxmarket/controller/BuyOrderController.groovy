@@ -106,6 +106,7 @@ class BuyOrderController {
             }
             [
                 id: o.id, itemId: o.itemId, itemName: o.itemName,
+                itemImageUrl: byId[o.itemId]?.imageUrl,
                 category: o.category, rarity: o.rarity,
                 maxPrice: o.maxPrice, quantity: o.quantity,
                 originalQuantity: o.originalQuantity, status: o.status,

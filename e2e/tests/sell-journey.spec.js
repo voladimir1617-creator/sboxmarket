@@ -92,24 +92,27 @@ test.describe('The seller journey', () => {
     await expect(page.locator("text=/\\$4\\.35/").first()).toBeVisible();  // 4.44 − 2%
 
     // 2. LIST IT.
+    const sent = page.waitForResponse((r) => r.url().includes('/api/listings/sell') && r.request().method() === 'POST');
     await page.getByRole('button', { name: /List for Sale/i }).click();
+    const listed = await sent;
+    expect(listed.ok(), await listed.text()).toBeTruthy();
 
     // 3. FIND IT. This is the step that decides whether he believes the site
     //    works: the listing has to be somewhere he can point at.
     await page.goto('/me/stall');
-    const row = page.locator('text=' + JSON.stringify(itemName)).first();
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('text=/\\$4\\.44/').first()).toBeVisible();
+    const row = page.locator('.stall-row').filter({ hasText: itemName }).filter({ hasText: '$4.44' });
+    await expect(row).toHaveCount(1, { timeout: 15_000 });
+    // He may sell a second copy of the same item: follow this listing by id.
+    const listingId = await row.getAttribute('data-listing-id');
 
     // 4. REPRICE IT.
-    const stallRow = page.locator('.stall-row, .mystall-row, .listing-row')
-      .filter({ hasText: itemName }).first();
+    const stallRow = page.locator(`.stall-row[data-listing-id="${listingId}"]`);
     await stallRow.getByRole('button', { name: /Edit/i }).click();
     const editPrice = stallRow.locator('input.price-input').first();
     await expect(editPrice).toBeVisible();
     await editPrice.fill('5.55');
     await editPrice.press('Enter');
-    await expect(page.locator('text=/\\$5\\.55/').first()).toBeVisible({ timeout: 10_000 });
+    await expect(stallRow).toContainText('$5.55', { timeout: 10_000 });
 
     // 5. TAKE IT DOWN — and it really goes, on the server, not just on screen.
     //
@@ -123,13 +126,11 @@ test.describe('The seller journey', () => {
     // defect: the absence of a match read as the absence of the feature.
     await stallRow.getByRole('button', { name: /Cancel listing/i }).first().click();
     await answer(page, 'Remove listing');
-    await expect(page.locator('.stall-row, .mystall-row, .listing-row')
-      .filter({ hasText: itemName })).toHaveCount(0, { timeout: 10_000 });
+    await expect(stallRow).toHaveCount(0, { timeout: 10_000 });
 
     const after = await page.request.get('/api/listings/my-stall');
     expect(after.ok()).toBeTruthy();
-    const stillThere = (await after.json()).filter(l => l?.item?.name === itemName
-      && String(l.price) === '5.55');
+    const stillThere = (await after.json()).filter(l => String(l?.id) === listingId);
     expect(stillThere, 'the cancelled listing must be gone server-side, not just hidden').toHaveLength(0);
   });
 

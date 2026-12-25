@@ -269,6 +269,9 @@ test('bargaining: Ghost offers, Atlas counters, Ghost takes the counter and pays
   await gp.goto('/profile?tab=offers');
   await gp.getByText(/^Outgoing/).first().click();
   await gp.getByRole('button', { name: 'Accept seller counter' }).first().click();
+  const price = `$${(counter / 100).toFixed(2)}`;
+  expect(await H.balanceCents(ghost), 'nothing is charged before the answer').toBe(g0);
+  expect(await answer(gp, `Buy for ${price}`)).toContain(`Charged to your wallet ${price}`);
   await expect.poll(() => H.balanceCents(ghost)).toBe(g0 - counter);
   const t = await H.tradeForListing(ghost, target.id);
   expect(t, 'accepting the counter opened the escrow trade').toBeTruthy();
@@ -356,7 +359,7 @@ test('buy order: Ghost posts one, and Pixel\'s new listing at or under it fills 
   // Ghost's buy order sits ABOVE every live copy? No: under the floor, so
   // nothing already listed fills it, and above Pixel's coming price.
   const live = rows.filter((l) => itemOf(l) === itemOf(house) && l.status === 'ACTIVE' && l.id !== house.id && l.listingType !== 'AUCTION');
-  const floor = live.length ? Math.min(...live.map((l) => H.cents(l.price))) : 100000;
+  const floor = live.length ? Math.min(...live.map((l) => H.cents(l.price))) : 1000; // no other copy: a price Ghost's wallet can cover
   const orderMax = Math.max(2, floor - 1);
   const listAt = orderMax - 1;
   await H.call(ghost, 'POST', '/api/buy-orders/cancel-all', {});
@@ -404,17 +407,23 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await emailRow.getByRole('button', { name: 'Verify' }).click();
   await expect.poll(async () => (await H.call(atlas, 'GET', '/api/auth/steam/me')).body.emailVerified).toBe(true);
 
-  // The payouts card on My Stall: what it says is available is the wallet.
+  // The payouts card on My Stall: money from the sales above waits until Steam
+  // can no longer reverse them, and the card offers only the rest of the wallet.
   const a0 = await H.balanceCents(atlas);
+  const before = (await H.call(atlas, 'GET', '/api/wallet/payouts')).body;
+  const free0 = H.cents(before.available);
+  expect(H.cents(before.held)).toBeGreaterThan(0);
+  expect(free0 + H.cents(before.held)).toBe(a0);
   await ap.goto('/me/stall');
   const card = ap.getByTestId('seller-payouts');
-  await expect(card).toContainText(`$${(a0 / 100).toFixed(2)}`);
+  await expect(card).toContainText(`$${(free0 / 100).toFixed(2)}`);
   await card.getByRole('button', { name: 'Request payout' }).click();
   await expect(ap).toHaveURL(/\/wallet\/withdraw/);
   const amount = 1000;
   await ap.getByRole('textbox', { name: 'Withdrawal amount' }).fill((amount / 100).toFixed(2));
   const sent = ap.waitForResponse((r) => r.url().endsWith('/api/wallet/withdraw') && r.request().method() === 'POST');
   await ap.getByRole('button', { name: `Withdraw $${(amount / 100).toFixed(2)}` }).click();
+  await answer(ap, `Withdraw $${(amount / 100).toFixed(2)}`);
   const res = await sent;
   const body = await res.json();
   expect(res.ok(), JSON.stringify(body)).toBeTruthy();
@@ -427,7 +436,7 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await expect(ap.getByTestId('seller-payouts')).toContainText(`$${(amount / 100).toFixed(2)}`);
   const p = (await H.call(atlas, 'GET', '/api/wallet/payouts')).body;
   expect(H.cents(p.paidOut.amount) + H.cents(p.inFlight.amount)).toBe(amount);
-  expect(H.cents(p.available)).toBe(a0 - amount);
+  expect(H.cents(p.available)).toBe(free0 - amount);
 });
 
 test('everyone\'s history adds up: notifications, trades and wallet rows', async () => {

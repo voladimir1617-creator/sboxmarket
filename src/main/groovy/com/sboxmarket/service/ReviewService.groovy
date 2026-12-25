@@ -103,6 +103,9 @@ class ReviewService {
             throw new BadRequestException("SELF_REVIEW", "You cannot review yourself")
         }
 
+        // Two clicks at once: the second waits here and then finds the row the
+        // first one wrote, instead of failing on the unique index.
+        steamUserRepository.findByIdForUpdate(fromUserId)
         // Idempotent: re-reviewing the same trade updates the existing row.
         def existing = reviewRepository.findByFromUserIdAndTradeId(fromUserId, tradeId)
         def cleanComment = textSanitizer.clean(comment ?: '', 500)

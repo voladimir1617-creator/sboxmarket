@@ -69,6 +69,7 @@ class GlobalExceptionHandler {
                 shortfall: ex.required != null && ex.available != null
                                ? (ex.required - ex.available) : null
             ]
+            if (ex.onBids != null) details.onBids = ex.onBids
         }
         def body = new ErrorResponse(
             code         : ex.code,
@@ -287,9 +288,48 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(bidBody)
         }
+        // Auction Buy Now and offer accept lose this race to a bid, a price
+        // edit or the buyer's own other purchase far more often than to a
+        // sale, and the listing is then still up.
+        if ((req?.requestURI ?: '') ==~ /^\/api\/(bids\/listing\/\d+\/buy-now|offers\/\d+\/accept)\/?$/) {
+            def changedBody = new ErrorResponse(
+                code         : 'LISTING_CHANGED',
+                message      : 'This listing changed at the same moment. Nothing was charged. Refresh and try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            )
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(changedBody)
+        }
+        // Cancelling an auto-bid as a bid lands on the same auction: nothing
+        // was cancelled, and the user must know the cap still stands.
+        if ((req?.requestURI ?: '') ==~ /^\/api\/bids\/auto\/.*/) {
+            def capBody = new ErrorResponse(
+                code         : 'BID_CONFLICT',
+                message      : 'A bid landed at the same moment, so your auto-bid was not cancelled. Try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            )
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(capBody)
+        }
         def body = new ErrorResponse(
             code         : 'LISTING_NOT_AVAILABLE',
             message      : 'This listing is no longer available — someone else bought it first',
+            path         : verboseErrors ? req.requestURI : null,
+            correlationId: MDC.get("cid")
+        )
+        ResponseEntity.status(HttpStatus.CONFLICT).body(body)
+    }
+
+    /** The database gave up on this request because another one held the same
+     *  rows (deadlock or lock timeout). Everything was rolled back, so the
+     *  right answer is "try again", not a 500. */
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException)
+    ResponseEntity<ErrorResponse> handleLockConflict(org.springframework.dao.PessimisticLockingFailureException ex,
+                                                     HttpServletRequest req) {
+        log.warn("Lock conflict at ${req.method} ${req.requestURI}: ${ex.message}")
+        def body = new ErrorResponse(
+            code         : 'TRY_AGAIN',
+            message      : 'Something else changed at the same moment. Nothing was saved. Refresh and try again.',
             path         : verboseErrors ? req.requestURI : null,
             correlationId: MDC.get("cid")
         )
@@ -355,9 +395,11 @@ class GlobalExceptionHandler {
             // is left today; over 140 chars they collapsed to the generic line.
             case 'DEPOSIT_DAILY_CAP':
             case 'WITHDRAW_DAILY_CAP':
-            // Fresh-card hold: names the date the card money becomes
+            // Fresh-card and fresh-sale holds: name the date the money becomes
             // withdrawable, which is the whole point of the message.
             case 'WITHDRAW_CARD_HOLD':
+            case 'WITHDRAW_SALE_HOLD':
+            case 'WITHDRAW_BID_HOLD':
             // Trade-URL refusals (ProfileController.setTradeUrl). Each tells the
             // buyer exactly what to paste instead, and each is over 140 chars,
             // so a buyer who pasted a friend's trade URL, or the wrong link,

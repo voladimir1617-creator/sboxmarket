@@ -11,6 +11,14 @@ import org.springframework.stereotype.Repository
 @Repository
 interface OfferRepository extends JpaRepository<Offer, Long> {
 
+    /** Row-locked read. Every step that ends or answers an offer takes it, so
+     *  a buyer's withdrawal and the seller's acceptance cannot both succeed.
+     *  Offer has no version column. Null when the row does not exist. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Offer o WHERE o.id = :id")
+    Offer findByIdForUpdate(@Param('id') Long id)
+
+
     /** Offers the user is making (outgoing). */
     @Query("SELECT o FROM Offer o WHERE o.buyerUserId = :uid ORDER BY o.createdAt DESC")
     List<Offer> findByBuyer(@Param("uid") Long buyerUserId)

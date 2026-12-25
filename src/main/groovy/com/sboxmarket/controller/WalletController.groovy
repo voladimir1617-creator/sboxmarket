@@ -1,5 +1,6 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.dto.request.DepositRequest
 import com.sboxmarket.dto.request.WithdrawRequest
 import com.sboxmarket.exception.InsufficientBalanceException
@@ -206,6 +207,7 @@ class WalletController {
         // only leaves the server inside the deposit-session response, and
         // steamId64 is only returned via /api/auth/steam/me which the Profile
         // modal uses directly.
+        def hold = stripeService.withdrawalHoldSummary(wallet)
         ResponseEntity.ok([
             id:                 wallet.id,
             username:           user?.displayName ?: wallet.username,
@@ -223,6 +225,14 @@ class WalletController {
             dailyWithdrawRemaining: remaining24h,
             dailyWithdrawOldestAt: oldestWithdrawalAt,
             disputeHoldCount:   disputeHoldCount,
+            // Fresh sale and card money: spendable now, withdrawable later.
+            withdrawableNow:    hold?.withdrawable,
+            heldAmount:         hold?.held,
+            bidsAmount:         hold?.onBids,
+            heldNextFreeAt:     hold?.nextFreeAt,
+            heldAllFreeAt:      hold?.allFreeAt,
+            saleHoldDays:       hold?.saleHoldDays,
+            cardHoldDays:       hold?.cardHoldDays,
             dailyDepositCap:    depositCap,
             dailyDepositUsed:   depositUsed24h,
             dailyDepositRemaining: depositRemaining24h,
@@ -642,8 +652,8 @@ class WalletController {
                 def remaining = dailyWithdrawalCap - sum
                 if (remaining < BigDecimal.ZERO) remaining = BigDecimal.ZERO
                 throw new com.sboxmarket.exception.BadRequestException("WITHDRAW_DAILY_CAP",
-                    "Daily withdrawal cap of \$${dailyWithdrawalCap.toPlainString()} would be exceeded. " +
-                    "\$${sum.toPlainString()} already requested in the last 24h · \$${remaining.toPlainString()} available. " +
+                    "Daily withdrawal cap of ${MoneyText.usd(dailyWithdrawalCap)} would be exceeded. " +
+                    "${MoneyText.usd(sum)} already requested in the last 24h · ${MoneyText.usd(remaining)} available. " +
                     "Try again in 24h or contact support for a manual payout.")
             }
         }

@@ -13,6 +13,7 @@ import org.springframework.core.io.ClassPathResource
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import com.sboxmarket.config.CorrelationIdFilter
+import com.sboxmarket.config.PublicBaseUrl
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
@@ -99,69 +100,10 @@ class OpenGraphController {
         }
     }
 
-    /**
-     * Resolve the canonical base URL for OG tags from the actual request.
-     * Same logic as `SitemapController.resolveBaseUrl` — the same container
-     * serves http://localhost:8082 for local dev AND https://skinbox.market
-     * via Cloudflare tunnel. Pre-fix, social shares of /item/{id} URLs
-     * leaked `http://localhost:8082/item/...` into Discord / Facebook /
-     * Twitter previews. Honors `X-Forwarded-{Proto,Host}` set by Cloudflare,
-     * falls back to the direct `Host` header, finally the env var.
-     *
-     * Production-host scheme upgrade: the cloudflared → nginx hop is
-     * plain HTTP, and nginx overwrites `X-Forwarded-Proto` with its own
-     * `$scheme` variable — which is `http`, not the original Cloudflare
-     * `https`. Result: every shared item URL leaked as `http://skinbox.market/...`
-     * even though TLS is mandatory at the edge. Detect the production host
-     * and force https — local dev (`localhost:8082`) is unaffected.
-     */
+    /** See {@link PublicBaseUrl}: APP_PUBLIC_URL, not whatever host was typed. */
     String resolveBaseUrl(HttpServletRequest req) {
-        if (req != null) {
-            String proto = req.getHeader('X-Forwarded-Proto') ?: req.getHeader('X-Forwarded-Scheme') ?: req.scheme
-            String host = req.getHeader('X-Forwarded-Host') ?: req.getHeader('Host') ?: req.serverName
-            // Host-header injection guard (sibling of SitemapController's
-            // SAFE_HOST). The Host / X-Forwarded-Host value is
-            // attacker-controllable (any request that bypasses the WAF,
-            // or a non-prod proxy hop, can supply anything). An
-            // attacker who sets `X-Forwarded-Host: phishing.com` would
-            // have the og:url + canonical land as `https://phishing.com
-            // /item/1` — Google / Discord / Twitter render the SkinBox
-            // OG card but anchor the canonical at phishing.com, which
-            // Google's canonical-consolidation honours and indexes the
-            // attacker's domain as the source-of-truth for the URL. The
-            // page-content `escape()` neuters XML-style breakouts, but
-            // a bare hostname like `phishing.com` survives escape() and
-            // lands in the URL verbatim. Strict allowlist regex —
-            // hostname[:port], ASCII only, no URL/XML metachars — and
-            // fall back to `publicUrl` when it fails. Same shape as
-            // SitemapController so behaviour is identical across the
-            // two OG surfaces.
-            if (host && !SAFE_HOST.matcher(host).matches()) {
-                log.warn("OpenGraph: rejecting malformed Host header (host-injection guard); falling back to publicUrl")
-                host = null
-            }
-            if (proto && !(proto == 'http' || proto == 'https')) {
-                proto = null
-            }
-            // Production host always serves over HTTPS — Cloudflare HSTS
-            // upgrades any plain-HTTP attempt before it reaches us. Honor
-            // that invariant when the upstream nginx hop has stamped
-            // `http` on `X-Forwarded-Proto`.
-            if (host && (host.equalsIgnoreCase('skinbox.market') || host.equalsIgnoreCase('www.skinbox.market'))) {
-                proto = 'https'
-            }
-            if (proto && host) {
-                String url = "${proto}://${host}".toString()
-                return url.endsWith('/') ? url.substring(0, url.length() - 1) : url
-            }
-        }
-        return publicUrl.endsWith('/') ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl
+        PublicBaseUrl.resolve(publicUrl, req)
     }
-
-    /** Mirror of SitemapController.SAFE_HOST — see that constant's
-     *  docstring for the host-header-injection rationale. ASCII only,
-     *  no URL/XML metachars, hostname[:port] shape. */
-    private static final java.util.regex.Pattern SAFE_HOST = ~/^[A-Za-z0-9]([A-Za-z0-9\-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,62}[A-Za-z0-9])?)*(:[0-9]{1,5})?$/
 
     // Batch 968 — register both `/item/{id}` and `/item/{id}/` so a
     // trailing-slash URL (crawler inbound link, copy-paste, old-school
@@ -189,13 +131,14 @@ class OpenGraphController {
             // Non-numeric id → noindex shell. Crawlers honour the meta
             // tag and drop the URL; users see the SPA's branded "Item
             // not found" panel without a console-level document 404.
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def item = itemRepository.findById(itemId).orElse(null)
         if (item == null) {
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def url = base + '/item/' + itemId
         def name = escape(item.name ?: 'Item')
         def priceStr = (item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO)
@@ -219,20 +162,22 @@ class OpenGraphController {
         // `$N` in the replacement as a capture-group backreference, so
         // an unescaped "$4.00" item price throws IndexOutOfBoundsException.
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,       Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta property="og:image"[^>]*>/,       Q("<meta property=\"og:image\" content=\"${escape(image)}\">"))
-            // Strip the home logo's stale og:image:width/height/type (512x512 /
-            // image/png from index.html) — the item image is a 184x184 JPEG
-            // avatar / arbitrary economy PNG, so declaring 512x512 PNG makes
+            // Strip the home share card's og:image:width/height/type (from
+            // index.html) — the item image is a 184x184 JPEG
+            // avatar / arbitrary economy PNG, so declaring the banner's makes
             // Facebook/Discord/LinkedIn render the share card distorted or reject
             // the content-type mismatch. Real dims aren't known at request time;
             // drop the hints and let the platform measure the image. (audit P2)
             .replaceFirst(/\s*<meta property="og:image:width"[^>]*>/,  '')
             .replaceFirst(/\s*<meta property="og:image:height"[^>]*>/, '')
             .replaceFirst(/\s*<meta property="og:image:type"[^>]*>/,   '')
+            // The home card is a wide banner; this picture is square.
+            .replaceFirst(/<meta name="twitter:card"[^>]*>/, '<meta name="twitter:card" content="summary">')
             .replaceFirst(/<meta property="og:url"[^>]*>/,         Q("<meta property=\"og:url\" content=\"${escape(url)}\">"))
             .replaceFirst(/<meta property="og:type"[^>]*>/,        Q("<meta property=\"og:type\" content=\"product\">"))
             // Batch 783 — per-item canonical URL. Google collapses
@@ -294,6 +239,7 @@ class OpenGraphController {
         }
         out = out.replace('</head>',
             "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
+        out = injectPicturePreload(out, itemId, item.imageUrl)
         out = injectItemSummary(out, itemSummaryHtml(name, item.lowestPrice, offerCount, url))
 
         ResponseEntity.ok()
@@ -302,6 +248,34 @@ class OpenGraphController {
             // see CorrelationIdFilter.HTML_CACHE_CONTROL.
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
             .body(out)
+    }
+
+    /** Same rule as upscaleSteamImage() in primitives.js for the item page's
+     *  big picture. The two must agree, or the browser fetches it twice. */
+    static String heroImageUrl(String url) {
+        if (!url || !(url ==~ /(?i)https:\/\/.+/)) return null
+        if (!url.contains('steamcommunity-a.akamaihd.net/economy/image/')) return url
+        int q = url.indexOf('?')
+        String path = q < 0 ? url : url.substring(0, q)
+        String query = q < 0 ? '' : url.substring(q)
+        path.replaceFirst(/\/\d+x\d+$/, '').replaceFirst(/\/$/, '') + '/1024x768' + query
+    }
+
+    /**
+     * Tell the browser about the item's picture in the page head. It is the
+     * largest thing on the page, and the app could only ask for it after its
+     * code and the item's data had arrived. app.js reads the same link to draw
+     * the picture in the loading frame. {@code no-referrer} because Steam's
+     * CDN can refuse requests that carry our address (see ItemImage).
+     */
+    static String injectPicturePreload(String html, Long itemId, String imageUrl) {
+        String hero = heroImageUrl(imageUrl)
+        if (html == null || hero == null) return html
+        String link = "<link rel=\"preload\" as=\"image\" href=\"${escape(hero)}\" " +
+                      "referrerpolicy=\"no-referrer\" data-item-image=\"${itemId}\">\n"
+        int at = html.indexOf('<link rel="modulepreload"')
+        if (at < 0) at = html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + link + '  ' + html.substring(at)
     }
 
     /**
@@ -455,11 +429,11 @@ class OpenGraphController {
         Long userId
         try { userId = Long.parseLong(id) }
         catch (NumberFormatException ignored) {
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def user = steamUserRepository.findById(userId).orElse(null)
         if (user == null) {
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         // A banned seller's stall renders only a "suspended" banner — no
         // listings, no real content. SitemapController already excludes
@@ -469,9 +443,10 @@ class OpenGraphController {
         // Store rich-result + canonical to it). Same shell as an unknown
         // id, so a banned-vs-missing distinction can't be probed by status.
         if (Boolean.TRUE.equals(user.banned)) {
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def url = base + '/stall/' + userId
         def name = escape(user.displayName ?: 'Seller')
         def title = "${name}'s Stall · SkinBox"
@@ -479,16 +454,18 @@ class OpenGraphController {
         def image = user.avatarUrl ?: (base + '/img/favicon-512.png')
 
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,       Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta property="og:image"[^>]*>/,       Q("<meta property=\"og:image\" content=\"${escape(image)}\">"))
-            // Strip stale og:image:width/height/type (512x512/png home logo) —
+            // Strip stale og:image:width/height/type (the home share card) —
             // the stall avatar is a 184x184 JPEG, so the dims/type lie. (audit P2)
             .replaceFirst(/\s*<meta property="og:image:width"[^>]*>/,  '')
             .replaceFirst(/\s*<meta property="og:image:height"[^>]*>/, '')
             .replaceFirst(/\s*<meta property="og:image:type"[^>]*>/,   '')
+            // The home card is a wide banner; this picture is square.
+            .replaceFirst(/<meta name="twitter:card"[^>]*>/, '<meta name="twitter:card" content="summary">')
             .replaceFirst(/<meta property="og:url"[^>]*>/,         Q("<meta property=\"og:url\" content=\"${escape(url)}\">"))
             .replaceFirst(/<meta property="og:type"[^>]*>/,        Q("<meta property=\"og:type\" content=\"profile\">"))
             // Batch 783 — per-stall canonical URL (same reasoning as item).
@@ -544,7 +521,7 @@ class OpenGraphController {
         ['How does depositing work?',
          "Open your Wallet, pick Deposit, enter an amount (anything from \$1 to \$10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, our webhook credits your balance automatically."],
         ['How do withdrawals work?',
-         "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm."],
+         "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Sale money can be spent right away and withdrawn 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days."],
         ['Is SkinBox cheaper than Steam?',
          "It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games. On SkinBox the fee on a sale is a flat 2%, so a seller can ask less and still receive the same."],
         ['Do s&box items have wear levels?',
@@ -584,10 +561,11 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def url = base + path
 
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,        Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/,  Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
@@ -603,6 +581,24 @@ class OpenGraphController {
             // Revalidate on every visit, never stored by a shared cache:
             // see CorrelationIdFilter.HTML_CACHE_CONTROL.
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
+            .body(out)
+    }
+
+    /** The front page. index.html as written, with its absolute addresses
+     *  (canonical, preview image, structured data) pointed at this site: they
+     *  were fixed to skinbox.market, so a link shared from any other address
+     *  previewed with a picture and an "original" on a different host.
+     *  Mapped on the file, which `/` forwards to (WebConfig.SPA_ROUTES);
+     *  CorrelationIdFilter stamps Cache-Control for both. */
+    @GetMapping(value = '/index.html', produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> homePage(HttpServletRequest req) {
+        refreshTemplate()
+        if (template == null) return ResponseEntity.status(404).body('')
+        String out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
+        ResponseEntity.ok()
+            .contentType(MediaType.TEXT_HTML)
+            // Weak, so the server may still gzip it; a repeat visit is a 304.
+            .eTag('W/"' + org.springframework.util.DigestUtils.md5DigestAsHex(out.getBytes(StandardCharsets.UTF_8)) + '"')
             .body(out)
     }
 
@@ -639,12 +635,13 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def title = 'Marketplace · SkinBox'
         def desc = 'Browse every active s&box skin listing — filter by category, rarity, and price. Live auctions, instant Buy Now, escrowed trades, 2% fees.'
         def url = base + '/market'
 
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,        Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/,  Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
@@ -668,12 +665,13 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def title = 'FAQ · SkinBox'
         def desc = 'Answers to the most common SkinBox questions — signing in, depositing, buying, selling, withdrawing, and how s&box items differ from CS skins.'
         def url = base + '/faq'
 
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,       Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
@@ -722,7 +720,7 @@ class OpenGraphController {
         Long loadoutId
         try { loadoutId = Long.parseLong(id) }
         catch (NumberFormatException ignored) {
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def loadout = loadoutRepository.findById(loadoutId).orElse(null)
         if (loadout == null || loadout.visibility != 'PUBLIC') {
@@ -730,9 +728,10 @@ class OpenGraphController {
             // PRIVATE loadouts intentionally get the same shell as unknown
             // ones so an attacker can't enumerate private loadout ids by
             // HTTP status difference.
-            return notFoundSpaShell()
+            return notFoundSpaShell(req)
         }
         def base = resolveBaseUrl(req)
+        def shell = PublicBaseUrl.rebase(template, base)
         def url = base + '/loadout/' + loadoutId
         def name = escape(loadout.name ?: 'Loadout')
         def ownerName = escape(loadout.ownerName ?: 'a SkinBox user')
@@ -753,10 +752,10 @@ class OpenGraphController {
             : "${name} by ${ownerName} — browse this loadout on SkinBox."
         // No slot image pipeline for preview yet; default to the site logo
         // so the embed card still renders on Discord / Twitter.
-        def image = base + '/img/favicon-512.png'
+        def image = base + '/img/share-card.jpg'
 
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,       Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
@@ -853,11 +852,11 @@ class OpenGraphController {
                          '/offers/{tab:incoming|outgoing}', '/offers/{tab:incoming|outgoing}/',
                          '/me/stall/{tab:active|sold|analytics}', '/me/stall/{tab:active|sold|analytics}/'],
                 produces = MediaType.TEXT_HTML_VALUE)
-    ResponseEntity<String> privateShell() {
+    ResponseEntity<String> privateShell(HttpServletRequest req) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
             .replaceFirst(/<meta name="robots"[^>]*>/,
                           Q('<meta name="robots" content="noindex, nofollow">'))
         return ResponseEntity.ok()
@@ -879,11 +878,11 @@ class OpenGraphController {
      * later sync that resurrects the entity isn't masked by a stale 404
      * preview in the CDN.
      */
-    private ResponseEntity<String> notFoundSpaShell() {
+    private ResponseEntity<String> notFoundSpaShell(HttpServletRequest req) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def Q = java.util.regex.Matcher.&quoteReplacement
-        def out = template
+        def out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
             .replaceFirst(/<meta name="robots"[^>]*>/,
                           Q('<meta name="robots" content="noindex, nofollow">'))
         return ResponseEntity.ok()

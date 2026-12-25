@@ -128,7 +128,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
       h('span', {
         'aria-hidden': true,
         style: { width: 30, height: 30, flex: '0 0 30px', borderRadius: 'var(--r-sm)', background: 'var(--bg-2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
-      }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--accent)' })),
+      }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--ink-2)' })),
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div', {
           style: { fontSize: 13, fontWeight: 650, color: 'var(--text-primary)', marginBottom: 2 }
@@ -153,7 +153,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
       className: 'acct-note bad'
     }, error),
     h('div', {
-      style: { marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }
+      className: 'trade-protection-act'
     },
       h('button', {
         className: 'buy-btn',

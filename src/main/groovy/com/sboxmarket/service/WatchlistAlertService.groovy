@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.NotFoundException
 import com.sboxmarket.model.WatchlistAlert
@@ -408,8 +409,8 @@ class WatchlistAlertService {
                 notificationService?.push(a.userId, 'WATCHLIST_PRICE_DROP',
                     isRestock ? "Restock · ${name}" : "Price drop · ${name}",
                     isRestock
-                        ? "Listed again at \$${currentFloor.toPlainString()}"
-                        : "Floor price reached \$${currentFloor.toPlainString()} (target \$${a.targetPrice.toPlainString()})",
+                        ? "Listed again at ${MoneyText.usd(currentFloor)}"
+                        : "Floor price reached ${MoneyText.usd(currentFloor)} (target ${MoneyText.usd(a.targetPrice)})",
                     a.itemId,
                     "/item/${a.itemId}")
                 // Defer the price-drop EMAIL to afterCommit. fireRow runs inside

@@ -169,9 +169,9 @@ class FlowEndStatesDbSpec extends Specification {
         tradeRepo.findById(t.id).get().state == 'DISPUTED'
     }
 
-    def "an auction whose winner cannot pay tells every other bidder once"() {
+    def "an auction nobody left can pay for tells every other bidder once"() {
         given:
-        def (seller, winner, other) = [person(0G), person(1G), person()]
+        def (seller, winner, other) = [person(0G), person(1G), person(5G)]
         def a = listing(seller, [listingType: 'AUCTION', expiresAt: System.currentTimeMillis() - 1000L,
                                  currentBid: 60G, currentBidderId: winner.id, bidCount: 3])
         bid(a, other, 40G, 'OUTBID')
@@ -183,7 +183,7 @@ class FlowEndStatesDbSpec extends Specification {
 
         then:
         tradeRepo.findByListingId(a.id) == null
-        balance(other) == 100G
+        balance(other) == 5G
         balance(winner) == 1G
         told(other, 'AUCTION_LOST')*.title == ["Auction closed without a sale · ${a.item.name}".toString()]
         told(winner, 'AUCTION_LOST').size() == 1

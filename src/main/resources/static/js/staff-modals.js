@@ -6,7 +6,7 @@ import { askConfirm, askForm, askText, askCopy } from './ask.js';
 import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
-import { ReasonDrawer, MaterialIcon } from './primitives.js';
+import { ReasonDrawer, MaterialIcon, Avatar } from './primitives.js';
 import {
   adminStats, adminWithdrawals, adminApproveWithdrawal, adminRejectWithdrawal,
   adminUsers, adminUserSummary, adminUserTransactions, adminMessageUser, adminBanUser, adminUnbanUser, adminForceLogout, adminGrant, adminRevoke,
@@ -122,7 +122,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'catalogue',   label: 'Catalogue' },
     { id: 'simulator',   label: 'Simulator' },
     { id: 'fraud',       label: 'Fraud' },
-    { id: 'disputes',    label: 'Disputes',    badge: badgeCounts.disputes },
+    { id: 'disputes',    label: 'Chargebacks', badge: badgeCounts.disputes },
     { id: 'reported',    label: 'Reports' },
     { id: 'deletions',   label: 'Deletions' },
     { id: 'announce',    label: 'Announce' },
@@ -3027,10 +3027,7 @@ function AdminUsersTab({ me }) {
             h('tbody', null, visibleRows.map(u => h('tr', { key: u.id, className: 'db-row' },
               h('td', null,
                 h('div', { className: 'db-item-cell' },
-                  u.avatarUrl
-                    // Decorative: the name is shown beside it (as on the user detail).
-                    ? h('img', { src: u.avatarUrl, alt: '' })
-                    : h('div', { className: 'db-thumb', 'aria-hidden': 'true' }, (u.displayName || 'U').substring(0,2).toUpperCase()),
+                  h(Avatar, { src: u.avatarUrl, name: u.displayName, alt: '', className: 'staff-avatar-s' }),
                   h('div', null,
                     h('div', { className: 'db-name' }, u.displayName || 'Player'),
                     h('div', { className: 'db-sub' }, '#' + u.id)
@@ -3113,9 +3110,7 @@ function AdminUsersTab({ me }) {
         tabIndex: -1
       },
         h('div', { className: 'staff-person' },
-          detailUser.avatarUrl
-            ? h('img', { src: detailUser.avatarUrl, alt: '', className: 'staff-avatar' })
-            : h('div', { className: 'db-thumb staff-avatar', 'aria-hidden': 'true' }, (detailUser.displayName || 'U').substring(0, 2).toUpperCase()),
+          h(Avatar, { src: detailUser.avatarUrl, name: detailUser.displayName, alt: '', className: 'staff-avatar', style: { width: 56, height: 56 } }),
           h('div', { className: 'staff-person-main' },
             h('div', { className: 'cart-confirm-title', id: 'admin-user-detail-title' }, detailUser.displayName || 'Player'),
             h('div', { className: 'cart-confirm-sub' },
@@ -4138,10 +4133,7 @@ function CsrLookupTab() {
           h('div', null, 'No matches.'))
       : (data.matches || []).map(u => h('div', { key: u.id, className: 'csr-user-card' },
           h('div', { className: 'staff-person' },
-            u.avatarUrl
-              // Decorative: the name is shown beside it (as on the admin user detail).
-              ? h('img', { src: u.avatarUrl, alt: '', className: 'staff-avatar' })
-              : h('div', { className: 'db-thumb staff-avatar', 'aria-hidden': 'true' }, (u.displayName || 'U').substring(0,2).toUpperCase()),
+            h(Avatar, { src: u.avatarUrl, name: u.displayName, alt: '', className: 'staff-avatar', style: { width: 56, height: 56 } }),
             h('div', { className: 'staff-person-main' },
               h('div', { className: 'db-name' }, u.displayName || 'Player'),
               h('div', { className: 'cell-sub' }, u.steamId64 + ' · ' + u.role + (u.banned ? ' · BANNED' : '')),

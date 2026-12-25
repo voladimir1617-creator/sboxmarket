@@ -12,6 +12,7 @@ import com.sboxmarket.repository.SteamUserRepository
 import com.sboxmarket.repository.TransactionRepository
 import com.sboxmarket.repository.WalletRepository
 import com.sboxmarket.service.AuditService
+import com.sboxmarket.service.AuctionFundsService
 import com.sboxmarket.service.FraudAnalysisService
 import com.sboxmarket.service.NotificationService
 import com.sboxmarket.service.StripeService
@@ -192,6 +193,28 @@ class ScamDefensePass4Spec extends Specification {
     private static Transaction cardDeposit(BigDecimal amount, long completedAgoMs, BigDecimal fee = 0G, String ref = 'cs_x') {
         new Transaction(walletId: 500L, type: 'DEPOSIT', status: 'COMPLETED', amount: amount, feeAmount: fee,
                 stripeReference: ref, updatedAt: System.currentTimeMillis() - completedAgoMs)
+    }
+
+    def "sale money always waits; money behind a leading bid stays only once that rule is switched on"() {
+        given: 'a fresh $30 sale and $50 behind a leading bid, in a $100 wallet'
+        def txRepo = Mock(TransactionRepository)
+        txRepo.findCompletedDepositsUpdatedSince(500L, _) >> []
+        txRepo.findCompletedSalesSince(500L, _) >> [new Transaction(walletId: 500L, type: 'SALE', status: 'COMPLETED',
+                amount: 30G, createdAt: System.currentTimeMillis())]
+        def funds = Stub(AuctionFundsService) { committedFor(_) >> 50G }
+        def s = stripe(transactionRepository: txRepo, cardHoldDays: 7L, auctionFundsService: funds, newWithdrawalRules: on)
+        def w = new Wallet(id: 500L, username: 'steam_1', balance: 100G, currency: 'USD')
+        def refusal = { Closure c -> try { c(); null } catch (BadRequestException e) { e.code } }
+
+        expect:
+        s.withdrawalHoldSummary(w).withdrawable == free
+        refusal { s.assertCardHoldAllowsWithdrawal(500L, 100G, 100G) } == saleCode
+        refusal { s.assertBidsAllowWithdrawal(w, 100G) } == bidCode
+
+        where:
+        on    | free | saleCode             | bidCode
+        false | 70G  | 'WITHDRAW_SALE_HOLD' | null
+        true  | 50G  | 'WITHDRAW_SALE_HOLD' | 'WITHDRAW_BID_HOLD'
     }
 
     def "card money younger than the hold can't be withdrawn; the error names the date it frees up"() {

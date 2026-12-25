@@ -40,6 +40,9 @@ export function nextPayoutLine(p, now = Date.now()) {
   if (num(p.available) > 0) {
     return { date: null, text: 'You can request a payout now.' };
   }
+  if (num(p.held) > 0 && p.heldNextFreeAt) {
+    return { date: Math.max(p.heldNextFreeAt, now), text: 'Your recent money can be withdrawn from' };
+  }
   if (p.nextReleaseAt) {
     return { date: Math.max(p.nextReleaseAt, now), text: 'Your next sale releases to your balance by' };
   }
@@ -82,14 +85,19 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
     : p.frozen
     ? { label: 'Wallet frozen', disabled: true, tip: 'Staff froze this wallet. Open a support ticket to resolve it.' }
     : available <= 0
-      ? { label: 'Request payout', disabled: true, tip: 'Nothing to cash out yet. Sale money lands here once the buyer confirms.' }
+      ? { label: 'Request payout', disabled: true, tip: num(p.held) > 0
+          ? 'Your recent sale and card money can be spent now and withdrawn once its waiting time ends.'
+          : num(p.onBids) > 0
+          ? 'Your balance is backing auctions you are winning.'
+          : 'Nothing to cash out yet. Sale money lands here once the buyer confirms.' }
       : !p.cashoutReady
         ? { label: 'Set up cash-out', disabled: false, tip: 'Link your bank or debit card through Stripe once, then request payouts.' }
         : { label: 'Request payout', disabled: false, tip: 'Opens the withdraw form with your balance.' };
 
   const tiles = [
     { key: 'available', label: 'Available', amt: available, dir: 'in',
-      sub: 'Ready to cash out' },
+      sub: 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
+        + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' backing your bids' : '') },
     { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',
       sub: (pending.count > 0 ? plural(pending.count, 'sale', 'sales') + ' in escrow' : 'No sales in escrow')
         + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' on hold' : '') },

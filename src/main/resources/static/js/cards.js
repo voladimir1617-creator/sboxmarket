@@ -505,10 +505,11 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
         ? h('span', { className: 'grid-discount' }, `−${disc}%`)
         : h('span', { className: 'cell-quiet' }, '—')
     ),
-    h('td', { className: 'center' },
+    // 30-day change of the Steam price; 0 also means nothing on record yet.
+    h('td', { className: 'center', title: trendFlat ? 'No 30-day Steam price change on record' : 'Steam price, last 30 days' },
       // The arrow glyphs carry the direction; say it in words.
       h('span', { className: `trend ${trendFlat ? 'flat' : trendUp ? 'up' : 'down'}`, role: 'img',
-        'aria-label': trendFlat ? 'No change' : trendUp ? `Up ${trend}%` : `Down ${Math.abs(trend)}%` },
+        'aria-label': trendFlat ? 'No change on record' : trendUp ? `Up ${trend}%` : `Down ${Math.abs(trend)}%` },
         trendFlat ? '—' : trendUp ? `▲ ${trend}%` : `▼ ${Math.abs(trend)}%`
       )
     ),

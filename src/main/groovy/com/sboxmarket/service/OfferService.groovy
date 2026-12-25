@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.InsufficientBalanceException
@@ -43,6 +44,7 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class OfferService {
 
+    @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired OfferRepository offerRepository
     @Autowired ListingRepository listingRepository
     @Autowired WalletRepository walletRepository
@@ -341,8 +343,8 @@ class OfferService {
         // notify. Best-effort: any failure here is logged and does not
         // roll back the offer save.
         if (listing.sellerUserId != null) {
-            def preview = amount != null ? "\$${amount.toPlainString()}" : ''
-            def askPart = listing.price != null ? " (asking \$${listing.price.toPlainString()})" : ''
+            def preview = amount != null ? "${MoneyText.usd(amount)}" : ''
+            def askPart = listing.price != null ? " (asking ${MoneyText.usd(listing.price)})" : ''
             notificationService?.safePush(
                 listing.sellerUserId,
                 'OFFER_RECEIVED',
@@ -477,6 +479,32 @@ class OfferService {
         }
     }
 
+    /** Null when the service is built with `new` in a unit test. */
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager
+
+    /** Runs in the caller's transaction, or in one of its own if there is none. */
+    private boolean inTx(Closure<Boolean> work) {
+        if (transactionManager == null) return work()
+        new TransactionTemplate(transactionManager).execute { work() } as boolean
+    }
+
+    /** The offer, held until this transaction ends. */
+    private Offer lockOffer(Long offerId) {
+        offerRepository.findByIdForUpdate(offerId) ?:
+            offerRepository.findById(offerId).orElseThrow { new NotFoundException("Offer", offerId) }
+    }
+
+    /** The status as it is in the database right now, held until this
+     *  transaction ends. The offer read earlier may be out of date. */
+    private String lockedStatus(Offer offer) {
+        def live = offerRepository.findByIdForUpdate(offer.id)
+        if (live != null && entityManager != null && entityManager.contains(live)) {
+            entityManager.refresh(live)
+            return live.status
+        }
+        offer.status
+    }
+
     /**
      * Run {@code work} in a fresh REQUIRES_NEW transaction when a
      * PlatformTransactionManager is wired (production), otherwise run it
@@ -528,8 +556,7 @@ class OfferService {
             def trimmed = textSanitizer.clean(message, MESSAGE_MAX_LEN)
             if (trimmed) cleanMessage = trimmed
         }
-        def original = offerRepository.findById(originalOfferId)
-                .orElseThrow { new NotFoundException("Offer", originalOfferId) }
+        def original = lockOffer(originalOfferId)
         if (original.buyerUserId != buyerUserId) {
             throw new ForbiddenException("You can only raise your own offers")
         }
@@ -613,7 +640,7 @@ class OfferService {
                     original.sellerUserId,
                     'OFFER_RECEIVED',
                     "Buyer raised their offer on ${original.itemName}",
-                    "New offer: \$${amount.toPlainString()} (was \$${original.amount.toPlainString()})",
+                    "New offer: ${MoneyText.usd(amount)} (was ${MoneyText.usd(original.amount)})",
                     saved.id,
                     '/offers'
                 )
@@ -674,8 +701,7 @@ class OfferService {
             def trimmed = textSanitizer.clean(message, MESSAGE_MAX_LEN)
             if (trimmed) cleanMessage = trimmed
         }
-        def original = offerRepository.findById(originalOfferId)
-                .orElseThrow { new NotFoundException("Offer", originalOfferId) }
+        def original = lockOffer(originalOfferId)
         // Explicitly reject counter-offers on system listings (no
         // sellerUserId on the original). The old guard was
         // `original.sellerUserId != null && original.sellerUserId != caller`,
@@ -747,7 +773,7 @@ class OfferService {
             try {
                 notificationService.push(original.buyerUserId, 'OFFER_COUNTERED',
                     "Seller countered your offer · ${listing.item?.name ?: 'listing'}",
-                    "They're asking \$${amount.toPlainString()} (you offered \$${original.amount.toPlainString()}).",
+                    "They're asking ${MoneyText.usd(amount)} (you offered ${MoneyText.usd(original.amount)}).",
                     saved.id,
                     '/offers/outgoing')
             } catch (Exception e) {
@@ -936,10 +962,15 @@ class OfferService {
         // The buyer accepting a counter is right here: let them top up and
         // try again. Expiring it killed the negotiation and told them their
         // own offer "was accepted", while the seller heard nothing.
-        if (buyerAcceptingCounter && actualWallet.balance < offer.amount) {
-            throw new InsufficientBalanceException(offer.amount, actualWallet.balance)
+        // Never more than the current ask, which is what buy() charges below.
+        BigDecimal toPay = (listing.price != null && listing.price < offer.amount) ? listing.price : offer.amount
+        if (buyerAcceptingCounter && actualWallet.balance < toPay) {
+            throw new InsufficientBalanceException(toPay, actualWallet.balance)
         }
-        if (actualWallet.balance < offer.amount) {
+        if (buyerAcceptingCounter) auctionFundsService?.assertFree(actualWallet, offer.buyerUserId, toPay)
+        BigDecimal freeBalance = auctionFundsService != null
+            ? auctionFundsService.free(actualWallet, offer.buyerUserId) : actualWallet.balance
+        if (freeBalance < toPay) {
             offer.status = 'EXPIRED'
             offerRepository.save(offer)
             // P1 bug fix — same dangling-COUNTERED-parent problem as the
@@ -956,14 +987,14 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Offer couldn't close · ${offer.itemName ?: 'listing'}",
-                        "Your \$${offer.amount.toPlainString()} offer was accepted but your wallet balance dropped below that amount. Top up and make a new offer.",
+                        "Your ${MoneyText.usd(offer.amount)} offer was accepted but your free wallet balance was below that amount. Top up and make a new offer.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
                     log.warn("Offer-insufficient-balance push failed for buyer ${offer.buyerUserId}: ${e.message}")
                 }
             }
-            throw new InsufficientBalanceException(offer.amount, actualWallet.balance)
+            throw new com.sboxmarket.exception.BuyerCannotPayException()
         }
 
         // Buyer-ban fail-early. The downstream PurchaseService.buy also
@@ -986,7 +1017,7 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Offer couldn't close · ${offer.itemName ?: 'listing'}",
-                        "Your \$${offer.amount.toPlainString()} offer was accepted but couldn't process because your account is currently restricted. Contact support if you believe this is in error.",
+                        "Your ${MoneyText.usd(offer.amount)} offer was accepted but couldn't process because your account is currently restricted. Contact support if you believe this is in error.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
@@ -1024,7 +1055,7 @@ class OfferService {
                 try {
                     notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                         "Counter couldn't close · ${offer.itemName ?: 'listing'}",
-                        "You accepted the seller's \$${offer.amount.toPlainString()} counter, but the seller's account is currently restricted. The offer was closed — no funds were moved.",
+                        "You accepted the seller's ${MoneyText.usd(offer.amount)} counter, but the seller's account is currently restricted. The offer was closed — no funds were moved.",
                         offer.id,
                         '/offers/outgoing')
                 } catch (Exception e) {
@@ -1051,7 +1082,7 @@ class OfferService {
         }
 
         def originalPrice = listing.price
-        BigDecimal chargedPrice = (originalPrice != null && originalPrice < offer.amount) ? originalPrice : offer.amount
+        BigDecimal chargedPrice = toPay
         listing.price = chargedPrice
         listingRepository.save(listing)
 
@@ -1060,7 +1091,7 @@ class OfferService {
         // Skipped when the buyer accepted the seller's counter: see below.
         Map buyerBell = (!buyerAcceptingCounter && offer.buyerUserId != null) ? [
             title: "Offer accepted · ${offer.itemName ?: 'listing'}".toString(),
-            lead : "Your \$${offer.amount.toPlainString()} offer was accepted — a trade has been opened.".toString()
+            lead : "Your ${MoneyText.usd(offer.amount)} offer was accepted — a trade has been opened.".toString()
         ] : null
         try {
             NotificationService.withActionBells(buyerBell ? [(offer.buyerUserId): buyerBell] : [:]) {
@@ -1077,6 +1108,15 @@ class OfferService {
             throw e
         }
 
+        // The buyer may have withdrawn the offer (or the seller countered or
+        // declined it) while the purchase ran. That answer stands: throwing
+        // here undoes the purchase. Asked only now, after the listing and the
+        // wallet are written, so locks are always taken in the order listing,
+        // wallet, offer.
+        String nowStatus = lockedStatus(offer)
+        if (nowStatus != 'PENDING') {
+            throw new OfferNotPendingException(offerId, nowStatus)
+        }
         offer.status = 'ACCEPTED'
         offer.updatedAt = System.currentTimeMillis()
         offerRepository.save(offer)
@@ -1109,7 +1149,7 @@ class OfferService {
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_ACCEPTED',
                     "Offer accepted · ${offer.itemName ?: 'listing'}",
-                    "Your \$${offer.amount.toPlainString()} offer was accepted — a trade has been opened. Head to Trades to watch for the Steam offer.",
+                    "Your ${MoneyText.usd(offer.amount)} offer was accepted — a trade has been opened. Head to Trades to watch for the Steam offer.",
                     offer.id,
                     '/profile?tab=trades')
             } catch (Exception e) {
@@ -1187,8 +1227,7 @@ class OfferService {
 
     @Transactional
     Offer rejectOffer(Long sellerUserId, Long offerId, String reply = null) {
-        def offer = offerRepository.findById(offerId)
-                .orElseThrow { new NotFoundException("Offer", offerId) }
+        def offer = lockOffer(offerId)
         // Same shape as counterOffer — the old check let random users
         // reject offers on system listings (null sellerUserId) and grief
         // real buyers out of their pending offers.
@@ -1239,7 +1278,7 @@ class OfferService {
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                     "Counter withdrawn · ${offer.itemName ?: 'listing'}",
-                    "The seller withdrew their \$${offer.amount.toPlainString()} counter. You can make a new offer.",
+                    "The seller withdrew their ${MoneyText.usd(offer.amount)} counter. You can make a new offer.",
                     offer.id, '/offers/outgoing')
             } catch (Exception e) {
                 log.warn("Counter-withdrawn push failed for buyer ${offer.buyerUserId}: ${e.message}")
@@ -1247,8 +1286,8 @@ class OfferService {
         }
         if (!withdrewCounter && offer.buyerUserId != null && notificationService != null) {
             def body = cleanReply
-                ? "The seller declined your \$${offer.amount.toPlainString()} offer — \"${TextSanitizer.cap(cleanReply, 120)}${cleanReply.length() > 120 ? '…' : ''}\""
-                : "The seller declined your \$${offer.amount.toPlainString()} offer."
+                ? "The seller declined your ${MoneyText.usd(offer.amount)} offer — \"${TextSanitizer.cap(cleanReply, 120)}${cleanReply.length() > 120 ? '…' : ''}\""
+                : "The seller declined your ${MoneyText.usd(offer.amount)} offer."
             try {
                 notificationService.push(offer.buyerUserId, 'OFFER_REJECTED',
                     "Offer declined · ${offer.itemName ?: 'listing'}",
@@ -1279,8 +1318,7 @@ class OfferService {
 
     @Transactional
     Offer cancelOffer(Long buyerUserId, Long offerId) {
-        def offer = offerRepository.findById(offerId)
-                .orElseThrow { new NotFoundException("Offer", offerId) }
+        def offer = lockOffer(offerId)
         if (offer.buyerUserId != buyerUserId) {
             throw new ForbiddenException("You can only cancel your own offers")
         }
@@ -1335,10 +1373,10 @@ class OfferService {
                     ? "Buyer declined your counter · ${offer.itemName ?: 'listing'}"
                     : "Buyer withdrew their offer · ${offer.itemName ?: 'listing'}"
                 String body = wasCounter
-                    ? "They declined your \$${offer.amount.toPlainString()} counter."
+                    ? "They declined your ${MoneyText.usd(offer.amount)} counter."
                     : wasCountered
-                        ? "They withdrew their \$${offer.amount.toPlainString()} offer after your counter."
-                        : "They cancelled their \$${offer.amount.toPlainString()} offer before you responded."
+                        ? "They withdrew their ${MoneyText.usd(offer.amount)} offer after your counter."
+                        : "They cancelled their ${MoneyText.usd(offer.amount)} offer before you responded."
                 notificationService.push(offer.sellerUserId, 'OFFER_REJECTED', title, body,
                     offer.id, '/offers')
             } catch (Exception e) {
@@ -1387,14 +1425,23 @@ class OfferService {
         def now = System.currentTimeMillis()
         pending.each { o ->
             try {
-                o.status = 'CANCELLED'
-                o.updatedAt = now
-                offerRepository.save(o)
+                // Re-read under the row lock: the seller may have accepted
+                // this offer since the list was loaded, and saving the stale
+                // copy turned an accepted, paid offer back into CANCELLED.
+                boolean withdrawn = inTx {
+                    def live = offerRepository.findByIdForUpdate(o.id) ?: o
+                    if (live.status != 'PENDING') return false
+                    live.status = 'CANCELLED'
+                    live.updatedAt = now
+                    offerRepository.save(live)
+                    // Declining a seller counter must also close the buyer's
+                    // COUNTERED original, as cancelOffer does, or the buyer is
+                    // locked out of offering on that listing again.
+                    closeCounteredParent(live)
+                    true
+                }
+                if (!withdrawn) return
                 n++
-                // Declining a seller counter must also close the buyer's
-                // COUNTERED original, as cancelOffer does, or the buyer is
-                // locked out of offering on that listing again.
-                closeCounteredParent(o)
                 // Quiet per-row push to the seller — best-effort, a
                 // failure here doesn't undo the cancel.
                 if (o.sellerUserId != null && notificationService != null) {
@@ -1403,8 +1450,8 @@ class OfferService {
                         notificationService.push(o.sellerUserId, 'OFFER_REJECTED',
                             wasCounter ? "Buyer declined your counter · ${o.itemName ?: 'listing'}"
                                        : "Buyer withdrew their offer · ${o.itemName ?: 'listing'}",
-                            wasCounter ? "They declined your \$${o.amount.toPlainString()} counter."
-                                       : "They cancelled their \$${o.amount.toPlainString()} offer.",
+                            wasCounter ? "They declined your ${MoneyText.usd(o.amount)} counter."
+                                       : "They cancelled their ${MoneyText.usd(o.amount)} offer.",
                             o.id, '/offers')
                     } catch (Exception e) {
                         log.warn("Bulk-cancel seller push failed for offer ${o.id}: ${e.message}")
@@ -1586,7 +1633,7 @@ class OfferService {
                 try {
                     notificationService.push(o.buyerUserId as Long, 'PRICE_DROPPED',
                         "Your offer is now at or above the ask · ${name}",
-                        "The seller dropped the ask from \$${oldPrice.toPlainString()} to \$${newPrice.toPlainString()} — your \$${o.amount.toPlainString()} offer could buy outright now.",
+                        "The seller dropped the ask from ${MoneyText.usd(oldPrice)} to ${MoneyText.usd(newPrice)} — your ${MoneyText.usd(o.amount)} offer could buy outright now.",
                         listingId,
                         itemId != null ? "/item/${itemId}" : null)
                 } catch (Exception e) {

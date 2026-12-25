@@ -17,7 +17,7 @@ for (const [width, mobile] of [[390, true], [1440, false]]) {
         const row = b.closest('.profile-row-value').getBoundingClientRect();
         return { height: Math.round(r.height), width: Math.round(r.width), overRow: Math.round(r.right - row.right) };
       });
-      expect(m.height).toBe(mobile ? 40 : 32); // 40px touch target on a phone
+      expect(m.height).toBe(mobile ? 44 : 32); // 44px touch target on a phone
       expect(m.width).toBeLessThan(160);
       expect(m.overRow).toBeLessThanOrEqual(0);
     });

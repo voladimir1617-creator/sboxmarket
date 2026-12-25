@@ -1,0 +1,183 @@
+package com.sboxmarket
+
+import com.sboxmarket.config.GlobalExceptionHandler
+import com.sboxmarket.exception.OfferNotPendingException
+import com.sboxmarket.model.*
+import com.sboxmarket.repository.*
+import com.sboxmarket.service.*
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.CannotAcquireLockException
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import spock.lang.Specification
+import spock.lang.Unroll
+
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+/** Requests that land at the same moment, found by racing the server on
+ *  PostgreSQL 16. Real services and database. */
+@SpringBootTest(properties = [
+    'spring.datasource.url=jdbc:h2:mem:simultaneous;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
+])
+@ActiveProfiles("test")
+class SimultaneousRequestsDbSpec extends Specification {
+
+    @Autowired PurchaseService purchaseService
+    @Autowired OfferService offerService
+    @Autowired WatchlistService watchlistService
+    @Autowired CartService cartService
+    @Autowired SellerFollowService followService
+    @Autowired UserBlockService blockService
+    @Autowired SavedSearchService savedSearchService
+    @Autowired SteamUserRepository userRepo
+    @Autowired WalletRepository walletRepo
+    @Autowired ItemRepository itemRepo
+    @Autowired ListingRepository listingRepo
+    @Autowired OfferRepository offerRepo
+    @Autowired TradeRepository tradeRepo
+    @Autowired PlatformTransactionManager tm
+
+    static final AtomicLong SEQ = new AtomicLong(1)
+
+    private SteamUser user(BigDecimal balance = 100G) {
+        def n = SEQ.getAndIncrement()
+        def u = userRepo.save(new SteamUser(steamId64: '7656118' + String.valueOf(n).padLeft(10, '0'),
+            displayName: "s-${n}", tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc'))
+        walletRepo.save(new Wallet(username: "steam_${u.steamId64}", balance: balance, currency: 'USD'))
+        u
+    }
+    private Wallet wallet(SteamUser u) { walletRepo.findByUsername("steam_${u.steamId64}".toString()) }
+    private Listing listing(SteamUser seller, BigDecimal price = 12G) {
+        def item = itemRepo.save(new Item(name: "Simul ${SEQ.getAndIncrement()}", category: 'Hats', rarity: 'Standard',
+            supply: 1, totalSold: 0, lowestPrice: 0G, isListed: false, iconEmoji: 'H'))
+        listingRepo.save(new Listing(item: item, sellerUserId: seller.id, sellerName: seller.displayName, condition: '',
+            price: price, status: 'ACTIVE', listingType: 'BUY_NOW'))
+    }
+    /** Runs all at once; returns each result, or the exception it threw. */
+    private List together(List<Closure> work) {
+        def pool = Executors.newFixedThreadPool(work.size())
+        def gate = new CyclicBarrier(work.size())
+        try {
+            return work.collect { w -> pool.submit({ gate.await(); try { w() } catch (Exception e) { e } } as java.util.concurrent.Callable) }*.get()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Unroll
+    def "an offer that was #what while the seller's accept was running is not charged"() {
+        given:
+        def seller = user()
+        def buyer = user()
+        def l = listing(seller)
+        def offer = offerService.makeOffer(buyer.id, buyer.displayName, l.id, 10G)
+
+        when: 'the accept has read the offer as PENDING, then the other answer commits'
+        new TransactionTemplate(tm).executeWithoutResult {
+            offerRepo.findById(offer.id).get()
+            Thread.start { answer(offerService, seller, buyer, offer) }.join()
+            offerService.acceptOffer(seller.id, offer.id)
+        }
+
+        then:
+        thrown(OfferNotPendingException)
+        offerRepo.findById(offer.id).get().status == left
+        listingRepo.findById(l.id).get().status == 'ACTIVE'
+        tradeRepo.findAllByListingId(l.id).isEmpty()
+        wallet(buyer).balance == 100G
+
+        where:
+        what        | left        | answer
+        'withdrawn' | 'CANCELLED' | { s, sel, buy, o -> s.cancelOffer(buy.id, o.id) }
+        'withdrawn with all others' | 'CANCELLED' | { s, sel, buy, o -> s.cancelAllForUser(buy.id) }
+        'declined'  | 'REJECTED'  | { s, sel, buy, o -> s.rejectOffer(sel.id, o.id) }
+        'countered' | 'COUNTERED' | { s, sel, buy, o -> s.counterOffer(sel.id, o.id, 11G) }
+    }
+
+    def "withdrawing all offers leaves one that was just accepted alone"() {
+        given:
+        def stale = new Offer(id: 5L, buyerUserId: 1L, status: 'PENDING', amount: 10G)
+        def repo = Mock(OfferRepository) {
+            findPendingByBuyer(1L) >> [stale]
+            findByIdForUpdate(5L) >> new Offer(id: 5L, buyerUserId: 1L, status: 'ACCEPTED', amount: 10G)
+        }
+
+        when:
+        int n = new OfferService(offerRepository: repo).cancelAllForUser(1L)
+
+        then:
+        n == 0
+        0 * repo.save(_)
+    }
+
+    def "accepting an offer while the same buyer clicks Buy Now never deadlocks"() {
+        expect:
+        20.times {
+            def seller = user()
+            def buyer = user()
+            def l = listing(seller)
+            def offer = offerService.makeOffer(buyer.id, buyer.displayName, l.id, 10G)
+            def got = together([
+                { offerService.acceptOffer(seller.id, offer.id) },
+                { purchaseService.buy(wallet(buyer).id, buyer.id, l.id, 12G) }
+            ])
+            assert !got.any { it instanceof CannotAcquireLockException }
+            assert got.count { it instanceof Map } == 1
+            assert tradeRepo.findAllByListingId(l.id).size() == 1
+            assert wallet(buyer).balance == 100G - tradeRepo.findAllByListingId(l.id)[0].price
+        }
+    }
+
+    @Unroll
+    def "a double click on #what is not an error"() {
+        expect:
+        10.times {
+            def seller = user()
+            def me = user()
+            def l = listing(seller)
+            def got = together([{ click(this, me, seller, l) }] * 3)
+            assert !got.any { it instanceof Exception }
+        }
+
+        where:
+        what           | click
+        'Watch'        | { t, me, s, l -> t.watchlistService.add(me.id, l.item.id) }
+        'Add to cart'  | { t, me, s, l -> t.cartService.add(me.id, l.id) }
+        'Follow'       | { t, me, s, l -> t.followService.follow(me.id, s.id) }
+        'Block'        | { t, me, s, l -> t.blockService.block(me.id, s.id) }
+        'Save search'  | { t, me, s, l -> t.savedSearchService.upsert(me.id, [name: 'mine', q: 'hat']) }
+    }
+
+    def "a request the database gave up on answers 409, not 500"() {
+        when:
+        def r = new GlobalExceptionHandler().handleLockConflict(
+            new CannotAcquireLockException('deadlock detected'), new MockHttpServletRequest('POST', '/api/listings/1/buy'))
+
+        then:
+        r.statusCode.value() == 409
+        r.body.code == 'TRY_AGAIN'
+    }
+
+    @Unroll
+    def "losing a race on #uri says the listing changed, not that it was sold"() {
+        when:
+        def r = new GlobalExceptionHandler().handleOptimisticLock(
+            new org.springframework.orm.ObjectOptimisticLockingFailureException(Listing, 1L), new MockHttpServletRequest('POST', uri))
+
+        then:
+        r.statusCode.value() == 409
+        r.body.code == code
+
+        where:
+        uri                          | code
+        '/api/bids/listing/1/buy-now' | 'LISTING_CHANGED'
+        '/api/offers/1/accept'       | 'LISTING_CHANGED'
+        '/api/listings/1/buy'        | 'LISTING_NOT_AVAILABLE'
+        '/api/bids'                  | 'BID_CONFLICT'
+    }
+}
