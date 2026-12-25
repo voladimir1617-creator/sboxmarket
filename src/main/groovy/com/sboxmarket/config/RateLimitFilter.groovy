@@ -42,11 +42,6 @@ class RateLimitFilter extends OncePerRequestFilter {
     // tight — 40/10s = 4 req/s — plenty for browsing a few sellers but a
     // hard cliff for anyone walking /stall/1 … /stall/N.
     private static final int  MAX_ENUM  = 40
-    // Everything else a visitor reads while browsing (BROWSE_READS below), all
-    // counted together. Measured in a real browser: one tab clicked through as
-    // fast as pages open peaks at about 50 in 10 s, four such tabs at once at
-    // about 160. 800 leaves five times that for a shared address.
-    private static final int  MAX_BROWSE = 800
     private static final int  MAX_KEYS  = 10_000
 
     // Write surfaces that get rate-limited hard. GETs are handled by GUARDED_READS below.
@@ -168,10 +163,6 @@ class RateLimitFilter extends OncePerRequestFilter {
         '/api/sellers'        // ?q= on /search does a LIKE scan (batch 666)
     ]
 
-    // Public reads that had no limit at all without a search word: each one runs
-    // database queries, and a script could ask for them without end.
-    private static final List<String> BROWSE_READS =
-        ['/api/listings', '/api/database', '/api/items', '/api/loadouts']
     // Built from the whole catalogue on every read. Crawlers want it a few
     // times a day, so the write budget (20 per 10 s) is ample.
     private static final String SITEMAP = '/sitemap.xml'
@@ -414,19 +405,15 @@ class RateLimitFilter extends OncePerRequestFilter {
             if (guarded) {
                 budget = MAX_ENUM
             } else {
-                // Free-text search has the tighter budget; the same surfaces
-                // without a search word share the roomy browsing one below.
+                // Heavy search/text surfaces are only limited when the
+                // free-text param is present — plain /api/listings with
+                // no search stays unlimited for normal browsing.
                 def hasSearch = (req.getParameter('search') || req.getParameter('q'))
                 if (hasSearch) {
                     guarded = GUARDED_READS.find { path == it || path.startsWith(it + '?') || path.startsWith(it + '/') }
                     if (guarded) budget = MAX_READ
                 }
-                if (guarded == null && BROWSE_READS.any { path == it || path.startsWith(it + '/') }) {
-                    guarded = 'browse'
-                    budget = MAX_BROWSE
-                } else if (path == SITEMAP) {
-                    guarded = SITEMAP
-                }
+                if (path == SITEMAP) guarded = SITEMAP
             }
         } else {
             guarded = GUARDED_PREFIXES.find { path.startsWith(it) }
