@@ -9,6 +9,7 @@ import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
 import { AuctionBidPanel } from './csfloat-modals.js';
+import { qrPath } from './qr.js';
 import { TradeProtectionPanel } from './trade-protection.js';
 import { SellerPayoutsCard } from './seller-payouts.js';
 import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
@@ -6404,24 +6405,24 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           )
         ),
         enrolling && h('div', { className: 'twofa-enroll' },
-          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 } },
-            'Add this to Google Authenticator, Authy, or 1Password — tap “Add to authenticator app” on mobile, or enter the secret key manually:'),
-          // SECURITY: previously the QR was rendered by sending the otpauth URL
-          // (which embeds this very secret) to a THIRD-PARTY image service
-          // (api.qrserver.com) — leaking the TOTP seed off-device into their
-          // logs. Replaced with an on-device deep-link + the manual secret, so
-          // the seed never leaves the browser. (A locally-generated QR is the
-          // ideal follow-up for scan-with-another-phone convenience.)
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-            h('div', null,
-              h('div', { style: { fontSize: 12, fontWeight: 650, color: 'var(--text-muted)' } }, 'Secret key'),
-              h('div', { className: 'mono', style: { fontSize: 14, color: 'var(--ink)', wordBreak: 'break-all', userSelect: 'all' } }, twofaSecret)
-            ),
-            h('a', {
-              href: twofaUrl,
-              className: 'btn btn-ghost btn-sm',
-              style: { alignSelf: 'flex-start' }
-            }, '📱 Add to authenticator app')
+          h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 } },
+            'Scan this with Google Authenticator, Authy or 1Password. On the phone that has the app, tap “Add to authenticator app” instead, or type the secret key.'),
+          // SECURITY: the otpauth URL holds the secret itself, so the QR code
+          // is drawn here (qr.js). Never fetch it from an image service: that
+          // hands the secret to someone else's logs.
+          h('div', { className: 'twofa-setup' },
+            h(TwofaQr, { url: twofaUrl }),
+            h('div', { className: 'twofa-setup-manual' },
+              h('div', null,
+                h('div', { style: { fontSize: 12, fontWeight: 650, color: 'var(--text-muted)' } }, 'Secret key'),
+                h('div', { className: 'mono', style: { fontSize: 14, color: 'var(--ink)', wordBreak: 'break-all', userSelect: 'all' } }, twofaSecret)
+              ),
+              h('a', {
+                href: twofaUrl,
+                className: 'btn btn-ghost btn-sm',
+                style: { alignSelf: 'flex-start' }
+              }, 'Add to authenticator app')
+            )
           ),
           h('div', { className: 'wallet-input-label', style: { marginTop: 14 } }, '6-digit code from your app'),
           h('input', {
@@ -7547,6 +7548,18 @@ function ProfileBuyOrdersTab() {
           ))
         )
   );
+}
+
+/** The 2FA secret as a QR code. Always dark on white: scanners need it. */
+function TwofaQr({ url }) {
+  const qr = useMemo(() => (url ? qrPath(url) : null), [url]);
+  if (!qr) return null;
+  return h('svg', {
+    className: 'twofa-qr', viewBox: `0 0 ${qr.size} ${qr.size}`, shapeRendering: 'crispEdges',
+    role: 'img', 'aria-label': 'QR code for your authenticator app'
+  },
+    h('rect', { width: qr.size, height: qr.size, fill: '#fff' }),
+    h('path', { d: qr.d, fill: '#000' }));
 }
 
 function ProfileAutoBidsTab() {
