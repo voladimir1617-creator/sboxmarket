@@ -559,11 +559,27 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     if (itemRestoredRef.current || similar === null) return;
     itemRestoredRef.current = true;
     try { const { itemScroll, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
-    requestAnimationFrame(() => {
+    // The rails arrive in any order, so the page can still be too short to
+    // reach the place. Keep trying while they draw, and stop as soon as it is
+    // reached or the reader moves the page themselves.
+    const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    const until = Date.now() + 5000;
+    let timer = 0;
+    const stop = () => {
+      clearInterval(timer);
+      inputs.forEach(n => window.removeEventListener(n, stop, true));
+    };
+    const place = () => {
       const layout = document.querySelector('.layout');
       if (layout) layout.scrollTop = restoreTop;
       window.scrollTo({ top: restoreTop, behavior: 'instant' });
-    });
+      const at = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
+      if (at >= restoreTop - 1 || Date.now() > until) stop();
+    };
+    inputs.forEach(n => window.addEventListener(n, stop, { capture: true, passive: true }));
+    timer = setInterval(place, 100);
+    requestAnimationFrame(place);
+    return stop;
   }, [similar]);
   // Back from a Recently viewed card left focus on <body>, so a keyboard
   // user started over from the top of the page. Focus the card they opened.
