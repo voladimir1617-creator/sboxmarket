@@ -85,7 +85,7 @@ test('an offer shows the payout, a counter its payout and range, and Accept the 
   await expect(page.getByTestId('counter-net')).toHaveText('Enter more than $80.00, up to your $100.00 price.');
   await page.getByRole('button', { name: 'Cancel counter' }).click();
   await page.locator('.offer-row').getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText(/Next: open Trades and send the item/).first()).toBeVisible();
+  await expect(page.getByText(/Next: open Trades to finish the sale/).first()).toBeVisible();
 });
 
 test('withdrawing sale money that is still waiting is refused before the "You receive" question', async ({ page }) => {

@@ -6344,6 +6344,8 @@ export function App() {
   const lastSyncedSearchRef = useRef(null);
   useEffect(() => {
     if (routeName !== 'market' && routeName !== 'home') return;
+    // Back can land before this runs: the address is already another page's, so leave it alone.
+    if (parsePath(window.location.pathname).name !== routeName) return;
     const params = new URLSearchParams(window.location.search);
     // Browser-search redirect: `/` is the marketing landing per memory
     // feedback_no_skin_rails_on_market.md — no grid, no filters. If a

@@ -1,7 +1,9 @@
 package com.sboxmarket
 
 import com.sboxmarket.model.Item
+import com.sboxmarket.model.Listing
 import com.sboxmarket.repository.ItemRepository
+import com.sboxmarket.repository.ListingRepository
 import com.sboxmarket.repository.LoadoutRepository
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -20,6 +22,7 @@ class DefectPassThirtyEightSpec extends Specification {
 
     @Autowired ItemRepository itemRepo
     @Autowired LoadoutRepository loadoutRepo
+    @Autowired ListingRepository listingRepo
 
     String uniq = String.valueOf(System.nanoTime())
 
@@ -30,6 +33,8 @@ class DefectPassThirtyEightSpec extends Specification {
             supply: 1, totalSold: 0, lowestPrice: new BigDecimal('1.00'), isListed: false, iconEmoji: '🎩'))
         def listed = itemRepo.save(new Item(name: "Listed ${uniq}", category: category, rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: new BigDecimal('2.00'), isListed: true, iconEmoji: '🎩'))
+        listingRepo.save(new Listing(item: listed, sellerName: 'S', condition: '', price: new BigDecimal('2.00'),
+            listingType: 'BUY_NOW', status: 'ACTIVE'))
 
         when:
         def picks = loadoutRepo.findCheapestInBudgetExcluding(category, new BigDecimal('10.00'), [-1L], PageRequest.of(0, 5))
