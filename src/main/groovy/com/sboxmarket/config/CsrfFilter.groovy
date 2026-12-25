@@ -134,7 +134,7 @@ class CsrfFilter extends OncePerRequestFilter {
             if (!header || !constantTimeEquals(header, cookieValue)) {
                 resp.status = 403
                 resp.contentType = 'application/json'
-                resp.writer.write('{"code":"CSRF_MISMATCH","message":"Missing or invalid CSRF token. Refresh the page and try again."}')
+                resp.writer.write('{"code":"CSRF_MISMATCH","message":"The cookies for this site changed, so nothing was sent. Refresh the page and try again."}')
                 log.warn("CSRF rejected: ${method} ${path} (header=${header?.take(8)}.., cookie=${cookieValue?.take(8)}..)")
                 return
             }

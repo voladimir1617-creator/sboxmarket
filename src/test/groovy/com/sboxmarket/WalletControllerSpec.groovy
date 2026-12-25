@@ -280,6 +280,23 @@ class WalletControllerSpec extends Specification {
         resp.body.stripeLive == true
     }
 
+    def "the wallet says when no deposit can be made here (#closed)"() {
+        given:
+        controller.publicDemoFilter = demo == null ? null : new com.sboxmarket.config.PublicDemoFilter(enabled: demo)
+        stripeService.depositsOpen() >> open
+
+        expect: 'signed out too: the page is told before anyone signs in'
+        controller.getWallet(reqFor(null)).body.depositsClosed == closed
+
+        where:
+        demo  | open  || closed
+        null  | true  || null
+        false | true  || null
+        null  | false || 'unavailable'
+        true  | false || 'demo'
+        true  | true  || 'demo'
+    }
+
     def "getWallet() sums BOTH 'WITHDRAW' and 'WITHDRAWAL' pending types — no legacy rows vanish"() {
         given:
         def user = verifiedUser()

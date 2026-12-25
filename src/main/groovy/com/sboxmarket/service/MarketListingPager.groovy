@@ -45,6 +45,8 @@ class MarketListingPager {
         BigDecimal budget
         /** Leave out this seller's listings: the viewer's own ("Hide mine"). */
         Long hideSellerId
+        /** Not a filter: the front page's picks instead of a page (see showcase()). */
+        boolean showcase
 
         boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null || hideSellerId != null }
     }
@@ -128,6 +130,8 @@ class MarketListingPager {
             params.hideSeller = quick.hideSellerId
         }
 
+        if (quick?.showcase) return showcase(where.toString(), params, limit)
+
         def select = entityManager.createQuery(
             "SELECT l FROM Listing l JOIN FETCH l.item i WHERE $where ORDER BY ${ORDER[sort] ?: TIE}".toString(),
             Listing)
@@ -147,6 +151,53 @@ class MarketListingPager {
             total = count.singleResult as long
         }
         new Page(items: items, total: total)
+    }
+
+    /** A sale older than this says little about today's price. */
+    static final long SALES_FOR_MS = 90L * 24L * 60L * 60L * 1000L
+
+    /**
+     * The front page's picks: the dearest items, each by its cheapest copy
+     * (Buy Now before auctions). It used to be the dearest listings, so one
+     * $0.76 skin asked at $76 took the big picture. Items asking more than
+     * twice their last known Steam price, or twice what they sold for here
+     * when Steam has none, come last, behind items nothing is known about.
+     *
+     * One grouped read, then one row per pick: its cost follows the number of
+     * items, not of listings.
+     */
+    private Page showcase(String where, Map<String, Object> params, int limit) {
+        def grouped = entityManager.createQuery("""
+            SELECT i.id, i.steamPrice, i.steamUpdatedAt, COUNT(l), MIN($SHOWN_PRICE),
+                   MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END)
+            FROM Listing l JOIN l.item i WHERE $where GROUP BY i.id, i.steamPrice, i.steamUpdatedAt""".toString(), Object[])
+        bind(grouped, params)
+        def rows = (grouped.resultList as List<Object[]>).collect { r ->
+            BigDecimal steam = r[1] as BigDecimal
+            [id: r[0] as Long, worth: r[2] != null && steam > 0G ? steam : null, copies: r[3] as long,
+             fixed: r[5] != null, price: (r[5] ?: r[4]) as BigDecimal]
+        }
+        def unpriced = rows.findAll { it.worth == null }*.id
+        if (unpriced) {
+            Map<Long, BigDecimal> sold = [:]
+            entityManager.createQuery(
+                'SELECT h.item.id, AVG(h.price) FROM PriceHistory h WHERE h.item.id IN :ids AND h.volume > 0 AND h.recordedAt >= :since GROUP BY h.item.id', Object[])
+                .setParameter('ids', unpriced)
+                .setParameter('since', System.currentTimeMillis() - SALES_FOR_MS)
+                .resultList.each { Object[] r -> sold[r[0] as Long] = r[1] as BigDecimal }
+            rows.each { if (it.worth == null) it.worth = sold[it.id] }
+        }
+        def rank = { it.worth == null ? 1 : it.price <= it.worth * 2 ? 0 : 2 }
+        def picks = rows.sort { x, y -> rank(x) <=> rank(y) ?: y.price <=> x.price ?: x.id <=> y.id }.take(limit)
+        def items = picks.collectMany { pick ->
+            def one = entityManager.createQuery(
+                """SELECT l FROM Listing l JOIN FETCH l.item i WHERE $where AND i.id = :pick
+                   ${pick.fixed ? "AND (l.listingType IS NULL OR l.listingType <> 'AUCTION')" : ''}
+                   ORDER BY $SHOWN_PRICE ASC, l.id ASC""".toString(), Listing)
+            bind(one, params)
+            one.setParameter('pick', pick.id).setMaxResults(1).resultList as List<Listing>
+        }
+        new Page(items: items, total: (rows.sum { it.copies } ?: 0L) as long)
     }
 
     private static void bind(Query query, Map<String, Object> params) {

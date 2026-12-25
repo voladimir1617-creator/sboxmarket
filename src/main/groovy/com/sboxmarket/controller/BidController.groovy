@@ -71,7 +71,7 @@ class BidController {
             if (lOpt != null && lOpt.buyNowPrice != null &&
                     lOpt.buyNowPrice.compareTo(expected) != 0) {
                 throw new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
-                    "Buy-Now price moved from \$${expected} to \$${lOpt.buyNowPrice} — refresh and retry")
+                    "The Buy Now price moved from \$${expected} to \$${lOpt.buyNowPrice}. You were not charged.")
             }
         }
         def listing = bidService.buyNowAuction(uid, user.displayName ?: "Player", id)

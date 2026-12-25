@@ -16,6 +16,7 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders as Req
 import spock.lang.Specification
+import spock.lang.Unroll
 
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -172,10 +173,73 @@ class LostReplyHttpSpec extends Specification {
         def other = post(user(), '/api/buy-orders', body, k, 1000L, buyer.id)
         other.status == 409 && other.json.code == 'REQUEST_OTHER_USER' && !other.settled
 
+        and: 'nor may a page that shows one account send for another'
+        def mine = orderRepo.count()
+        def switched = post(user(), '/api/buy-orders', body, key(), null, buyer.id)
+        switched.status == 409 && switched.json.code == 'ACCOUNT_SWITCHED' && orderRepo.count() == mine
+
         and: 'nor does being signed out'
         def out = mvc.perform(Req.post('/api/buy-orders').header('X-Request-Key', k).header('X-Request-Check', '1000')
             .contentType(MediaType.APPLICATION_JSON).content('{}')).andReturn().response
         out.status >= 400 && out.getHeader('X-Request-Answer') == null
+    }
+
+    /** One request straight into a filter of its own; `ran` counts those carried out. */
+    private Map direct(LostReplyFilter f, long uid, String key, Long check = null) {
+        def session = new MockHttpSession()
+        session.setAttribute(SteamAuthController.SESSION_USER_ID, uid)
+        def req = new org.springframework.mock.web.MockHttpServletRequest('POST', '/api/buy-orders')
+        req.session = session
+        req.addHeader('X-Request-Key', key)
+        if (check != null) req.addHeader('X-Request-Check', String.valueOf(check))
+        def resp = new org.springframework.mock.web.MockHttpServletResponse()
+        boolean ran = false
+        f.doFilter(req, resp, { q, r -> ran = true; r.writer.write('{"id":7}') } as jakarta.servlet.FilterChain)
+        [ran: ran, status: resp.status, json: new JsonSlurper().parseText(resp.contentAsString),
+         settled: resp.getHeader('X-Request-Answer') == '1']
+    }
+
+    def "one user can't use up the room for everybody's answers"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L)
+        def k = key()
+
+        when: 'one account asks about, and sends, far more than its share'
+        25_000.times { direct(f, 99L, key(), it % 2 ? 1000L : null) }
+
+        then: 'another is still told what became of its order'
+        direct(f, 3L, k).ran
+        def check = direct(f, 3L, k, 1000L)
+        !check.ran && check.status == 200 && check.json.id == 7
+        direct(f, 3L, key(), 1000L).json.code == 'REQUEST_NOT_RECEIVED'
+    }
+
+    @Unroll
+    def "with no room left #whose, an order that ran is not called lost"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L, maxKept: all, maxPerUser: each)
+        def k = key()
+        2.times { direct(f, filler, key()) }
+
+        when:
+        def sent = direct(f, 3L, k)
+        def check = direct(f, 3L, k, 1000L)
+
+        then:
+        sent.ran
+        !check.ran && check.settled && check.json.code == 'REQUEST_UNKNOWN'
+
+        when: 'room comes free before the page asks'
+        f.maxKept = 100
+        f.maxPerUser = 100
+
+        then:
+        direct(f, 3L, k, 1000L).json.code == 'REQUEST_UNKNOWN'
+
+        where:
+        whose             | all | each | filler
+        'for anybody'     | 2   | 100  | 5L
+        'for this buyer'  | 100 | 2    | 3L
     }
 
     def "a refusal is repeated to a check, and pressing again tries again"() {

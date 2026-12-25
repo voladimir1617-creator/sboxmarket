@@ -155,7 +155,7 @@ class SaleMoneyLifeHttpSpec extends Specification {
         then:
         out.results[0].code == 'PRICE_CHANGED'
         out.results[0].error instanceof String
-        out.results[0].error.startsWith('Price moved from $11.50 to $12.00')
+        out.results[0].error.startsWith('The price moved from $11.50 to $12.00')
     }
 
     def "an admin can't pay themselves for their own disputed sale, but can refund the buyer"() {

@@ -57,7 +57,7 @@ const NOTE_HINT = "The user sees that staff changed their balance, not this note
 function tradeStanding(r) {
   const sent = !!r.sentAt || r.state === 'PENDING_BUYER_CONFIRM';
   const unsent = !sent && !r.botHeld;
-  const lead = r.state === 'DISPUTED' ? 'This trade is in dispute. ' : '';
+  const lead = r.state === 'DISPUTED' ? (r.disputedBy ? `The ${r.disputedBy.toLowerCase()} opened a dispute. ` : 'This trade is in dispute. ') : '';
   const where = r.botHeld ? 'Our Steam bot handles the delivery of this item.'
     : r.state === 'PENDING_SELLER_ACCEPT' ? 'The seller has not accepted this sale and has not sent the item.'
     : r.state === 'PENDING_SELLER_SEND' ? 'The seller accepted this sale but has not sent the item.'
@@ -623,6 +623,15 @@ function AdminDeletionsTab() {
   );
 }
 
+// Ticket threads: what the staff member had on screen, and what they typed.
+const newestId = (messages) => Math.max(0, ...(messages || []).map(m => m.id)) || undefined;
+const mayDropDraft = async (draft, title, confirmLabel) => !draft.trim() || askConfirm({
+  title, body: 'The reply you typed has not been sent. The user will not see it.', confirmLabel, cancelLabel: 'Back to my reply', danger: true
+});
+// A template goes after what was typed. Only an untouched template is swapped.
+const withTemplate = (draft, body, lastTemplate) =>
+  !draft.trim() || draft === lastTemplate ? body : draft.trimEnd() + ' ' + body;
+
 function AdminReportedTab() {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -642,8 +651,19 @@ function AdminReportedTab() {
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
         toast(`Listing #${row.id} (${row.itemName}) removed — seller notified.`);
       } else {
-        const res = await adminDismissReports(row.id, text);
-        if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
+        const res = await adminDismissReports(row.id, text, row.lastReportedAt || undefined);
+        if (res.code || res.error) {
+          toast(res.message || res.error, 'err');
+          // Reported again while the drawer was open: show the new notes first.
+          const list = res.code === 'REPORTS_CHANGED' && await adminReportedListings();
+          if (Array.isArray(list)) {
+            const now = list.find(r => r.id === row.id);
+            setRows(list);
+            setExpanded(s => ({ ...s, [row.id]: true }));
+            setActionDraft(now ? { kind, row: now } : null);
+          }
+          return;
+        }
         toast(`Dismissed ${row.reportCount} report${row.reportCount === 1 ? '' : 's'} on #${row.id}.`);
       }
       setActionDraft(null);
@@ -1728,18 +1748,26 @@ function AdminTradesTab() {
   }, [filter, only]);
   useEffect(() => { load(); }, [load]);
 
+  // The trade moved while the drawer was open: show where it stands now and
+  // keep the typed reason. Once it is settled there is nothing left to decide.
+  const showMovedTrade = async (kind, id) => {
+    const now = (await adminTrades('ALL', id))?.[0];
+    if (!now || ['VERIFIED', 'CANCELLED'].includes(now.state)) { setActionDraft(null); await load(); return; }
+    setRows(rs => Array.isArray(rs) ? rs.map(r => r.id === id ? now : r) : rs);
+    setActionDraft({ kind, row: now });
+  };
   const submitTradeAction = async (reason) => {
     if (!actionDraft || busy) return;
     const { kind, row } = actionDraft;
     setBusy(true);
     try {
       if (kind === 'release') {
-        const res = await adminReleaseTrade(row.id, reason);
-        if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
+        const res = await adminReleaseTrade(row.id, reason, row.state);
+        if (res.code || res.error) { toast(res.message || res.error, 'err'); if (res.code === 'TRADE_CHANGED') await showMovedTrade(kind, row.id); return; }
         toast(`Trade #${row.id} force-released — seller paid out, both sides notified.`);
       } else {
-        const res = await adminCancelTrade(row.id, reason);
-        if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
+        const res = await adminCancelTrade(row.id, reason, row.state);
+        if (res.code || res.error) { toast(res.message || res.error, 'err'); if (res.code === 'TRADE_CHANGED') await showMovedTrade(kind, row.id); return; }
         toast(`Trade #${row.id} force-cancelled — ${row.protectionStatus === 'CLAIMED' ? 'the buyer was already refunded by Trade Protection' : 'buyer refunded'}, user notified.`);
       }
       setActionDraft(null);
@@ -1845,7 +1873,8 @@ function AdminTradesTab() {
                     })()
                   )
                 ),
-                h('td', { className: 'cell-state' }, (r.state || '').replace(/_/g, ' ')),
+                h('td', { className: 'cell-state' }, (r.state || '').replace(/_/g, ' '),
+                  r.disputedBy && h('div', { className: 'cell-sub' }, `Opened by ${r.disputedBy.toLowerCase()}`)),
                 h('td', { className: 'right db-mono accent' }, fmt(r.price)),
                 h('td', { className: 'right cell-sub' }, timeAgo(r.updatedAt)),
                 h('td', { className: 'right' },
@@ -3611,6 +3640,7 @@ function AdminTicketsTab() {
   const [reply, setReply]   = useState('');
   // A template chip fills the reply; the caret goes there so Enter sends it.
   const replyInputRef = React.useRef(null);
+  const templateRef = React.useRef(null);
   const [filter, setFilter] = useState('');
   // Batch 576 — free-text search across subject / username / category.
   // Debounced at 300ms so typing doesn't thrash the server and the
@@ -3682,8 +3712,14 @@ function AdminTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-      const res = await adminTicketReply(t.id, reply);
-      if (res && res.error) { toast(res.error, 'err'); return; }
+      const res = await adminTicketReply(t.id, reply, newestId(viewing.messages));
+      if (res && res.error) {
+        // The user wrote while this reply was typed: show it, keep the reply.
+        const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await adminTicket(t.id);
+        if (now && now.ticket) setView(now);
+        toast(now ? res.error + ' Your reply is still in the box.' : res.error, 'err');
+        return;
+      }
       setReply('');
       // The reply already landed — guard the refetch so a transient 5xx
       // doesn't `setView(null)` and eject the admin from the ticket they
@@ -3703,10 +3739,10 @@ function AdminTicketsTab() {
     if (!viewing?.ticket || sendingRef.current) return;
     const t = viewing.ticket;
     sendingRef.current = true;
+    if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
     setBusy(true);
     try {
-    const seen = viewing.messages?.at(-1)?.id;
-    const res = await adminCloseTicket(t.id, seen);
+    const res = await adminCloseTicket(t.id, newestId(viewing.messages));
     if (res && res.error) {
       // The user wrote while this thread was open: show it before asking again.
       const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await adminTicket(t.id);
@@ -3714,6 +3750,7 @@ function AdminTicketsTab() {
       toast(res.error, 'err');
       return;
     }
+    setReply('');
     // The Close button goes away once the ticket is resolved.
     threadHeadRef.current?.focus();
     // Guard the refetch — same reasoning as sendReply: the close already
@@ -3732,7 +3769,7 @@ function AdminTicketsTab() {
   if (viewing) {
     return h('div', { className: 'profile-panel' },
       h('div', { className: 'staff-thread-head' },
-        h('button', { className: 'btn btn-ghost', onClick: () => { openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
+        h('button', { className: 'btn btn-ghost', onClick: async () => { if (!await mayDropDraft(reply, 'Leave this ticket without sending your reply?', 'Leave without sending')) return; openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
         h('div', { className: 'staff-grow' },
           h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
           h('div', { className: 'cell-sub' },
@@ -3762,7 +3799,7 @@ function AdminTicketsTab() {
         ].map(tpl => h('button', {
           key: tpl.id,
           className: 'wallet-tx-filter-chip',
-          onClick: () => { setReply(tpl.body); replyInputRef.current?.focus(); },
+          onClick: () => { const next = withTemplate(reply, tpl.body, templateRef.current); templateRef.current = tpl.body; setReply(next); replyInputRef.current?.focus(); },
           title: tpl.body
         }, tpl.label))
       ),
@@ -3924,7 +3961,7 @@ function AdminRefundsTab() {
     })) return;
     setBusy(true); setRes(null);
     try {
-      const res = await adminRefundDeposit(dep.id, asked);
+      const res = await adminRefundDeposit(dep.id, asked, dep.remaining);
       setRes(res);
       await look();
     } finally { setBusy(false); }
@@ -4301,6 +4338,7 @@ function CsrTicketsTab() {
   const [reply, setReply]   = useState('');
   // A template chip fills the reply; the caret goes there so Enter sends it.
   const replyInputRef = React.useRef(null);
+  const templateRef = React.useRef(null);
   const [filter, setFilter] = useState('WAITING_STAFF');
   // Batch 581 — free-text search. Debounced client-side so typing
   // doesn't thrash the server.
@@ -4369,8 +4407,14 @@ function CsrTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-      const res = await csrTicketReply(t.id, reply);
-      if (res && res.error) { toast(res.error, 'err'); return; }
+      const res = await csrTicketReply(t.id, reply, newestId(viewing.messages));
+      if (res && res.error) {
+        // The user wrote while this reply was typed: show it, keep the reply.
+        const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await csrTicket(t.id);
+        if (now && now.ticket) setView(now);
+        toast(now ? res.error + ' Your reply is still in the box.' : res.error, 'err');
+        return;
+      }
       setReply('');
       // Guard the refetch so a transient failure doesn't eject the CSR
       // from the ticket they just replied to — the reply already landed.
@@ -4389,10 +4433,10 @@ function CsrTicketsTab() {
     if (!viewing?.ticket || sendingRef.current) return;
     const t = viewing.ticket;
     sendingRef.current = true;
+    if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
     setBusy(true);
     try {
-    const seen = viewing.messages?.at(-1)?.id;
-    const res = await csrCloseTicket(t.id, seen);
+    const res = await csrCloseTicket(t.id, newestId(viewing.messages));
     if (res && res.error) {
       // The user wrote while this thread was open: show it before asking again.
       const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await csrTicket(t.id);
@@ -4400,6 +4444,7 @@ function CsrTicketsTab() {
       toast(res.error, 'err');
       return;
     }
+    setReply('');
     // The Close button goes away once the ticket is resolved.
     threadHeadRef.current?.focus();
     // Guard the refetch — the close already succeeded; a failed refresh
@@ -4417,7 +4462,7 @@ function CsrTicketsTab() {
   if (viewing) {
     return h('div', { className: 'profile-panel' },
       h('div', { className: 'staff-thread-head' },
-        h('button', { className: 'btn btn-ghost', onClick: () => { openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
+        h('button', { className: 'btn btn-ghost', onClick: async () => { if (!await mayDropDraft(reply, 'Leave this ticket without sending your reply?', 'Leave without sending')) return; openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
         h('div', { className: 'staff-grow' },
           h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
           h('div', { className: 'cell-sub' }, viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
@@ -4443,7 +4488,7 @@ function CsrTicketsTab() {
         ].map(tpl => h('button', {
           key: tpl.id,
           className: 'wallet-tx-filter-chip',
-          onClick: () => { setReply(tpl.body); replyInputRef.current?.focus(); },
+          onClick: () => { const next = withTemplate(reply, tpl.body, templateRef.current); templateRef.current = tpl.body; setReply(next); replyInputRef.current?.focus(); },
           title: tpl.body
         }, tpl.label))
       ),
@@ -4487,7 +4532,7 @@ function CsrTicketsTab() {
               // Urgency: waiting-staff ticket with no CSR reply in >2h.
               // Lets the lead CSR spot the tail of the queue at a glance
               // and prioritise old tickets before they blow SLA.
-              const waitedH = t.status === 'WAITING_STAFF' ? (Date.now() - (t.updatedAt || 0)) / 3600_000 : 0;
+              const waitedH = t.status === 'WAITING_STAFF' ? (Date.now() - (t.waitingSince || t.updatedAt || 0)) / 3600_000 : 0;
               const urgent = waitedH > 2;
               return h('tr', {
                 key: t.id,
@@ -4548,7 +4593,7 @@ function CsrTicketsTab() {
                 })()),
                 h('td', { className: 'cell-state' },
                   t.status,
-                  urgent && h('span', { className: 'withdraw-urgent', title: 'Time since the user last wrote' }, waitedH > 24 ? 'over 24h' : 'over 2h')
+                  urgent && h('span', { className: 'withdraw-urgent', title: 'Time since the first message nobody has answered' }, waitedH > 24 ? 'over 24h' : 'over 2h')
                 ),
                 h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
               );

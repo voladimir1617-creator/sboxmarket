@@ -17,7 +17,7 @@ import {
   fetchListingsForItem,
   fetchNotifications, markAllNotificationsRead, markNotificationsReadBatch, markNotificationRead, clearReadNotifications, deleteNotificationsBatch,
   deleteNotification,
-  fetchBidHistory, placeBid,
+  fetchBidHistory, placeBid, fetchActiveBids,
   fetchWatchlist, starItem, unstarItem
 } from './api.js';
 
@@ -3815,8 +3815,70 @@ function kindIcon(kind) {
   return map[kind] || '•';
 }
 
+const fmtTime = (ms) => {
+  if (ms <= 0) return 'Ended';
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400);
+  const h_ = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (d > 0) return `${d}d ${h_}h ${m}m`;
+  return `${String(h_).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+};
+
+/**
+ * Which copy of the item the bid panel is on, when several are up for auction.
+ * Only a press here (or on a listing row) moves the panel to another copy.
+ * A copy the viewer has a live bid on says how that bid stands; the one on
+ * show leaves that to its own panel, which follows the auction live.
+ */
+export function AuctionCopies({ auctions, shownId, me, onPick }) {
+  const [now, setNow] = useState(serverNow());
+  const [mine, setMine] = useState([]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(serverNow()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (!me?.id) { setMine([]); return; }
+    let alive = true;
+    const read = () => {
+      if (document.hidden) return;
+      fetchActiveBids().then(rows => { if (alive && rows) setMine(rows); }).catch(() => {});
+    };
+    read();
+    const id = setInterval(read, 30_000);
+    return () => { alive = false; clearInterval(id); };
+  }, [me?.id, shownId]);
+  const bidOn = Object.fromEntries(mine.map(b => [b.listingId, b]));
+  // Soonest to end first: by price they would change places with every bid.
+  const rows = [...auctions].sort((a, b) => (a.expiresAt || 0) - (b.expiresAt || 0) || a.id - b.id);
+  const shown = rows.filter((l, i) => i < 6 || l.id === shownId || bidOn[l.id]);
+  return h('div', { className: 'auction-copies', role: 'group', 'aria-label': 'Copies up for auction', 'data-testid': 'auction-copies' },
+    h('p', { className: 'item-sub' },
+      rows.length === 1 ? '1 copy is up for auction.' : `${rows.length} copies are up for auction. Each has its own bids and end time.`),
+    h('div', { className: 'dk-chips' }, shown.map(l => {
+      const bid = l.id === shownId ? null : bidOn[l.id];
+      return h('button', {
+        key: l.id, type: 'button',
+        className: 'price-suggest-chip' + (l.id === shownId ? ' active' : ''),
+        'aria-pressed': l.id === shownId,
+        onClick: () => onPick(l.id)
+      },
+        h('span', { className: 'price-suggest-chip-label' }, `#${l.id}`),
+        h('span', { className: 'price-suggest-chip-amt' }, fmt(l.currentBid || l.price)),
+        h('span', { className: 'price-suggest-chip-label' }, fmtTime((l.expiresAt || 0) - now)),
+        bid && h('span', { className: 'price-suggest-chip-amt' }, bid.status === 'WINNING' ? "You're winning" : 'Outbid'));
+    })),
+    shown.length < rows.length && h('p', { className: 'item-sub' },
+      `${rows.length - shown.length} more in Active listings below.`));
+}
+
 // ── Auction bid panel — embeds inside ItemModal for AUCTION listings ──
-export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
+// `copyName` ("#42") is given when the item has several auctions: what the
+// panel says about the viewer's bid then names the copy it is about.
+// `buyNow` is the cheapest other copy the viewer could buy outright.
+export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow }) {
   const [history, setHistory] = useState([]);
   const [amount, setAmount]   = useState('');
   const [maxAmount, setMax]   = useState('');
@@ -3878,13 +3940,22 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
     return () => { mountedRef.current = false; };
   }, []);
 
-  const load = useCallback(async () => {
-    if (!listing?.id) return;
+  // Reads overlap (a poll, the stream, the viewer's own bid). One that started
+  // before a bid but answered after it told the new leader "You were outbid".
+  const histSeq = useRef({ asked: 0, shown: 0 });
+  const readHistory = useCallback(async () => {
+    const seq = ++histSeq.current.asked;
     const hist = await fetchBidHistory(listing.id);
-    if (!mountedRef.current) return;
     // A failed poll keeps the bids already read: emptied, the leader lost
     // the "You're the top bidder" banner until the next good one.
-    if (Array.isArray(hist)) setHistory(hist);
+    if (!mountedRef.current || !Array.isArray(hist) || seq < histSeq.current.shown) return;
+    histSeq.current.shown = seq;
+    setHistory(hist);
+  }, [listing?.id]);
+  const load = useCallback(async () => {
+    if (!listing?.id) return;
+    await readHistory();
+    if (!mountedRef.current) return;
     // Poll the listing itself — its expiresAt and currentBid both
     // change server-side without a placeBid on this tab (remote
     // bidders, sweeper). Without this the panel showed stale data
@@ -4013,7 +4084,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
             });
             // Bid-history list refresh — cheap and keeps the panel rows
             // in sync with the summary tick we just applied.
-            fetchBidHistory(lid).then(rows => { if (alive && Array.isArray(rows)) setHistory(rows); }).catch(() => {});
+            readHistory().catch(() => {});
           } catch (_) { /* malformed event — ignore */ }
         });
         es.addEventListener('error', () => {
@@ -4070,7 +4141,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
   // copy" note and its listing row): pass on what the stream or a poll read.
   useEffect(() => {
     if (onLive && live?.id != null) onLive(live);
-  }, [onLive, live?.id, live?.currentBid, live?.bidCount]);
+  }, [onLive, live?.id, live?.currentBid, live?.bidCount, live?.status, live?.expiresAt]);
+
+  // It closed while on screen: the winner's balance and the other copies on
+  // the page are read again. The panel itself stays on this auction.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (live?.status === 'ACTIVE') wasOpen.current = true;
+    else if (live?.status && wasOpen.current) { wasOpen.current = false; onPlaced && onPlaced(); }
+  }, [live?.status]);
 
   // Tick every second for the countdown timer
   useEffect(() => {
@@ -4086,16 +4165,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
   // A seller-cancelled auction keeps its future end time but is no
   // longer ACTIVE; treat it as over so the bid form closes.
   const ended = remaining <= 0 || (!!view.status && view.status !== 'ACTIVE');
-  const fmtTime = (ms) => {
-    if (ms <= 0) return 'Ended';
-    const s = Math.floor(ms / 1000);
-    const d = Math.floor(s / 86400);
-    const h_ = Math.floor((s % 86400) / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = s % 60;
-    if (d > 0) return `${d}d ${h_}h ${m}m`;
-    return `${String(h_).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
-  };
   const floor = parseFloat(view.currentBid || view.price);
   // 2026-05-20 audit fix — off-by-one against BidService. The backend's
   // FIRST-bid floor is the starting price EXACTLY (BidService: when
@@ -4128,6 +4197,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
   const buyNowAt = parseFloat(view.buyNowPrice) || 0;
   const onlyBuyNow = buyNowAt > 0 && hasBid && floor < buyNowAt && parseFloat(minNext) >= buyNowAt;
 
+  const onCopy = copyName ? ` on ${copyName}` : '';
+  // A SkinBox auction delivers in-platform: no Steam trade, no trade URL.
+  const house = view.sellerUserId == null;
+  const hasTradeUrl = house || !!(me && me.tradeUrl && String(me.tradeUrl).trim());
   const submit = async () => {
     setErr('');
     if (!me) { setErr('Sign in to bid'); return; }
@@ -4152,6 +4225,19 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
       if (cap <= a) { setErr(`Your auto-bid cap (${fmt(cap)}) must be above your bid (${fmt(a)}) — that's the ceiling the proxy-bidder raises toward.`); return; }
     }
     if (busyRef.current) return;
+    // $30 on a copy whose twin sells for $0.46 is a slip more often than a plan.
+    const top = Math.max(a, capNum || 0);
+    if (buyNow && top > buyNow.price) {
+      if (!await askConfirm({
+        title: 'Bid more than the Buy Now price?',
+        body: `Another copy${listing.item?.name ? ` of "${listing.item.name}"` : ''} can be bought right now for ${fmt(buyNow.price)}. ` +
+          (a > buyNow.price ? `Your bid is ${fmt(a)}${top > a ? `, and your auto-bid can go up to ${fmt(top)}` : ''}.`
+            : `Your auto-bid can go up to ${fmt(top)}.`),
+        amount: { label: 'Buy Now price of the other copy', value: fmt(buyNow.price) },
+        confirmLabel: `Bid ${fmt(a)} anyway`, cancelLabel: 'Go back'
+      })) return;
+      if (busyRef.current || !mountedRef.current) return;
+    }
     busyRef.current = true;
     setBusy(true);
     try {
@@ -4167,8 +4253,8 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
       // Another bidder's auto-bid cap out-raised this bid on the spot.
       if (res.status === 'OUTBID') {
         toast(res.tied
-          ? `Bid ${fmt(a)} placed, but another bidder's auto-bid goes just as high and was there first, so it stays in front. You're outbid.`
-          : `Bid ${fmt(a)} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
+          ? `Bid ${fmt(a)}${onCopy} placed, but another bidder's auto-bid goes just as high and was there first, so it stays in front. You're outbid.`
+          : `Bid ${fmt(a)}${onCopy} placed, but another bidder's auto-bid raised past it. You're outbid.`, 'warn');
         load();
         onPlaced && onPlaced();
         return;
@@ -4183,7 +4269,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
       const cap = Math.max(capNum || 0, viewerIsTop ? yourAutoCap || 0 : 0);
       const name = listing?.item?.name;
       const parts = [`Bid ${fmt(a)}`];
-      if (name) parts.push(`on "${name}"`);
+      if (name) parts.push(`on "${name}"${copyName ? ` ${copyName}` : ''}`);
       if (cap && cap > a) parts.push(`(auto-raise cap ${fmt(cap)})`);
       // Your own auto-bid can out-raise the previous leader's cap on the
       // spot; the server answers with that higher row. Say where you stand.
@@ -4305,7 +4391,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
             h('span', null,
-        h('strong', null, "You're the top bidder — "),
+        h('strong', null, `You're the top bidder${onCopy} — `),
         settling
           ? 'bidding has closed.'
           : yourAutoCap != null
@@ -4318,7 +4404,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
             h('span', null,
-        h('strong', null, 'You were outbid — '),
+        h('strong', null, `You were outbid${onCopy} — `),
         `min next bid is ${fmt(minNext)}.`
       )
     ),
@@ -4360,15 +4446,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
           : !auctionHadBids
           ? h('span', null,
               h('strong', null, 'Auction ended with no bids'),
-              ' — the item is back in the seller\'s inventory.')
+              house ? '.' : ' — the item is back in the seller\'s inventory.')
           : !wonRow
             ? h('span', null,
                 h('strong', null, 'Auction closed without a sale'),
-                ' — the top bid couldn\'t be completed, so the item went back to the seller.')
+                ' — the top bid couldn\'t be completed, so ' + (house ? 'nobody was charged.' : 'the item went back to the seller.'))
           : viewerWon
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),
-                'Paid ', fmt(wonRow.amount), ' — open Profile → Trades to confirm.')
+                'Paid ', fmt(wonRow.amount), house ? '. The item is in your Platform Inventory.' : ' — open Profile → Trades to confirm.')
           : me && me.id === view.sellerUserId
             ? h('span', null,
                 h('strong', null, 'Your auction sold for ', fmt(wonRow.amount), '. '),
@@ -4390,7 +4476,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
         // exactly; the $0.05 increment applies to subsequent bids only —
         // see the minNext fix dated 2026-05-20).
         h('div', { className: 'auction-label' },
-          (view.bidCount > 0 || view.currentBid != null) ? 'Current bid' : 'Starting bid'),
+          (view.bidCount > 0 || view.currentBid != null) ? (ended && !settling ? 'Final bid' : 'Current bid') : 'Starting bid'),
         h('div', { className: 'auction-bid' }, fmt(view.currentBid || view.price)),
         // The leader is never named: only the viewer's own lead is theirs to see.
         viewerIsTop && h('div', { className: 'auction-bidder' }, 'by you'),
@@ -4480,7 +4566,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
               onClick: () => signInWithSteam()
             }, 'Sign in to buy')
           : (() => {
-          const hasTradeUrl = !!(me && me.tradeUrl && String(me.tradeUrl).trim());
           return h('button', {
             className: 'buy-btn',
             disabled: busy || !hasTradeUrl,
@@ -4542,7 +4627,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
     // already gated on trade URL, but a banner explains WHY so the
     // bidder understands and jumps to fix it. Only shown to signed-in
     // users (not-signed-in sees a Sign-in CTA below instead).
-    !ended && me && me.id !== view.sellerUserId && !(me.tradeUrl && String(me.tradeUrl).trim()) && h('div', { className: 'item-note is-warn' },
+    !ended && me && me.id !== view.sellerUserId && !hasTradeUrl && h('div', { className: 'item-note is-warn' },
       h('span', null,
         h('strong', null, 'Steam trade URL needed '),
         '— required so the seller can ship if you win.'),
@@ -4637,7 +4722,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
             // was silently letting them click through to an error
             // toast. Now we block client-side with an explanatory
             // tooltip so the user understands the block.
-            const hasTradeUrl = me.tradeUrl && String(me.tradeUrl).trim();
             return h('button', {
               className: 'btn btn-accent',
               disabled: busy || !hasTradeUrl,

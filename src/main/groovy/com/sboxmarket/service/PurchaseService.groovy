@@ -202,12 +202,14 @@ class PurchaseService {
         }
         if (maxPrice != null && (listing.price == null || listing.price.compareTo(maxPrice) > 0)) {
             throw new BadRequestException("PRICE_CHANGED",
-                "Price moved from \$${maxPrice} to \$${listing.price} — refresh and retry")
+                "The price moved from \$${maxPrice} to \$${listing.price}. You were not charged.")
         }
+        // Money held on bids first, so the amount said to be missing includes
+        // it: the other way round a buyer topped up and was refused again.
+        auctionFundsService?.assertFree(buyerWallet, buyerUserId, listing.price)
         if (buyerWallet.balance < listing.price) {
             throw new InsufficientBalanceException(listing.price, buyerWallet.balance)
         }
-        auctionFundsService?.assertFree(buyerWallet, buyerUserId, listing.price)
         // Bot-held listing whose skin has left the bot (reversed, traded out
         // by hand): the sale would take the money and then fail to deliver on
         // every retry, while the hourly bot check had not caught it yet. Ask

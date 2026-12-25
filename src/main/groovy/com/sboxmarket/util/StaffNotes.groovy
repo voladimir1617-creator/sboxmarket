@@ -21,9 +21,10 @@ class StaffNotes {
     /** The row as its owner should see it: a copy when the text differs, never an edit of the saved row. */
     static Transaction forOwner(Transaction tx) {
         def text = description(tx?.type, tx?.description)
-        if (tx == null || text == tx.description) return tx
+        def ref = reference(tx?.type, tx?.stripeReference)
+        if (tx == null || (text == tx.description && ref == tx.stripeReference)) return tx
         new Transaction(id: tx.id, walletId: tx.walletId, type: tx.type, status: tx.status, amount: tx.amount,
-            feeAmount: tx.feeAmount, currency: tx.currency, stripeReference: tx.stripeReference, description: text,
+            feeAmount: tx.feeAmount, currency: tx.currency, stripeReference: ref, description: text,
             listingId: tx.listingId, createdAt: tx.createdAt, updatedAt: tx.updatedAt)
     }
 
@@ -41,6 +42,11 @@ class StaffNotes {
         }
         int at = stored.indexOf(CLEARED)
         at < 0 ? stored : stored.substring(0, at) + ' — dispute cleared by staff'
+    }
+
+    /** Staff adjustments store who made them (`csr_2`, `admin_1`), which the daily caps add up by. */
+    static String reference(String type, String stored) {
+        type in ['ADJUSTMENT_CREDIT', 'ADJUSTMENT_DEBIT'] && stored ==~ /(csr|admin)(_\d+)?/ ? null : stored
     }
 
     /** Audit summaries of the events the security feed shows whose text ends in a staff note. */

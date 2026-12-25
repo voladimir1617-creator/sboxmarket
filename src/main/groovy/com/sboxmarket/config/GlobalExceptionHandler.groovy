@@ -314,6 +314,17 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(capBody)
         }
+        // Two changes to a whole stall at once (prices, away mode): the first
+        // is saved, this one changed nothing, and nobody bought anything.
+        if ((req?.requestURI ?: '') ==~ /^\/api\/listings\/(my-stall\/.*|away)$/) {
+            def stallBody = new ErrorResponse(
+                code         : 'PRICES_CHANGED',
+                message      : 'Your prices or listings just changed, so this change was not saved. Check them and try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            )
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(stallBody)
+        }
         // Every other lost race that isn't about a listing (two staff freezing
         // one wallet, a loadout deleted twice) has nothing to do with a sale.
         if (!((req?.requestURI ?: '') ==~ /^\/api\/(admin\/|csr\/)?(listings|cart|offers|bids|buy-orders|steam)(\/.*)?$/)) {

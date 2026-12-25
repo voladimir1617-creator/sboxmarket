@@ -1075,7 +1075,7 @@ class BidService {
                     "Auction ended · ${listing.item?.name ?: 'item'}",
                     "Another buyer used Buy Now at ${MoneyText.usd(listing.buyNowPrice)}.",
                     listingId,
-                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                    listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
             } catch (Exception e) {
                 log.warn("AUCTION_LOST (buy-now) push failed for user ${uid}: ${e.message}")
             }
@@ -1525,7 +1525,7 @@ class BidService {
             try {
                 notificationService.push(winnerId, 'AUCTION_LOST',
                     winnerReason, listing.item?.name, listing.id,
-                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                    listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
             } catch (Exception e) {
                 log.warn("AUCTION_LOST (frozen/disputed) push to winner failed: ${e.message}")
             }
@@ -1568,7 +1568,7 @@ class BidService {
             try {
                 notificationService.push(winnerId, 'AUCTION_LOST',
                     "Auction lost — insufficient balance", listing.item?.name, listing.id,
-                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                    listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
             } catch (Exception e) {
                 log.warn("AUCTION_LOST push to winner failed: ${e.message}")
             }
@@ -1719,7 +1719,7 @@ class BidService {
             def winner = steamUserRepository.findById(winnerId).orElse(null)
             if (emailService != null && emailService.canSendTo(winner, 'AUCTIONS')) {
                 def itemUrl = listing.item?.id != null
-                    ? "/item/${listing.item.id}".toString()
+                    ? "/item/${listing.item.id}?listing=${listing.id}".toString()
                     : null
                 emailService.sendAuctionWon(winner.email, winner.displayName,
                     listing.item?.name, listing.currentBid, itemUrl,
@@ -1787,7 +1787,7 @@ class BidService {
             notificationService.push(uid, 'AUCTION_LOST',
                 "Auction lost · ${listing.item?.name}",
                 "Winning bid ${MoneyText.usd(listing.currentBid)}", listing.id,
-                listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
         }
 
         log.info("Auction ${listing.id} settled — winner=${winnerId}, price=\$${listing.currentBid}")
@@ -1882,7 +1882,7 @@ class BidService {
         listingRepository.save(listing)
         try {
             notificationService.push(failedId, 'AUCTION_LOST', "Auction lost — ${problem}".toString(),
-                listing.item?.name, listing.id, listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                listing.item?.name, listing.id, listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
         } catch (Exception e) {
             log.warn("AUCTION_LOST (passed to next bidder) push failed for user ${failedId}: ${e.message}")
         }
@@ -1907,7 +1907,7 @@ class BidService {
                 notificationService.push(uid, 'AUCTION_LOST',
                     "Auction closed without a sale · ${listing.item?.name ?: 'an auction'}",
                     "The top bidder couldn't complete the purchase. You weren't charged.", listingId,
-                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                    listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
             } catch (Exception e) {
                 log.warn("AUCTION_LOST (no sale) push failed for user ${uid}: ${e.message}")
             }

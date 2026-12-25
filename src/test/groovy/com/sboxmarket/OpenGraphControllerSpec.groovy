@@ -799,8 +799,8 @@ class OpenGraphControllerSpec extends Specification {
         def js = new File('src/main/resources/static/js/app.js').text
 
         expect: 'the very address app.js reads, or it would be fetched twice'
-        js.contains("fetch('/api/listings?sort=price_desc&limit=8')")
-        link.contains('href="/api/listings?sort=price_desc&amp;limit=8"')
+        js.contains("fetch('/api/listings?sort=price_desc&limit=8&showcase=true')")
+        link.contains('href="/api/listings?sort=price_desc&amp;limit=8&amp;showcase=true"')
         controller.homePage(req()).body.count(link) == 1
         !controller.homePage(filtered).body.contains(link)
         !controller.marketPage(req()).body.contains(link)

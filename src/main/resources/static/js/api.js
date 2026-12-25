@@ -88,9 +88,22 @@ function retryRefusedRead(r, signal, again) {
       req.credentials = req.credentials || 'same-origin';
       req.headers = Object.assign({}, req.headers || {}, { 'X-CSRF-Token': csrfToken() });
     }
-    const p = isApi && !isWrite && req.retryRefused !== false
-      ? native(input, req).then((r) => retryRefusedRead(r, req.signal, () => native(input, req)))
-      : native(input, req);
+    // Cookies cleared while the page was open: the server refuses the write
+    // before any of it runs, and its answer plants a new token. Send it once
+    // more with that token.
+    const sent = isApi && isWrite ? req.headers['X-CSRF-Token'] : null;
+    const newToken = async (r) => {
+      if (r.status !== 403) return r;
+      const body = await r.clone().json().catch(() => null);
+      const token = csrfToken();
+      if (body?.code !== 'CSRF_MISMATCH' || !token || token === sent) return r;
+      req.headers['X-CSRF-Token'] = token;
+      return native(input, req);
+    };
+    const p = !isApi ? native(input, req)
+      : isWrite ? native(input, req).then(newToken)
+        : req.retryRefused === false ? native(input, req)
+          : native(input, req).then((r) => retryRefusedRead(r, req.signal, () => native(input, req)));
     // Health broadcast for EVERY /api/ call — including the ~30 helpers in
     // this file and the 9 in app.js that never touch `safeJson`, which is
     // why a blanket 5xx used to leave the home page, the market grid and
@@ -298,11 +311,11 @@ function writesLanded(group, id) {
 // signal) may well have gone through. Each is named with a key, so the server
 // can be asked what became of it instead of the page guessing "try again".
 // Asking never carries out the request. Until the answer is known the question
-// stays open (sessionStorage, so a reload keeps it): it is asked again when the
-// connection returns, and before any other money request is sent.
+// stays open, for every tab of this browser and after a reload or a closed tab:
+// it is asked again when the connection returns, and before any other money
+// request is sent. The answer is told once, in the tab the buyer is looking at.
 const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw)$/;
 const ASK_AGAIN_MS = [1000, 3000, 8000];
-const OPEN_KEY = 'sb_money_open';
 // What each is called, and the page that shows whether it happened.
 const MONEY_KINDS = [
   [/withdraw$/, 'withdrawal', 'Wallet › History', '/wallet/history'],
@@ -316,12 +329,74 @@ const MONEY_KINDS = [
 ];
 const kindOf = (q) => MONEY_KINDS.find(([re]) => re.test(q.url));
 let moneyUser = null;
-let openMoney = [];
-try { openMoney = JSON.parse(sessionStorage.getItem(OPEN_KEY) || '[]').map(q => ({ ...q, lost: true })); } catch (_) {}
-function keepMoney() {
+// One localStorage entry per question, so two tabs never overwrite each other's.
+// It says what was sent, never the two-step code, and moves on in this order:
+//   on its way -> `lost` (the reply never came) -> `news` (the answer, not yet
+//   told) -> `told` (when; gone a moment later).
+const MONEY_KEY = 'sb_money_open:';
+const SERVER_KEEPS_MS = 30 * 60_000;   // LostReplyFilter.KEEP_MS
+const TOLD_MS = 3000;
+// No page works on one question for longer; past this its tab is suspended or gone.
+const PRESS_MAX_MS = 150_000;
+const unstored = new Map();   // when the browser won't store anything
+function keepMoney(q) {
+  try { localStorage.setItem(MONEY_KEY + q.key, JSON.stringify(q)); unstored.delete(q.key); } catch (_) { unstored.set(q.key, q); }
+}
+function dropMoney(q) {
+  unstored.delete(q.key);
+  try { localStorage.removeItem(MONEY_KEY + q.key); } catch (_) {}
+}
+function readMoney(key) {
+  try { return JSON.parse(localStorage.getItem(MONEY_KEY + key)) || unstored.get(key) || null; } catch (_) { return unstored.get(key) || null; }
+}
+/** This account's questions, oldest first. Clears out what nobody will ask about any more. */
+function openMoney(uid) {
+  let keys = [];
+  try { keys = Object.keys(localStorage).filter(k => k.startsWith(MONEY_KEY)).map(k => k.slice(MONEY_KEY.length)); } catch (_) {}
+  const out = [];
+  for (const key of new Set([...keys, ...unstored.keys()])) {
+    const q = readMoney(key), age = q ? Date.now() - q.at : 0;
+    // Another account's is worth keeping only while the server can answer it.
+    if (!q || !q.url || age > (q.uid === uid ? 48 : 1) * SERVER_KEEPS_MS || (q.told && Date.now() - q.told > TOLD_MS)) dropMoney({ key });
+    else if (q.uid === uid) out.push(q);
+  }
+  return out.sort((x, y) => x.at - y.at);
+}
+// A tab holds a lock named after a question while a press of its own waits for
+// the answer (the one that sent it, or a later one). A lock ends with its tab,
+// so a closed one can't keep a question to itself. A browser without locks
+// goes by the time instead.
+const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+const pressing = new Set();
+async function withLock(name, fn, ifFree) {
+  if (!locks) return fn();
+  if (ifFree) return locks.request(name, { ifAvailable: true }, l => (l ? fn() : null));
+  // Another tab may be suspended with the lock: don't wait for it for ever.
+  const stop = new AbortController();
+  const id = setTimeout(() => stop.abort(), 30_000);
+  let started = false;
   try {
-    sessionStorage.setItem(OPEN_KEY, JSON.stringify(openMoney.map(({ key, url, what, amount, uid, at }) => ({ key, url, what, amount, uid, at }))));
-  } catch (_) {}
+    return await locks.request(name, { signal: stop.signal }, () => { started = true; clearTimeout(id); return fn(); });
+  } catch (e) {
+    if (started) throw e;
+    return fn();
+  } finally { clearTimeout(id); }
+}
+/** Runs `fn` for a press that will itself report on question `key`: no tab
+ *  asks about it or tells its answer on the side meanwhile. */
+async function holdMoney(key, fn) {
+  if (pressing.has(key)) return fn();
+  pressing.add(key);
+  try {
+    return await (locks ? locks.request(MONEY_KEY + key, { ifAvailable: true }, fn) : fn());
+  } finally { pressing.delete(key); }
+}
+/** Keys whose press is still being worked on, in any tab. */
+async function heldMoney(qs) {
+  let names = null;
+  try { names = locks && (await locks.query()).held.map(l => l.name); } catch (_) {}
+  return new Set(qs.filter(q => pressing.has(q.key) || (Date.now() - q.at < PRESS_MAX_MS
+    && (names ? names.includes(MONEY_KEY + q.key) : !q.lost && Date.now() - q.at < WRITE_TIMEOUT_MS))).map(q => q.key));
 }
 const unsure = (q) => ({ code: 'NETWORK_ERROR',
   error: `The connection dropped before we got an answer, so your ${kindOf(q)[1]} may have gone through. We'll keep asking and tell you here. Until then, check ${kindOf(q)[2]} before you try again.` });
@@ -329,26 +404,28 @@ const unsure = (q) => ({ code: 'NETWORK_ERROR',
 // our codes (a proxy's page), or a 2xx that isn't ours (a Wi-Fi sign-in page).
 const unclear = (r) => !r || r.code === 'NETWORK_ERROR' || (r.code === 'SERVER_ERROR' && (r.httpStatus >= 500 || r.httpStatus === 408));
 let lastAsked = 0;
-/** The result of an open question, or null while it is still not known. */
-function askMoney(q) {
-  if (q.done) return Promise.resolve(q.done);
-  if (q.asking) return q.asking;
-  lastAsked = Date.now();
-  const headers = { 'X-Request-Key': q.key, 'X-Request-Check': String(Date.now() - q.at) };
-  if (q.uid != null) headers['X-Request-User'] = String(q.uid);
-  q.asking = writeJsonOnce(q.url, { method: 'POST', credentials: 'same-origin', headers }, 25_000).then((r) => {
-    q.asking = null;
-    // A refusal counts only when it is about the request asked for (`answered`):
-    // a 401, 429 or 503 met on the way says nothing about it.
-    if (!r || (r.error && !r.answered)) return null;
-    q.done = r.code === 'REQUEST_UNKNOWN'
-      ? { ...r, message: undefined, error: `We could not confirm your ${kindOf(q)[1]}. Check ${kindOf(q)[2]} before you try again.` } : r;
-    openMoney = openMoney.filter(x => x !== q);
-    keepMoney();
-    return q.done;
-  });
-  return q.asking;
+const answers = new Map();   // what this page has been told, by key
+/** The answer to an open question, or null while it is still not known. The
+ *  server gives the same answer however often, and from whichever tab, it is asked. */
+async function askMoney(q) {
+  if (answers.has(q.key)) return answers.get(q.key);
+  let r = { code: 'REQUEST_UNKNOWN', answered: true };
+  const age = Date.now() - q.at;
+  if (age < SERVER_KEEPS_MS) {
+    lastAsked = Date.now();
+    r = await writeJsonOnce(q.url, { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Request-Key': q.key, 'X-Request-Check': String(age), 'X-Request-User': String(q.uid) } }, 25_000);
+  }
+  // A refusal counts only when it is about the request asked for (`answered`):
+  // a 401, 429 or 503 met on the way says nothing about it.
+  if (!r || (r.error && !r.answered)) return null;
+  if (r.code === 'REQUEST_UNKNOWN') {
+    r = { ...r, message: undefined, error: `We could not confirm your ${kindOf(q)[1]}. Check ${kindOf(q)[2]} before you try again.` };
+  }
+  answers.set(q.key, r);
+  return r;
 }
+const askLock = (q) => 'sb_money_ask:' + q.key;
 function moneyNews(q, res) {
   const [, name, , href] = kindOf(q);
   if (res.code === 'REQUEST_UNKNOWN') return { text: res.error, kind: 'err', href };
@@ -360,33 +437,62 @@ function moneyNews(q, res) {
   return { text: `Your ${name} went through${what ? `: ${what}` : ''}.${res.status === 'OUTBID' ? " You've since been outbid." : ''}`,
     kind: res.failed || res.status === 'OUTBID' ? 'warn' : 'ok', href: res.tradeOpened === false ? '/sell?source=internal' : href };
 }
-function tellMoney(q, res) {
-  try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: { ...moneyNews(q, res), res } })); } catch (_) {}
+function tellMoney(news) {
+  try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: news })); } catch (_) {}
 }
-// `held`: the press that sent it, or a later one, is waiting and will report it.
-const waitingMoney = () => openMoney.filter(q => q.lost && !q.held && q.uid === moneyUser);
+const newsOf = (q, res) => ({ ...moneyNews(q, res),
+  // What the page needs to empty the cart of what was bought.
+  res: res.results ? { results: res.results.map(({ listingId, status }) => ({ listingId, status })) } : {} });
+/** Tells answers nobody has been told yet, once: in the tab in front, or when one next is. */
+async function tellNews() {
+  const mine = () => (moneyUser === null || document.visibilityState === 'hidden' ? [] : openMoney(moneyUser).filter(q => q.news));
+  if (!mine().length) return;
+  // Two windows in view: the one being used goes first.
+  if (!document.hasFocus()) await new Promise(r => setTimeout(r, 400));
+  await withLock('sb_money_tell', async () => {
+    const held = await heldMoney(mine());
+    for (const { news, ...q } of mine().filter(x => !held.has(x.key))) {
+      keepMoney({ ...q, told: Date.now() });
+      tellMoney(news);
+      setTimeout(() => openMoney(q.uid), TOLD_MS + 100);   // clears it away
+    }
+  });
+}
 let recheckTimer = 0, recheckMs = 5000;
-// Answered a moment ago: a press made before the buyer could read it still
-// counts as asking.
-let justTold = null;
+/** Asks about lost requests no press is waiting on. One tab asks at a time. */
 async function recheckMoney() {
-  for (const q of waitingMoney()) {
-    const res = await askMoney(q);
-    if (res && !q.held && !q.told) { q.told = Date.now(); justTold = q; tellMoney(q, res); }
-  }
   clearTimeout(recheckTimer);
-  if (!waitingMoney().length) { recheckMs = 5000; return; }
+  if (moneyUser === null) return;
+  const uid = moneyUser, all = openMoney(uid).filter(q => !q.news && !q.told);
+  const held = await heldMoney(all);
+  for (const { key } of all.filter(q => !held.has(q.key))) {
+    await withLock(askLock({ key }), async () => {
+      const q = readMoney(key);
+      if (!q || q.news || q.told) return;
+      const res = await askMoney(q);
+      const now = readMoney(key);   // a press may have told it meanwhile
+      if (res && now && !now.news && !now.told) keepMoney({ ...now, news: newsOf(q, res) });
+    }, true);
+  }
+  tellNews();
+  clearTimeout(recheckTimer);
+  if (moneyUser !== uid || !openMoney(uid).some(q => !q.news && !q.told)) { recheckMs = 5000; return; }
   recheckTimer = setTimeout(recheckMoney, recheckMs);
   recheckMs = Math.min(recheckMs * 2, 60_000);
 }
 window.addEventListener('online', () => { recheckMs = 5000; recheckMoney(); });
 window.addEventListener('sb:service-restored', () => { if (Date.now() - lastAsked > 3000) recheckMoney(); });
-/** Who is signed in: a question is only ever asked for the account that sent it. */
+window.addEventListener('storage', (e) => {
+  if (!e.key || !e.key.startsWith(MONEY_KEY) || !e.newValue) return;
+  tellNews();
+  // Another tab has lost one: be ready to take over if that tab is closed.
+  clearTimeout(recheckTimer);
+  recheckTimer = setTimeout(recheckMoney, recheckMs);
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { recheckMs = 5000; recheckMoney(); } });
+/** Who this page shows as signed in: a question is only ever asked for the account that sent it. */
 export function setMoneyUser(id) {
   moneyUser = id ?? null;
-  if (moneyUser === null) return;
-  // Sent before this page knew who was signed in.
-  for (const q of openMoney) q.uid ??= moneyUser;
   recheckMoney();
 }
 async function writeMoney(url, opts) {
@@ -396,44 +502,67 @@ async function writeMoney(url, opts) {
   // The two-step code changes every 30 s; the withdrawal is the same one.
   delete body.totpCode;
   const what = url + ' ' + JSON.stringify(body);
-  const recent = justTold && Date.now() - justTold.told < 3000 ? [justTold] : [];
-  justTold = null;
-  for (const old of openMoney.concat(recent).filter(q => q.lost && q.uid === moneyUser)) {
+  // Pressed before the page knew who is signed in: find out, don't guess.
+  let uid = moneyUser;
+  try { uid ??= (await fetchMe({ throwOnFailure: true }))?.id ?? null; } catch (_) {
+    return { code: 'NETWORK_ERROR', error: "We can't reach SkinBox right now, so nothing was sent. Try again in a moment." };
+  }
+  if (uid === null) return writeJsonOnce(url, opts);
+  // The same thing still on its way from another tab isn't lost, and asking now
+  // could stop it. Wait to see how it ends.
+  for (let i = 0; ; i++) {
+    const sent = openMoney(uid).filter(q => q.what === what && !q.lost && !q.news && !q.told && !pressing.has(q.key));
+    if (!sent.length || !(await heldMoney(sent)).size) break;
+    if (i === 50) {
+      return { code: 'ALREADY_SENDING', error: `The same ${kindOf(sent[0])[1]} is still being sent from another tab, so nothing was sent from here. Check ${kindOf(sent[0])[2]} before you try again.` };
+    }
+    await new Promise(r => setTimeout(r, 300));
+  }
+  // An answer given a moment ago counts too: pressed before the buyer could read it.
+  const before = openMoney(uid);
+  const held = await heldMoney(before);
+  for (const old of before.filter(q => q.lost || q.news || q.told || !held.has(q.key))) {
     const same = old.what === what;
     // Listing another item can't repeat anything, so it need not wait.
     if (!same && /sell$/.test(url)) continue;
-    const held = old.held;
-    old.held = true;
-    const res = await askMoney(old);
-    old.held = held;
-    if (!res) return unsure(old);
-    old.told = Date.now();
+    const res = await holdMoney(old.key, async () => {
+      const got = await withLock(askLock(old), () => askMoney(old));
+      if (got) dropMoney(old);
+      return got;
+    });
+    if (!res) { recheckMoney(); return unsure(old); }
     if (res.code === 'REQUEST_UNKNOWN') return res;
     if (res.error) continue;
     if (same) return res;
-    tellMoney(old, res);
-    return { code: 'EARLIER_REQUEST_DONE', error: `${moneyNews(old, res).text} Nothing else was sent. Press again if you still want this one too.` };
+    const news = newsOf(old, res);
+    if (!old.told) tellMoney(news);
+    return { code: 'EARLIER_REQUEST_DONE', error: `${news.text} Nothing else was sent. Press again if you still want this one too.` };
   }
   const key = crypto.randomUUID ? crypto.randomUUID()
     : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-  const q = { key, url, what, amount: body.amount ?? body.maxPrice ?? body.price ?? body.expectedPrice, uid: moneyUser, at: Date.now(), held: true };
-  openMoney.push(q);
-  keepMoney();
-  const first = await writeJsonOnce(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': key } });
-  if (!unclear(first)) {
-    openMoney = openMoney.filter(x => x !== q);
-    keepMoney();
-    return first;
-  }
-  q.lost = true;
-  for (const wait of ASK_AGAIN_MS) {
-    await new Promise(r => setTimeout(r, wait));
-    const res = await askMoney(q);
-    if (res) return res;
-  }
-  q.held = false;
+  const q = { key, url, what, amount: body.amount ?? body.maxPrice ?? body.price ?? body.expectedPrice, uid, at: Date.now() };
+  const res = await holdMoney(key, () => sendMoney(q, opts));
+  if (res) return res;
   recheckMoney();
   return unsure(q);
+}
+/** Sends it, and asks what became of it when no reply comes; null when that isn't known yet. */
+async function sendMoney(q, opts) {
+  keepMoney(q);
+  const first = await writeJsonOnce(q.url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': q.key, 'X-Request-User': String(q.uid) } });
+  if (!unclear(first)) {
+    dropMoney(q);
+    // The browser was signed in to another account elsewhere; nothing was sent.
+    if (first.code === 'ACCOUNT_SWITCHED') sbDispatch('sb:account-switched');
+    return first;
+  }
+  keepMoney({ ...q, lost: true });
+  for (const wait of ASK_AGAIN_MS) {
+    await new Promise(r => setTimeout(r, wait));
+    const res = await withLock(askLock(q), () => askMoney(q));
+    if (res) { dropMoney(q); return res; }
+  }
+  return null;
 }
 async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
   try {
@@ -1942,11 +2071,11 @@ export async function adminReportedListings() {
   // null = the load failed; the queue must not read that as empty.
   return Array.isArray(data) ? data : null;
 }
-export async function adminDismissReports(id, note) {
+export async function adminDismissReports(id, note, seenLastReportedAt) {
   return writeJson(`${API}/admin/listings/${id}/dismiss-reports`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ note })
+    body: JSON.stringify({ note, seenLastReportedAt })
   });
 }
 export async function adminTickets(status, search) {
@@ -1962,15 +2091,15 @@ export async function adminTickets(status, search) {
   return Array.isArray(data) ? data : { error: true };
 }
 export async function adminTicket(id) { return safeJson(`${API}/admin/tickets/${id}`); }
-export async function adminTicketReply(id, body) {
+export async function adminTicketReply(id, body, lastSeenMessageId) {
   return writeJson(`${API}/admin/tickets/${id}/reply`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body })
+    body: JSON.stringify({ body, lastSeenMessageId })
   });
 }
-// `seen` is the newest message on the screen: the server refuses the close
-// (TICKET_HAS_NEW_MESSAGE) when the user has written since.
+// `seen` is the newest message on the screen: the server refuses the close or
+// reply (TICKET_HAS_NEW_MESSAGE) when the user has written since.
 export async function adminCloseTicket(id, seen) {
   return writeJson(`${API}/admin/tickets/${id}/close${seen ? '?lastSeenMessageId=' + seen : ''}`, { method: 'POST', credentials: 'same-origin' });
 }
@@ -1979,11 +2108,13 @@ export async function adminTrades(state = 'ALL', id = null) {
   // null = the load failed; the Trades tab must not read that as an empty queue.
   return Array.isArray(data) ? data : null;
 }
-export async function adminReleaseTrade(id, reason) {
+// `seenState` is the trade state on the screen: the server refuses
+// (TRADE_CHANGED) when the trade has moved since.
+export async function adminReleaseTrade(id, reason, seenState) {
   return writeJson(`${API}/admin/trades/${id}/release`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reason })
+    body: JSON.stringify({ reason, seenState })
   });
 }
 export async function adminDeleteTradeMessage(id) {
@@ -1992,11 +2123,11 @@ export async function adminDeleteTradeMessage(id) {
   });
 }
 
-export async function adminCancelTrade(id, reason) {
+export async function adminCancelTrade(id, reason, seenState) {
   return writeJson(`${API}/admin/trades/${id}/cancel`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reason })
+    body: JSON.stringify({ reason, seenState })
   });
 }
 export async function adminAudit(params = {}) {
@@ -2048,11 +2179,11 @@ export async function adminClearDispute(txId, reason) {
   });
 }
 export async function adminDeposit(id) { return safeJson(`${API}/admin/deposits/${id}`); }
-export async function adminRefundDeposit(id, amount) {
+export async function adminRefundDeposit(id, amount, seenRemaining) {
   return writeJson(`${API}/admin/deposits/${id}/refund`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ amount })
+    body: JSON.stringify({ amount, seenRemaining })
   });
 }
 export async function adminSimulateListings(count = 20) {
@@ -2468,11 +2599,11 @@ export async function csrTickets(status, search) {
   return Array.isArray(data) ? data : { error: true };
 }
 export async function csrTicket(id) { return safeJson(`${API}/csr/tickets/${id}`); }
-export async function csrTicketReply(id, body) {
+export async function csrTicketReply(id, body, lastSeenMessageId) {
   return writeJson(`${API}/csr/tickets/${id}/reply`, {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body })
+    body: JSON.stringify({ body, lastSeenMessageId })
   });
 }
 export async function csrCloseTicket(id, seen) {

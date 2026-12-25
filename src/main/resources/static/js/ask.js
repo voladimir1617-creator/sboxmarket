@@ -15,6 +15,18 @@ let show = null;      // set while AskHost is mounted
 let closeBox = null;  // takes the box off the screen at once
 let boxKeys = null;   // the open box's key handler
 let escapeHeld = false;
+let pressed = null;   // where and when a button of the box was last pressed
+
+// The second half of a double tap on an answer comes after the box is gone and
+// lands on whatever was under it: "List 3 items" also opened the card behind.
+window.addEventListener('click', (e) => {
+  if (current || !pressed || e.detail === 0) return;
+  const p = pressed;
+  pressed = null;
+  if (e.timeStamp - p.at < 500 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 40) {
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+}, true);
 
 // Listening from page load, before any dialog can mount, puts this ahead of
 // every other key handler: some dialogs listen this early for Escape too.
@@ -161,6 +173,7 @@ function AskBox({ q }) {
     onMouseDown: (e) => { e.stopPropagation(); pressedOutside.current = e.target === e.currentTarget; },
     onClick: (e) => {
       e.stopPropagation();
+      if (e.detail > 0) pressed = { x: e.clientX, y: e.clientY, at: e.timeStamp };
       // The backdrop is part of the <dialog>. Only a press that began there
       // counts: selecting text and letting go outside must not cancel.
       if (e.target === e.currentTarget && pressedOutside.current && !again(e)) dismiss(q);
