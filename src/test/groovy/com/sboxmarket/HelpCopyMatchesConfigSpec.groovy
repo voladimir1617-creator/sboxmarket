@@ -4,21 +4,20 @@ import spock.lang.Specification
 
 /**
  * Pass 44 copy checks.
- *  - The "Is my money safe?" answer named the session cookie SameSite-strict;
- *    production sets Lax (Strict breaks the Steam and Stripe redirects).
+ *  - Production sets the session cookie SameSite=Lax (Strict breaks the Steam
+ *    and Stripe redirects); the help answers name no cookie settings at all.
  *  - The "Mine hidden" chip's tooltip said the user's listings were showing.
  */
 class HelpCopyMatchesConfigSpec extends Specification {
 
-    def "the help answer names the SameSite mode production actually sets"() {
+    def "production keeps SameSite=Lax and the help answers carry no server jargon"() {
         given:
         def prod = new File('src/main/resources/application-prod.yml').text
         def help = new File('src/main/resources/static/js/help-modal.js').text
 
         expect:
         prod =~ /(?m)^\s*same-site:\s*lax\s*$/
-        !help.contains('SameSite-strict')
-        help.contains('SameSite=Lax in production')
+        !(help =~ /(?i)a: ".*(SameSite|HttpOnly|correlation id|webhook)/)
     }
 
     def "the Mine hidden chip's tooltip says the listings are hidden"() {

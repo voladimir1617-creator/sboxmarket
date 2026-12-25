@@ -8,6 +8,19 @@ export const createRoot = ReactDOM.createRoot;
 
 export const API = '/api';
 
+// ── Server clock ──────────────────────────────────────────────
+// Auction end times are the server's. A device clock that is minutes out
+// closed the bid form on a running auction, or kept an ended one open, so
+// countdowns read serverNow(). Under 2 s apart the device clock is used as
+// it is: the Date header is only to the second.
+let clockOffset = 0;
+export function noteServerClock(serverMs, atMs = Date.now()) {
+  const off = Number(serverMs) - atMs;
+  if (serverMs == null || !Number.isFinite(off)) return;
+  clockOffset = Math.abs(off) < 2000 ? 0 : off;
+}
+export function serverNow() { return Date.now() + clockOffset; }
+
 // ── Display-time currency conversion ──────────────────────────
 // Every amount in the database is USD. At display time we apply the user's
 // selected currency from localStorage (`sb_currency`) using a small static
@@ -219,7 +232,9 @@ export const custodyCopy = (mode = _custody) => {
     tileTitle: 'Escrow Protected',
     tileBlurb: 'Listed skins sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
     heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours, and the seller is paid only after delivery.',
-    shortLabel:'escrow-protected'
+    shortLabel:'escrow-protected',
+    offerFrom: ' from the seller or from our escrow bot',
+    deliverySub: 'You confirm it arrived, or our bot sees the offer accepted.'
   };
   if (mode === 'NON_CUSTODIAL') return {
     known:    true,
@@ -229,7 +244,9 @@ export const custodyCopy = (mode = _custody) => {
     tileTitle: 'Escrowed Trades',
     tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send theirs by Steam trade, SkinBox stock is delivered on the spot.',
     heroSub:   'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery.',
-    shortLabel:'non-custodial'
+    shortLabel:'non-custodial',
+    offerFrom: ' from the seller',
+    deliverySub: 'You confirm the item arrived.'
   };
   // Mode-neutral: says how trades are protected without claiming who holds
   // the item. True whichever way the server answers.
@@ -238,7 +255,9 @@ export const custodyCopy = (mode = _custody) => {
     tileTitle: 'Protected Trades',
     tileBlurb: 'Every trade is escrowed end to end. Funds only reach the seller once the buyer has the item.',
     heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours, and the seller is paid only after delivery.',
-    shortLabel:'escrowed'
+    shortLabel:'escrowed',
+    offerFrom: '',
+    deliverySub: 'The item is confirmed as yours.'
   };
 };
 

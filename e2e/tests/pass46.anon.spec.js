@@ -80,11 +80,11 @@ test.describe('defect pass 46', () => {
     await expect(page.getByText('No live auctions right now')).toHaveCount(0);
   });
 
-  test('a Deals-only market view offers the Copy Filtered URL button', async ({ page }) => {
+  test('a Deals-only market view offers the Copy filtered URL button', async ({ page }) => {
     await page.route('**/api/**', (r) => r.fulfill(json({})));
     await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ signedIn: false })));
     await page.goto('/market?deals=1');
-    await expect(page.getByRole('button', { name: /Copy Filtered URL/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: /Copy filtered URL/ })).toBeVisible({ timeout: 20_000 });
   });
 
   test('watchlist price sorts use an auction\'s current bid, the price its card shows', async ({ page }) => {

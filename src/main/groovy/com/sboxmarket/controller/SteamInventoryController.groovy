@@ -634,7 +634,7 @@ class SteamInventoryController {
 
     /**
      * Bulk-list every asset in the request body at the same flat price
-     * (batch 370). Common power-seller use case: "I've got 8 Wizard Hats,
+     * (batch 370), or each at its own via `prices: {assetId: Number}`. Common power-seller use case: "I've got 8 Wizard Hats,
      * list them all at $10 each" without clicking through the sell form
      * 8 times. Reuses the single-list flow internally — each item gets
      * its own inventory probe, catalogue lookup, and Listing row, and one
@@ -676,17 +676,19 @@ class SteamInventoryController {
         if (assetIds.size() > 20) {
             throw new BadRequestException("TOO_MANY", "bulk-list is capped at 20 assets per call")
         }
-        def priceRaw = body?.price
-        if (priceRaw == null) throw new BadRequestException("INVALID_PRICE", "price is required")
-        // Bounded parse before the floor check + setScale (exponent DoS).
-        BigDecimal price = com.sboxmarket.util.MoneyParse.parse(priceRaw, 'price', 'INVALID_PRICE')
-        // Floor at $0.01 (matches the single-list path + relist DTO) — a
-        // sub-cent bulk price would round to $0.00 per row in NUMERIC(10,2).
-        if (price < new BigDecimal("0.01")) throw new BadRequestException("INVALID_PRICE", "price must be at least \$0.01")
-        // Then cents, so the response echoes what the NUMERIC(10,2) column keeps.
-        price = price.setScale(2, java.math.RoundingMode.HALF_UP)
-        if (price > new BigDecimal("100000")) {
-            throw new BadRequestException("PRICE_TOO_HIGH", "price must not exceed \$100,000")
+        // Either one `price` for the whole batch, or `prices` with one per
+        // asset (each skin at its own Steam price). Every price is checked
+        // before anything is listed.
+        def rawPrices = body?.prices
+        if (rawPrices != null && !(rawPrices instanceof Map)) {
+            throw new BadRequestException("INVALID_BODY", "prices must map each assetId to a price")
+        }
+        Map<String, BigDecimal> priceFor = [:]
+        if (rawPrices != null) {
+            assetIds.each { priceFor[it as String] = bulkPrice((rawPrices as Map)[it as String]) }
+        } else {
+            def one = bulkPrice(body?.price)
+            assetIds.each { priceFor[it as String] = one }
         }
 
         // Batch 648 — optional auto-accept threshold applied uniformly
@@ -715,6 +717,7 @@ class SteamInventoryController {
         def failed = []
         assetIds.each { assetId ->
             try {
+                BigDecimal price = priceFor[assetId as String]
                 def steamItem = byAsset[assetId]
                 if (steamItem == null) {
                     failed << [assetId: assetId, code: 'NOT_IN_INVENTORY',
@@ -772,13 +775,18 @@ class SteamInventoryController {
                 def saved = listingService.createListing(listing)
                 // Bot-escrow DEPOSIT leg per item — same contract as the
                 // single-list path. No-op when the bot is unconfigured.
+                def deposit = null
                 try {
-                    steamEscrowService?.requestDepositForListing(saved, assetId, name)
+                    deposit = steamEscrowService?.requestDepositForListing(saved, assetId, name)
                 } catch (Exception e) {
                     log.warn("Escrow deposit request failed for bulk listing ${saved.id}: ${e.message}")
                 }
                 results << [assetId: assetId, listingId: saved.id, itemId: item.id, price: saved.price,
                             status: saved.status,
+                            // Same truths the single-list reply carries: away mode
+                            // hides the new listing; no offer means none to accept.
+                            hidden: Boolean.TRUE.equals(saved.hidden),
+                            depositOfferSent: deposit == null ? null : (deposit.depositOfferId != null),
                             escrowPending: (steamEscrowService?.escrowEnabled ?: false)]
             } catch (BadRequestException e) {
                 failed << [assetId: assetId, code: e.code ?: 'BAD_REQUEST', message: e.message]
@@ -789,5 +797,18 @@ class SteamInventoryController {
         }
         log.info("Bulk-list: user ${uid} · ${results.size()} ok · ${failed.size()} failed")
         ResponseEntity.ok([ok: results, failed: failed])
+    }
+
+    /** One bulk-list price: bounded parse (exponent DoS), $0.01 floor (a
+     *  sub-cent price would store as $0.00), whole cents, $100k cap. */
+    private static BigDecimal bulkPrice(Object raw) {
+        if (raw == null) throw new BadRequestException("INVALID_PRICE", "price is required")
+        BigDecimal price = com.sboxmarket.util.MoneyParse.parse(raw, 'price', 'INVALID_PRICE')
+        if (price < new BigDecimal("0.01")) throw new BadRequestException("INVALID_PRICE", "price must be at least \$0.01")
+        price = price.setScale(2, java.math.RoundingMode.HALF_UP)
+        if (price > new BigDecimal("100000")) {
+            throw new BadRequestException("PRICE_TOO_HIGH", "price must not exceed \$100,000")
+        }
+        price
     }
 }

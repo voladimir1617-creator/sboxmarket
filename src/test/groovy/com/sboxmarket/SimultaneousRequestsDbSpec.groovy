@@ -34,6 +34,13 @@ class SimultaneousRequestsDbSpec extends Specification {
     @Autowired SellerFollowService followService
     @Autowired UserBlockService blockService
     @Autowired SavedSearchService savedSearchService
+    @Autowired ReviewService reviewService
+    @Autowired LoadoutService loadoutService
+    @Autowired com.sboxmarket.service.security.BanGuard banGuard
+    @Autowired ReviewRepository reviewRepo
+    @Autowired ReviewHelpfulVoteRepository voteRepo
+    @Autowired LoadoutRepository loadoutRepo
+    @Autowired LoadoutFavoriteRepository favoriteRepo
     @Autowired SteamUserRepository userRepo
     @Autowired WalletRepository walletRepo
     @Autowired ItemRepository itemRepo
@@ -151,6 +158,77 @@ class SimultaneousRequestsDbSpec extends Specification {
         'Follow'       | { t, me, s, l -> t.followService.follow(me.id, s.id) }
         'Block'        | { t, me, s, l -> t.blockService.block(me.id, s.id) }
         'Save search'  | { t, me, s, l -> t.savedSearchService.upsert(me.id, [name: 'mine', q: 'hat']) }
+    }
+
+    def "a double click on a review's Helpful counts once and never fails"() {
+        expect:
+        10.times {
+            def me = user()
+            def review = reviewRepo.save(new Review(fromUserId: user().id, toUserId: user().id,
+                tradeId: SEQ.getAndIncrement(), rating: 5, fromDisplayName: 'r', comment: 'good'))
+            def got = together([{ reviewService.toggleHelpful(me.id, review.id) }] * 2)
+            assert !got.any { it instanceof Exception }
+            assert got*.viewerHasVoted.count(true) >= 1
+            assert voteRepo.countByReview(review.id) <= 1
+        }
+    }
+
+    def "a double click on a loadout's Favorite counts once and never fails"() {
+        expect:
+        10.times {
+            def me = user()
+            def lo = loadoutRepo.save(new Loadout(ownerUserId: user().id, ownerName: 'o', name: 'L', visibility: 'PUBLIC'))
+            def got = together([{ loadoutService.toggleFavorite(me.id, lo.id) }] * 2)
+            assert !got.any { it instanceof Exception }
+            assert favoriteRepo.countByLoadout(lo.id) <= 1
+            assert loadoutRepo.findById(lo.id).get().favorites == favoriteRepo.countByLoadout(lo.id)
+        }
+    }
+
+    def "the second of two Helpful clicks waits, then leaves the first one's vote"() {
+        given:
+        def me = user()
+        def review = reviewRepo.save(new Review(fromUserId: user().id, toUserId: user().id,
+            tradeId: SEQ.getAndIncrement(), rating: 5, fromDisplayName: 'r', comment: 'good'))
+        def second = null
+
+        when:
+        waitingBehind(me, { second = reviewService.toggleHelpful(me.id, review.id) }) {
+            reviewService.toggleHelpful(me.id, review.id)
+        }
+
+        then:
+        second == [helpfulCount: 1L, viewerHasVoted: true]
+        voteRepo.countByReview(review.id) == 1
+    }
+
+    def "the second of two Favorite clicks waits, then leaves the first one's favorite"() {
+        given:
+        def me = user()
+        def lo = loadoutRepo.save(new Loadout(ownerUserId: user().id, ownerName: 'o', name: 'L', visibility: 'PUBLIC'))
+        def second = null
+
+        when:
+        waitingBehind(me, { second = loadoutService.toggleFavorite(me.id, lo.id) }) {
+            loadoutService.toggleFavorite(me.id, lo.id)
+        }
+
+        then:
+        second == [id: lo.id, favorites: 1, favorited: true]
+        favoriteRepo.countByLoadout(lo.id) == 1
+    }
+
+    /** Holds the user's lock, lets {@code late} read and queue behind it, then
+     *  runs {@code first} and commits. */
+    private void waitingBehind(SteamUser u, Closure late, Closure first) {
+        Thread t = null
+        new TransactionTemplate(tm).executeWithoutResult {
+            userRepo.findByIdForUpdate(u.id)
+            t = Thread.start { late() }
+            Thread.sleep(700)
+            first()
+        }
+        t.join()
     }
 
     def "a request the database gave up on answers 409, not 500"() {

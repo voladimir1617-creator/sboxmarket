@@ -555,8 +555,15 @@ class CsrService {
         if (listingReportRepository != null) {
             def existing = listingReportRepository.findByListingIdAndReporterUserId(listingId, csrUserId)
             if (existing.isPresent()) {
-                alreadyFlagged = true
                 def row = existing.get()
+                // A dismiss zeroes reportCount but keeps the rows; the newest
+                // reportCount rows are the live ones. A flag that was already
+                // dismissed has to be filed again, or staff were told "flagged"
+                // and no admin ever saw it.
+                def live = (listingReportRepository.findByListingIdOrderByCreatedAtDesc(listingId) ?: [])
+                    .take((listing.reportCount ?: 0) as int)
+                alreadyFlagged = live.any { it.id == row.id }
+                if (!alreadyFlagged) row.createdAt = System.currentTimeMillis()
                 row.note = textSanitizer.clean("Staff flag: ${cleanReason}".toString(), 500)
                 listingReportRepository.save(row)
             } else {

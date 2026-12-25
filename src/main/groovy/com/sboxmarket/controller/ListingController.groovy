@@ -154,29 +154,16 @@ class ListingController {
         def typeParam = ListingEnums.canonListingType(listingType)
         // Escape SQL LIKE wildcards (% _ \) so a search for a literal `_`
         // or `%` matches that character instead of every listing — the
-        // findActivePublic JPQL carries a matching `ESCAPE '\'` clause.
+        // MarketListingPager query carries a matching `ESCAPE '\'` clause.
         def searchEscaped = (search != null && !search.isEmpty()) ? escapeLike(search) : search
-        def all = listingService.getActiveListings(sort, category, rarity, min, max, searchEscaped, typeParam)
-        // Checked before the viewer's block list trims the result: a buyer
-        // who blocked the only seller is not a sign that nobody sells it.
-        boolean noneListed = all.isEmpty()
         // Block-list filter (batch 345). Signed-in viewers don't see
-        // listings from sellers they've blocked. Applied AFTER the
-        // service query — the block set is a small per-user thing (cap
-        // 100) so filtering in the controller is fine; pushing it down
-        // to SQL would require threading the viewer id through every
-        // service entrypoint and isn't worth the complexity for a 100-
-        // id IN clause on an already-paginated result.
+        // listings from sellers they've blocked. Part of the query, so the
+        // page stays full and the total counts what this viewer can see.
         def viewer = req?.session?.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
-        if (viewer != null && userBlockService != null) {
-            def blockedIds = userBlockService.blockedIdsFor(viewer)
-            if (!blockedIds.isEmpty()) {
-                def blockedSet = new HashSet<>(blockedIds)
-                all = all.findAll { l ->
-                    l.sellerUserId == null || !blockedSet.contains(l.sellerUserId)
-                }
-            }
-        }
+        List<Long> blockedIds = (viewer != null && userBlockService != null) ?
+            (userBlockService.blockedIdsFor(viewer) ?: []) : []
+        def result = listingService.getActiveListingsPage(sort, category, rarity, min, max,
+            searchEscaped, typeParam, blockedIds, safeOffset, safeLimit)
         // A first-page search that finds nothing is a buyer wanting an item
         // nobody sells. Tallied in memory for the staff dashboard. Only a
         // bare search counts: with a category, rarity, price or type filter
@@ -184,12 +171,18 @@ class ListingController {
         boolean narrowed = category != 'All' || rarity != 'All' || min != null || max != null || typeParam != null
         if (safeOffset == 0 && search && !narrowed && zeroResultSearchTracker != null) {
             try {
+                // Asked again without the viewer's block list when that list
+                // may be what emptied the page: a buyer who blocked the only
+                // seller is not a sign that nobody sells it.
+                boolean noneListed = result.items.isEmpty() && (blockedIds.isEmpty() ||
+                    listingService.getActiveListingsPage(sort, category, rarity, min, max,
+                        searchEscaped, typeParam, [], 0, 1).items.isEmpty())
                 def requester = req?.getSession(false)?.id ?: req?.remoteAddr
                 if (noneListed) zeroResultSearchTracker.record(search, requester)
                 else zeroResultSearchTracker.noteFound(search, requester)
             } catch (Exception ignored) { }
         }
-        def page = all.drop(safeOffset).take(safeLimit)
+        def page = result.items
         decorateWithSellerRating(page)
         anonymize(page, viewer)
         // Batch 807 — Cache-Control on the main marketplace list. The
@@ -210,7 +203,7 @@ class ListingController {
         }
         ResponseEntity.ok()
             .header('Cache-Control', cache)
-            .body([items: page, total: all.size(), limit: safeLimit, offset: safeOffset])
+            .body([items: page, total: result.total, limit: safeLimit, offset: safeOffset])
     }
 
     /**
@@ -1640,7 +1633,10 @@ class ListingController {
             // after you mark it sent") so a seller knows when money arrives
             // without a support ticket. Same property and default as
             // TradeService.autoReleaseDays, for the reason given below.
-            buyerConfirmDays:   buyerConfirmDays
+            buyerConfirmDays:   buyerConfirmDays,
+            // How long sale money waits before it can be withdrawn. Same
+            // property and default as StripeService.saleHoldDays.
+            saleHoldDays:       saleHoldDays
         ] as Map)
     }
 
@@ -1650,6 +1646,9 @@ class ListingController {
      *  sweep does not honour. */
     @org.springframework.beans.factory.annotation.Value('${trade.auto-release-days:8}')
     long buyerConfirmDays
+
+    @org.springframework.beans.factory.annotation.Value('${wallet.sale-withdrawal-hold-days:8}')
+    long saleHoldDays = 8L
 
     /**
      * Days a seller has to send the Steam trade offer before the platform

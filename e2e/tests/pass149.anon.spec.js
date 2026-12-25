@@ -59,7 +59,7 @@ test.describe('home page sections (real app)', () => {
     await expect(tiles.getByRole('heading', { level: 2, name: /^How SkinBox trades work$/ })).toHaveCount(1);
     await expect(tiles.getByRole('heading', { level: 3 })).toHaveCount(3);
     await expect(tiles.getByRole('heading', { level: 3, name: 'Live Auctions' })).toBeInViewport();
-    await expect(tiles.getByRole('heading', { level: 3, name: 'Bargain Engine' })).toBeVisible();
+    await expect(tiles.getByRole('heading', { level: 3, name: 'Make an Offer' })).toBeVisible();
     const metrics = page.getByRole('region', { name: 'Marketplace trust metrics' });
     await expect(metrics.getByRole('heading', { level: 2, name: 'Marketplace trust metrics' })).toHaveCount(1);
   });

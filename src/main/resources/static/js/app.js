@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput, serverNow } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -11,11 +11,11 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders
 } from './api.js';
-import { ItemImage, MaterialIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=33';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=34';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
-import { useDialogA11y, fmtDelay } from './dialog-a11y.js';
+import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
 /* modals.js + csfloat-modals.js (~330 KB gzipped, ~1.2 MB raw) hold only
    route surfaces: the item page, wallet, profile, sell, database and so on.
    None of them is on the first screen, yet in the static graph they held the
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=516'), import('./csfloat-modals.js'),
+      import('./modals.js?v=517'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -956,6 +956,7 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
     closeTimer.current = setTimeout(() => setOpen(false), 240);
   };
   const cancelClose = () => { clearTimeout(closeTimer.current); };
+  useBackToClose(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const onDocClick = (e) => {
@@ -1095,7 +1096,8 @@ function NavOffersBadge() {
       try {
         const d = await fetchOfferCounts();
         // Seller counters wait on this user as buyer, so they count too.
-        if (alive) setCount(Number(d?.incomingPending || 0) + Number(d?.countersAwaiting || 0));
+        // A failed poll keeps the count shown; it is not "no offers".
+        if (alive && d) setCount(Number(d.incomingPending || 0) + Number(d.countersAwaiting || 0));
       } catch (_) {}
     };
     load();
@@ -1139,6 +1141,7 @@ function NavPicker({ label, note, ariaLabel, options, onSelect }) {
   // Same as SortPicker: hand focus back to the chip when a choice or
   // Escape closes the panel, instead of letting it fall to <body>.
   const chipRef = React.useRef(null);
+  useBackToClose(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -1307,6 +1310,7 @@ function SortPicker({ value, options, onChange }) {
   // aria-expanded must pair with aria-controls — same WCAG 4.1.2
   // requirement as NavPicker (see comment there).
   const [panelId] = useState(() => 'sort-picker-panel-' + Math.random().toString(36).slice(2, 9));
+  useBackToClose(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -1588,7 +1592,7 @@ function FindSellerBar() {
         enterKeyHint: 'search',
         autoComplete: 'off',
         'aria-label': 'Search sellers by name',
-        style: { flex: 1, fontSize: 14 },
+        style: { flex: 1 },
         placeholder: 'Find a seller by name…',
         value: q,
         onChange: e => { setQ(e.target.value); setOpen(true); setCursor(-1); },
@@ -2576,7 +2580,9 @@ function BlockSellerButton({ sellerId, sellerName, showToast, blockedByViewer, o
       );
     } finally { setBusy(false); }
   };
-  if (blocked === null) return null; // render nothing until we know
+  // Unknown yet: keep the button's room, so the row does not wrap and push the
+  // stall down when it arrives.
+  if (blocked === null) return h('span', { className: 'stall-share-btn is-quiet', 'aria-hidden': 'true', style: { visibility: 'hidden' } }, 'Block');
   return h('button', {
     className: 'stall-share-btn' + (blocked ? ' is-blocked' : ' is-quiet'),
     'data-block-seller': '',
@@ -2658,7 +2664,8 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
     // doesn't strand the user on an unlabelled control.
     // aria-disabled, not disabled: Retry follow status turns into this
     // button, and disabling it dropped keyboard focus to <body>.
-    return h('button', { className: 'stall-share-btn', 'aria-disabled': 'true', 'aria-label': 'Loading follow status' }, '…');
+    return h('button', { className: 'stall-share-btn', 'aria-disabled': 'true', 'aria-label': 'Loading follow status' },
+      h('span', { className: 'stall-share-icon' }, '…'), h('span', { style: { visibility: 'hidden' } }, 'Follow'));
   }
   if (status === 'error') {
     return h('button', {
@@ -4319,7 +4326,7 @@ export function App() {
     let alive = true;
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' });
+        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}`, { credentials: 'same-origin', retryRefused: false });
         if (!alive) return;
         // A failed lookup (429, 5xx) must not leave the previous query's
         // items under the new text, where Enter would open one of them.
@@ -4376,6 +4383,7 @@ export function App() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [mobileFiltersOpen]);
+  useBackToClose(mobileFiltersOpen, () => setMobileFiltersOpen(false));
   useEffect(() => {
     if (!mobileFiltersOpen) return;
     const onKey = (e) => {
@@ -4525,6 +4533,7 @@ export function App() {
 
   // wallet
   const [wallet, setWallet]             = useState(null);
+  const [walletFailed, setWalletFailed] = useState(false);  // the last balance read failed
   const [transactions, setTransactions] = useState([]);
   const [walletInitialTab, setWalletInitialTab] = useState('deposit');
   // Deposit prefill — when the cart low-balance banner sends the user to
@@ -4593,6 +4602,7 @@ export function App() {
   // the backdrop to close; keyboard-only users were stranded inside
   // the open menu with no dismissal path. Listener mounts only while
   // the menu is open so unrelated Esc presses aren't intercepted.
+  useBackToClose(menuOpen, () => setMenuOpen(false));
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e) => {
@@ -4735,6 +4745,7 @@ export function App() {
   const [stallRevRetryBusy, setStallRevRetryBusy] = useState(false);
   const stallRevRetryBusyRef = useRef(false);
   const [stallSold, setStallSold]       = useState([]);
+  const [stallSoldFailed, setStallSoldFailed] = useState(false);
   const [eligibleTrades, setEligibleTrades] = useState([]);
   // Star-rating filter for the recent-reviews strip. 0 = all.
   const [stallStarFilter, setStallStarFilter] = useState(0);
@@ -4888,6 +4899,7 @@ export function App() {
       setStallReviews(reviews);
       setEligibleTrades(Array.isArray(eligible) ? eligible : []);
       setStallSold(Array.isArray(sold) ? sold : []);
+      setStallSoldFailed(sold === null);
     })();
     return () => { alive = false; };
   }, [routeName, route.params?.id, me?.id, stallRetry]);
@@ -5852,30 +5864,32 @@ export function App() {
   // in flight when the buyer paid answered after the post-purchase refresh,
   // and put the pre-purchase balance back in the header.
   const walletSeqRef = React.useRef(0);
+  const walletOwnerRef = React.useRef(null);
   const loadWallet = useCallback(async () => {
     const seq = ++walletSeqRef.current;
     // Anon users have no wallet — the endpoints return 401, which
-    // fetchWallet swallows to null (not the __error sentinel), so the
-    // /wallet route would otherwise spin forever. Skip the guaranteed-401
+    // fetchWallet answers with null. Skip the guaranteed-401
     // fetch and clear state; the WalletModal's own `!me` early-return
     // renders the Sign-in gate. Re-runs after sign-in via the `me` dep.
-    if (!me) { setWallet(null); setTransactions([]); return; }
+    if (!me) { setWallet(null); setWalletFailed(false); setTransactions([]); return; }
+    // A failed refresh (a tab-focus re-read, say) keeps the balance already
+    // read for this user. With none to keep, walletFailed lets the pages say
+    // so: null alone spun /wallet forever and read as $0.00 in the cart.
+    const failed = () => {
+      setWallet(prev => (walletOwnerRef.current === me.id ? prev : null));
+      setWalletFailed(true);
+    };
     try {
       const [w, tx] = await Promise.all([fetchWallet(), fetchTransactions()]);
       if (seq !== walletSeqRef.current) return;
-      setWallet(w);
+      if (w) { walletOwnerRef.current = me.id; setWallet(w); setWalletFailed(false); } else failed();
       // A failed refresh keeps the rows already read; the first read that
       // fails leaves its .error flag, so the pages can say so.
       setTransactions(prev => (Array.isArray(tx) ? (tx.error && prev.length > 0 ? prev : tx) : []));
     } catch (e) {
       console.error('loadWallet failed:', e);
       if (seq !== walletSeqRef.current) return;
-      // Batch 668 — surface fetch failures so the /wallet route can
-      // render an error panel with a Retry CTA instead of a blank page.
-      // Only flag an error sentinel if we have nothing to show; a prior
-      // successful load is kept so a transient refresh failure (e.g. a
-      // tab-focus refetch) doesn't blow away a working wallet view.
-      setWallet(prev => (prev && !prev.__error) ? prev : { __error: true });
+      failed();
     }
   }, [me]);
   useEffect(() => { loadWallet(); }, [loadWallet]);
@@ -6579,10 +6593,16 @@ export function App() {
     setItemLoadError(null);
     (async () => {
       try {
-        const [itemListings, history] = await Promise.all([
-          fetchListingsForItem(route.params.id),
-          fetchHistory(route.params.id)
-        ]);
+        const historyRead = fetchHistory(route.params.id);
+        const itemListings = await fetchListingsForItem(route.params.id);
+        if (!alive) return;
+        // Usually both land together. A refused (429) history read waits up to
+        // 11 s to be asked again, and price and Buy sat behind a skeleton for
+        // it: past a second the page opens and the chart fills in later.
+        // undefined = still on its way, null = failed. Back to a scrolled page
+        // does wait: a chart landing late would move the reader's place.
+        const history = window.history.state?.itemScroll > 0 ? await historyRead
+          : await Promise.race([historyRead, new Promise(ok => setTimeout(ok, 1000))]);
         if (!alive) return;
         // Resolve the actual item object. Three-layer fallback:
         //   1. first listing we just fetched (most common — item has
@@ -6610,7 +6630,11 @@ export function App() {
           fetchItem(route.params.id).catch(() => {});
         }
         if (item) {
-          setSelected({ item, listings: itemListings, history: history || [], historyFailed: history === null });
+          const withHistory = (rows) => ({ history: rows === undefined ? null : rows || [], historyFailed: rows === null });
+          setSelected({ item, listings: itemListings, ...withHistory(history) });
+          if (history === undefined) historyRead.then(rows => {
+            if (alive) setSelected(s => (s && s.item === item) ? { ...s, ...withHistory(rows) } : s);
+          });
           // Refine the route-driven title with the real item name — e.g.
           // "Black Modern Watch · SkinBox". Preserves the unread prefix.
           const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -7357,23 +7381,13 @@ export function App() {
            localStorage AND the dropdown said "SOON" next to CAD —
            contradictory UX. Bumping all five currencies to active so
            the picker actually does what it promises. Selection writes
-           localStorage + window.SBOX_CURRENCY; the storage event in
-           the bumpCurrency effect re-renders every fmt() call site. */
+           localStorage; the storage event in the bumpCurrency effect
+           re-renders every fmt() call site. */
         h(NavPicker, {
-          // Picker label sources THREE places in this priority order so
-          // it stays in sync with whatever fmt() reads from. Was: only
-          // window.SBOX_CURRENCY which is only set on click — after a
-          // page navigation the click-side write is lost and the chip
-          // showed "USD" while every price on the page was already CA$
-          // because fmt() reads localStorage.
-          label: (() => {
-            try {
-              if (typeof window !== 'undefined' && window.SBOX_CURRENCY) return window.SBOX_CURRENCY;
-              const ls = (typeof localStorage !== 'undefined') ? localStorage.getItem('sb_currency') : null;
-              if (ls) return ls;
-            } catch (_) {}
-            return 'USD';
-          })(),
+          // The one source fmt() reads. A per-tab copy of the last click used
+          // to win here, so after a change in another tab the prices were in
+          // yen under a chip that said EUR.
+          label: currencyCode(),
           // Every converted price on the page is at a fixed rate.
           note: currencyCode() === 'USD' ? null : 'approx.',
           ariaLabel: 'Currency selector',
@@ -7388,7 +7402,6 @@ export function App() {
           ],
           onSelect: (code) => {
             try { localStorage.setItem('sb_currency', code); } catch (_) {}
-            if (typeof window !== 'undefined') window.SBOX_CURRENCY = code;
             // Storage event only fires on OTHER tabs; same-tab listeners
             // need an explicit dispatch so the active page re-renders
             // immediately after the dropdown click instead of needing a
@@ -7959,7 +7972,7 @@ export function App() {
           // A real auction from the loaded listings, the one ending soonest;
           // with none running, the tile is its words alone.
           (() => {
-            const now = Date.now();
+            const now = serverNow();
             const pool = [...(homeFeatured || []), ...(listings || [])]
               .filter(l => l && l.item && l.listingType === 'AUCTION' && Number(l.expiresAt) > now)
               .sort((a, b) => a.expiresAt - b.expiresAt);
@@ -7983,9 +7996,9 @@ export function App() {
           )
         ),
         h('div', { className: 'csfloat-home-tile' },
-          h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Bargain Engine'),
+          h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Make an Offer'),
           h('div', { className: 'csfloat-home-tile-blurb' },
-            'Send or counter offers without ever leaving the listing. No DMs, no haggling threads, just price moves.')
+            'Name your price on the listing. The seller accepts, declines or counters right there, so nobody has to haggle in DMs.')
         ),
         h('div', { className: 'csfloat-home-tile' },
           h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, custody.tileTitle),
@@ -8004,11 +8017,11 @@ export function App() {
         ),
         h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
           [
-            { icon: 'shopping_cart',  label: 'Pick the item', sub: 'Buy now, bargain, or auction bid.' },
-            { icon: 'notifications', label: 'Seller notified',  sub: 'Trade request fires within seconds.' },
+            { icon: 'shopping_cart',  label: 'Pick the item', sub: 'Buy it now, make an offer or bid.' },
+            { icon: 'notifications', label: 'Seller notified',  sub: 'They hear about it as soon as you pay.' },
             { icon: 'send',           label: 'Steam offer sent', sub: 'The item comes to you as a Steam trade offer.' },
             { icon: 'check_circle',   label: 'Accept on Steam', sub: 'You accept the offer in Steam.' },
-            { icon: 'verified',       label: 'Delivery confirmed', sub: 'You confirm receipt, or our bot sees the offer accepted.' },
+            { icon: 'verified',       label: 'Delivery confirmed', sub: custody.deliverySub },
             { icon: 'paid',           label: 'Funds released',     sub: 'Seller paid, buyer keeps the item.' }
           ].map((s, i) => h('li', { key: s.icon, className: 'csfloat-home-journey-step' },
             h('span', { className: 'csfloat-home-journey-step-icon', 'aria-hidden': 'true' }, i + 1),
@@ -8028,11 +8041,11 @@ export function App() {
         h('h2', { className: 'csfloat-home-faq-title' }, 'Frequently asked questions'),
         h('div', { className: 'csfloat-home-faq-list' },
           [
-            { q: 'How long until I receive a sold item?',          a: 'A successful trade clears in under a minute once both sides confirm on the Steam mobile app. Most buyers see the item in their inventory in 20–40 seconds.' },
-            { q: 'When does the seller see funds?',                a: 'Funds land in the seller wallet the moment Steam confirms the asset transfer. Withdrawals to Stripe-linked cards run on the next payout cycle.' },
-            { q: `What does ${BRAND.name} charge?`,                       a: 'Buyers pay exactly the listed price — no buyer fee at checkout. Sellers pay a 2% platform fee, deducted from the sale price after confirmed delivery. No surprise add-ons.' },
-            { q: 'Is my Steam account safe?',                       a: `${BRAND.name} uses Valve’s OpenID flow. We never see your password and never request your mobile authenticator. Trades go through your normal Steam offer screen.` },
-            { q: 'Can I cancel a listing?',                          a: 'Yes — anytime before a buyer commits. After a Buy Now or accepted Bargain, the trade is locked and proceeds to Steam confirmation.' }
+            { q: 'How long until I get my item?',          a: `Another player’s item has to be sent to you within 3 days, as a Steam trade offer. If it isn’t, the purchase cancels itself and you get your money back in full. An item sold by ${BRAND.name} itself is in your Platform Inventory at once.` },
+            { q: 'When does the seller get paid?',                a: 'Once delivery is confirmed, or 8 days after the item was marked sent if the buyer does nothing. The money can be spent right away and withdrawn 8 days after the sale completes.' },
+            { q: `What does ${BRAND.name} charge?`,                       a: 'Sellers pay a 2% platform fee, taken from the price when the item sells. Buyers pay the listed price; Trade Protection is an optional extra. Card deposits and withdrawals also carry Stripe’s own charge, shown before you confirm.' },
+            { q: 'Is my Steam account safe?',                       a: `You sign in on Steam’s own page, so ${BRAND.name} never sees your password. We never ask for your password or a Steam Guard code.` },
+            { q: 'Can I cancel a listing?',                          a: 'Yes, any time before someone buys it or you accept an offer on it. An auction can be cancelled until its first bid.' }
           ].map((row, i) => h('details', { key: i, className: 'csfloat-home-faq-item', open: homeFaqOpen.includes(i), onToggle: keepHomeFaqOpen },
             h('summary', { className: 'csfloat-home-faq-q' },
               h('span', null, row.q),
@@ -8559,7 +8572,7 @@ export function App() {
         ),
         h('div', { className: 'filter-divider' }),
         h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
-          h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price Range'),
+          h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price range'),
           h('div', { className: 'price-inputs' },
             h(PriceBound, { side: 'min', value: minPrice, onChange: setMinPrice }),
             h(PriceBound, { side: 'max', value: maxPrice, onChange: setMaxPrice })
@@ -8588,7 +8601,7 @@ export function App() {
             const all = shown('[role="radio"]') || shown('details:has([role="radio"]) > summary');
             clearFilters();
             all?.focus();
-          } }, 'Clear Filters'),
+          } }, 'Clear filters'),
         // Batch 766 — "Copy filtered URL" lets a user share the current
         // filter/sort/price-range snapshot (e.g. "hats under $10, sorted
         // by newest"). The URL already reflects active filters via
@@ -8598,8 +8611,7 @@ export function App() {
         // but the guard was missing). No point offering to share an
         // empty-filter default URL.
         (search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice || minDiscountPct > 0 || sort !== 'price_desc' || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) && h('button', {
-          className: 'btn-clear',
-          style: { marginTop: 8 },
+          className: 'btn-clear btn-copy-view',
           onClick: async (e) => {
             const url = window.location.href;
             const btn = e.currentTarget;
@@ -8607,10 +8619,12 @@ export function App() {
             const flash = () => {
               if (btn.dataset.flashing) return;
               btn.dataset.flashing = '1';
-              const prev = btn.textContent;
-              btn.textContent = 'Copied';
+              // Only the words change: the icon is a sibling node.
+              const words = btn.lastElementChild;
+              const prev = words.textContent;
+              words.textContent = 'Copied';
               btn.style.color = 'var(--green)';
-              setTimeout(() => { btn.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
+              setTimeout(() => { words.textContent = prev; btn.style.color = ''; delete btn.dataset.flashing; }, 1200);
             };
             try {
               if (navigator.clipboard?.writeText) {
@@ -8624,7 +8638,7 @@ export function App() {
             } catch (_) { askCopy('Copy this URL', url); }
           },
           title: 'Copy the current marketplace URL — includes your active filters, sort, and price range so you can share or bookmark this exact view'
-        }, '⎘ Copy Filtered URL')
+        }, h(MaterialIcon, { name: 'content_copy', size: 15 }), h('span', null, 'Copy filtered URL'))
       ),
 
       // Batch 926 — was a nested <main> which is invalid HTML (the
@@ -8972,7 +8986,7 @@ export function App() {
                         // the category strip's "All" tab instead of <body>.
                         document.querySelector('.csfloat-subnav-tab')?.focus();
                       }
-                    }, 'Clear Filters'),
+                    }, 'Clear filters'),
                     // Same link the empty buy-orders tab uses. The buy-order
                     // page doesn't read a query from its URL, so no prefill.
                     !isError && hasQueryFilters && String(search || '').trim() && h('a', {
@@ -9146,21 +9160,20 @@ export function App() {
        wallet (first paint, or a fetchWallet failure swallowed by
        loadWallet's catch) rendered a fully blank page with no spinner,
        error, or retry. Now mirrors the `stall` route just below:
-       null → spinner, __error sentinel → error panel + Retry,
+       null → spinner, walletFailed → error panel + Retry,
        otherwise → WalletModal. Spinner/error are wrapped in an
        InfoModal so the page stays closeable in every state. */
     routeName === 'wallet' && (
       // Anon users: mount WalletModal directly so its own `!me`
       // early-return renders the Sign-in gate instead of a spinner that
-      // never resolves (fetchWallet 401 → null, never the __error
-      // sentinel). Only once signed in do we run the
-      // null→spinner / __error→error / else→WalletModal logic.
+      // never resolves. Only once signed in do we run the
+      // null→spinner / walletFailed→error / else→WalletModal logic.
       !me
         ? h(WalletModal, {
             wallet: null, transactions: [], me,
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); }
           })
-        : (wallet && !wallet.__error)
+        : wallet
         ? h(WalletModal, {
             wallet, transactions, me,
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); },
@@ -9172,7 +9185,7 @@ export function App() {
             title: 'Wallet',
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); }
           },
-            wallet === null
+            !walletFailed
               ? h('div', { className: 'spinner' })
               : h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
                   h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
@@ -9182,7 +9195,7 @@ export function App() {
                   h('button', {
                     className: 'btn btn-accent',
                     style: { display: 'inline-flex', minWidth: '220px', maxWidth: '280px', margin: '0 auto', padding: '10px 22px' },
-                    onClick: () => { setWallet(null); loadWallet(); }
+                    onClick: () => { setWalletFailed(false); loadWallet(); }
                   }, 'Retry')
                 )
           )
@@ -9369,9 +9382,7 @@ export function App() {
                         title: 'Trades this seller completed: the buyer confirmed the item, or the release timer ran out after it was marked sent.' },
                         h('div', { className: 'stall-stat-label' }, 'Trades completed'),
                         h('div', { className: 'stall-stat-val' },
-                          Number(stallData.seller.completedTrades).toLocaleString(),
-                          h('span', { className: 'stall-stat-unit' },
-                            ' trade', Number(stallData.seller.completedTrades) === 1 ? '' : 's')))
+                          Number(stallData.seller.completedTrades).toLocaleString()))
                     : (stallData.seller.soldCount > 0 && h('div', { className: 'stall-stat' },
                         h('div', { className: 'stall-stat-label' }, 'Lifetime sales'),
                         h('div', { className: 'stall-stat-val' },
@@ -9438,9 +9449,7 @@ export function App() {
                   h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Active listings'),
                     h('div', { className: 'stall-stat-val' },
-                      Number(stallData.count).toLocaleString(),
-                      h('span', { className: 'stall-stat-unit' },
-                        ' listing', stallData.count === 1 ? '' : 's'))
+                      Number(stallData.count).toLocaleString())
                   ),
                   stallData.seller.followerCount > 0 && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Followers'),
@@ -9804,6 +9813,20 @@ export function App() {
             // seller. Pure aggregate: item + price + soldAt, no buyer
             // identities. Builds trust by showing the seller actually
             // moves inventory.
+            stallSoldFailed && h('div', { className: 'stall-recent-sales' },
+              h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 }, 'Recent sales'),
+              h(LoadFailedNote, {
+                testId: 'stall-sales-failed', text: "Couldn't load this seller's recent sales.",
+                onRetry: async (e) => {
+                  focusPastOnUnmount(e.currentTarget);
+                  const sid = route.params.id;
+                  setStallSoldFailed(false);
+                  const rows = await fetchPublicStallSold(sid, 200);
+                  if (String(stallLoadedIdRef.current) !== String(sid)) return;
+                  setStallSold(rows || []);
+                  setStallSoldFailed(rows === null);
+                }
+              })),
             stallSold.length > 0 && h('div', { className: 'stall-recent-sales' },
               h('div', { className: 'stall-reviews-head', role: 'heading', 'aria-level': 2 },
                 stallSoldExpanded
@@ -10074,17 +10097,17 @@ export function App() {
                 h('ul', { className: 'stall-trust-list' },
                   h('li', null,
                     h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' },
-                      stallData.seller.verified ? '✓' : '·'),
+                      h(LineIcon, { name: stallData.seller.verified ? 'check' : 'user', size: 15 })),
                     h('span', null,
                       stallData.seller.verified
                         ? h('strong', null, VERIFIED_SELLER_RULE)
                         // soldCount counts sales still waiting on delivery; "completed" is the trade record.
                         : ((n => n > 0
-                            ? `${n} completed sale${n === 1 ? '' : 's'} so far — building toward Verified`
-                            : 'New seller — no completed sales yet')(stallData.seller.completedTrades ?? stallData.seller.soldCount)))
+                            ? `${n} completed sale${n === 1 ? '' : 's'} so far, building toward Verified`
+                            : 'New seller, no completed sales yet')(stallData.seller.completedTrades ?? stallData.seller.soldCount)))
                   ),
                   stallData.seller.profileUrl && h('li', null,
-                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, '↗'),
+                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, h(LineIcon, { name: 'external', size: 15 })),
                     h('span', null,
                       'Steam profile linked · ',
                       h('a', {
@@ -10094,7 +10117,7 @@ export function App() {
                       }, 'view on Steam'))
                   ),
                   stallData.seller.joinedAt && h('li', null,
-                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, '·'),
+                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, h(LineIcon, { name: 'clock', size: 15 })),
                     h('span', null, `Joined ${BRAND.name} `,
                       // Same rule as the header "Joined" stat: relative under
                       // a year, the year for older accounts.
@@ -10103,13 +10126,13 @@ export function App() {
                         : 'in ' + new Date(stallData.seller.joinedAt).getFullYear())
                   ),
                   stallData.seller.responseRatePct != null && h('li', null,
-                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, '·'),
+                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, h(LineIcon, { name: 'bolt', size: 15 })),
                     h('span', null,
                       Math.round(stallData.seller.responseRatePct), '% offer response rate')
                   ),
                   h('li', null,
-                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, '·'),
-                    h('span', null, `Every trade is escrow-protected by ${BRAND.name} until both sides confirm`)
+                    h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' }, h(LineIcon, { name: 'shield', size: 15 })),
+                    h('span', null, 'Escrow on every trade: your payment is held until the item is yours')
                   )
                 )
               ),
@@ -10373,7 +10396,7 @@ export function App() {
                       keep();
                       showToast('Moved to watchlist', 'ok');
                     }
-                  }, 'Save'),
+                  }, 'Save for later'),
                   h('button', {
                     className: 'cart-remove',
                     // Batch 779 — describe the target item so a screen
@@ -10405,7 +10428,7 @@ export function App() {
               ),
               h('div', { className: 'cart-summary-row' },
                 h('span', null, 'Trade escrow'),
-                h('span', null, 'held until the trade completes')
+                h('span', null, 'Held until the trade completes')
               ),
               cartSavings > 0 && h('div', { className: 'cart-summary-row cart-summary-savings' },
                 h('span', null, 'Savings vs Steam'),
@@ -10433,7 +10456,7 @@ export function App() {
               !privacy && approxNote(cartTotal) && h('div', { className: 'item-sub' }, approxNote(cartTotal)),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
-                h('button', { className: 'btn btn-ghost', onClick: (e) => clearCart(e.currentTarget) }, 'Clear'),
+                h('button', { className: 'btn btn-ghost', onClick: (e) => clearCart(e.currentTarget) }, 'Clear cart'),
                 // Preserve buyer intent on a pricing-shift — instead of
                 // forcing them to re-find each item after clearing the
                 // cart, move every cart row to the watchlist in one click.
@@ -10733,8 +10756,14 @@ export function App() {
         // Gap is measured against the bare cart total — that's the exact
         // amount checkout debits, and it matches the Confirm button's
         // own affordability gate below.
+        // A balance that could not be read is not a balance of $0.00.
+        me && !wallet && walletFailed && h(LoadFailedNote, {
+          testId: 'cart-balance-failed', text: "Couldn't read your balance, so you can't check out yet.",
+          onRetry: (e) => { focusPastOnUnmount(e.currentTarget); setWalletFailed(false); loadWallet(); }
+        }),
         (() => {
-          const bal = parseFloat(wallet?.balance || 0);
+          if (!wallet) return null;
+          const bal = parseFloat(wallet.balance) || 0;
           const gap = cartTotal - bal;
           if (!(gap > 0)) return null;
           return h('div', { className: 'cart-confirm-low-balance item-note is-bad' },
@@ -10778,7 +10807,9 @@ export function App() {
             // the freshness probe landed could push a sold-out row into
             // checkout (the server rejects it per-row, but the "checkout
             // is paused until you remove them" promise would be broken).
-            disabled: cartBusy || cart.length === 0 || cartTotal > parseFloat(wallet?.balance || 0) ||
+            // Rows are bought one by one, so an unread balance waits: a short
+            // one would buy some of the cart and leave the rest.
+            disabled: cartBusy || cart.length === 0 || !wallet || cartTotal > (parseFloat(wallet.balance) || 0) ||
               !me || cartTradeUrlMissing || cartHasStale,
             title: cartHasStale
               ? 'Remove the unavailable rows flagged above before checking out'

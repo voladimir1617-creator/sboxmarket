@@ -25,6 +25,7 @@ class ListingService {
 
     @Autowired ListingRepository listingRepository
     @Autowired ItemRepository itemRepository
+    @Autowired(required = false) MarketListingPager marketListingPager
     @Autowired @Lazy BuyOrderService buyOrderService
     @Autowired(required = false) ListingReportRepository listingReportRepository
     @Autowired(required = false) TextSanitizer textSanitizer
@@ -97,6 +98,22 @@ class ListingService {
         (l?.listingType == 'AUCTION' && l?.currentBid != null) ? l.currentBid : l?.price
     }
 
+    /** One page of the public market, filtered, sorted and cut by the
+     *  database. Same rows in the same order as a slice of
+     *  {@link #getActiveListings}, which reads every active listing;
+     *  MarketPageMatchesFullListDbSpec holds the two together. */
+    MarketListingPager.Page getActiveListingsPage(String sort, String category, String rarity,
+                                                  BigDecimal minPrice, BigDecimal maxPrice,
+                                                  String search, String listingType,
+                                                  Collection<Long> blockedSellerIds,
+                                                  int offset, int limit) {
+        marketListingPager.page(sort, category, rarity, minPrice, maxPrice, search, listingType,
+            blockedSellerIds, offset, limit)
+    }
+
+    /** The whole filtered market, sorted in memory. The definition of the
+     *  market's order; requests go through {@link #getActiveListingsPage},
+     *  so a change to a filter or sort here must be made there too. */
     List<Listing> getActiveListings(String sort, String category, String rarity,
                                     BigDecimal minPrice, BigDecimal maxPrice,
                                     String search, String listingType) {
@@ -789,9 +806,10 @@ class ListingService {
 
     /** Newest active listings, capped. Drives the homepage "Just listed"
      *  rail. Hidden rows are excluded at the SQL layer now (batch 307),
-     *  so this is just a head-of-list take(). */
+     *  and the cap is the query's own limit. */
     List<Listing> findNewestActive(int cap) {
-        listingRepository.findActiveOrderByNewest().take(cap)
+        listingRepository.findNewestActive(
+            org.springframework.data.domain.PageRequest.of(0, cap))
     }
 
     /** Lifetime sold count for a seller — feeds the verified badge
@@ -1147,14 +1165,23 @@ class ListingService {
             throw new BadRequestException("REPORT_UNAVAILABLE",
                 "Reports are temporarily unavailable")
         }
+        // The admin queue shows listings that are on the market or in an open
+        // trade. Accepting a report on anything else answered "an admin will
+        // review it" and no admin ever saw it.
+        if (listing.status != 'ACTIVE' && !hasOpenTrade(listingId)) {
+            throw new BadRequestException("NOT_ACTIVE",
+                "This listing is no longer on the market. If something went wrong with a purchase or a seller, open a support ticket.")
+        }
         // One report per (listing, user). Deliberate: we don't surface how
         // many reports a listing has to the reporter, so letting them click
         // again would either inflate the counter or silently no-op — neither
         // is what the button promises. Fail loud instead.
         def existing = listingReportRepository.findByListingIdAndReporterUserId(listingId, reporterUserId)
         if (existing.isPresent()) {
-            throw new BadRequestException("ALREADY_REPORTED",
-                "You've already reported this listing. Thanks — an admin will review it.")
+            // Zero live reports with this row on file: staff dismissed it.
+            throw new BadRequestException("ALREADY_REPORTED", (listing.reportCount ?: 0) > 0
+                ? "You've already reported this listing. Thanks — an admin will review it."
+                : "You've already reported this listing, and staff have reviewed it. If there is something new, open a support ticket.")
         }
         def since = System.currentTimeMillis() - 3_600_000L
         def recent = listingReportRepository.countByReporterUserIdAndCreatedAtGreaterThan(reporterUserId, since)
@@ -1184,6 +1211,11 @@ class ListingService {
             reportCount:  listing.reportCount,
             thanks:       "Report received — an admin will review it shortly."
         ]
+    }
+
+    /** True while a sale of this listing still holds a buyer's money. */
+    private boolean hasOpenTrade(Long listingId) {
+        (tradeRepository?.findAllByListingId(listingId) ?: []).any { !(it.state in ['VERIFIED', 'CANCELLED']) }
     }
 
     List<String> getReportReasons() { REPORT_REASONS }

@@ -88,10 +88,10 @@ test.describe('pass133 · copy and share confirmations are read out (real jar)',
     await expect(page.getByRole('status').filter({ hasText: /Link copied/ })).toBeVisible();
   });
 
-  test('market Copy Filtered URL: the copy is announced', async ({ page }) => {
+  test('market Copy filtered URL: the copy is announced', async ({ page }) => {
     await realSignIn(page);
     await page.goto(`${base}/market?search=hat`);
-    await page.getByRole('button', { name: /Copy Filtered URL/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /Copy filtered URL/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('status').filter({ hasText: /Link copied/ })).toBeVisible();
   });
 

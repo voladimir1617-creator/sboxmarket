@@ -1,7 +1,7 @@
 {
   "name": "SkinBox",
   "short_name": "SkinBox",
-  "description": "s&box Skin Marketplace — trade Workshop items with lower fees than Steam",
+  "description": "Buy and sell s&box skins. Your payment is held until the item is yours.",
   "start_url": "/market",
   "scope": "/",
   "display": "standalone",

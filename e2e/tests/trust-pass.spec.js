@@ -78,7 +78,19 @@ test('a delivery code with no known bot account shows no sender line', async ({ 
   await expect(page.getByTestId('bot-code-from')).toHaveCount(0);
 });
 
+// The local server has no escrow bot. The help used to tell every buyer to
+// refuse any offer that was not from our bot, so every real one.
+test('without a bot the Help Center never sends anyone to one', async ({ page }) => {
+  await page.goto('/help');
+  const body = page.locator('body');
+  await expect(body).toContainText('Send the item when it sells', { timeout: 15_000 });
+  await expect(body).not.toContainText('Send the item to our bot');
+  await page.getByRole('button', { name: /How do I avoid scams/ }).click();
+  await expect(page.locator('.help-faq-a')).toContainText('SkinBox has no trade bot');
+});
+
 test('the Help Center walks a seller through a first listing', async ({ page }) => {
+  await page.route('**/api/custody', (r) => r.fulfill({ json: { custodial: true, mode: 'BOT_CUSTODY' } }));
   await page.goto('/help');
   await expect(page.getByTestId('help-first-listing')).toHaveText(/Your first listing/, { timeout: 15_000 });
   const body = page.locator('body');

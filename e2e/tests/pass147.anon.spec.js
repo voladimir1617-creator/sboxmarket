@@ -45,12 +45,12 @@ test.describe('Loadout Lab slots (real app)', () => {
 });
 
 test.describe('market filter sidebar (real app)', () => {
-  test('the Rarity and Price Range sections are groups named by their titles', async ({ page }) => {
+  test('the Rarity and Price range sections are groups named by their titles', async ({ page }) => {
     await noWrites(page);
     await page.goto(`${base}/market`);
     const side = page.getByRole('complementary', { name: 'Filters' });
     await expect(side.getByRole('group', { name: 'Rarity', exact: true }).getByRole('radiogroup', { name: 'Rarity filter' })).toBeVisible({ timeout: 20_000 });
-    await expect(side.getByRole('group', { name: 'Price Range', exact: true }).getByRole('textbox', { name: /^Minimum price filter/ })).toBeVisible();
+    await expect(side.getByRole('group', { name: 'Price range', exact: true }).getByRole('textbox', { name: /^Minimum price filter/ })).toBeVisible();
   });
 
   test('Clear Filters with the Rarity section folded keeps focus in the sidebar', async ({ page }) => {

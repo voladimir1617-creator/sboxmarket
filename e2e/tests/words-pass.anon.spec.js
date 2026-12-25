@@ -138,7 +138,7 @@ test.describe('pages that say what is true', () => {
     const body = await (await page.request.get(`${base}/api/listings?limit=100`)).json();
     const l = (Array.isArray(body) ? body : body.items).find((x) => x.listingType !== 'AUCTION' && x.sellerUserId && x.sellerUserId !== 3);
     await page.goto(`/item/${l.item.id}`);
-    const offer = page.getByRole('button', { name: /^Bargain/ }).first();
+    const offer = page.getByRole('button', { name: /^(forum)?Make an offer/ }).first();
     await offer.click({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Close', exact: true }).first()).toBeVisible();
     await expect(page.getByText('Cancel Offer', { exact: true })).toHaveCount(0);

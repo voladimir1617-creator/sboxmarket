@@ -92,7 +92,7 @@ test.describe('defect pass 35', () => {
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 77, status: 'PENDING', amount: 1 }) });
     });
     await page.goto('/item/4');
-    const bargain = page.getByRole('button', { name: /^(forum)?Bargain$/ });
+    const bargain = page.getByRole('button', { name: /^(forum)?Make an offer$/ });
     await expect(bargain).toBeVisible({ timeout: 20_000 });
     await bargain.click();
     const chip = page.locator('.price-suggest-chip').first();

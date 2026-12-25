@@ -243,7 +243,7 @@ test('bargaining: Ghost offers, Atlas counters, Ghost takes the counter and pays
   // Ghost: Bargain drawer on the item page.
   const gp = ghost.page;
   await gp.goto(`/item/${itemOf(target)}`);
-  await gp.getByRole('button', { name: /Bargain/i }).first().click();
+  await gp.getByRole('button', { name: /Make an offer/i }).first().click();
   await gp.locator('input[type="number"], input[inputmode="decimal"]').first().fill((offer / 100).toFixed(2));
   await gp.getByRole('button', { name: /Send Offer/i }).click();
   await expect.poll(async () => {

@@ -74,11 +74,11 @@ test.describe('Settings: Reduce motion', () => {
     expect(await scrollY(page)).toBe(0);
   });
 
-  test('the item page "N listings" chip jumps to Active Listings when Reduce motion is on (real app)', async ({ page }) => {
+  test('the item page "N listings" chip jumps to Active listings when Reduce motion is on (real app)', async ({ page }) => {
     await prefs(page, { sb_reduce_motion: '1' });
     await realApi(page, 0);
     await page.goto('/item/12');
-    const heading = page.getByRole('heading', { name: /^Active Listings \(\d+\)/ });
+    const heading = page.getByRole('heading', { name: /^Active listings \(\d+\)/ });
     await expect(heading).toBeAttached();
     const chip = page.getByRole('button', { name: /^\d+ listings?$/ });
     const before = await scrollY(page);

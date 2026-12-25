@@ -632,6 +632,9 @@ Current top bid: ${MoneyText.usd(newTopBid ?: BigDecimal.ZERO)}
 You can place a new bid or set an auto-bid cap from the item detail
 page${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 
+Your last bid still counts: if the leader can't pay when the auction
+ends, the next highest bidder who can pay wins at their own bid.
+
 If you've already set an auto-bid that hasn't been exhausted, our bot
 may have re-raised on your behalf since this email was sent — check the
 listing for the live state.

@@ -40,6 +40,7 @@ class LoadoutService {
     @Autowired LoadoutRepository loadoutRepository
     @Autowired LoadoutSlotRepository loadoutSlotRepository
     @Autowired LoadoutFavoriteRepository loadoutFavoriteRepository
+    @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
     @Autowired ItemRepository itemRepository
     @Autowired TextSanitizer textSanitizer
     @Autowired BanGuard banGuard
@@ -537,6 +538,13 @@ class LoadoutService {
         // ban guard which already gates loadout-mutating writes from
         // banned accounts.
         banGuard.assertNotBanned(viewerUserId)
+        // Two clicks at once: the second waits for the lock, then sees that the
+        // first already changed the favorite and leaves it. Catching the
+        // unique-key error below is not enough: it has already doomed the
+        // transaction (a 500). The loadout is read after the lock: read before,
+        // its count could be stale and an unfavorite would not be written.
+        boolean before = loadoutFavoriteRepository.findByUserAndLoadout(viewerUserId, loadoutId) != null
+        steamUserRepository?.findByIdForUpdate(viewerUserId)
         def loadout = loadoutRepository.findById(loadoutId)
             .orElseThrow { new NotFoundException("Loadout", loadoutId) }
         if (loadout.visibility == 'PRIVATE' && loadout.ownerUserId != viewerUserId) {
@@ -544,6 +552,10 @@ class LoadoutService {
         }
 
         def existing = loadoutFavoriteRepository.findByUserAndLoadout(viewerUserId, loadoutId)
+        if ((existing != null) != before) {
+            return [id: loadoutId, favorites: (int) loadoutFavoriteRepository.countByLoadout(loadoutId),
+                    favorited: existing != null]
+        }
         boolean favorited
         if (existing != null) {
             loadoutFavoriteRepository.deleteByUserAndLoadout(viewerUserId, loadoutId)

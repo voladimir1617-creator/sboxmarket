@@ -408,7 +408,9 @@ class BidService {
         Bid previousTopBid = null
         if (previousTopId != null && previousTopId != bidderUserId) {
             previousTopBid = bidRepository.findByListing(listingId)
-                .find { it.bidderUserId == previousTopId }
+                // A bid withdrawn by a ban stays in the history with its cap:
+                // it must not raise the bids they place once unbanned.
+                .find { it.bidderUserId == previousTopId && it.status != 'CANCELLED' }
         }
         // Tracks the row that should read WINNING when control reaches
         // the final fall-through return. Starts as the bid we are about

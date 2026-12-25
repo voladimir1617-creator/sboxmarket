@@ -80,7 +80,7 @@ export function AdminModal({ onClose, me }) {
   // 60s so the tab bar shows "⚠ Disputes (3)" / "💸 Withdrawals (5)"
   // without clicking in. Helps admins notice work piling up in tabs
   // they're not currently looking at.
-  const [badgeCounts, setBadgeCounts] = useState({ disputes: 0, withdrawals: 0, tickets: 0, trades: 0 });
+  const [badgeCounts, setBadgeCounts] = useState({ disputes: 0, withdrawals: 0, tickets: 0, trades: 0, reported: 0 });
   // Badges widen the row when the counts arrive, so look again then.
   const badges = Object.values(badgeCounts).filter(Boolean).length;
   useEffect(() => { showTab('admin-tab-' + tab); }, [tab, badges]);
@@ -94,7 +94,8 @@ export function AdminModal({ onClose, me }) {
           disputes:    Number(s.activeChargebacks || 0),
           withdrawals: Number(s.pendingWithdrawals || 0),
           tickets:     Number(s.openTickets || 0),
-          trades:      Number(s.disputedTrades || 0)
+          trades:      Number(s.disputedTrades || 0),
+          reported:    Number(s.reportedListings || 0)
         });
       } catch (_) {}
     };
@@ -123,7 +124,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'simulator',   label: 'Simulator' },
     { id: 'fraud',       label: 'Fraud' },
     { id: 'disputes',    label: 'Chargebacks', badge: badgeCounts.disputes },
-    { id: 'reported',    label: 'Reports' },
+    { id: 'reported',    label: 'Reports',     badge: badgeCounts.reported },
     { id: 'deletions',   label: 'Deletions' },
     { id: 'announce',    label: 'Announce' },
     { id: 'health',      label: 'Health' },
@@ -621,6 +622,7 @@ function AdminReportedTab() {
       }
       setActionDraft(null);
       await load();
+      window.dispatchEvent(new Event('sb:admin-counts'));
       // The reload swaps the table for a spinner, so the drawer could not hand
       // focus back to its row button; land on the first remaining row instead.
       requestAnimationFrame(() => {
@@ -645,7 +647,7 @@ function AdminReportedTab() {
       // The server returns at most 200 rows, so a full page is the top 200, not the total.
       (rows.length >= 200
         ? 'The 200 most-reported listings with active user reports (more are queued behind them).'
-        : `${rows.length} listing${rows.length === 1 ? '' : 's'} with active user reports.`) + ` Sorted highest-report-count-first. Clicking a row expands the recent report notes.`),
+        : `${rows.length} reported listing${rows.length === 1 ? '' : 's'} on the market or in an open trade.`) + ` Sorted highest-report-count-first. Clicking a row expands the recent report notes.`),
     h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'Listing'),
@@ -674,7 +676,9 @@ function AdminReportedTab() {
         },
           h('td', null,
             h('div', { className: 'db-name' }, r.itemName || '—'),
-            h('div', { className: 'db-sub' }, '#' + r.id)
+            h('div', { className: 'db-sub' }, '#' + r.id),
+            r.tradeId && h('div', { className: 'cell-tags' },
+              h('span', { className: 'tag tag-bad' }, `Sold · trade #${r.tradeId} still open`))
           ),
           h('td', { className: 'db-mono cell-name' }, r.sellerName || '#' + (r.sellerUserId || '?')),
           h('td', { className: 'right db-mono accent' }, fmt(r.price)),
@@ -709,7 +713,12 @@ function AdminReportedTab() {
                 'aria-label': `Dismiss reports on listing #${r.id} — ${r.itemName || 'unknown item'}`,
                 title: 'Mark reviewed — keep the listing, clear the reports'
               }, 'Dismiss'),
-              h('button', {
+              // Already sold: it can't be removed, the sale has to be settled.
+              r.tradeId ? h('a', {
+                className: 'btn btn-accent btn-sm',
+                href: `/admin?tab=trades&state=${encodeURIComponent(r.tradeState || 'ALL')}`,
+                'aria-label': `Open the trades queue for trade #${r.tradeId}`
+              }, 'Trades') : h('button', {
                 className: 'btn btn-danger btn-sm',
                 disabled: busy,
                 'aria-haspopup': 'dialog',
@@ -1700,7 +1709,7 @@ function AdminTradesTab() {
       } else {
         const res = await adminCancelTrade(row.id, reason);
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
-        toast(`Trade #${row.id} force-cancelled — buyer refunded, user notified.`);
+        toast(`Trade #${row.id} force-cancelled — ${row.protectionStatus === 'CLAIMED' ? 'the buyer was already refunded by Trade Protection' : 'buyer refunded'}, user notified.`);
       }
       setActionDraft(null);
       await load();
@@ -1764,7 +1773,11 @@ function AdminTradesTab() {
                 // but was never shown, so staff resolved disputes without
                 // seeing what was claimed.
                 h('td', null, r.itemName || '—',
-                  r.note && h('div', { dir: 'auto', className: 'cell-note' }, r.note)),
+                  r.note && h('div', { dir: 'auto', className: 'cell-note' }, r.note),
+                  (r.protectionStatus === 'CLAIMED' || r.protectionStatus === 'ACTIVE' || r.buyerHasItem) && h('div', { className: 'cell-tags' },
+                    r.protectionStatus === 'CLAIMED' && h('span', { className: 'tag tag-warn' }, `Protection paid buyer ${fmt(r.protectionCover)}`),
+                    r.protectionStatus === 'ACTIVE' && h('span', { className: 'tag tag-info' }, 'Protected, not paid out'),
+                    r.buyerHasItem && h('span', { className: 'tag tag-bad' }, 'Steam: buyer accepted the item'))),
                 // Buyer + seller cells (batch 526). Now show name and
                 // inline risk chips — chargeback count (red), fresh
                 // account (amber), banned (red). Clicking a name row
@@ -1911,8 +1924,12 @@ function AdminTradesTab() {
           ? `Force-release trade #${actionDraft.row.id}${actionDraft.row.itemName ? ' — ' + actionDraft.row.itemName : ''}`
           : `Force-cancel trade #${actionDraft.row.id}${actionDraft.row.itemName ? ' — ' + actionDraft.row.itemName : ''}`,
         hint: actionDraft.kind === 'release'
-          ? 'Seller gets paid; this reason is shown on the trade to both parties. Logged in the audit trail.'
-          : 'Buyer is refunded; both parties receive a notification with this reason. Logged in the audit trail.',
+          ? (actionDraft.row.protectionStatus === 'CLAIMED'
+              ? 'Seller gets paid and the Trade Protection payout is taken back from the buyer; '
+              : 'Seller gets paid; ') + 'this reason is shown on the trade to both parties. Logged in the audit trail.'
+          : (actionDraft.row.protectionStatus === 'CLAIMED'
+              ? 'Trade Protection already refunded the buyer, so no more money moves; both parties'
+              : 'Buyer is refunded; both parties') + ' receive a notification with this reason. Logged in the audit trail.',
         initial: '',
         cta: actionDraft.kind === 'release' ? 'Force-release trade' : 'Force-cancel trade',
         busy,
@@ -2196,6 +2213,8 @@ function AdminDashboardTab({ onNavTab }) {
       Stat('Open Tickets',         Number(stats.openTickets || 0), null, null, 'tickets'),
       Stat('Open Disputes',        Number(stats.disputedTrades || 0),
            stats.disputedTrades > 0 ? 'red' : '', null, 'trades:DISPUTED'),
+      Stat('Reported Listings',    Number(stats.reportedListings || 0),
+           stats.reportedListings > 0 ? 'yellow' : '', null, 'reported'),
       // Money at risk: each one holds a user's withdrawals.
       Stat('Active Chargebacks',   Number(stats.activeChargebacks || 0),
            stats.activeChargebacks > 0 ? 'red' : '', null, 'disputes')),

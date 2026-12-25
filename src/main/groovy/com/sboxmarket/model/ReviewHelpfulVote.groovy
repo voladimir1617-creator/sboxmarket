@@ -15,7 +15,12 @@ import jakarta.persistence.*
  * in V29.
  */
 @Entity
-@Table(name = "review_helpful_votes", indexes = [
+@Table(name = "review_helpful_votes",
+       // Already in the database since V29; named here so a schema built from
+       // the entities (local, tests) refuses a double vote too.
+       uniqueConstraints = [@UniqueConstraint(name = "uq_review_helpful_votes_review_user",
+                                              columnNames = ["review_id", "user_id"])],
+       indexes = [
     @Index(name = "idx_review_helpful_votes_review", columnList = "reviewId"),
     @Index(name = "idx_review_helpful_votes_user",   columnList = "userId")
 ])

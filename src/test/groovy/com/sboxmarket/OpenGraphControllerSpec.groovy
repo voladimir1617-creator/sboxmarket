@@ -358,9 +358,9 @@ class OpenGraphControllerSpec extends Specification {
         def market = controller.marketPage(req()).body as String
 
         then:
-        stall.contains("Browse AliceBob&#39;s active listings on SkinBox. Secure escrow, 2% fees.")
+        stall.contains("Browse AliceBob&#39;s active listings on SkinBox. Your payment is held until the item is yours.")
         !stall.contains('Stripe payouts')
-        market.contains('escrowed trades, 2% fees')
+        market.contains('Your payment is held until the item is yours.')
         !market.contains('Stripe checkout')
     }
 

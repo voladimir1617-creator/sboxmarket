@@ -544,18 +544,19 @@ class ListingServiceSpec extends Specification {
         rows.size() == 1
     }
 
-    def "findNewestActive truncates the repo result to the requested cap"() {
+    def "findNewestActive asks the repo for the requested cap only"() {
         given:
-        listingRepository.findActiveOrderByNewest() >> [
-            listingFor(id: 1L), listingFor(id: 2L), listingFor(id: 3L), listingFor(id: 4L),
-        ]
+        org.springframework.data.domain.Pageable seen = null
+        listingRepository.findNewestActive(_) >> { args -> seen = args[0]; [listingFor(id: 1L), listingFor(id: 2L)] }
 
         when:
         def rows = service.findNewestActive(2)
 
         then:
-        rows.size() == 2
+        seen.offset == 0
+        seen.pageSize == 2
         rows*.id == [1L, 2L]
+        0 * listingRepository.findActiveOrderByNewest()
     }
 
     // ── setAwayMode ───────────────────────────────────────────────

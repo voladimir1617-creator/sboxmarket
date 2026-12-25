@@ -64,14 +64,14 @@ test.describe('pass116 · Help and FAQ search follow the URL', () => {
 });
 
 test.describe('pass116 · item page listings chip and keyboard focus', () => {
-  test('real app: Enter on the "N listings" chip moves focus to Active Listings, so Tab continues in the listings', async ({ page }) => {
+  test('real app: Enter on the "N listings" chip moves focus to Active listings, so Tab continues in the listings', async ({ page }) => {
     await consent(page);
     await page.goto(`${base}/item/12`);
     const chip = page.getByRole('button', { name: /^\d+ listings?$/ });
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.focus();
     await page.keyboard.press('Enter');
-    const heading = page.getByRole('heading', { name: /^Active Listings \(\d+\)/ });
+    const heading = page.getByRole('heading', { name: /^Active listings \(\d+\)/ });
     await expect(heading).toBeFocused();
     await expect(heading).toBeInViewport();
     await page.keyboard.press('Tab');
@@ -79,7 +79,7 @@ test.describe('pass116 · item page listings chip and keyboard focus', () => {
     expect(next).toBe(true);
   });
 
-  test('stubbed phone: the chip moves focus to Active Listings too', async ({ page }) => {
+  test('stubbed phone: the chip moves focus to Active listings too', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await consent(page);
     const item = { id: 1, name: 'Wizard Hat', category: 'Hats', rarity: 'Standard', lowestPrice: 1.5, supply: 2, isListed: true };
@@ -92,7 +92,7 @@ test.describe('pass116 · item page listings chip and keyboard focus', () => {
     await chip.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await chip.focus();
     await page.keyboard.press('Enter');
-    const heading = page.getByRole('heading', { name: /^Active Listings \(2\)/ });
+    const heading = page.getByRole('heading', { name: /^Active listings \(2\)/ });
     await expect(heading).toBeFocused();
   });
 });

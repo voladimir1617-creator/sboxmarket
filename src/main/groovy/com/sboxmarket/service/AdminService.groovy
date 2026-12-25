@@ -91,6 +91,7 @@ class AdminService {
     // by extracting BanGuard into its own bean — TradeService depends only on
     // BanGuard, so AdminService can depend on TradeService eagerly.
     @Autowired(required = false) TradeService tradeService
+    @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) BotDeliveryOfferGuard botDeliveryOfferGuard
     @Autowired(required = false) com.sboxmarket.repository.EscrowedItemRepository escrowedItemRepository
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
@@ -306,6 +307,7 @@ class AdminService {
             fees7d:                   (fees7d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             fees30d:                  (fees30d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             disputedTrades:           disputedTrades,
+            reportedListings:         listingRepository.countReportedOpen(),
             pendingSellerAccept:      pendingSellerAct,
             pendingSellerSend:        pendingSellerSend,
             pendingBuyerConfirm:      pendingBuyerConf,
@@ -2357,7 +2359,9 @@ class AdminService {
     // ── Listing moderation ──────────────────────────────────────────
 
     /**
-     * Returns active listings with at least one user report, ordered by
+     * Returns listings with at least one user report that are on the market
+     * or in an unfinished trade (a reported listing that has just been bought
+     * is the urgent one: a buyer's money is in it), ordered by
      * report_count DESC so the admin triages the loudest complaints first.
      * Each row includes the top 5 recent reasons + total distinct reporters
      * so the admin sees *what* is being flagged without opening a drill-down.
@@ -2374,6 +2378,9 @@ class AdminService {
                 .take((l.reportCount ?: 0) as int)
             def reasons = reports.take(5).collect { it.reason }
             def distinctReporters = reports.collect { it.reporterUserId }.unique().size()
+            // Sold: "remove" no longer applies, the sale itself is the remedy.
+            def openTrade = l.status == 'ACTIVE' ? null :
+                (tradeRepository?.findAllByListingId(l.id) ?: []).find { !(it.state in ['VERIFIED', 'CANCELLED']) }
             out << [
                 id:               l.id,
                 itemName:         l.item?.name,
@@ -2383,6 +2390,8 @@ class AdminService {
                 sellerUserId:     l.sellerUserId,
                 listedAt:         l.listedAt,
                 status:           l.status,
+                tradeId:          openTrade?.id,
+                tradeState:       openTrade?.state,
                 reportCount:      l.reportCount ?: 0,
                 lastReportedAt:   l.lastReportedAt,
                 distinctReporters: distinctReporters,
@@ -2839,6 +2848,10 @@ class AdminService {
         def itemIds = trades*.itemId.findAll { it != null }.unique()
         def imageByItemId = (itemIds.isEmpty() || itemRepository == null) ? [:] :
             itemRepository.findAllById(itemIds).collectEntries { [(it.id): it.imageUrl] }
+        // Whether Trade Protection already paid the buyer decides what both
+        // staff buttons do (cancel refunds nothing more, release takes it back).
+        def protectionByTradeId = (tradeProtectionRepository == null ? [] :
+            (tradeProtectionRepository.findByTradeIdIn(trades*.id) ?: [])).collectEntries { [(it.tradeId): it] }
         trades.collect { t ->
             def buyer = userById[t.buyerUserId]
             def seller = userById[t.sellerUserId]
@@ -2864,6 +2877,11 @@ class AdminService {
                 // URL so admin trades-tab + dispute triage can link straight
                 // to the exact offer without digging through Steam inboxes.
                 tradeOfferUrl: t.tradeOfferUrl,
+                protectionStatus: protectionByTradeId[t.id]?.status,
+                protectionCover:  protectionByTradeId[t.id]?.coverageAmount,
+                // Steam says the buyer has the item. Until now only the bell
+                // sent when the dispute opened said so, not the queue.
+                buyerHasItem: t.state == 'DISPUTED' && tradeService?.acceptedDeliveryStateFor(t) != null,
                 // Fraud signals (batch 526) — two halves per row.
                 buyerName:             buyer?.displayName,
                 buyerCreatedAt:        buyer?.createdAt,

@@ -38,7 +38,7 @@ async function devLogin(page, userId) {
 }
 
 test.describe('pass136 · item-page listings table (real jar)', () => {
-  test('a seller rating in the Active Listings table reads "Rated 4.5 out of 5 from 12 reviews"', async ({ page }) => {
+  test('a seller rating in the Active listings table reads "Rated 4.5 out of 5 from 12 reviews"', async ({ page }) => {
     await consent(page);
     await noWrites(page);
     // The real listings of item 12, with review figures on the first row.

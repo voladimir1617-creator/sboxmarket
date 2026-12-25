@@ -18,7 +18,7 @@
   <meta name="msapplication-TileColor" content="#1ea5ff">
   <meta name="msapplication-TileImage" content="/img/favicon-192.png">
   <title>SkinBox — s&box Skin Marketplace</title>
-  <meta name="description" content="The s&box skin marketplace — trade Workshop items, hats, and clothing with full price history and trusted sellers.">
+  <meta name="description" content="Buy and sell s&box skins: hats, jackets, accessories and more. Your payment is held until the item is yours, and sellers pay a flat 2% fee.">
   <meta name="theme-color" content="#0e0f11">
   <!-- Full favicon set. Browsers pick the closest matching size for the
        tab icon slot (16/32 on standard DPI, 48+ on HiDPI). Giving them
@@ -52,7 +52,7 @@
        pages get their own canonical rather than all collapsing here. -->
   <link rel="canonical" href="https://skinbox.market/">
   <meta property="og:title" content="SkinBox — s&box Skin Marketplace">
-  <meta property="og:description" content="Trade Workshop items and cosmetics with lower fees than Steam. Escrowed trades.">
+  <meta property="og:description" content="Buy and sell s&box skins. Your payment is held until the item is yours, and sellers pay a flat 2% fee.">
   <meta property="og:image" content="https://skinbox.market/img/share-card.jpg">
   <!-- og:image:width / og:image:height let Facebook + LinkedIn render the
        preview immediately on first share instead of withholding the card
@@ -72,7 +72,7 @@
        stall pages back on `summary`: their picture is square. -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="SkinBox — s&box Skin Marketplace">
-  <meta name="twitter:description" content="Trade Workshop items and cosmetics with lower fees than Steam. Escrowed trades.">
+  <meta name="twitter:description" content="Buy and sell s&box skins. Your payment is held until the item is yours, and sellers pay a flat 2% fee.">
   <meta name="twitter:image" content="https://skinbox.market/img/share-card.jpg">
   <meta name="color-scheme" content="dark">
   <meta name="format-detection" content="telephone=no">
@@ -98,7 +98,7 @@
         "name": "SkinBox",
         "url": "https://skinbox.market/",
         "logo": "https://skinbox.market/img/favicon-512.png",
-        "description": "Peer-to-peer marketplace for s&box cosmetic skins — Workshop items, hats, and clothing with escrowed trades and 2% fees."
+        "description": "Marketplace for s&box skins. The buyer's payment is held until the item is delivered, and sellers pay a flat 2% fee."
       },
       {
         "@type": "WebSite",
@@ -139,12 +139,12 @@
        Fraunces CDN request (a dead leftover from the pre-Roboto redesign) was
        dropped entirely. Self-hosted = reliable, fast, private, identical
        everywhere. -->
-  <link rel="modulepreload" href="/js/main.js?v=539">
-  <link rel="modulepreload" href="/js/app.js?v=569">
+  <link rel="modulepreload" href="/js/main.js?v=540">
+  <link rel="modulepreload" href="/js/app.js?v=570">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=33">
+  <link rel="modulepreload" href="/js/cards.js?v=34">
   <link rel="modulepreload" href="/js/nav-widgets.js">
   <link rel="modulepreload" href="/js/help-modal.js">
   <link rel="modulepreload" href="/js/router.js">
@@ -162,11 +162,11 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=413">
-  <link rel="stylesheet" href="/css/item.css?v=4">
-  <link rel="stylesheet" href="/css/account.css?v=3">
-  <link rel="stylesheet" href="/css/sell.css?v=4">
-  <link rel="stylesheet" href="/css/info.css?v=4">
+  <link rel="stylesheet" href="/css/design.css?v=414">
+  <link rel="stylesheet" href="/css/item.css?v=5">
+  <link rel="stylesheet" href="/css/account.css?v=4">
+  <link rel="stylesheet" href="/css/sell.css?v=5">
+  <link rel="stylesheet" href="/css/info.css?v=5">
   <link rel="stylesheet" href="/css/staff.css?v=3">
   <!-- Boss QA cycle 12 — inline critical CSS so the first paint on slow 3G
        isn't a UA-default WHITE flash. design.css is ~2MB and on slow
@@ -267,6 +267,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=539"></script>
+  <script type="module" src="/js/main.js?v=540"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Item card components: grid, table row, trending carousel.
-import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote } from './utils.js';
+import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote, serverNow } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
 import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
@@ -24,9 +24,9 @@ function formatRemaining(ms) {
 }
 
 export function AuctionCountdown({ expiresAt, className }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const id = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(id);
   }, []);
   if (!expiresAt) return null;
@@ -56,7 +56,8 @@ function loadWinning(meId) {
     .then(m => m.fetchActiveBids())
     .then(rows => {
       if (winning.meId !== meId) return;
-      winning.ids = new Set((Array.isArray(rows) ? rows : [])
+      if (!Array.isArray(rows)) return;   // load failed: keep the marks already shown
+      winning.ids = new Set(rows
         .filter(b => b && b.status === 'WINNING' && b.listingId != null)
         .map(b => b.listingId));
       winning.subs.forEach(fn => fn());

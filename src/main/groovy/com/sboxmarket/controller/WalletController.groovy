@@ -153,6 +153,7 @@ class WalletController {
                 dailyWithdrawRemaining: dailyWithdrawalCap ?: BigDecimal.ZERO,
                 dailyWithdrawOldestAt:  null,
                 disputeHoldCount:       0L,
+                claimHoldCount:         0L,
                 dailyDepositCap:        stripeService.dailyDepositCap ?: BigDecimal.ZERO,
                 dailyDepositUsed:       BigDecimal.ZERO,
                 dailyDepositRemaining:  stripeService.dailyDepositCap ?: BigDecimal.ZERO,
@@ -193,6 +194,9 @@ class WalletController {
         // render a "Withdrawals paused" notice up front instead of
         // surfacing the WITHDRAW_DISPUTE_HOLD error only at submit.
         long disputeHoldCount = transactionRepository.countActiveDisputedDeposits(wallet.id)
+        // The same for WITHDRAW_CLAIM_HOLD: cover paid on a trade still in dispute.
+        long claimHoldCount = user == null ? 0L :
+            (tradeProtectionRepository?.countClaimedOnDisputedTrades(user.id) ?: 0L)
         // 24h deposit-cap usage (batch 497) — mirrors the withdrawal
         // cap surfacing so the Deposit modal can show "You have $X
         // remaining today" before the user hits submit instead of
@@ -225,8 +229,10 @@ class WalletController {
             dailyWithdrawRemaining: remaining24h,
             dailyWithdrawOldestAt: oldestWithdrawalAt,
             disputeHoldCount:   disputeHoldCount,
+            claimHoldCount:     claimHoldCount,
             // Fresh sale and card money: spendable now, withdrawable later.
-            withdrawableNow:    hold?.withdrawable,
+            // Nothing at all while /withdraw refuses every amount.
+            withdrawableNow:    disputeHoldCount + claimHoldCount > 0L ? BigDecimal.ZERO : hold?.withdrawable,
             heldAmount:         hold?.held,
             bidsAmount:         hold?.onBids,
             heldNextFreeAt:     hold?.nextFreeAt,

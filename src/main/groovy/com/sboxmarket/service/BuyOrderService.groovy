@@ -716,13 +716,27 @@ class BuyOrderService {
                 // Re-read just before writing: a fill can land between the
                 // list read and this save, and writing the stale ACTIVE copy
                 // turned a FILLED order back into CANCELLED.
-                def fresh = buyOrderRepository.findById(stale.id)
-                def o = fresh != null ? fresh.orElse(null) : stale
-                if (o == null || !(o.status in OPEN_STATUSES)) return
-                o.status = 'CANCELLED'
-                o.updatedAt = now
-                buyOrderRepository.save(o)
-                n++
+                // The row lock makes that hold for a fill still in progress:
+                // it is waited for, then read. A ban calls this inside its own
+                // transaction and keeps the plain re-read, so it never waits
+                // on a fill while holding the user's row.
+                boolean inTx = org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                Closure cancelOne = {
+                    def o = inTx ? null : findFreshForUpdate(stale.id)
+                    if (o == null) {
+                        def fresh = buyOrderRepository.findById(stale.id)
+                        o = fresh != null ? fresh.orElse(null) : stale
+                    }
+                    if (o == null || !(o.status in OPEN_STATUSES)) return false
+                    o.status = 'CANCELLED'
+                    o.updatedAt = now
+                    buyOrderRepository.save(o)
+                    true
+                }
+                boolean done = false
+                if (inTx) done = cancelOne()
+                else runInIsolatedTx { done = cancelOne() }
+                if (done) n++
             } catch (Exception e) {
                 log.warn("Bulk cancel failed for order ${stale.id}: ${e.message}")
             }

@@ -92,6 +92,17 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     List<Listing> findActiveOrderByNewest()
 
+    /** The head of {@link #findActiveOrderByNewest}, cut in SQL, for the
+     *  "Just listed" rail. Listings from the same millisecond go newest id
+     *  first, so the cut always falls in the same place. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+        ORDER BY l.listedAt DESC, l.id DESC
+    """)
+    List<Listing> findNewestActive(org.springframework.data.domain.Pageable page)
+
     /** Cheapest-first active listings for one item (an auction counts at its
      *  current bid, as in the grid) — drives the public
      *  `/api/listings/item/{id}` endpoint AND the homepage rails'
@@ -1011,8 +1022,20 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query(value = """
         SELECT l FROM Listing l JOIN FETCH l.item
         WHERE l.reportCount > 0
-          AND l.status = 'ACTIVE'
+          AND (l.status = 'ACTIVE' OR EXISTS (
+                SELECT t.id FROM Trade t WHERE t.listingId = l.id
+                  AND t.state NOT IN ('VERIFIED', 'CANCELLED')))
         ORDER BY l.reportCount DESC, l.lastReportedAt DESC
     """)
     List<Listing> selectReportedActive()
+
+    /** Size of the queue above, for the admin Reports badge. */
+    @Query("""
+        SELECT COUNT(l) FROM Listing l
+        WHERE l.reportCount > 0
+          AND (l.status = 'ACTIVE' OR EXISTS (
+                SELECT t.id FROM Trade t WHERE t.listingId = l.id
+                  AND t.state NOT IN ('VERIFIED', 'CANCELLED')))
+    """)
+    long countReportedOpen()
 }
