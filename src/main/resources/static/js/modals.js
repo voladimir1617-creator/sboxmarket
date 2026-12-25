@@ -2,7 +2,7 @@
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=34';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
@@ -29,7 +29,8 @@ import {
   fetchListings, fetchItem, fetchItemsByIds, leaveReview, fetchReviewSummary, fetchRecentSales,
   fetchReviewsForUser, fetchMyAuthoredReviews, fetchPendingReviews, deleteReview, replyToReview, fetchBuyOrderCountForItem,
   fetchBuyOrderBook,
-  fetchWalletActivity, fetchDeliveryPolicy, fetchSellerTrust, fetchWallet
+  fetchWalletActivity, fetchDeliveryPolicy, fetchSellerTrust, fetchWallet,
+  fetchListingById
 } from './api.js';
 
 export { InfoModal };
@@ -432,6 +433,16 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // auctions from different sellers; the row's Bid button picks one,
   // otherwise the first (cheapest) auction is shown.
   const [selectedAuctionId, setSelectedAuctionId] = useState(null);
+  // Bids the panel has read since the page loaded, by auction. The note in
+  // the buy panel and the listing row kept quoting the price from page load
+  // ("starting at $2.00") under a panel already at $6.00.
+  const [liveBids, setLiveBids] = useState({});
+  const noteLiveBid = useCallback(({ id, currentBid, bidCount }) =>
+    setLiveBids(prev => ({ ...prev, [id]: { currentBid, bidCount } })), []);
+  const withLiveBid = l => {
+    const bid = l && liveBids[l.id];
+    return bid && (bid.bidCount || 0) > (l.bidCount || 0) ? { ...l, ...bid } : l;
+  };
   // The listing a stall, profile or bid link pointed at; its Active
   // Listings row is outlined and scrolled to. The Buy row is unchanged.
   const [deepLinkListingId, setDeepLinkListingId] = useState(null);
@@ -632,6 +643,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     }, 50);
     return () => clearTimeout(t);
   }, [deepLinkListingId, listings]);
+  // An outbid or lost-auction link outlives its auction. The page then showed
+  // the item's next auction as if it were the linked one, so say it is over.
+  const [endedLink, setEndedLink] = useState(null);
+  useEffect(() => {
+    setEndedLink(null);
+    if (deepLinkListingId == null || listings.some(l => l && l.id === deepLinkListingId)) return;
+    let alive = true;
+    // Not in the list may only mean the list is still loading.
+    const t = setTimeout(async () => {
+      const l = await fetchListingById(deepLinkListingId);
+      if (alive && l && l.listingType === 'AUCTION' && l.status && l.status !== 'ACTIVE' && l.item?.id === item?.id) setEndedLink(l);
+    }, 800);
+    return () => { alive = false; clearTimeout(t); };
+  }, [deepLinkListingId, listings, item?.id]);
   // Seller rating cache — { sellerUserId → { count, average } }. Populated
   // in parallel when the modal opens so every row in the Active Listings
   // section can show an inline reputation chip next to the seller name.
@@ -1395,7 +1420,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       alertErr && h('div', { className: 'wallet-error', role: 'alert' }, alertErr)
     );
   };
-  const auctions = listings.filter(l => l && l.listingType === 'AUCTION');
+  const auctions = listings.filter(l => l && l.listingType === 'AUCTION').map(withLiveBid);
   const auctionListing = auctions.find(l => l.id === selectedAuctionId) || auctions[0];
   // With a Buy Now copy in the side panel too, the two panels quote prices of
   // two different copies. Each one says so and names the other.
@@ -1406,7 +1431,11 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       h('h2', { className: 'modal-section-title' }, 'Another copy, up for auction'),
       h('p', { className: 'item-sub' },
         `Sold by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
-    h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh }));
+    h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh, onLive: noteLiveBid }));
+  const endedNote = endedLink && h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
+    h('span', null, h('strong', null, 'The auction you opened has ended'),
+      endedLink.currentBid != null ? ` at ${fmt(endedLink.currentBid)}. ` : '. ',
+      listings.length > 0 && 'The listings here are other copies.'));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
   const panelListing = cheapestBuyNow || auctionListing;
@@ -1493,6 +1522,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               saving > 0 && h('span', { className: 'grid-discount' }, `Save ${saving}%`),
               item.steamStatus !== 'NOT_LISTED' && h(SteamMarketLink, { item, compact: true }))
           ),
+          endedNote,
           auctionOnly && bidPanel,
           (() => {
             const cheap = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id);
@@ -1745,7 +1775,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                        : 'Sign in to set a restock alert or place a standing buy order, or browse ',
                     h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0' }, 'Database'),
                     ' to look it up.'))
-              : (showAllListings ? listings : listings.slice(0, 6)).map(l => {
+              : (showAllListings ? listings : listings.slice(0, 6)).map(withLiveBid).map(l => {
                 // Prefer the inline sellerRating attached by ListingController
                 // (single GROUP BY for all sellers in the request) over the
                 // legacy per-seller fetchReviewSummary loop. Fall back to the
@@ -7948,9 +7978,9 @@ function ProfileTradesTab({ me, privacy }) {
   // the last load() / visibilitychange and can read a stale "1h left"
   // long after the deadline passed — 30s granularity is plenty for the
   // hour/day labels the chips render.
-  const [nowTick, setNowTick] = useState(Date.now());
+  const [nowTick, setNowTick] = useState(serverNow());
   useEffect(() => {
-    const id = setInterval(() => setNowTick(Date.now()), 30_000);
+    const id = setInterval(() => setNowTick(serverNow()), 30_000);
     return () => clearInterval(id);
   }, []);
   // "Collapse active" toggle per CSFloat Visual Manual §29 — hides the
@@ -8498,7 +8528,7 @@ function ProfileTradesTab({ me, privacy }) {
     setBusy(true);
     try {
       const res = await tradeAccept(id);
-      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Accept failed', 'err'); return; }
+      if (res && (res.error || res.code)) { toast(res.message || res.error || 'Accept failed', 'err'); if (res.code === 'TRADE_SEND_EXPIRED') await load(); return; }
       focusRowRef.current = id;
       await load();
       const label = t?.itemName ? `"${t.itemName}"` : `trade #${id}`;
@@ -8536,6 +8566,8 @@ function ProfileTradesTab({ me, privacy }) {
       const res = await tradeMarkSent(id, url || undefined);
       if (res && (res.error || res.code)) {
         toast(res.message || res.error || 'Mark sent failed', 'err');
+        // Nothing to correct in the drawer: show the row as it now stands.
+        if (res.code === 'TRADE_SEND_EXPIRED') { setMarkSentTrade(null); await load(); }
         return; // keep drawer open
       }
       setMarkSentTrade(null);
@@ -8893,6 +8925,10 @@ function ProfileTradesTab({ me, privacy }) {
             // falsy and the existing manual flow is used unchanged. When true,
             // the seller is NEVER asked to send a Steam offer by hand.
             const automated = t.botManaged === true || !!t.botDeliveryState;
+            // The seller's time ran out and the cancel job (every 30 min) has
+            // not run yet. The server refuses Accept and Mark Sent from here on.
+            const late = !automated && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state)
+              && t.expiresAt && t.expiresAt <= Math.max(nowTick, serverNow());
             // The bot's Steam offer ended without delivery (the buyer declined
             // it, or it expired / was canceled). The item never arrived, so the
             // row must not say "Delivered" or offer Confirm receipt; the server
@@ -8999,6 +9035,8 @@ function ProfileTradesTab({ me, privacy }) {
                   // Automated delivery relabels the seller-send / buyer-confirm
                   // states so neither side reads them as "a human must act".
                   automated && t.state === 'PENDING_SELLER_SEND' ? 'Delivering automatically'
+                    : late ? (isSeller ? 'Not sent in time — being cancelled, the buyer gets a refund'
+                                       : 'Not sent in time — being cancelled, your refund is on its way')
                     : botOfferFailed ? botOfferFailedText
                     // For a bot trade PENDING_BUYER_CONFIRM means the offer was
                     // SENT; only an 'accepted' offer state means it arrived.
@@ -9149,7 +9187,7 @@ function ProfileTradesTab({ me, privacy }) {
                     h('span', { className: 'trade-counterparty-label' },
                       // Once he has marked it sent, there is no offer left to send.
                       isSeller
-                        ? (['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(t.state) ? 'Send Steam offer to buyer' : 'Buyer Steam URL')
+                        ? (!late && ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(t.state) ? 'Send Steam offer to buyer' : 'Buyer Steam URL')
                         : 'Seller Steam URL'),
                     h('a', {
                       className: 'trade-counterparty-link',
@@ -9237,7 +9275,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Seller in SEND state → open their inventory to pick
                 // the item; buyer in CONFIRM state → open the Steam
                 // offers inbox to verify the incoming offer.
-                !automated && isSeller && t.state === 'PENDING_SELLER_SEND' && h('div', {
+                !automated && !late && isSeller && t.state === 'PENDING_SELLER_SEND' && h('div', {
                   style: { marginTop: 6, display: 'flex', gap: 8, fontSize: 13 }
                 },
                   h('a', {
@@ -9308,14 +9346,14 @@ function ProfileTradesTab({ me, privacy }) {
                 }, '#' + t.id, ' ', h(MaterialIcon, { name: 'content_copy', size: 14 }))
               ),
               h('div', { className: 'trade-actions' },
-                isSeller && t.state === 'PENDING_SELLER_ACCEPT' &&
+                isSeller && !late && t.state === 'PENDING_SELLER_ACCEPT' &&
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onAccept(t.id), 'aria-label': `Accept trade for ${rowName}` }, 'Accept'),
                 // Automated: bot delivers — no "Mark Sent" button. Calm status
                 // pill instead so the seller knows nothing is required of them.
                 isSeller && t.state === 'PENDING_SELLER_SEND' && automated &&
                   h('span', { className: 'trade-auto-status' }, h(MaterialIcon, { name: 'lock', size: 16 }), 'Delivering automatically'),
                 // Manual fallback: seller marks the Steam offer as sent.
-                isSeller && t.state === 'PENDING_SELLER_SEND' && !automated &&
+                isSeller && !late && t.state === 'PENDING_SELLER_SEND' && !automated &&
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onSent(t.id), 'aria-label': `Mark Sent for ${rowName}` }, 'Mark Sent'),
                 isBuyer && t.state === 'PENDING_BUYER_CONFIRM' && !botOfferFailed &&
                   !(botOfferState && botOfferState !== 'accepted') &&
@@ -18409,8 +18447,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
     const paused = wallet && (wallet.disputeHoldCount > 0 || wallet.claimHoldCount > 0);
     if (tab === 'withdraw' && !paused && parseFloat(wallet && wallet.heldAmount) > 0 && Number.isFinite(free) && !stale && num > free + 0.004) {
       const until = wallet.heldNextFreeAt
-        ? ' More frees up on ' + new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
-            { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
+        ? ' More frees up on ' + freeAtText(wallet.heldNextFreeAt) + '.' : '';
       setError((free > 0 ? `You can withdraw up to ${fmtUsd(free)} now.` : 'Nothing can be withdrawn yet.') + until);
       return;
     }
@@ -19403,8 +19440,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   ? 'sale money for ' + wallet.saleHoldDays + ' days, because Steam can still reverse a trade, and card deposits for ' + wallet.cardHoldDays
                   : 'card deposits can be withdrawn after ' + wallet.cardHoldDays + ' days') + '. You can spend it on the market meanwhile.',
                 wallet.heldNextFreeAt
-                  ? [' The next part frees up on ', h('strong', { key: 'd' }, new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
-                      { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), '.']
+                  ? [' The next part frees up on ', h('strong', { key: 'd' }, freeAtText(wallet.heldNextFreeAt)), '.']
                   : null
               ),
                 tab === 'withdraw' && me && wallet && wallet.dailyWithdrawCap && h('div', { className: 'wallet-aside-item',

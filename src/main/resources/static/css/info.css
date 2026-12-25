@@ -54,7 +54,7 @@
 /* ── Nothing here, sign in first ────────────────────────────────────── */
 .info-none { padding: var(--s-32) 0; color: var(--ink-3); }
 .info-none-title { margin-bottom: 6px; color: var(--ink); font-size: var(--t-20); font-weight: 650; overflow-wrap: anywhere; }
-.info-page { width: 100%; max-width: var(--container); min-height: 56vh; margin: 0 auto; padding: var(--s-56) var(--gutter) var(--s-80); }
+.info-page { width: 100%; max-width: var(--container); min-height: 100dvh; margin: 0 auto; padding: var(--s-56) var(--gutter) var(--s-80); }
 .info-title { margin-bottom: var(--s-14); font-size: clamp(28px, 3.2vw, 40px); font-weight: 720; font-stretch: 112%; letter-spacing: -.028em; }
 .info-gone { min-height: 36vh; }
 .info-gone .info-note { margin-bottom: var(--s-8); }

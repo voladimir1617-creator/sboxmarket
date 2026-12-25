@@ -35,7 +35,7 @@ import spock.lang.Unroll
  *      universal `+` strip, since providers like Fastmail treat the
  *      suffix as opaque and we'd false-positive merge two real mailboxes).
  *   2. ProfileController.setEmail rejects every Gmail alias of an
- *      already-registered mailbox with EMAIL_TAKEN, while allowing the
+ *      already-registered mailbox without saying so, while allowing the
  *      OWNING user to re-save their own canonical mailbox in any
  *      alias variant (re-verification flow) without tripping the check.
  *   3. The canonical column is persisted on every successful write so
@@ -135,7 +135,7 @@ class EmailNormalizerSpec extends Specification {
     }
 
     @Unroll
-    def "setEmail rejects '#alias' when 'voladimir1617@gmail.com' is already taken by another account"() {
+    def "setEmail does not claim '#alias', or say so, when 'voladimir1617@gmail.com' is already taken by another account"() {
         given: 'an existing account on the canonical Gmail mailbox owned by uid=42'
         authedSession(100L)
         def caller = new SteamUser(id: 100L, steamId64: '1', emailVerificationToken: null)
@@ -152,15 +152,16 @@ class EmailNormalizerSpec extends Specification {
         steamUserRepository.findByCanonicalEmail('voladimir1617@gmail.com') >> [squatter]
 
         when: 'a different account tries to claim a Gmail alias of the same mailbox'
-        controller.setEmail([email: alias], req)
+        def resp = controller.setEmail([email: alias], req)
 
-        then: 'rejected with EMAIL_TAKEN — nothing written, no verification mail sent'
-        def e = thrown(BadRequestException)
-        e.code == 'EMAIL_TAKEN'
-        caller.email == null
+        then: 'the usual answer, but the mailbox is not claimed and gets a notice, not a link'
+        resp.statusCode.value() == 200
+        resp.body.verified == false
         caller.canonicalEmail == null
-        0 * steamUserRepository.save(_)
+        !caller.emailVerified
+        squatter.canonicalEmail != null
         0 * emailService.sendVerification(_, _)
+        1 * emailService.sendEmailAlreadyLinked(squatter.email)
 
         where:
         alias << [

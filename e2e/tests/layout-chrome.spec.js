@@ -28,7 +28,8 @@ test('a stall\'s stats are not squeezed into a column by its action buttons', as
   const other = (Array.isArray(rows) ? rows : []).find((l) => l.sellerUserId && l.sellerUserId !== 1);
   test.skip(!other, 'no stall other than the signed-in user\'s to open');
   await page.goto('/stall/' + other.sellerUserId);
-  const grid = page.locator('.stall-stat-grid').first();
+  // The figures themselves, not their grey stand-ins while the stall loads.
+  const grid = page.locator('.stall-stat-grid').filter({ hasText: /\w/ }).first();
   await expect(grid).toBeVisible({ timeout: 15_000 });
   const w = await grid.evaluate((el) => el.getBoundingClientRect().width);
   // It measured 204px beside five buttons at 1440.

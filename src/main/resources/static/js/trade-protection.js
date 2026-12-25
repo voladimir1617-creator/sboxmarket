@@ -17,7 +17,7 @@
 //          → { tradeId, protected, protection }
 //   POST /api/trades/{id}/protection
 //          → TradeProtection | { error, code }
-import { h, useState, useEffect, useRef, fmt, toast } from './utils.js';
+import { h, useState, useEffect, useRef, fmt, toast, serverNow } from './utils.js';
 import { MaterialIcon } from './primitives.js';
 import { fetchTradeProtectionQuote, fetchTradeProtection, enableTradeProtection } from './api.js';
 
@@ -263,6 +263,8 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
   const showOptIn = isBuyer
     && protection === null
     && PROTECTABLE_STATES.includes(trade.state)
+    // Out of time to send: it is being cancelled and refunded, nothing to cover.
+    && !(trade.expiresAt && trade.expiresAt <= serverNow())
     // The $0.25 minimum on a $0.15 item: the fee would be more than the refund.
     && computeFee(trade.price) < parseFloat(trade.price);
   useEffect(() => {

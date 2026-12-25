@@ -24,12 +24,45 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Capacity — each listing caps at MAX_PER_LISTING concurrent subscribers
  * so a popular auction can't exhaust process memory. Over cap, new
  * subscriptions complete immediately; clients will fall back to polling.
+ *
+ * Each visitor also has a share of those places, so one visitor cannot take
+ * them all. Past it the visitor's OLDEST stream is closed, not the new one
+ * refused: after a few quick reloads the oldest are pages already left, whose
+ * lost connection the server only notices at the next heartbeat. The closed
+ * stream is sent `replaced` first, which tells the page to poll instead of
+ * reconnecting and pushing out the next one.
  */
 @Service
 @Slf4j
 class AuctionEventBus {
 
     private static final int MAX_PER_LISTING = 200
+    /** Open streams one signed-in account keeps per auction. */
+    static final int MAX_PER_USER = 6
+    /** The same for an address nobody signed in from. Higher, because a
+     *  household, campus or phone network shares one. */
+    static final int MAX_PER_ADDRESS = 20
+
+    /** A stream that remembers whose it is. */
+    private static class VisitorEmitter extends SseEmitter {
+        final String visitor
+        VisitorEmitter(long timeout, String visitor) { super(timeout); this.visitor = visitor }
+    }
+
+    /** Who a stream counts against. An IPv6 visitor is given a whole /64 and
+     *  can change address at will, so that network is one visitor. */
+    static String visitorKey(Long userId, String ip) {
+        if (userId != null) return 'u:' + userId
+        String addr = (ip ?: '').take(64)
+        // Only a literal reaches getByName, so it never asks DNS.
+        if (addr.contains(':') && addr ==~ /[0-9a-fA-F:.]+/) {
+            try {
+                byte[] b = InetAddress.getByName(addr).address
+                if (b.length == 16) return 'ip6:' + b[0..7].collect { String.format('%02x', it) }.join('')
+            } catch (Exception ignored) { /* not an address: use it as sent */ }
+        }
+        'ip:' + addr
+    }
     /**
      * Wall-clock cap on a single SSE connection. A non-zero timeout is a
      * load-bearing leak guard: when a TCP socket half-closes silently
@@ -53,10 +86,11 @@ class AuctionEventBus {
     /**
      * Register a new SSE subscriber for a listing. The returned emitter
      * self-cleans on completion, timeout, or error. Caller (controller)
-     * returns it directly to Spring MVC.
+     * returns it directly to Spring MVC. `visitor` is a {@link #visitorKey};
+     * null has no share limit.
      */
-    SseEmitter subscribe(Long listingId) {
-        def emitter = new SseEmitter(EMITTER_TIMEOUT_MS)
+    SseEmitter subscribe(Long listingId, String visitor = null) {
+        def emitter = new VisitorEmitter(EMITTER_TIMEOUT_MS, visitor)
         // computeIfAbsent + a re-check after add: a concurrently-reaped
         // listing list could be evicted from `subs` between our lookup and
         // our add, which would orphan this emitter (no bids, no heartbeat,
@@ -87,6 +121,7 @@ class AuctionEventBus {
             // Lost a race with a reaper that evicted `list`; undo and retry.
             list.remove(emitter)
         }
+        if (visitor != null) closeOldestOver(list, visitor)
         // Evict the per-listing list from the map once it goes empty so a
         // process that serves many distinct auctions over its lifetime does
         // not accumulate an unbounded set of empty CopyOnWriteArrayLists.
@@ -99,7 +134,10 @@ class AuctionEventBus {
             if (bound.isEmpty()) subs.remove(listingId, EMPTY_LIST)
         }
         emitter.onCompletion(remove)
-        emitter.onTimeout(remove)
+        // The time limit is ours and the browser reconnects, so end the answer
+        // normally. Left open, Spring raised a timeout error for every viewer
+        // who stayed ten minutes.
+        emitter.onTimeout({ remove.run(); emitter.complete() })
         emitter.onError({ Throwable t -> remove.run() })
         try {
             // Send a hello so the client knows the stream is open; lets
@@ -111,6 +149,21 @@ class AuctionEventBus {
             remove.run()
         }
         emitter
+    }
+
+    /** Runs after the new stream is in the list, so of several opened at once
+     *  the last one counts them all and the share holds without a lock. */
+    private static void closeOldestOver(CopyOnWriteArrayList<SseEmitter> list, String visitor) {
+        int share = visitor.startsWith('u:') ? MAX_PER_USER : MAX_PER_ADDRESS
+        def mine = list.findAll { it instanceof VisitorEmitter && ((VisitorEmitter) it).visitor == visitor }
+        for (em in mine.take(Math.max(0, mine.size() - share))) {
+            if (!list.remove(em)) continue
+            try {
+                // Browsers drop an event whose data is empty.
+                em.send(SseEmitter.event().name('replaced').data('poll'))
+                em.complete()
+            } catch (Exception ignored) { /* that page is already gone */ }
+        }
     }
 
     /**

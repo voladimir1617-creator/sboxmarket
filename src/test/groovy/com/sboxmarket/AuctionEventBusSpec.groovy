@@ -107,6 +107,100 @@ class AuctionEventBusSpec extends Specification {
         bus.subscriberCount(500L) == 200
     }
 
+    // ---- per-visitor share --------------------------------------------
+
+    def "one visitor cannot fill an auction: past the share the oldest stream closes"() {
+        given: 'someone else is already watching'
+        def other = bus.subscribe(500L, 'ip:198.51.100.7')
+
+        when: 'one visitor opens far more streams than their share'
+        def mine = (1..60).collect { bus.subscribe(500L, visitor) }
+
+        then: 'they hold only their share, and it is the newest ones'
+        def live = listFor(500L)
+        live.size() == share + 1
+        live.contains(other)
+        live.containsAll(mine.takeRight(share))
+
+        where:
+        visitor           | share
+        'u:7'             | AuctionEventBus.MAX_PER_USER
+        'ip:203.0.113.10' | AuctionEventBus.MAX_PER_ADDRESS
+    }
+
+    def "a stream that loses its place is told to poll before it closes"() {
+        given:
+        def first = bus.subscribe(500L, 'u:7')
+        def sent = earlyEvents(first)
+
+        when:
+        AuctionEventBus.MAX_PER_USER.times { bus.subscribe(500L, 'u:7') }
+
+        then:
+        sent() =~ /event:replaced\ndata:\s*\S/   // browsers drop an event without data
+
+        when: 'it is closed, so nothing more can be sent on it'
+        first.send('x')
+
+        then:
+        thrown(IllegalStateException)
+    }
+
+    def "a stream that reaches its time limit is closed normally, not left to raise a timeout error"() {
+        given:
+        def emitter = bus.subscribe(500L, 'u:7')
+        def f = org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter
+            .getDeclaredField('timeoutCallback')
+        f.setAccessible(true)
+
+        when: 'the server says the time is up'
+        ((Runnable) f.get(emitter)).run()
+        emitter.send('x')
+
+        then:
+        thrown(IllegalStateException)
+        bus.subscriberCount(500L) == 0
+    }
+
+    def "a visitor's share is counted per auction"() {
+        when:
+        (1L..30L).each { bus.subscribe(it, 'u:7') }
+
+        then:
+        (1L..30L).every { bus.subscriberCount(it) == 1 }
+    }
+
+    def "streams one visitor opens at the same moment still end at the share"() {
+        given:
+        def pool = Executors.newFixedThreadPool(24)
+        def gate = new CountDownLatch(1)
+        def jobs = (1..48).collect { pool.submit({ gate.await(); bus.subscribe(500L, 'u:7') }) }
+
+        when:
+        gate.countDown()
+        jobs*.get(5, TimeUnit.SECONDS)
+
+        then:
+        bus.subscriberCount(500L) == AuctionEventBus.MAX_PER_USER
+
+        cleanup:
+        pool.shutdownNow()
+    }
+
+    def "visitorKey: account first, then address, with an IPv6 network as one visitor"() {
+        expect:
+        AuctionEventBus.visitorKey(userId, ip) == key
+
+        where:
+        userId | ip                     | key
+        7L     | '203.0.113.10'         | 'u:7'
+        null   | '203.0.113.10'         | 'ip:203.0.113.10'
+        null   | '2001:db8:1:2::1'      | 'ip6:20010db800010002'
+        null   | '2001:db8:1:2:9:8:7:6' | 'ip6:20010db800010002'
+        null   | 'not:an:address:zz'    | 'ip:not:an:address:zz'
+        null   | null                   | 'ip:'
+    }
+
     // ---- onBid fan-out ------------------------------------------------
 
     def "onBid delivers a bid event to a live subscriber"() {
@@ -353,6 +447,14 @@ class AuctionEventBusSpec extends Specification {
 
         then: 'every live subscriber is still mapped — the reaper never dropped a list mid-subscribe'
         bus.subscriberCount(100L) == threads
+    }
+
+    /** What a stream was sent before a real connection was attached. */
+    private Closure<String> earlyEvents(SseEmitter e) {
+        def f = org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter
+            .getDeclaredField('earlySendAttempts')
+        f.setAccessible(true)
+        return { -> ((Collection) f.get(e)).collect { String.valueOf(it.data) }.join('') }
     }
 
     // ---- helpers ------------------------------------------------------

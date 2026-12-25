@@ -2125,6 +2125,11 @@ class AdminService {
         if (amount == null || amount.signum() == 0) {
             throw new BadRequestException("INVALID_AMOUNT", "Amount must be non-zero")
         }
+        // A third decimal rounded one way in the wallet and the other way in the
+        // ledger, a cent apart each time.
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new BadRequestException("INVALID_AMOUNT", "Amount can't have fractions of a cent")
+        }
         // Hard sanity cap on the per-call adjustment size — without this
         // a typo like "1000000" (instead of "100") walks $1M out of the
         // platform wallet or into a user's account in one click. Large

@@ -58,7 +58,7 @@ test.describe('pass194 · market Sort picker (real jar)', () => {
     // It used to jump to "Price: High to Low", the top of the list.
     await expect(page.getByRole('option', { name: /Most viewed/ })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('option', { name: /Lowest supply/ })).toBeFocused();
+    await expect(page.getByRole('option', { name: /Fewest listings/ })).toBeFocused();
   });
 
   test('the chip tells a screen reader the sort in use, also after Back from an item', async ({ page }) => {

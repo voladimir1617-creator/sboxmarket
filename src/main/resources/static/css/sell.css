@@ -291,7 +291,8 @@ a.recent-sales-name:hover { text-decoration: underline; text-underline-offset: 3
 /* ── Database ───────────────────────────────────────────────────────── */
 .db-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
 .db-controls .price-input { width: auto; min-height: 40px; }
-.db-controls > :first-child { flex: 1 1 200px; }
+.db-controls > :first-child { flex: 1 1 160px; min-width: 0; }
+.db-prices { display: flex; gap: 10px; }
 .db-controls .db-price { width: 88px; }
 .db-listed { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 6px; color: var(--ink-2); cursor: pointer; }
 .db-meta { margin-bottom: 8px; color: var(--ink-3); }
@@ -477,7 +478,8 @@ tbody .db-row:hover { background: var(--bg-1); }
   .loadout-tabs { gap: 8px 6px; justify-content: space-between; }
   .loadout-tabset { gap: 13px; }
   .loadout-tabs .btn { min-height: 40px; padding: 0 12px; }
-  .db-controls .db-price { flex: 1; }
+  .db-controls .sort-select, .db-prices { flex: 1 1 auto; }
+  .db-controls .db-price { flex: 1; min-width: 0; }
   .seller-payouts-cta, .dk-seg .offer-tab { min-height: 42px; }
   .loadout-list, .loadout-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }

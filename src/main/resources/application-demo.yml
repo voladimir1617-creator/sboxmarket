@@ -104,6 +104,10 @@ sbox:
     demo-data: ${SBOX_SEED_DEMO_DATA:true}
   public-demo:
     enabled: true
+  # The host's own proxy connects from a private address. Untrusted, every
+  # signed-out visitor shared that one address's rate limit.
+  ratelimit:
+    trusted-proxies: ${SBOX_TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
 
 sentry:
   environment: demo

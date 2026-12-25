@@ -268,7 +268,7 @@ async function safeJson(url, opts, meta) {
  */
 async function writeJson(url, opts) {
   const group = WRITE_GROUPS.find(([, re]) => re.test(url));
-  if (!group) return writeJsonOnce(url, opts);
+  if (!group) return MONEY_WRITE.test(url) ? writeMoney(url, opts) : writeJsonOnce(url, opts);
   const out = writesOut[group[0]];
   // The seller or loadout written to; null for a whole-list write (Unfollow all).
   const m = url.match(group[1]);
@@ -294,9 +294,41 @@ function writesLanded(group, id) {
   const ws = [...writesOut[group]].filter(w => id == null || w.id === String(id) || (group === 'follows' && w.id === null));
   return ws.length ? Promise.allSettled(ws.map(w => w.p)) : null;
 }
-async function writeJsonOnce(url, opts) {
+// A buy, bid, order, listing or withdrawal whose reply is lost (a phone out of
+// signal) may well have gone through. Each is named with a key, so the server
+// can be asked what became of it instead of the page guessing "try again".
+// The second and later asks only check: they never carry out the request, so
+// one the buyer has since cancelled is not sent again behind their back.
+const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw)$/;
+const ASK_AGAIN_MS = [1000, 3000, 8000];
+const moneyUnsure = new Map();
+async function writeMoney(url, opts) {
+  if ((opts?.method || '').toUpperCase() !== 'POST') return writeJsonOnce(url, opts);
+  // The two-step code changes every 30 s; the withdrawal is the same one.
+  const what = url + ' ' + String(opts.body || '').replace(/,"totpCode":"[^"]*"/, '');
+  const key = moneyUnsure.get(what) || (crypto.randomUUID ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
+  const send = (more, ms) => writeJsonOnce(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': key, ...more } }, ms);
+  const lost = (r) => r?.code === 'NETWORK_ERROR' || r?.code === 'REQUEST_IN_PROGRESS' || [502, 504].includes(r?.httpStatus);
+  const start = Date.now();
+  let res = await send();
+  let asked = false;
+  for (const wait of ASK_AGAIN_MS) {
+    if (!lost(res)) break;
+    await new Promise(r => setTimeout(r, wait));
+    asked = true;
+    res = await send({ 'X-Request-Check': String(Date.now() - start) }, 25_000);
+  }
+  if (lost(res) || (asked && res?.code === 'RATE_LIMITED')) {
+    moneyUnsure.set(what, key);
+    return { error: 'The connection dropped before we got an answer. Check your balance and history before you try again.', code: 'NETWORK_ERROR' };
+  }
+  moneyUnsure.delete(what);
+  return res;
+}
+async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
   try {
-    const r = await fetchT(url, opts, WRITE_TIMEOUT_MS);
+    const r = await fetchT(url, opts, ms);
     let body;
     try { body = await r.json(); } catch { body = null; }
     if (!r.ok) {
@@ -377,7 +409,7 @@ async function writeJsonOnce(url, opts) {
       // 963 handleBuy) never had data to render.  `message` is also
       // passed through so callers that read `res.message` (pre-refactor
       // mixed-shape code in app.js + modals.js) keep working.
-      return { error: messageWithRef, code, correlationId: cid,
+      return { error: messageWithRef, code, httpStatus: r.status, correlationId: cid,
                message: body?.message, details: body?.details };
     }
     // Any 2xx clears the banner (service-restored), same as reads.
@@ -669,6 +701,7 @@ export async function setSellerMuted(sellerId, muted) {
   });
 }
 
+const ITEM_PAGE = 200;  // ListingService.ITEM_PAGE
 /** Fetch all listings for a specific item by its item ID.
  *  Uses the dedicated /api/listings/item/{id} endpoint instead of the
  *  general /api/listings query which doesn't support itemId filtering. */
@@ -680,9 +713,16 @@ export async function fetchListingsForItem(itemId) {
   // claiming the item "has been removed or never existed".
   // no-cache: the server sends `max-age=15`, so the re-read right after a
   // bid otherwise came back from the browser cache with the old price.
-  const data = await safeJson(`${API}/listings/item/${itemId}`,
-    { cache: 'no-cache' }, { expect: [400, 404], throwOnFailure: true });
-  return Array.isArray(data) ? data : [];
+  // The server answers ITEM_PAGE rows at a time; a full page may have more after it.
+  const rows = new Map();
+  for (let page = 0; ; page++) {
+    const data = await safeJson(`${API}/listings/item/${itemId}${page ? `?page=${page}` : ''}`,
+      { cache: 'no-cache' }, { expect: [400, 404], throwOnFailure: true });
+    if (!Array.isArray(data)) break;
+    data.forEach(l => rows.set(l.id, l));
+    if (data.length < ITEM_PAGE) break;
+  }
+  return [...rows.values()];
 }
 
 /**

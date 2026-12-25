@@ -32,6 +32,23 @@ class MarketListingPager {
         long total
     }
 
+    /** The market's quick filters. Each rule is the one its button states;
+     *  a null or false field filters nothing. */
+    static class QuickFilters {
+        /** Shown price below a fresh Steam price (auctions included). */
+        boolean deals
+        /** At least this many percent below a fresh Steam price; 0 = off. */
+        int minDiscountPct
+        /** Listed in the last 24 hours. */
+        boolean newOnly
+        /** Shown price at most this much: the viewer's balance. */
+        BigDecimal budget
+
+        boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null }
+    }
+
+    static final long NEW_FOR_MS = 24L * 60L * 60L * 1000L
+
     /** What a card shows: the current bid for a bid-on auction, else the price. */
     private static final String SHOWN_PRICE =
         "CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL THEN l.currentBid ELSE l.price END"
@@ -63,9 +80,12 @@ class MarketListingPager {
     Page page(String sort, String category, String rarity,
               BigDecimal minPrice, BigDecimal maxPrice,
               String search, String listingType,
-              Collection<Long> blockedSellerIds, int offset, int limit) {
+              Collection<Long> blockedSellerIds, int offset, int limit,
+              QuickFilters quick = null) {
         def where = new StringBuilder("l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
         Map<String, Object> params = [:]
+        long now = System.currentTimeMillis()
+        long freshSince = now - SteamPriceRules.STALE_AFTER_MS
         def words = SearchWords.parse(search)
         words.eachWithIndex { word, n ->
             where << " AND (LOWER(i.name) LIKE LOWER(CONCAT('%', :q$n, '%')) ESCAPE '\\'"
@@ -88,14 +108,25 @@ class MarketListingPager {
             where << ' AND (l.sellerUserId IS NULL OR l.sellerUserId NOT IN :blocked)'
             params.blocked = blockedSellerIds
         }
+        boolean vsSteam = quick != null && (quick.deals || quick.minDiscountPct > 0)
+        if (vsSteam) {
+            where << ' AND i.steamUpdatedAt >= :freshSince AND i.steamPrice > 0'
+            params.freshSince = freshSince
+        }
+        if (quick?.deals) where << " AND ($SHOWN_PRICE) < i.steamPrice"
+        if (quick != null && quick.minDiscountPct > 0) {
+            // price <= steam * (100 - pct)%, multiplied out so exactly 20% off counts as 20%.
+            where << " AND ($SHOWN_PRICE) > 0 AND ($SHOWN_PRICE) * 100 <= i.steamPrice * :keepPct"
+            params.keepPct = new BigDecimal(100 - quick.minDiscountPct)
+        }
+        if (quick?.newOnly) { where << ' AND l.listedAt >= :newSince'; params.newSince = now - NEW_FOR_MS }
+        if (quick?.budget != null) { where << " AND ($SHOWN_PRICE) <= :budget"; params.budget = quick.budget }
 
         def select = entityManager.createQuery(
             "SELECT l FROM Listing l JOIN FETCH l.item i WHERE $where ORDER BY ${ORDER[sort] ?: TIE}".toString(),
             Listing)
         bind(select, params)
-        if (sort == 'discount') {
-            select.setParameter('freshSince', System.currentTimeMillis() - SteamPriceRules.STALE_AFTER_MS)
-        }
+        if (sort == 'discount' && !vsSteam) select.setParameter('freshSince', freshSince)
         def items = select.setFirstResult(offset).setMaxResults(limit).resultList as List<Listing>
 
         // A short page that isn't past the end already says where the end is.
@@ -103,7 +134,7 @@ class MarketListingPager {
         if (items.size() < limit && (offset == 0 || !items.isEmpty())) {
             total = offset + items.size()
         } else {
-            boolean usesItem = words || params.category || params.rarity
+            boolean usesItem = words || params.category || params.rarity || vsSteam
             def count = entityManager.createQuery(
                 "SELECT COUNT(l) FROM Listing l ${usesItem ? 'JOIN l.item i ' : ''}WHERE $where".toString(), Long)
             bind(count, params)

@@ -124,6 +124,21 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     List<Listing> findCheapestForItem(@Param("itemId") Long itemId)
 
+    /** One page of the above for the item page, without the viewer's blocked
+     *  sellers, so a page shorter than asked for is the last one.
+     *  {@code blocked} must not be empty: pass an id no seller has. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.item.id = :itemId
+          AND l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+          AND (l.sellerUserId IS NULL OR l.sellerUserId NOT IN :blocked)
+        ORDER BY CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL
+                      THEN l.currentBid ELSE l.price END ASC, l.id ASC
+    """)
+    List<Listing> findPageForItem(@Param("itemId") Long itemId, @Param("blocked") Collection<Long> blocked,
+                                  org.springframework.data.domain.Pageable page)
+
     /**
      * Bulk variant of `findCheapestForItem` — every visible ACTIVE listing
      * for a SET of item ids in ONE round-trip. Drives the homepage rails

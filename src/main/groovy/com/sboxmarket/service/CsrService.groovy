@@ -63,6 +63,7 @@ class CsrService {
     @Autowired ListingRepository listingRepository
     @Autowired(required = false) ListingReportRepository listingReportRepository
     @Autowired OfferRepository offerRepository
+    @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
     @Autowired SupportTicketRepository supportTicketRepository
     @Autowired SupportMessageRepository supportMessageRepository
     @Autowired NotificationService notificationService
@@ -446,6 +447,9 @@ class CsrService {
         if (amount == null || amount <= BigDecimal.ZERO) {
             throw new BadRequestException("INVALID_AMOUNT", "Goodwill credit must be positive")
         }
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new BadRequestException("INVALID_AMOUNT", "Amount can't have fractions of a cent")
+        }
         if (amount > cap) {
             throw new BadRequestException("OVER_CAP",
                 "CSR credit cap is \$${cap.toPlainString()} per adjustment — escalate to an admin for more")
@@ -540,12 +544,14 @@ class CsrService {
         listingRepository.findByIdForUpdate(listingId)
         def listing = listingRepository.findById(listingId)
             .orElseThrow { new NotFoundException("Listing", listingId) }
-        // The admin queue lists ACTIVE listings only: flagging a sold or
-        // cancelled one answered "added to the admin review queue" and no
-        // admin ever saw it.
-        if (listing.status != 'ACTIVE') {
+        // Same rule as a user's report, and the same rows the admin queue
+        // shows: on the market, or sold with the trade still open. The flag is
+        // only a report row, so the sale and its money are not touched.
+        // Anything else would answer "added to the admin review queue" and no
+        // admin would ever see it.
+        if (listing.status != 'ACTIVE' && !hasOpenTrade(listingId)) {
             throw new BadRequestException("NOT_ACTIVE",
-                "Listing #${listingId} is no longer active, so there is nothing for admins to review.".toString())
+                "Listing #${listingId} is off the market and has no open trade, so there is nothing for admins to review.".toString())
         }
         // The flag goes into the admin "Reported listings" queue as a report
         // row. It used to be appended to listing.description, which is the
@@ -597,5 +603,9 @@ class CsrService {
         }
         log.warn("CSR ${csrUserId} flagged listing ${listingId}: ${reason}")
         [id: listing.id, flagged: true, reportCount: listing.reportCount]
+    }
+
+    private boolean hasOpenTrade(Long listingId) {
+        (tradeRepository?.findAllByListingId(listingId) ?: []).any { !(it.state in ['VERIFIED', 'CANCELLED']) }
     }
 }

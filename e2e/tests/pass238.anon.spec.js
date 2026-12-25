@@ -60,18 +60,20 @@ test.describe('pass238 · market Sort chip keyboard (real jar)', () => {
 });
 
 test.describe('pass238 · market result count and empty-state wording', () => {
-  test('a first page the Deals filter empties says "0 items found so far", not "0+"', async ({ page }) => {
+  test('a first page Hide mine empties says "0 items found so far", not "0+"', async ({ page }) => {
     const row = (n) => ({
       id: 93000 + n, price: 1 + n / 100, status: 'ACTIVE', listingType: 'BUY_NOW', condition: 'Factory New',
-      sellerName: 'Pass238 Seller', sellerUserId: 9001, listedAt: Date.now() - n * 1000,
+      sellerName: 'Pass238 Seller', sellerUserId: 2, listedAt: Date.now() - n * 1000,
       item: { id: 83000 + n, name: `Pass238 Item ${n}`, category: 'Hats', rarity: 'Standard', supply: 1, totalSold: 0, viewCount: 0, lowestPrice: 1 + n / 100, isListed: true, createdAt: Date.now() },
     });
     await useJar(page, {
-      // A full first page (so more remain), none of it priced under Steam.
+      // A full first page (so more remain), all of it the viewer's own.
       read: (p, req, r, u) => (p === '/api/listings' && !Number(u.searchParams.get('offset') || 0)
         ? json(Array.from({ length: 100 }, (_, i) => row(i))) : null),
     });
-    await page.goto(`${JAR}/market?deals=1`);
+    await page.addInitScript(() => localStorage.setItem('sb_market_hide_mine', '1'));
+    await page.request.get(`${JAR}/api/auth/steam/dev-login?userId=2&next=/`);
+    await page.goto(`${JAR}/market`);
     await expect(page.getByRole('heading', { name: 'No matches on this page' })).toBeVisible({ timeout: 20_000 });
     const meta = page.locator('.results-meta').first();
     await expect(meta).toHaveText(/^0 items found so far/);

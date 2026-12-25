@@ -1,7 +1,9 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.repository.CatalogueSearch
 import com.sboxmarket.repository.ItemRepository
 import com.sboxmarket.repository.ListingRepository
+import com.sboxmarket.util.SearchWords
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.PageRequest
@@ -134,7 +136,16 @@ class DatabaseController {
         BigDecimal maxP = (maxPrice != null && maxPrice >= BigDecimal.ZERO && maxPrice <= new BigDecimal("100000")) ? maxPrice : null
         if (minP != null && maxP != null && minP > maxP) { def swap = minP; minP = maxP; maxP = swap }
 
-        def result = Boolean.TRUE.equals(listedOnly)
+        // More than one plain word ("hat wizard", "hoodies"): match each word,
+        // in any order, as the market's search box does.
+        def words = SearchWords.parse(qTrimmed)
+        def listed = Boolean.TRUE.equals(listedOnly)
+        boolean cheapest = sort == 'price_asc'
+        def result = !CatalogueSearch.isPlain(qTrimmed, words)
+            ? itemRepository.findAll(
+                CatalogueSearch.of(words, catFilter, rarFilter, minP, maxP, listed, cheapest),
+                cheapest ? PageRequest.of(pageNumber, pageSize) : PageRequest.of(pageNumber, pageSize, sortOrder))
+            : listed
             ? itemRepository.searchListedCatalogue(
                 qTrimmed, catFilter, rarFilter, minP, maxP,
                 PageRequest.of(pageNumber, pageSize, sortOrder))

@@ -1836,7 +1836,12 @@ class OfferService {
         if (buyerUserId == null || listingId == null) return null
         def rows = offerRepository.findLiveByBuyerAndListing(buyerUserId, listingId)
         if (rows.isEmpty()) return null
-        toMap(rows[0])
+        def m = toMap(rows[0])
+        if (rows[0].sellerUserId != null && anonymousShopService?.isAnonymous(rows[0].sellerUserId)) {
+            m.sellerUserId = AnonymousShopService.MASKED_SELLER_ID
+            m.sellerAnonymous = true
+        }
+        m
     }
 
     /**

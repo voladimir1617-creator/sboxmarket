@@ -121,6 +121,36 @@ class StaffQueuesDbSpec extends Specification {
         e.message.contains('support ticket')
     }
 
+    def "staff can flag a listing that has just sold, and the sale and its money stay as they were"() {
+        given:
+        def (csr, buyer, seller) = [user('CSR'), user(), user()]
+        def l = listing(seller, 'SOLD')
+        def t = trade(buyer, seller, l)
+        def before = [balance(buyer), balance(seller)]
+
+        when:
+        def res = csrService.flagListing(csr.id, l.id, 'Suspicious pricing')
+
+        then: 'it reaches the admins'
+        res.flagged
+        queued(l).tradeId == t.id
+        queued(l).recentNotes*.note == ['Staff flag: Suspicious pricing']
+
+        and: 'nothing about the sale moved'
+        listingRepo.findById(l.id).get().status == 'SOLD'
+        tradeRepo.findById(t.id).get().state == t.state
+        [balance(buyer), balance(seller)] == before
+
+        when: 'the trade is over, so no admin would see a flag'
+        t = tradeRepo.findById(t.id).get()
+        t.state = 'VERIFIED'
+        tradeRepo.save(t)
+        csrService.flagListing(csr.id, l.id, 'again')
+
+        then:
+        thrown(BadRequestException)
+    }
+
     def "the dispute queue says when Trade Protection has already paid the buyer"() {
         given:
         def (buyer, seller, admin) = [user(), user(), user('ADMIN')]

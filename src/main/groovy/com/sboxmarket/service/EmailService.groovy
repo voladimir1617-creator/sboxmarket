@@ -283,6 +283,25 @@ If you didn't ask for this, you can safely ignore this message — nothing will 
         send(toEmail, subject, body)
     }
 
+    /** Sent instead of a verification link when another account already holds
+     *  the mailbox. The person who typed the address is not told; whoever
+     *  reads this inbox is. */
+    void sendEmailAlreadyLinked(String toEmail) {
+        if (!toEmail) return
+        def body = """\
+Hi there,
+
+Someone just tried to add this email address to a different SkinBox account. It is already linked to one, so it was not added there and nothing on your account changed.
+
+If this was you, use a different address for the second account, or open a ticket at ${publicUrl}/support.
+
+If it wasn't you, you don't need to do anything.
+
+— SkinBox
+""".stripIndent()
+        send(toEmail, 'Your email is already linked to SkinBox', body)
+    }
+
     /** Security alert on Steam trade-URL change (batch 513). Any future
      *  purchase / auction win sends the item to whatever URL is on file,
      *  so an attacker with a stolen session could redirect shipments by
@@ -2145,14 +2164,16 @@ Thanks for your patience.
             // email (HMAC-signed; see unsubscribeToken) so we don't need
             // DB storage. For an email sent under an opt-out bucket the
             // URL carries `&kind=<bucket>` and confirming it mutes only
-            // that bucket; without a bucket it flips
-            // emailNotificationsEnabled. Gmail/Outlook surface a
+            // that bucket. Gmail/Outlook surface a
             // dedicated "Unsubscribe" button via the List-Unsubscribe
             // header send() sets on bucketed emails; the plain-text
             // footer URL is the explicit fallback for mail clients that
             // don't render the RFC-8058 button.
+            // Without a bucket the email is a security or account notice
+            // (canSendSecurityTo): nothing stops those, and the link used to
+            // switch off every optional email instead, so it gets none.
             String unsubLine = ''
-            def url = oneClickUnsubscribeUrl(to, kind)
+            def url = kind ? oneClickUnsubscribeUrl(to, kind) : null
             if (url) {
                 unsubLine = "\nOne-click unsubscribe: " + url
             }
