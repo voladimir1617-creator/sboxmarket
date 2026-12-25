@@ -64,6 +64,10 @@ export function useDialogA11y(panelRef, onClose, enabled = true) {
     // focus() call lands on a real focusable instead of nothing.
     const rafId = requestAnimationFrame(() => {
       if (!panelRef.current) return;
+      // Already inside (a quick Tab, or the panel's own autofocus): leave it.
+      // Moving it back put the next Enter on "Not yet" instead of the button
+      // the reader had reached.
+      if (panelRef.current !== document.activeElement && panelRef.current.contains(document.activeElement)) return;
       // Prefer the first natural focusable inside the panel — usually
       // the close button or a primary action. Fall back to the panel
       // itself (tabIndex=-1 so focus() lands; declared on the panel

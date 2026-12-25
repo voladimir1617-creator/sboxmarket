@@ -739,6 +739,9 @@ class StripeService {
         com.sboxmarket.config.DevCreditGate.refusalReason(mode, environment)
     }
 
+    /** Whether a deposit can start here at all: a Stripe key, or the test credit. */
+    boolean depositsOpen() { isLive() || devCreditAuthorized() }
+
     /** @see #devCreditRefusal */
     boolean devCreditAuthorized(com.sboxmarket.config.MoneyMode mode = moneyMode()) {
         devCreditRefusal(mode) == null
@@ -1067,7 +1070,7 @@ class StripeService {
      * admin panel (not by end users). Credits back out of the user's wallet
      * so the balance stays consistent with Stripe. */
     @Transactional
-    Map refundDeposit(Long depositTxId, BigDecimal refundAmount = null, Long adminUserId = null) {
+    Map refundDeposit(Long depositTxId, BigDecimal refundAmount = null, Long adminUserId = null, BigDecimal seenRemaining = null) {
         def tx = transactionRepository.findById(depositTxId)
                 .orElseThrow { new NoSuchElementException("Transaction $depositTxId not found") }
         if (tx.type != 'DEPOSIT' || tx.status != 'COMPLETED') {
@@ -1144,6 +1147,12 @@ class StripeService {
             .setScale(2, java.math.RoundingMode.HALF_UP)
         def remainingNow = tx.amount - refundedNow
         if (remainingNow < BigDecimal.ZERO) remainingNow = BigDecimal.ZERO
+        // Two admins on the same request: a second part refund still fits in
+        // what is left, and money sent back to a card can't be recalled.
+        if (seenRemaining != null && remainingNow.compareTo(seenRemaining) != 0) {
+            throw new com.sboxmarket.exception.BadRequestException("DEPOSIT_CHANGED",
+                "Not refunded: another refund was made on deposit #${tx.id} since you opened it. \$${remainingNow} is left of \$${tx.amount}.")
+        }
         if (amount > remainingNow) {
             throw new IllegalArgumentException(
                 "Refund amount \$${amount} exceeds remaining refundable balance \$${remainingNow} on deposit #${tx.id} " +

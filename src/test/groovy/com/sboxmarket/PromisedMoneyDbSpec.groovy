@@ -73,6 +73,20 @@ class PromisedMoneyDbSpec extends Specification {
 
     // ── money behind a leading bid ──────────────────────────────────────
 
+    def "the first refusal already asks for the money held on bids"() {
+        given: 'too little even before the hold'
+        def (seller, bidder) = [user(0G), user(30G)]
+        bidService.placeBid(bidder.id, 'b', auction(seller, 5G).id, 20G)
+
+        when:
+        purchaseService.buy(wallet(bidder).id, bidder.id, row(seller, 50G).id)
+
+        then: 'missing is 50 - (30 - 20), not 50 - 30 and the rest at the next try'
+        def e = thrown(InsufficientBalanceException)
+        e.required - e.available == 40G
+        e.onBids == 20G
+    }
+
     def "money backing a leading bid can't be spent, and is free again once outbid"() {
         given:
         def (seller, bidder, rival) = [user(0G), user(100G), user(500G)]

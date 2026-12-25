@@ -2640,9 +2640,17 @@ class AdminService {
      * implying a bad faith on the reporter's part).
      */
     @Transactional
-    Map dismissListingReports(Long adminUserId, Long listingId, String note) {
+    Map dismissListingReports(Long adminUserId, Long listingId, String note, Long seenLastReportedAt = null) {
         requireAdmin(adminUserId)
+        // Same turn-taking as ListingService.reportListing.
+        if (seenLastReportedAt != null) listingRepository.findByIdForUpdate(listingId)
         def listing = listingRepository.findById(listingId).orElseThrow { new NotFoundException("Listing", listingId) }
+        // Dismissing clears every live report, so one filed since the admin
+        // looked would leave the queue without anyone having read it.
+        if (seenLastReportedAt != null && (listing.lastReportedAt ?: 0L) > seenLastReportedAt) {
+            throw new BadRequestException("REPORTS_CHANGED",
+                "Not dismissed: this listing was reported again since you opened the queue.")
+        }
         // Reports already dismissed once don't get a second "reviewed" ping.
         def reports = (listingReportRepository?.findByListingIdOrderByCreatedAtDesc(listingId) ?: [])
             .take((listing.reportCount ?: 0) as int)
@@ -2699,7 +2707,8 @@ class AdminService {
             : (supportTicketRepository.searchForAdmin(status, q) ?: [])
         // Newest first, but the waiting queue keeps its OLDEST 500, longest
         // wait on top, so the next ticket to answer is the first one.
-        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500).reverse() : all.take(500)
+        def since = all.any { it.status == 'WAITING_STAFF' } ? SupportService.waitingSince(supportMessageRepository) : [:]
+        def rows = status in ['OPEN', 'WAITING_STAFF'] ? SupportService.longestWaitFirst(all, since) : all.take(500)
         if (rows.isEmpty()) return []
         // Fraud-signal enrichment (batch 525). Same pattern as batch 514
         // (withdrawals) and 515 (disputes) — give staff triage context
@@ -2744,6 +2753,7 @@ class AdminService {
                 username:       t.username,
                 createdAt:      t.createdAt,
                 updatedAt:      t.updatedAt,
+                waitingSince:   t.status == 'WAITING_STAFF' ? (since[t.id] ?: t.updatedAt) : null,
                 // Fraud signals (batch 525).
                 userCreatedAt:  user?.createdAt,
                 userEmailVerified: user?.emailVerified,
@@ -2761,7 +2771,7 @@ class AdminService {
     }
 
     @Transactional
-    SupportMessage staffReply(Long adminUserId, Long ticketId, String body) {
+    SupportMessage staffReply(Long adminUserId, Long ticketId, String body, Long lastSeenMessageId = null) {
         requireAdmin(adminUserId)
         def admin = steamUserRepository.findById(adminUserId).orElseThrow { new ForbiddenException("Unknown admin") }
         def t = supportTicketRepository.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
@@ -2776,6 +2786,7 @@ class AdminService {
         if (!cleanBody || cleanBody.isEmpty()) {
             throw new BadRequestException("INVALID_BODY", "Reply body required")
         }
+        SupportService.requireNothingUnread(supportMessageRepository, ticketId, lastSeenMessageId, 'Not sent')
         def msg = supportMessageRepository.save(new SupportMessage(
             ticketId:   ticketId,
             author:     'STAFF',
@@ -2923,6 +2934,12 @@ class AdminService {
         // staff buttons do (cancel refunds nothing more, release takes it back).
         def protectionByTradeId = (tradeProtectionRepository == null ? [] :
             (tradeProtectionRepository.findByTradeIdIn(trades*.id) ?: [])).collectEntries { [(it.tradeId): it] }
+        // Who opened each dispute: the trade row does not say, its audit row
+        // does. A hold placed by staff or a sweep has another summary.
+        def disputed = trades.findAll { it.state == 'DISPUTED' }*.id
+        def openerByTradeId = (disputed.isEmpty() || auditLogRepository == null ? [] :
+            (auditLogRepository.byEventAndResources(AuditService.TRADE_DISPUTED, disputed) ?: []))
+            .findAll { it.summary?.startsWith('Disputed: ') }.collectEntries { [(it.resourceId): it.actorUserId] }
         def botListings = steamEscrowService?.botDeliveredListingIds(trades*.listingId.findAll { it != null }) ?: ([] as Set)
         trades.collect { t ->
             def buyer = userById[t.buyerUserId]
@@ -2941,6 +2958,8 @@ class AdminService {
                 feeAmount:    t.feeAmount,
                 state:        t.state,
                 note:         t.note,
+                disputedBy:   openerByTradeId[t.id] == null ? null :
+                    openerByTradeId[t.id] == t.buyerUserId ? 'BUYER' : openerByTradeId[t.id] == t.sellerUserId ? 'SELLER' : null,
                 createdAt:    t.createdAt,
                 updatedAt:    t.updatedAt,
                 settledAt:    t.settledAt,
@@ -2980,11 +2999,12 @@ class AdminService {
      *  buyer, making force-release fail exactly when it was most
      *  needed (banned-account cleanup). */
     @Transactional
-    Map forceReleaseTrade(Long adminUserId, Long tradeId, String reason) {
+    Map forceReleaseTrade(Long adminUserId, Long tradeId, String reason, String seenState = null) {
         requireAdmin(adminUserId)
         if (tradeService == null || tradeRepository == null) {
             throw new BadRequestException("UNSUPPORTED", "Trade system not available")
         }
+        requireTradeAsSeen(tradeId, seenState, 'Not released')
         def t = tradeRepository.findById(tradeId).orElseThrow { new NotFoundException("Trade", tradeId) }
         if (t.state in ['VERIFIED','CANCELLED']) {
             throw new BadRequestException("ALREADY_SETTLED", "Trade is already settled")
@@ -3009,13 +3029,37 @@ class AdminService {
         [id: released.id, state: released.state]
     }
 
+    /**
+     * Settling a trade can't be undone, and it moves while staff read it: a
+     * cancel decided on "not sent" went through after the seller had sent the
+     * item, so the buyer got the item and the refund. Given the state the
+     * screen shows, refuse when the trade has left it. The row lock is held
+     * until the caller's money has moved. No state (an older tab, a script)
+     * goes through as before.
+     */
+    private void requireTradeAsSeen(Long tradeId, String seenState, String refused) {
+        if (seenState == null) return
+        def t = tradeRepository?.findByIdForUpdate(tradeId)
+        if (t == null || t.state == seenState) return
+        def moved = [
+            PENDING_SELLER_SEND:   'the seller accepted the sale',
+            PENDING_BUYER_CONFIRM: 'the seller marked the item sent',
+            DISPUTED:              'it went into dispute',
+            VERIFIED:              'it was completed and the seller was paid',
+            CANCELLED:             'it was cancelled'
+        ][t.state] ?: 'it changed'
+        throw new BadRequestException("TRADE_CHANGED",
+            "${refused}: ${moved} since you opened this trade. Read where it stands now before you decide.")
+    }
+
     /** Force-cancel a trade and refund the buyer. */
     @Transactional
-    Map forceCancelTrade(Long adminUserId, Long tradeId, String reason) {
+    Map forceCancelTrade(Long adminUserId, Long tradeId, String reason, String seenState = null) {
         requireAdmin(adminUserId)
         if (tradeService == null) {
             throw new BadRequestException("UNSUPPORTED", "Trade system not available")
         }
+        requireTradeAsSeen(tradeId, seenState, 'Not cancelled')
         def cancelled = tradeService.cancel(adminUserId, tradeId, "Admin: ${reason ?: '(no reason)'}")
         // Audit subject = SELLER, mirroring TRADE_FORCE_RELEASED (which subjects
         // the seller — the side losing the goods). Force-cancel is the CSR

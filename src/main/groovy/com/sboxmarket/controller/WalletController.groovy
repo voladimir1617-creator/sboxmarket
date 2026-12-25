@@ -55,6 +55,8 @@ class WalletController {
     @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.service.SellerPayoutService sellerPayoutService
     @Autowired(required = false) com.sboxmarket.service.EmailService emailService
+    /** Only on the public demo, where it answers every deposit with a 404. */
+    @Autowired(required = false) com.sboxmarket.config.PublicDemoFilter publicDemoFilter
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
 
     /** Rolling 24-hour withdrawal cap. Sum of PENDING + COMPLETED
@@ -114,6 +116,13 @@ class WalletController {
         walletRepository.findByUsername(DEMO_WALLET_USERNAME)
     }
 
+    /** Why no deposit can be made here ('demo' or 'unavailable'), or null when
+     *  one can, so the page says so instead of opening a form that can't work. */
+    private String depositsClosed() {
+        if (publicDemoFilter?.enabled) return 'demo'
+        stripeService.depositsOpen() ? null : 'unavailable'
+    }
+
     protected SteamUser currentUser(HttpServletRequest req) {
         def userId = req.session.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
         if (userId == null) return null
@@ -145,6 +154,7 @@ class WalletController {
                 balance:                BigDecimal.ZERO,
                 currency:               'USD',
                 stripeLive:             stripeService.isLive(),
+                depositsClosed: depositsClosed(),
                 pendingWithdrawAmt:     BigDecimal.ZERO,
                 pendingWithdrawCt:      0,
                 pendingDepositAmt:      BigDecimal.ZERO,
@@ -221,6 +231,7 @@ class WalletController {
             balance:            wallet.balance,
             currency:           wallet.currency,
             stripeLive:         stripeService.isLive(),
+            depositsClosed: depositsClosed(),
             pendingWithdrawAmt: pendingWithdrawAmt,
             pendingWithdrawCt:  pendingRows.count { it.type in ['WITHDRAW','WITHDRAWAL'] },
             pendingDepositAmt:  pendingDepositAmt,
@@ -518,7 +529,7 @@ class WalletController {
               .append(csvEscape(tx.currency ?: '')).append(',')
               .append(csvEscape(com.sboxmarket.util.StaffNotes.description(tx.type, tx.description) ?: '')).append(',')
               .append(tx.listingId ?: '').append(',')
-              .append(csvEscape(tx.stripeReference ?: '')).append('\n')
+              .append(csvEscape(com.sboxmarket.util.StaffNotes.reference(tx.type, tx.stripeReference) ?: '')).append('\n')
         }
         def filename = "skinbox-transactions${monthSuffix}-${df.format(new Date()).replace(':','-')}.csv"
         return ResponseEntity.ok()

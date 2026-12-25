@@ -306,7 +306,7 @@ class OpenGraphController {
     /** The front page's opening pictures come from this shorter read. Asked for
      *  only once the app ran, they started a whole round trip later. */
     static final String FRONT_PAGE_LINK =
-        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8">'
+        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8&amp;showcase=true">'
 
     private static String injectFirstListings(String html, HttpServletRequest req) {
         int at = req.queryString || html == null ? -1 : html.indexOf('</head>')

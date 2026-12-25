@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput, serverNow } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput, serverNow, missingFor, depositsClosedText } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=521'), import('./csfloat-modals.js'),
+      import('./modals.js?v=522'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -3861,6 +3861,21 @@ function cheapestPerItem(rows) {
   return rows.filter(l => l?.item?.id != null && byItem.get(l.item.id) === l);
 }
 
+// The home page's picks when its own read (showcase=true, ordered by the
+// server) has not come: a listing asking over twice the Steam price, or twice
+// another copy, goes after the rest. The market itself lists it as usual.
+function sensiblyPricedFirst(rows) {
+  const askOf = (l) => parseFloat(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0;
+  const real = rows.filter(l => l && l.item);
+  const wild = (l) => {
+    const ref = parseFloat(l.item.steamPrice)
+      || Math.min(...real.filter(o => o.item.id === l.item.id && o.sellerUserId !== l.sellerUserId).map(askOf));
+    return ref > 0 && askOf(l) > ref * 2;
+  };
+  const odd = new Set(real.filter(wild));
+  return [...real.filter(l => !odd.has(l)), ...odd];
+}
+
 export function App() {
   // Router — every feature is reachable by its own URL. Modal state has been
   // replaced with route-driven rendering. `routeName` is what we switch on.
@@ -4064,7 +4079,7 @@ export function App() {
     // from outside used to pay for it before its own data.
     if (routeName !== 'home' || loadError || homeReadRef.current !== 'idle') return;
     homeReadRef.current = 'reading';
-    fetch('/api/listings?sort=price_desc&limit=8')
+    fetch('/api/listings?sort=price_desc&limit=8&showcase=true')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         homeReadRef.current = data ? 'done' : 'idle';
@@ -4678,6 +4693,24 @@ export function App() {
       window.history.replaceState({}, '', next);
     } catch (_) { /* URL parse failure — silently ignore */ }
   }, [routeName]);
+  // What a buyer short of money was about to buy. /wallet fills in the amount
+  // and leads back once the money is there; it never buys. Kept in
+  // sessionStorage, so it survives the trip to Stripe's own page.
+  const [buyReturn, setBuyReturn] = useState(() => {
+    try {
+      const r = JSON.parse(sessionStorage.getItem('sb_buy_return') || 'null');
+      return r && Date.now() - r.at < 2 * 3600_000 ? r : null;
+    } catch (_) { return null; }
+  });
+  const keepBuyReturn = useCallback((r) => {
+    setBuyReturn(r);
+    try { r ? sessionStorage.setItem('sb_buy_return', JSON.stringify(r)) : sessionStorage.removeItem('sb_buy_return'); } catch (_) {}
+  }, []);
+  const startTopUp = ({ href, label, price }) => {
+    keepBuyReturn({ href, label, price, uid: me?.id, at: Date.now() });
+    setWalletInitialTab('deposit');
+    navigate(paths.wallet());
+  };
   // Drop a cart-shortfall prefill once the user leaves /wallet by any route
   // other than its close button, so the wallet nav button later opens clean.
   useEffect(() => { if (routeName !== 'wallet') setWalletPrefillAmount(null); }, [routeName]);
@@ -5404,6 +5437,22 @@ export function App() {
       })();
     }
   };
+  // Added on this page. A sync that was already on its way does not know them.
+  const cartAddsRef = useRef(new Set());
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+  const sendCartAdd = async (id) => {
+    try {
+      const { addCartItem } = await import('./api.js');
+      const res = await addCartItem(id);
+      // Not an answer about this row: keep it, still marked unsent.
+      if (res && (['NETWORK_ERROR', 'SESSION_EXPIRED', 'RATE_LIMITED'].includes(res.code) || res.httpStatus >= 500)) return;
+      if (res && (res.error || res.code)) {
+        setCart(c => c.filter(x => x.id !== id));
+        showToast(res.message || res.error, 'err');
+      } else setCart(c => c.map(x => (x.id === id ? { ...x, unsent: undefined } : x)));
+    } catch (_) { /* still marked unsent: the next page load sends it */ }
+  };
   // quiet: the caller adds several and says so once.
   const addToCart = (listing, { quiet = false } = {}) => {
     if (me && listing.sellerUserId != null && listing.sellerUserId === me.id) {
@@ -5425,6 +5474,9 @@ export function App() {
         itemId:     listing.item?.id,
         name:       listing.item?.name,
         price:      listing.price,
+        // Until the account's cart has it: leaving the page at once, or adding
+        // before the sign-in check answered, lost the row to the next sync.
+        unsent:     true,
         // Stash the Steam reference price so the cart page can show
         // "saved $X vs Steam" without re-fetching the catalogue on
         // every render. Falls back to null when the catalogue has no
@@ -5456,18 +5508,8 @@ export function App() {
     // stay localStorage-only, no behaviour change. Best-effort: if the
     // server rejects (CART_FULL) we revert the local add so the count
     // stays honest.
-    if (me && !alreadyHad) {
-      (async () => {
-        try {
-          const { addCartItem } = await import('./api.js');
-          const res = await addCartItem(listing.id);
-          if (res && (res.error || res.code)) {
-            setCart(c => c.filter(x => x.id !== listing.id));
-            if (typeof showToast === 'function') showToast(res.message || res.error, 'err');
-          }
-        } catch (_) { /* offline — keep local add, sign-in bridge will reconcile */ }
-      })();
-    }
+    if (!alreadyHad) cartAddsRef.current.add(listing.id);
+    if (me && !alreadyHad) sendCartAdd(listing.id);
   };
   // Steam prices for the cart are looked up on /cart, never kept in the saved
   // row: a price remembered from the day the item was added went stale there
@@ -5565,6 +5607,7 @@ export function App() {
   // Browser Back/Forward with the confirm open left it floating over the
   // item page the user went back to. It belongs to /cart only.
   useEffect(() => { if (routeName !== 'cart') setCartConfirmOpen(false); }, [routeName]);
+  const cartMissing = me ? missingFor(wallet, cartTotal) : 0;
   const doCheckout = async () => {
     if (cart.length === 0) return;
     // Synchronous in-flight latch — a rapid double-click on Confirm must not fire
@@ -5605,11 +5648,7 @@ export function App() {
         // user straight to /wallet with the shortfall prefilled so they can
         // fund and retry in one click instead of wondering what went wrong.
         const insufficientCount = failedRows.filter(r => r.code === 'INSUFFICIENT_BALANCE').length;
-        const priceChangedCount = failedRows.filter(r => r.code === 'PRICE_CHANGED').length;
         const allInsufficient = fail > 0 && ok === 0 && insufficientCount === fail;
-        // Price-changed failures get a distinct toast so users know to
-        // refresh instead of wondering what "failed" meant. Falls back
-        // to the generic count-toast when the failures are mixed.
         // House items open no trade: without this the buyer landed on
         // Trades with fewer rows than items bought and no word on the rest.
         const boughtIds = new Set(res.results.filter(r => r.status === 'OK').map(r => r.listingId));
@@ -5617,12 +5656,19 @@ export function App() {
         // Rows another buyer won (or the seller pulled) mid-checkout. Name
         // the reason: "1 failed" alone left the buyer retrying a dead row.
         const gone = failedRows.filter(r => r.code === 'LISTING_NOT_AVAILABLE' || r.code === 'NOT_FOUND');
-        if (priceChangedCount === fail && fail > 0 && ok === 0) {
-          showToast(`Price changed on ${fail} item${fail === 1 ? '' : 's'} — refresh and retry`, 'err');
-        } else if (gone.length > 0 && gone.length === fail) {
-          showToast(`${ok > 0 ? `Bought ${ok} item${ok === 1 ? '' : 's'} · ` : ''}${gone.length === 1 ? '1 item was' : `${gone.length} items were`} sold to someone else or removed. Nothing was charged for ${gone.length === 1 ? 'it' : 'them'}.`, 'err');
-        } else {
-          showToast(`Bought ${ok} item${ok === 1 ? '' : 's'}${house === 0 ? '' : house === ok ? ' · now in your Platform Inventory (Sell page)' : ` · ${house} now in your Platform Inventory (Sell page)`}${fail > 0 ? ` · ${fail} failed` : ''}`, fail > 0 ? 'err' : 'ok');
+        const bought = `Bought ${ok} item${ok === 1 ? '' : 's'}${house === 0 ? '' : house === ok ? ' · now in your Platform Inventory (Sell page)' : ` · ${house} now in your Platform Inventory (Sell page)`}`;
+        if (fail === 0) showToast(bought, 'ok');
+        else {
+          // Each row that was not bought, and why. Refused rows cost nothing.
+          const why = (r) => r.code === 'PRICE_CHANGED' && r.actual != null ? `its price changed from ${fmt(r.expected)} to ${fmt(r.actual)}`
+            : r.code === 'INSUFFICIENT_BALANCE' ? 'there was not enough money left in your wallet'
+            : gone.includes(r) ? 'it was sold to someone else or removed'
+            : String(r.error || 'something went wrong').replace(/[. ]+$/, '');
+          const lines = failedRows.slice(0, 3).map(r => `"${cart.find(x => x.id === r.listingId)?.name || `Listing #${r.listingId}`}" was not bought: ${why(r)}.`);
+          if (fail > 3) lines.push(`${fail - 3} more were not bought either.`);
+          // Stays until dismissed: money moved, and there is more than one thing to read.
+          showToast(`${ok > 0 ? bought + '. ' : ''}${lines.join(' ')} You were not charged for ${fail === 1 ? 'it' : 'them'}.`, ok > 0 ? 'warn' : 'err',
+            ok > 0 ? { href: house === ok ? '/sell?source=internal' : '/profile/trades', label: 'See what you bought' } : null, true);
         }
         setCart(c => c.filter(x => failedIds.has(x.id)));
         // The freshness probe only re-runs when the cart's ids change, and a
@@ -5645,37 +5691,9 @@ export function App() {
         await loadWallet();
         load();
         if (allInsufficient) {
-          // Batch 964 — prefer the server's authoritative per-row
-          // `required` + `available` (batch 963 carried them into cart
-          // row results). Every failed row attempted at the SAME starting
-          // balance (no row succeeded, so no debit), so:
-          //   top_up = sum(row.required) - available
-          // That's exactly what the user must deposit to clear every
-          // failed row on retry — no over/under-counting. Falls back to
-          // client-side math for pre-964 servers that don't send details.
-          let gap = 0;
-          const haveServerDetails = failedRows.every(
-            r => r.details?.required != null && r.details?.available != null);
-          if (haveServerDetails) {
-            const sumRequired = failedRows.reduce(
-              (s, r) => s + (parseFloat(r.details.required) || 0), 0);
-            const available = parseFloat(failedRows[0].details.available) || 0;
-            gap = sumRequired - available;
-          } else {
-            const total = cart.filter(x => failedIds.has(x.id)).reduce((s, x) => {
-              const fresh = cartFreshness?.[x.id];
-              const p = fresh && fresh.active && fresh.price != null
-                ? parseFloat(fresh.price)
-                : (parseFloat(x.price) || 0);
-              return s + (Number.isFinite(p) ? p : 0);
-            }, 0);
-            const bal = parseFloat(wallet?.balance || 0);
-            gap = total - bal;
-          }
-          gap = Math.max(1, Math.ceil(gap));
-          setWalletInitialTab('deposit');
-          setWalletPrefillAmount(gap.toFixed(2));
-          navigate(paths.wallet());
+          // The wallet page works out what is missing from the balance it reads.
+          if (!depositsClosedText(wallet)) startTopUp({ href: '/cart', label: 'your cart',
+            price: failedRows.reduce((s, r) => s + Math.round(parseFloat(r.details?.required || 0) * 100), 0) / 100 });
           return;
         }
         // A seller's item opens a trade, so go straight to the Trades tab.
@@ -5815,17 +5833,22 @@ export function App() {
         // Read the rows as they are NOW, not as this effect first saw them:
         // the listing lookups often fill a "Loading…" row in before this
         // answers, and the stale copy put the bare row back for good.
+        const onServer = new Set(serverIds);
+        const isLate = (x) => !onServer.has(x.id) && (x.unsent || cartAddsRef.current.has(x.id));
+        const toSend = cartRef.current.filter(x => isLate(x) && x.unsent);
         setCart(prev => {
           const localById = {};
-          (prev || []).forEach(x => { localById[x.id] = x; });
+          (prev || []).forEach(({ unsent, ...x }) => { localById[x.id] = x; });
           return serverIds.map(id => localById[id] || {
             id,
             itemId:     null,
             name:       'Loading…',
             price:      null,
             thumb:      null
-          });
+          }).concat((prev || []).filter(isLate));
         });
+        // One at a time: they share the cap.
+        for (const x of toSend) await sendCartAdd(x.id);
       } catch (_) { /* offline — keep local cache */ }
     })();
     return () => { alive = false; };
@@ -6042,6 +6065,25 @@ export function App() {
   // A payment, bid or listing whose reply was lost: api.js keeps asking about
   // it for this account and says here how it ended.
   useEffect(() => { setMoneyUser(me?.id); }, [me?.id]);
+  // A payment was refused because this browser is now signed in to another
+  // account: everything on screen belongs to the old one, so start over and
+  // say why once it is clear who is signed in.
+  useEffect(() => {
+    const onSwitched = () => {
+      try { sessionStorage.setItem('sb_account_switched', '1'); } catch (_) {}
+      window.location.reload();
+    };
+    window.addEventListener('sb:account-switched', onSwitched);
+    return () => window.removeEventListener('sb:account-switched', onSwitched);
+  }, []);
+  useEffect(() => {
+    if (!meLoaded) return;
+    try {
+      if (!sessionStorage.getItem('sb_account_switched')) return;
+      sessionStorage.removeItem('sb_account_switched');
+    } catch (_) { return; }
+    showToast(`This browser is ${me ? `now signed in as ${me.displayName || 'another account'}` : 'no longer signed in'}. Your last press was not sent and nothing was charged.`, 'warn', null, true);
+  }, [meLoaded]);
 
   // Batch 664 — active-tab wallet polling while a deposit is mid-flight.
   // The tab-focus refresh above catches the common "user flips to
@@ -6314,7 +6356,9 @@ export function App() {
               'We could not confirm your deposit yet — check Wallet history in a minute.', 'err');
             return;
           }
-          loadWallet();
+          // Not loadWallet(): this ran before the sign-in check answered, and
+          // its loadWallet still thinks nobody is signed in.
+          window.dispatchEvent(new CustomEvent('sb:wallet-changed'));
           const bal = r && r.newBalance != null ? Number(r.newBalance) : null;
           showToast(bal != null
             ? `Deposit complete — balance is now ${fmt(bal)}`
@@ -6366,6 +6410,8 @@ export function App() {
       dirty = true;
     }
     if (dirty) window.history.replaceState({}, '', window.location.pathname);
+    // Back from Stripe on a top-up for an item: the wallet has the way back to it.
+    if (state && buyReturn) navigate(paths.wallet());
   }, [loadWallet, loadMe]);
 
   const CATEGORIES = ['All', 'Hats', 'Jackets', 'Shirts', 'Pants', 'Gloves', 'Boots', 'Accessories'];
@@ -6713,6 +6759,10 @@ export function App() {
   // in the effect below that reacts to `route.name === 'item'`.
   const openModal = (listing) => {
     navigate(paths.item(listing.item.id));
+    // The page opens on the auction this card showed; an item can have several.
+    if (listing.listingType === 'AUCTION') {
+      try { window.history.replaceState({ ...(window.history.state || {}), auction: listing.id }, ''); } catch (_) {}
+    }
   };
 
   // When the URL is /item/{id}, fetch that item's listings + history and
@@ -6903,8 +6953,45 @@ export function App() {
   // render-time crash.
   const [serviceUnavailable, setServiceUnavailable] = useState(null);
   useEffect(() => {
-    const down = () => setServiceUnavailable(navigator.onLine === false ? 'offline' : 'site');
-    const up   = () => setServiceUnavailable(null);
+    let alive = true, asking = false, lostAt = 0, retried = 0;
+    const timers = [];
+    // One failed request is that request's news (its own page says so). The
+    // banner speaks for the whole site, so ask the site itself first.
+    const down = () => {
+      if (navigator.onLine === false) { setServiceUnavailable('offline'); lostAt = Date.now(); return; }
+      if (asking) return;
+      asking = true;
+      const ctrl = new AbortController();
+      const limit = setTimeout(() => ctrl.abort(), 8000);
+      fetch('/api/ready', { cache: 'no-store', signal: ctrl.signal, retryRefused: false })
+        .then(r => r.status < 500, () => { lostAt = Date.now(); return false; })
+        .then(ok => { clearTimeout(limit); asking = false; if (alive) setServiceUnavailable(ok ? null : 'site'); });
+    };
+    const up = (e) => {
+      setServiceUnavailable(null);
+      if (!lostAt && e.type !== 'online') return;
+      lostAt = 0;
+      // Not again and again when one address keeps failing.
+      if (e.type !== 'online' && Date.now() - retried < 60_000) return;
+      retried = Date.now();
+      // The signal is back: press every Retry on the page, as the offline
+      // banner promises. Asked again a few times, as the first requests after
+      // a reconnect often fail too and a read sent before it gives up at 20 s.
+      // So a button named exactly "Retry" must only ever read, never write.
+      timers.splice(0).forEach(clearTimeout);
+      for (const ms of [300, 3000, 8000, 22_000]) {
+        timers.push(setTimeout(() => {
+          document.querySelectorAll('button').forEach(b => {
+            if (b.textContent.trim() !== 'Retry' || b.getAttribute('aria-disabled') === 'true') return;
+            // Some move focus on, which is right for whoever pressed them. Not
+            // for someone typing elsewhere on the page.
+            const at = document.activeElement;
+            b.click();
+            if (at && !b.contains(at) && document.activeElement !== at) { document.activeElement.blur(); at.focus({ preventScroll: true }); }
+          });
+        }, ms));
+      }
+    };
     window.addEventListener('sb:service-unavailable', down);
     window.addEventListener('sb:service-restored', up);
     window.addEventListener('online', up);
@@ -6912,6 +6999,8 @@ export function App() {
       window.removeEventListener('sb:service-unavailable', down);
       window.removeEventListener('sb:service-restored', up);
       window.removeEventListener('online', up);
+      alive = false;
+      timers.forEach(clearTimeout);
     };
   }, []);
   // On desktop, full-page routes (/sell, /profile, /offers…) scroll inside a
@@ -6965,33 +7054,20 @@ export function App() {
       const res = await buyListing(listingId, expectedPrice);
       if (res && (res.code || res.error)) {
         let msg = res.message || res.error;
-        // Batch 963 — compose a precise "Top up $X" toast when the
-        // server returns structured shortfall details. Falls through
-        // to the message-string path if details aren't present (older
-        // server, non-purchase error).
-        if (res.code === 'INSUFFICIENT_BALANCE' && res.details?.shortfall) {
-          const short = parseFloat(res.details.shortfall);
-          if (Number.isFinite(short) && short > 0) {
-            const onBids = parseFloat(res.details.onBids);
-            msg = onBids > 0
-              ? `Top up ${fmt(short)} to complete this purchase. ${fmt(onBids)} of your balance is backing auctions you're winning.`
-              : `Top up ${fmt(short)} to complete this purchase.`;
-          }
+        // The page's balance was out of date, or this would have been said
+        // before the press. Off to the deposit form with the item kept.
+        if (res.code === 'INSUFFICIENT_BALANCE') {
+          loadWallet();
+          const closed = depositsClosedText(wallet);
+          if (closed) { showToast(`There is not enough money in your wallet for this. You were not charged. ${closed}`, 'err'); return; }
+          startTopUp({ href: route.path, label: selected?.item?.name || 'the item', price: res.details?.required ?? expectedPrice });
+          return;
         }
+        if (res.code === 'PRICE_CHANGED') msg += ' This page now shows the new price.';
         if (res.code === 'LISTING_NOT_AVAILABLE') {
           msg = 'Someone else just bought this listing, or it was removed. The list has been refreshed.';
         }
         showToast(msg, 'err');
-        if (res.code === 'INSUFFICIENT_BALANCE' || /insufficient/i.test(msg || '')) {
-          setSelected(null);
-          setWalletInitialTab('deposit');
-          // Route-driven wallet surface — old code toggled a dead
-          // `walletOpen` boolean that nothing read anymore (/wallet
-          // became a real route). Navigate so back/forward + URL share
-          // still work on the deposit nudge.
-          navigate(paths.wallet());
-          return;
-        }
         // Stale view (sold / removed / repriced since render): re-load so the
         // dead row and the header balance don't linger.
         if (['LISTING_NOT_AVAILABLE', 'PRICE_CHANGED', 'LISTING_CHANGED', 'NETWORK_ERROR', 'REQUEST_UNKNOWN'].includes(res.code)) {
@@ -7001,6 +7077,7 @@ export function App() {
         }
         return;
       }
+      keepBuyReturn(null);
       // On /item/:id the page IS the selection: clearing it left the buyer
       // staring at "Item not found · removed or never existed" right after
       // a successful buy. Re-load the item instead, so the bought listing
@@ -7881,7 +7958,7 @@ export function App() {
             // homeFeatured is captured on first load, so a filter change never
             // blanks the window. An auction's `price` is only its starting bid,
             // so buy-now listings come first.
-            const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : listings) || []).filter(l => l && l.item);
+            const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : sensiblyPricedFirst(listings)) || []).filter(l => l && l.item);
             const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
             return h('div', { className: 'hero-window' },
               ...picks.map(l => h('a', {
@@ -8065,7 +8142,7 @@ export function App() {
              marketing surface; only this preview rail is aligned. GridCard is a
              flex column with no fixed width, so it fills each
              `grid-auto-columns: minmax(180px,1fr)` track in the scroller cleanly. */
-          ((homeFeatured.length > 0) ? homeFeatured : cheapestPerItem(listings)).slice(0, 6).map((l) => {
+          ((homeFeatured.length > 0) ? homeFeatured : sensiblyPricedFirst(cheapestPerItem(listings))).slice(0, 6).map((l) => {
             if (!l || !l.item) return null;
             return h(GridCard, {
               key: 'home-feat-' + l.item.id,
@@ -9317,7 +9394,9 @@ export function App() {
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); },
             onRefresh: loadWallet,
             initialTab: route.params?.tab || walletInitialTab,
-            prefillAmount: walletPrefillAmount
+            prefillAmount: walletPrefillAmount,
+            buyReturn: buyReturn && buyReturn.uid === me.id ? buyReturn : null,
+            onBuyReturn: () => keepBuyReturn(null)
           })
         : h(InfoModal, {
             title: 'Wallet',
@@ -10890,24 +10969,14 @@ export function App() {
         }),
         (() => {
           if (!wallet) return null;
-          const bal = parseFloat(wallet.balance) || 0;
-          const gap = cartTotal - bal;
-          if (!(gap > 0)) return null;
+          if (!(cartMissing > 0)) return null;
+          const closed = depositsClosedText(wallet);
           return h('div', { className: 'cart-confirm-low-balance item-note is-bad' },
             h('span', null,
               h('strong', null, 'Not enough balance. '),
-              `You have ${fmt(bal)}. Add ${fmt(gap)} to complete this checkout.`
-            ),
-            h('button', {
-              className: 'btn btn-sm',
-              onClick: (e) => {
-                e.preventDefault();
-                setWalletInitialTab('deposit');
-                setWalletPrefillAmount(gap.toFixed(2));
-                setCartConfirmOpen(false);
-                navigate(paths.wallet());
-              }
-            }, 'Deposit')
+              `You have ${fmt(wallet.balance)}. ${parseFloat(wallet.bidsAmount) > 0 ? `${fmt(wallet.bidsAmount)} is held for auctions you're winning. ` : ''}`,
+              closed || `Add ${fmt(cartMissing)} to complete this checkout.`
+            )
           );
         })(),
         h('div', { className: 'cart-confirm-actions' },
@@ -10921,7 +10990,11 @@ export function App() {
             // POST (now timeout-bounded) still resolves and updates state.
             onClick: closeCartConfirm
           }, cartBusy ? 'Close' : 'Cancel'),
-          h('button', {
+          cartMissing > 0 ? !depositsClosedText(wallet) && h('button', {
+            className: 'btn btn-accent',
+            disabled: cartBusy || cartHasStale,
+            onClick: () => { setCartConfirmOpen(false); startTopUp({ href: '/cart', label: 'your cart', price: cartTotal }); }
+          }, `Add ${fmt(cartMissing)}`) : h('button', {
             className: 'btn btn-accent',
             onClick: doCheckout,
             // Batch 789 — also gate the Confirm button on trade-URL
@@ -10936,7 +11009,7 @@ export function App() {
             // is paused until you remove them" promise would be broken).
             // Rows are bought one by one, so an unread balance waits: a short
             // one would buy some of the cart and leave the rest.
-            disabled: cartBusy || cart.length === 0 || !wallet || cartTotal > (parseFloat(wallet.balance) || 0) ||
+            disabled: cartBusy || cart.length === 0 || !wallet ||
               !me || cartTradeUrlMissing || cartHasStale,
             title: cartHasStale
               ? 'Remove the unavailable rows flagged above before checking out'
@@ -11040,7 +11113,7 @@ export function App() {
             itemLoadError && h('button', {
               className: 'btn btn-accent',
               'data-item-retry': '',
-              onClick: () => { itemRetryFocusRef.current = true; setItemRetry(n => n + 1); }
+              onClick: (e) => { itemRetryFocusRef.current = e.isTrusted || e.currentTarget.contains(document.activeElement); setItemRetry(n => n + 1); }
             }, 'Retry'),
             h('a', {
               className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
@@ -11074,6 +11147,7 @@ export function App() {
             // any internal history to pop (direct link / share landing).
             onClose: () => closeToPrevious(paths.market()),
             onBuy: handleBuy,
+            onTopUp: startTopUp,
             onMakeOffer: handleMakeOffer,
             // Also re-read this item's listings: a bid or a settled auction
             // otherwise left the table showing the old price and a live Bid.

@@ -37,7 +37,13 @@ import java.util.regex.Pattern
  *
  * X-Request-Answer marks a reply that settles the question; any other reply to
  * a check (a 401, a 429, "still working") leaves it open. X-Request-User is who
- * sent the first try: another account's session can't answer for it.
+ * the page shows as signed in: when the browser has since switched accounts, a
+ * first try is refused (it would spend the other account's money), and a check
+ * is not answered.
+ *
+ * Room is limited, in all and per user, so nobody can fill it for others. A
+ * request that finds none is still carried out, but its user's checks about that
+ * time then say REQUEST_UNKNOWN: "did not go through" could be false.
  * Runs after the session, CSRF and rate-limit filters.
  */
 @Component
@@ -52,10 +58,11 @@ class LostReplyFilter extends OncePerRequestFilter {
     /** Longer than a new copy's start-up plus the old one's last requests. */
     static final long OVERLAP_MS = 5 * 60_000L
     static final long KEEP_MS = 30 * 60_000L
-    static final int MAX_KEPT = 20_000
     static final int MAX_BODY = 256 * 1024
     private static final String UNKNOWN = 'We could not confirm this. Check whether it is there before you try again.'
     long waitMs = 20_000L
+    int maxKept = 20_000
+    int maxPerUser = 300
 
     private static final Pattern KEY_SHAPE = Pattern.compile('[A-Za-z0-9-]{16,64}')
     private static final Pattern PATHS = Pattern.compile(
@@ -74,7 +81,15 @@ class LostReplyFilter extends OncePerRequestFilter {
         volatile boolean closed = false
     }
 
+    /** Changed only inside users.compute, so it is never counted wrong. */
+    private static class Room {
+        int used = 0
+        /** When a request of this user last ran without being kept. */
+        long unkeptAt = 0L
+    }
+
     private final ConcurrentHashMap<String, Entry> kept = new ConcurrentHashMap<>()
+    private final ConcurrentHashMap<Long, Room> users = new ConcurrentHashMap<>()
     long startedAt = System.currentTimeMillis()
     private volatile long sweptAt = 0L
 
@@ -91,31 +106,42 @@ class LostReplyFilter extends OncePerRequestFilter {
             return
         }
         def sender = req.getHeader(USER)
+        def check = req.getHeader(CHECK)
         if (sender != null && sender != String.valueOf(uid)) {
-            refuse(resp, 'REQUEST_OTHER_USER', 'That was sent from another account. Sign in to it to see what happened.')
+            if (check != null) refuse(resp, 'REQUEST_OTHER_USER', 'That was sent from another account. Sign in to it to see what happened.')
+            else refuse(resp, 'ACCOUNT_SWITCHED', 'This browser is now signed in to another account, so nothing was sent. Refresh the page and try again.')
             return
         }
         sweep()
         def id = "${uid} ${path} ${key}".toString()
-        def check = req.getHeader(CHECK)
-        if (check == null && !kept.containsKey(id) && kept.size() >= MAX_KEPT) {
-            chain.doFilter(req, resp)
-            return
-        }
         def mine = new Entry()
         if (check != null) mine.closed = true
-        def first = kept.putIfAbsent(id, mine)
+        def first = kept.get(id)
+        if (first == null) {
+            if (!takeRoom(uid, check == null)) {
+                if (check == null) {
+                    chain.doFilter(req, resp)
+                } else {
+                    // Its key can't be closed, so a copy still on its way would run.
+                    resp.setHeader(ANSWER, '1')
+                    refuse(resp, 'REQUEST_UNKNOWN', UNKNOWN)
+                }
+                return
+            }
+            first = kept.putIfAbsent(id, mine)
+            if (first != null) giveRoom(uid)
+        }
         if (first == null) {
             if (check != null) {
                 mine.reply.complete(null)
-                notReceived(resp, check)
+                notReceived(resp, check, uid)
             } else {
                 run(id, mine, req, resp, chain)
             }
             return
         }
         if (first.closed) {
-            if (check != null) notReceived(resp, check)
+            if (check != null) notReceived(resp, check, uid)
             else refuse(resp, 'REQUEST_CLOSED', 'That request arrived too late and was not carried out. Please try again.')
             return
         }
@@ -139,7 +165,7 @@ class LostReplyFilter extends OncePerRequestFilter {
             refuse(resp, 'REQUEST_UNKNOWN', UNKNOWN)
             return
         }
-        kept.remove(id, first)
+        if (kept.remove(id, first)) giveRoom(uid)
         doFilterInternal(req, resp, chain)
     }
 
@@ -158,11 +184,35 @@ class LostReplyFilter extends OncePerRequestFilter {
         held.copyBodyToResponse()
     }
 
-    private void notReceived(HttpServletResponse resp, String check) {
+    /** False when there is no room; a request then runs unkept, which is noted. */
+    private boolean takeRoom(Long uid, boolean request) {
+        boolean ok = false
+        users.compute(uid) { k, r ->
+            r = r ?: new Room()
+            ok = r.used < maxPerUser && kept.size() < maxKept
+            if (ok) r.used++
+            else if (request) r.unkeptAt = System.currentTimeMillis()
+            r.used == 0 && r.unkeptAt == 0L ? null : r
+        }
+        ok
+    }
+
+    private void giveRoom(Long uid) {
+        users.computeIfPresent(uid) { k, r ->
+            r.used--
+            r.used <= 0 && System.currentTimeMillis() - r.unkeptAt > KEEP_MS ? null : r
+        }
+    }
+
+    private void notReceived(HttpServletResponse resp, String check, Long uid) {
         resp.setHeader(ANSWER, '1')
         long age
         try { age = Long.parseLong(check.trim()) } catch (NumberFormatException ignored) { age = Long.MAX_VALUE }
-        if (age < 0 || System.currentTimeMillis() - startedAt - OVERLAP_MS < age || age > KEEP_MS) {
+        long now = System.currentTimeMillis()
+        // A request of theirs ran unkept after this one was sent: it may be this one.
+        def room = users.get(uid)
+        boolean unkept = room != null && room.unkeptAt >= now - Math.min(age, KEEP_MS) - 5_000L
+        if (age < 0 || now - startedAt - OVERLAP_MS < age || age > KEEP_MS || unkept) {
             refuse(resp, 'REQUEST_UNKNOWN', UNKNOWN)
         } else {
             refuse(resp, 'REQUEST_NOT_RECEIVED', 'That did not go through. Please try again.')
@@ -180,6 +230,13 @@ class LostReplyFilter extends OncePerRequestFilter {
         long now = System.currentTimeMillis()
         if (now - sweptAt < 60_000L) return
         sweptAt = now
-        kept.entrySet().removeIf { it.value.reply.isDone() && now - it.value.at > KEEP_MS }
+        for (e in kept.entrySet()) {
+            if (e.value.reply.isDone() && now - e.value.at > KEEP_MS && kept.remove(e.key, e.value)) {
+                giveRoom(e.key.substring(0, e.key.indexOf(' ')) as Long)
+            }
+        }
+        for (uid in users.keySet()) {
+            users.computeIfPresent(uid) { k, r -> r.used <= 0 && now - r.unkeptAt > KEEP_MS ? null : r }
+        }
     }
 }

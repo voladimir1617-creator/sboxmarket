@@ -20,9 +20,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /** Requests that land at the same moment, found by racing the server on
- *  PostgreSQL 16. Real services and database. */
+ *  PostgreSQL 16. Real services and database.
+ *
+ *  OPTIMIZE_REUSE_RESULTS=FALSE: H2 answers a repeated query from its last result
+ *  until a commit is noted on the table, and SessionLocal.commit notes it only
+ *  after letting go of the row locks. A request waiting for that lock could then
+ *  re-read the old answer and insert a second row, in about 1 race of 70 on
+ *  two busy cores. PostgreSQL has no such cache. */
 @SpringBootTest(properties = [
-    'spring.datasource.url=jdbc:h2:mem:simultaneous;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
+    'spring.datasource.url=jdbc:h2:mem:simultaneous;OPTIMIZE_REUSE_RESULTS=FALSE;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
 ])
 @ActiveProfiles("test")
 class SimultaneousRequestsDbSpec extends Specification {
@@ -51,6 +57,8 @@ class SimultaneousRequestsDbSpec extends Specification {
     @Autowired OfferRepository offerRepo
     @Autowired TradeRepository tradeRepo
     @Autowired PlatformTransactionManager tm
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc
+    @Autowired org.springframework.web.context.WebApplicationContext web
 
     static final AtomicLong SEQ = new AtomicLong(1)
 
@@ -334,10 +342,19 @@ class SimultaneousRequestsDbSpec extends Specification {
         new TransactionTemplate(tm).executeWithoutResult {
             userRepo.findByIdForUpdate(u.id)
             t = Thread.start { late() }
-            Thread.sleep(700)
+            assert waitsForLock()
             first()
         }
         t.join()
+    }
+
+    /** True once another connection is queued behind a lock (up to 30 s). */
+    private boolean waitsForLock() {
+        for (int i = 0; i < 3000; i++) {
+            if (jdbc.queryForObject('SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID IS NOT NULL', Long) > 0) return true
+            Thread.sleep(10)
+        }
+        false
     }
 
     def "a request the database gave up on answers 409, not 500"() {
@@ -348,6 +365,63 @@ class SimultaneousRequestsDbSpec extends Specification {
         then:
         r.statusCode.value() == 409
         r.body.code == 'TRY_AGAIN'
+    }
+
+    private int reprice(SteamUser u, String percent) {
+        def session = new org.springframework.mock.web.MockHttpSession()
+        session.setAttribute(com.sboxmarket.controller.SteamAuthController.SESSION_USER_ID, u.id)
+        def r = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web).build().perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put('/api/listings/my-stall/bulk-adjust')
+                .session(session).contentType('application/json').content("{\"percent\":\"${percent}\"}".toString())).andReturn().response
+        if (r.status == 409) assert r.contentAsString.contains('PRICES_CHANGED')
+        r.status
+    }
+
+    def "two price changes for a whole stall at once: one is saved in full, the other says to try again"() {
+        given:
+        def seller = user()
+        def rows = (1..5).collect { listing(seller, 10G) }
+        def late = null
+        Thread t = null
+
+        when: 'the second has read the old prices when the first commits'
+        new TransactionTemplate(tm).executeWithoutResult {
+            listingService.bulkAdjustPrices(seller.id, -10G)
+            listingRepo.flush()
+            t = Thread.start { late = reprice(seller, '-50') }
+            assert waitsForLock()
+        }
+        t.join()
+
+        then:
+        late == 409
+        rows.collect { listingRepo.findById(it.id).get().price }.unique() == [9.00G]
+        rows.collect { itemRepo.findById(it.item.id).get().lowestPrice }.unique() == [9.00G]
+
+        and: 'trying again works'
+        reprice(seller, '-50') == 200
+        rows.collect { listingRepo.findById(it.id).get().price }.unique() == [4.50G]
+    }
+
+    def "going away while prices change is not an error 500"() {
+        given:
+        def seller = user()
+        def l = listing(seller, 10G)
+        def late = null
+        Thread t = null
+
+        when:
+        new TransactionTemplate(tm).executeWithoutResult {
+            listingService.bulkAdjustPrices(seller.id, -10G)
+            listingRepo.flush()
+            t = Thread.start { try { late = listingService.setAwayMode(seller.id, true) } catch (Exception e) { late = e } }
+            assert waitsForLock()
+        }
+        t.join()
+
+        then:
+        late instanceof org.springframework.orm.ObjectOptimisticLockingFailureException
+        !listingRepo.findById(l.id).get().hidden
     }
 
     @Unroll
@@ -366,6 +440,7 @@ class SimultaneousRequestsDbSpec extends Specification {
         '/api/offers/1/accept'       | 'LISTING_CHANGED'
         '/api/listings/1/buy'        | 'LISTING_NOT_AVAILABLE'
         '/api/bids'                  | 'BID_CONFLICT'
+        '/api/listings/my-stall/bulk-adjust' | 'PRICES_CHANGED'
         '/api/admin/users/5/wallet/freeze' | 'TRY_AGAIN'
         '/api/loadouts/7'            | 'TRY_AGAIN'
     }

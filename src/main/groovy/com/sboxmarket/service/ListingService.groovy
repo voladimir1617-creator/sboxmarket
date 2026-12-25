@@ -360,13 +360,10 @@ class ListingService {
         // Re-compute the denormalised Item.lowestPrice for every item a
         // hidden-or-unhidden listing touches. Without this, an item
         // whose public floor WAS this seller's now-hidden listing keeps
-        // showing the stale price on the marketplace grid card. Best-
-        // effort — a single failing item shouldn't abort the batch.
+        // showing the stale price on the marketplace grid card.
         def touched = new HashSet<Long>()
         listings.each { if (it.item?.id != null) touched.add(it.item.id) }
-        touched.each { itemId ->
-            try { updateItemFloorPrice(itemId) } catch (Exception ignore) {}
-        }
+        touched.each { updateItemFloorPrice(it) }   // not caught: see bulkAdjustPrices
         listings.size()
     }
 
@@ -990,9 +987,10 @@ class ListingService {
             listingRepository.saveAll(active.findAll { it.listingType != 'AUCTION' })
             // Floor prices on touched items must be recomputed so the
             // marketplace grid picks up the new cheapest listing per item.
-            touchedItemIds.each { itemId ->
-                try { updateItemFloorPrice(itemId) } catch (Exception ignore) {}
-            }
+            // Its query is what writes the new prices, so this is where a second
+            // change running at the same moment loses. Never catch that here:
+            // the transaction is already lost, and hiding why made it a 500.
+            touchedItemIds.each { updateItemFloorPrice(it) }
             // A cut can bring a visible listing under a standing buy
             // order's cap; the single-listing editor re-matches through
             // save(), so the bulk path must too.
@@ -1240,7 +1238,7 @@ class ListingService {
     List<String> getReportReasons() { REPORT_REASONS }
 
     private void updateItemFloorPrice(Long itemId) {
-        def item = itemRepository.findById(itemId).orElse(null)
+        def item = itemRepository.findById(itemId)?.orElse(null)
         if (item) {
             def floor = listingRepository.minPriceForItem(itemId)
             item.lowestPrice = floor ?: BigDecimal.ZERO

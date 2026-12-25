@@ -2,13 +2,13 @@
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=35';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
-import { AuctionBidPanel } from './csfloat-modals.js';
+import { AuctionBidPanel, AuctionCopies } from './csfloat-modals.js';
 import { qrPath } from './qr.js';
 import { TradeProtectionPanel } from './trade-protection.js';
 import { SellerPayoutsCard } from './seller-payouts.js';
@@ -30,7 +30,7 @@ import {
   fetchReviewsForUser, fetchMyAuthoredReviews, fetchPendingReviews, deleteReview, replyToReview, fetchBuyOrderCountForItem,
   fetchBuyOrderBook,
   fetchWalletActivity, fetchDeliveryPolicy, fetchSellerTrust, fetchWallet,
-  fetchListingById
+  fetchListingById, fetchListingsForItem
 } from './api.js';
 
 export { InfoModal };
@@ -61,6 +61,60 @@ const askAcceptCounter = async (offer) => {
 const fmtUsd = (v) => {
   const n = Math.round((Number(v) || 0) * 100) / 100;
   return (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+// ── A price far below what the item goes for ─────────────────────────────
+// A slipped decimal ($0.08 for $0.84) is bought within seconds, so the page
+// asks once before it goes live. The line is half the going price: 50% is
+// already the most this page lets one bulk adjust or auto-accept take off,
+// and ordinary undercutting stays far from it. Under 5 cents apart is rounding.
+const farBelow = (price, going) => going > 0 && price > 0
+  && going - price >= 0.045 && price <= going * 0.5;
+// What the item goes for: the cheapest Buy Now listing of ANOTHER seller, or
+// else the middle (of two, the lower) of the other prices we know. One odd
+// number, such as an auction opened at $0.01, must not hide a slip.
+const goingPrice = (othersFloor, ...known) => {
+  const real = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  if (real(othersFloor)) return real(othersFloor);
+  const rest = known.map(real).filter(Boolean).sort((a, b) => a - b);
+  return rest.length ? rest[(rest.length - 1) >> 1] : 0;
+};
+// Read when the answer matters. `read: false` when the market did not answer
+// in time: the caller then goes by the prices it already has.
+const readGoing = async (itemId, sellerId) => {
+  if (!itemId) return { read: false };
+  try {
+    const rows = await Promise.race([
+      fetchListingsForItem(itemId),
+      new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))
+    ]);
+    const asks = rows
+      .filter(l => l && l.listingType !== 'AUCTION' && !l.hidden && l.sellerUserId !== sellerId)
+      .map(l => parseFloat(l.price)).filter(n => n > 0);
+    return { read: true, floor: asks.length ? Math.min(...asks) : null, steam: rows[0]?.item?.steamPrice };
+  } catch (_) { return { read: false }; }
+};
+const farBelowWords = (price, going, money) =>
+  `${money(going - price)} (${Math.round((1 - price / going) * 100)}%) below the ${money(going)} it goes for`;
+const askLowPrice = ({ title, price, going, confirmLabel }) => askConfirm({
+  title,
+  body: `That is ${farBelowWords(price, going, fmtUsd)}. Someone could buy it within seconds. Check the decimal point.`,
+  amount: { label: 'You receive after the 2% fee', value: fmtUsd(sellerPayout(price)) },
+  confirmLabel, cancelLabel: 'Change the price', danger: true
+});
+// Accepting a buyer's offer sells at once, so the same question goes first.
+const okToSellForOffer = async (offer) => {
+  const amount = parseFloat(offer?.amount);
+  if (!(amount > 0)) return true;
+  const m = await readGoing(offer.itemId, offer.sellerUserId);
+  const going = goingPrice(m.floor, m.steam, offer.askingPrice);
+  if (!farBelow(amount, going)) return true;
+  return askConfirm({
+    title: `Sell ${offer.itemName ? `"${offer.itemName}"` : 'this item'} for ${fmt(amount)}?`,
+    body: `That is ${farBelowWords(amount, going, fmt)}. Accepting sells it now.`,
+    amount: { label: 'You receive after the 2% fee', value: fmt(sellerPayout(amount)) },
+    confirmLabel: `Sell for ${fmt(amount)}`, cancelLabel: 'Not now', danger: true
+  });
 };
 
 /**
@@ -413,17 +467,16 @@ function SteamHistory({ item, chartRange, narrow }) {
 const inCatalogueAt = new Map();
 const IN_CATALOGUE_MS = 10 * 60_000;
 
-export function ItemModal({ item, listings, history, historyFailed, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode }) {
+export function ItemModal({ item, listings, history, historyFailed, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
   // CSFloat-1:1 — the buy / offer surfaces must target the cheapest
   // BUY_NOW listing, not listings[0]. Listings come back sorted
   // price-ascending, so an auction sitting on a low current bid can
   // occupy listings[0] while a perfectly buyable BUY_NOW listing sits
   // behind it. Keying Buy Now / Make Offer / the offer form off
   // listings[0] then collapsed the whole action bar to a single
-  // "Place Bid" CTA and hid the buy path entirely. `auctionOnly` is
-  // true only when there is genuinely no buy-now option at all.
+  // "Place Bid" CTA and hid the buy path entirely. `auctionOnly`
+  // (below) is true only when there is genuinely no buy-now option at all.
   const cheapestBuyNow = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id) || null;
-  const auctionOnly    = !cheapestBuyNow && !!(listings[0] && listings[0].listingType === 'AUCTION');
   // What a buyer pays today. item.lowestPrice also counts an auction's
   // current bid, so it can sit far below anything buyable.
   // With no live listing at all (the last copy just sold or was
@@ -441,18 +494,38 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const offerTarget = (offerListingId != null
     && listings.find(l => l && l.id === offerListingId && l.listingType === 'BUY_NOW')) || cheapestBuyNow;
   // Which auction the bid panel bids on. An item can have several
-  // auctions from different sellers; the row's Bid button picks one,
-  // otherwise the first (cheapest) auction is shown.
+  // auctions from different sellers. The visitor picks one by its button, by
+  // a link, or by using the panel; until then it is the first one shown. The
+  // panel never moves to another copy by itself: the list is sorted by price,
+  // so a winning bid used to put a different copy, and its "You were outbid",
+  // under the bidder's eyes. The choice is kept in the address, for reload,
+  // Back and the return from signing in.
   const [selectedAuctionId, setSelectedAuctionId] = useState(null);
+  const firstAuctionRef = useRef({});   // { item, id } the copy shown before any choice
+  const ownPickRef = useRef(null);      // chosen here, not by a link: don't jump to its row
+  const pinAuction = (id) => {
+    if (!id) return;
+    setSelectedAuctionId(id);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('listing') === String(id)) return;
+      ownPickRef.current = id;
+      url.searchParams.set('listing', id);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch (_) { /* the choice still holds on this page */ }
+  };
   // Bids the panel has read since the page loaded, by auction. The note in
   // the buy panel and the listing row kept quoting the price from page load
   // ("starting at $2.00") under a panel already at $6.00.
   const [liveBids, setLiveBids] = useState({});
-  const noteLiveBid = useCallback(({ id, currentBid, bidCount }) =>
-    setLiveBids(prev => ({ ...prev, [id]: { currentBid, bidCount } })), []);
+  const noteLiveBid = useCallback(({ id, currentBid, bidCount, status, expiresAt }) =>
+    setLiveBids(prev => ({ ...prev, [id]: { currentBid, bidCount, status, expiresAt } })), []);
   const withLiveBid = l => {
     const bid = l && liveBids[l.id];
-    return bid && (bid.bidCount || 0) > (l.bidCount || 0) ? { ...l, ...bid } : l;
+    if (!bid) return l;
+    const newer = (bid.bidCount || 0) > (l.bidCount || 0);
+    return { ...l, ...(newer ? { currentBid: bid.currentBid, bidCount: bid.bidCount } : {}),
+      status: bid.status || l.status, expiresAt: Math.max(bid.expiresAt || 0, l.expiresAt || 0) || null };
   };
   // The listing a stall, profile or bid link pointed at; its Active
   // Listings row is outlined and scrolled to. The Buy row is unchanged.
@@ -462,7 +535,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   useEffect(() => {
     try {
       const lid = Number(new URLSearchParams(window.location.search).get('listing'));
-      if (Number.isFinite(lid) && lid > 0) { setSelectedAuctionId(lid); setDeepLinkListingId(lid); }
+      if (Number.isFinite(lid) && lid > 0) { setSelectedAuctionId(lid); setDeepLinkListingId(lid === ownPickRef.current ? null : lid); }
       else setDeepLinkListingId(null);
     } catch (_) { /* no listing in the URL */ }
   }, [item?.id, window.location.search]);
@@ -648,25 +721,28 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // Coming Back to the page keeps the reader's own place instead.
     if (restoreTop != null) return;
     const t = setTimeout(() => {
-      document.querySelector('.modal-listing-row[data-listing-id="' + deepLinkListingId + '"]')
+      // An auction's own place is its bid panel; the row below only points there.
+      const panel = listings[idx].listingType === 'AUCTION' && document.querySelector('[data-auction-panel]');
+      if (panel) panel.scrollIntoView({ block: 'nearest' });
+      else document.querySelector('.modal-listing-row[data-listing-id="' + deepLinkListingId + '"]')
         ?.scrollIntoView({ block: 'center' });
     }, 50);
     return () => clearTimeout(t);
   }, [deepLinkListingId, listings]);
-  // An outbid or lost-auction link outlives its auction. The page then showed
-  // the item's next auction as if it were the linked one, so say it is over.
-  const [endedLink, setEndedLink] = useState(null);
+  // The auction chosen above, once it is not in the list any more. Its panel
+  // stays, now with the result; the page used to put the item's next auction
+  // in its place. `row` is null when the server does not show it at all.
+  const [goneAuction, setGoneAuction] = useState(null);
+  const lastSeenRef = useRef(new Map());   // auctions this page has listed, by id
+  const shownAuctionId = selectedAuctionId ?? (firstAuctionRef.current.item === item?.id ? firstAuctionRef.current.id : null);
   useEffect(() => {
-    setEndedLink(null);
-    if (deepLinkListingId == null || listings.some(l => l && l.id === deepLinkListingId)) return;
+    if (shownAuctionId == null || listings.some(l => l && l.id === shownAuctionId)) { setGoneAuction(null); return; }
     let alive = true;
-    // Not in the list may only mean the list is still loading.
-    const t = setTimeout(async () => {
-      const l = await fetchListingById(deepLinkListingId);
-      if (alive && l && l.listingType === 'AUCTION' && l.status && l.status !== 'ACTIVE' && l.item?.id === item?.id) setEndedLink(l);
-    }, 800);
-    return () => { alive = false; clearTimeout(t); };
-  }, [deepLinkListingId, listings, item?.id]);
+    fetchListingById(shownAuctionId, { fresh: true }).then(l => {
+      if (alive) setGoneAuction({ id: shownAuctionId, row: l && l.item?.id === item?.id ? l : null });
+    });
+    return () => { alive = false; };
+  }, [shownAuctionId, listings, item?.id]);
   // Seller rating cache — { sellerUserId → { count, average } }. Populated
   // in parallel when the modal opens so every row in the Active Listings
   // section can show an inline reputation chip next to the seller name.
@@ -1210,6 +1286,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   }, []);
   useBackToClose(offerOpen, () => setOfferOpen(false));
   useDialogA11y(buyConfirmRef, closeBuyConfirm, !!buyConfirm);
+  // Session over with the confirm open: it offered a purchase that can only be refused.
+  useEffect(() => { if (!me) setBuyConfirm(null); }, [me]);
   const handleBackdropClick = (e) => {
      if (isPageMode) return;
      // Don't dismiss the item panel when the buy-confirm dialog is open —
@@ -1432,24 +1510,59 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     );
   };
   const auctions = listings.filter(l => l && l.listingType === 'AUCTION').map(withLiveBid);
-  const auctionListing = auctions.find(l => l.id === selectedAuctionId) || auctions[0];
+  auctions.forEach(l => lastSeenRef.current.set(l.id, l));
+  const mine = (l) => !!(me && l && l.sellerUserId === me.id);
+  const first = firstAuctionRef.current;
+  // Picked again if it turns out to be the visitor's own: who is signed in can
+  // arrive after the listings.
+  if (auctions.length > 0 && (first.item !== item.id || (!first.linked && mine(auctions.find(l => l.id === first.id)) && !auctions.every(mine)))) {
+    // A market card opens on the copy it showed, not only on the cheapest. The
+    // seller's own copy has no bid form, so another one comes first.
+    const from = window.history.state && window.history.state.auction;
+    const linked = auctions.find(l => l.id === from);
+    firstAuctionRef.current = { item: item.id, id: (linked || auctions.find(l => !mine(l)) || auctions[0]).id, linked: !!linked };
+  }
+  const gone = goneAuction && goneAuction.id === shownAuctionId ? goneAuction : null;
+  // A link can also name a fixed-price copy, live or sold: no choice of auction.
+  const pickedFixed = selectedAuctionId != null &&
+    (gone?.row || listings.find(l => l && l.id === selectedAuctionId))?.listingType === 'BUY_NOW';
+  const panelAuctionId = pickedFixed || selectedAuctionId == null ? firstAuctionRef.current.id : selectedAuctionId;
+  const liveAuction = auctions.find(l => l.id === panelAuctionId);
+  const auctionListing = liveAuction ||
+    (gone ? gone.row?.listingType === 'AUCTION' ? gone.row : null : lastSeenRef.current.get(panelAuctionId)) || null;
+  const auctionOnly = !cheapestBuyNow && !!(auctionListing || auctions[0]);
+  const otherAuctions = auctions.some(l => l.id !== panelAuctionId);
   // With a Buy Now copy in the side panel too, the two panels quote prices of
   // two different copies. Each one says so and names the other.
   const twoCopies = !!(auctionListing && cheapestBuyNow);
   const auctionBid = auctionListing && (auctionListing.currentBid || auctionListing.price);
-  const bidPanel = auctionListing && h('div', { 'data-auction-panel': 'true' },
+  const copyName = auctionListing && otherAuctions ? `#${auctionListing.id}` : null;
+  // The cheapest other copy this viewer could buy outright, fixed price or an
+  // auction's own open Buy Now.
+  const buyNowElsewhere = listings.map(l => {
+    if (!l || l.id === panelAuctionId || (me && l.sellerUserId === me.id)) return null;
+    const price = parseFloat(l.listingType === 'BUY_NOW' ? l.price : l.buyNowPrice);
+    return price > 0 && !(l.listingType === 'AUCTION' && parseFloat(l.currentBid) >= price) ? { id: l.id, price } : null;
+  }).filter(Boolean).sort((a, b) => a.price - b.price)[0];
+  // Using the panel (typing a bid, signing in from it) is choosing its copy.
+  const keepCopy = () => { if (liveAuction) pinAuction(liveAuction.id); };
+  const bidPanel = (auctionListing || otherAuctions) && h('div', { 'data-auction-panel': 'true', onFocusCapture: keepCopy, onClickCapture: keepCopy },
     twoCopies && h('div', { className: 'auction-copy-head' },
       h('h2', { className: 'modal-section-title' }, 'Another copy, up for auction'),
       h('p', { className: 'item-sub' },
-        `Sold by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
-    h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet, onPlaced: onRefresh, onLive: noteLiveBid }));
-  const endedNote = endedLink && h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
-    h('span', null, h('strong', null, 'The auction you opened has ended'),
-      endedLink.currentBid != null ? ` at ${fmt(endedLink.currentBid)}. ` : '. ',
-      listings.length > 0 && 'The listings here are other copies.'));
+        `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
+    otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
+    auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet,
+      onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere }));
+  const endedRow = gone?.row;
+  const endedNote = gone && !pickedFixed && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
+    h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
+      h('span', null, h('strong', null, endedRow ? 'The auction you opened has ended' : 'The listing you opened is not available'),
+        endedRow?.currentBid != null ? ` at ${fmt(endedRow.currentBid)}. ` : '. ',
+        listings.length > 0 && 'The listings here are other copies.'));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
-  const panelListing = cheapestBuyNow || auctionListing;
+  const panelListing = cheapestBuyNow || liveAuction;
   const needsUrlNote = !!me && !auctionOnly && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
     listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
@@ -1624,8 +1737,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   me ? (offerOpen ? 'Close' : 'Make an offer') : 'Sign in to offer'
                 )
               ),
-              twoCopies && h('div', { className: 'item-note', 'data-testid': 'other-copy-note' },
-                h('span', null, `Another copy is up for auction, ${auctionListing.currentBid ? 'bid at' : 'starting at'} `, h('strong', null, fmt(auctionBid)), '.'),
+              twoCopies && liveAuction && liveAuction.status === 'ACTIVE' && h('div', { className: 'item-note', 'data-testid': 'other-copy-note' },
+                h('span', null, `Another copy is up for auction, ${auctionListing.currentBid ? 'bid at' : 'starting at'} `, h('strong', null, fmt(auctionBid)), auctions.length > 1 ? `, and ${auctions.length - 1} more.` : '.'),
                 h('button', {
                   type: 'button', className: 'btn btn-sm',
                   onClick: () => {
@@ -1962,7 +2075,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                             // it into view. The main AuctionBidPanel mounts at
                             // the top of the modal — data-auction-panel lets us
                             // find it without wiring refs through the tree.
-                            setSelectedAuctionId(l.id);
+                            pinAuction(l.id);
                             const el = document.querySelector('[data-auction-panel]');
                             if (el) el.scrollIntoView({ block: 'start' });
                             // Keyboard focus follows to the bid box (after the panel
@@ -2766,6 +2879,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       const needsTradeUrl = !!me && !buyConfirmIsHouse && !!buyConfirmRow
         && buyConfirmRow.sellerUserId != null
         && !(me.tradeUrl && String(me.tradeUrl).trim());
+      // Said before the press, not after it.
+      const missing = me ? missingFor(wallet, price) : 0;
+      const held = wallet ? parseFloat(wallet.bidsAmount) || 0 : 0;
+      const closed = depositsClosedText(wallet);
       return h('div', {
         className: 'cart-confirm-backdrop',
         onClick: () => closeBuyConfirm()
@@ -2816,7 +2933,11 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               compact: true
             });
           })(),
-          needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
+          missing > 0 && h('div', { className: 'item-note is-bad', 'data-testid': 'buy-confirm-short' },
+            h('span', null, h('strong', null, 'Not enough balance. '),
+              `You have ${fmt(wallet.balance)}. ${held > 0 ? `${fmt(held)} is held for auctions you're winning. ` : ''}`,
+              closed || `${fmt(missing)} is missing. Add it, then come back here to finish. Nothing is bought until you confirm.`)),
+          !(missing > 0) && needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
             h('label', { htmlFor: 'buy-confirm-tradeurl-input', className: 'buy-confirm-tradeurl-label' },
               'Where should the seller send it?'),
             h('div', { className: 'buy-confirm-tradeurl-hint' },
@@ -2851,13 +2972,17 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           h('div', { className: 'cart-confirm-total' },
             h('div', null,
               h('div', { className: 'cart-confirm-total-label' }, 'Total charged to wallet'),
-              !buyConfirmIsHouse && h('div', { className: 'cart-confirm-total-hint' }, 'Seller receives price minus 2% platform fee after confirmed delivery.')
+              !buyConfirmIsHouse && h('div', { className: 'cart-confirm-total-hint' }, 'Seller receives price minus 2% platform fee after confirmed delivery.'),
+              me && wallet && !(missing > 0) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-balance' },
+                'Your balance: ', h('strong', null, fmt(wallet.balance)),
+                held > 0 ? ` (${fmt(held)} held for auctions you're winning)` : '',
+                '. After this: ', h('strong', null, fmt((Math.round(wallet.balance * 100) - Math.round(price * 100)) / 100)), '.')
             ),
             h('div', { className: 'cart-confirm-total-amt' }, fmt(price))
           ),
           approxNote(price) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-approx' }, approxNote(price)),
           // A $0.25 add-on on a $0.15 item costs more than it could ever refund.
-          !buyConfirmIsHouse && tradeProtection < parseFloat(price) && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
+          !(missing > 0) && !buyConfirmIsHouse && tradeProtection < parseFloat(price) && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
             'Optional, after purchase and until the item is sent: Trade Protection (',
             tpFloored ? fmt(tradeProtection) + ' minimum' : '2%',
             '). If you then open a dispute, you\u2019re refunded at once instead of waiting for staff review, unless Steam shows the trade offer was accepted or our bot\u2019s offer is still open. Cancelled and timed-out trades are refunded either way.'
@@ -2869,8 +2994,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               // BLOCKER): disabling Cancel on busy trapped the user when a
               // request hung. The Confirm guard below still blocks double-submit.
               onClick: () => closeBuyConfirm()
-            }, buyConfirmBusy ? 'Close' : 'Cancel'),
-            h('button', {
+            }, buyConfirmBusy || (missing > 0 && closed) ? 'Close' : 'Cancel'),
+            missing > 0 ? !closed && h('button', {
+              className: 'btn btn-accent',
+              onClick: () => {
+                setBuyConfirm(null);
+                const row = bc.listingId === cheapestBuyNow?.id ? '' : `?listing=${bc.listingId}`;
+                onTopUp({ href: `/item/${confirmItem?.id}${row}`, label: confirmItem?.name || 'the item', price });
+              }
+            }, `Add ${fmt(missing)}`) : h('button', {
               className: 'btn btn-accent',
               disabled: buyConfirmBusy || (needsTradeUrl && !confirmTradeUrl.trim()),
               title: needsTradeUrl && !confirmTradeUrl.trim() ? 'Paste your Steam trade URL first' : undefined,
@@ -10161,7 +10293,7 @@ function ProfileOffersTab() {
   const doAccept = async (id) => {
     if (busyRef.current) return;
     const o = findOffer(id);
-    if (o?.author === 'SELLER' && !await askAcceptCounter(o)) return;
+    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -12499,7 +12631,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     } else if (pickReturnRef.current) {
       const label = pickReturnRef.current;
       pickReturnRef.current = null;
-      [...document.querySelectorAll('button.inventory-name')].find(b => b.getAttribute('aria-label') === label)?.focus();
+      // Just listed: its row is leaving the grid, so the tab above it instead.
+      ([...document.querySelectorAll('button.inventory-name')].find(b => b.getAttribute('aria-label') === label)
+        || document.querySelector('.sell-source-tabs .offer-tab[aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
   }, [picking]);
   // On the /sell page the form replaces the grid in place, so a pick made
@@ -12526,6 +12660,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     setErrorText(msg); setErrField(field);
     if (field) document.querySelector(`.wallet-amount-input[aria-label="${field}"]`)?.focus();
   };
+  // Typing in a field takes back what was said about it. A server refusal
+  // stays readable, but no longer marks the price he is changing.
+  const fieldEdited = (...fields) => {
+    if (fields.includes(errField)) { setErrorText(''); setErrField(null); }
+    else if (errField == null) setErrField('');
+  };
+  const typePrice = (v) => { setPrice(v); fieldEdited('Asking price', 'Starting bid'); };
   const [syncing, setSyncing]     = useState(false);
   // Double-click latch: the syncing state lags a re-render, so a quick second click ran a second Steam sync.
   const resyncBusyRef = useRef(false);
@@ -12606,11 +12747,15 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   const [pickedCompeting, setPickedCompeting] = useState({ count: 0, floor: null });
   // Bulk-list state (batch 370). Set of selected assetIds. When > 0,
   // a floating action bar at the bottom of the modal lets the user
-  // list all selected items at one shared price. Only BUY_NOW — auction
+  // list all selected items, each at its own price. Only BUY_NOW — auction
   // semantics on a batch are ambiguous (do all 8 auctions share one
   // expiry?) so we keep that flow single-item.
   const [bulkSelected, setBulkSelected] = useState(() => new Set());
-  const [bulkPrice, setBulkPrice] = useState('');
+  // One price typed for all of them; null until he types one.
+  const [bulkPrice, setBulkPrice] = useState(null);
+  // {assetId: text} typed for one skin. Untyped ones follow the price for
+  // all, or else their own suggestion (blank when there is none).
+  const [bulkPrices, setBulkPrices] = useState({});
   const [bulkBusy, setBulkBusy] = useState(false);
   // Each picked skin at its own Steam price instead of one shared price.
   const [bulkAtSteam, setBulkAtSteam] = useState(false);
@@ -13000,6 +13145,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     if (quickSellBusyRef.current) return;
     if (!(Number.isFinite(bestBid) && bestBid > 0)) return;
     const price = Number(bestBid.toFixed(2));
+    const going = kind === 'steam' ? goingPrice(null, row.suggestedPrice, row.steamPrice)
+      : goingPrice(null, row.item?.lowestPrice, row.item?.steamPrice);
+    if (farBelow(price, going)) {
+      if (!await askLowPrice({ title: `Sell "${row.name || row.item?.name || 'this item'}" for ${fmtUsd(price)}?`, price, going, confirmLabel: `Sell for ${fmtUsd(price)}` })) return;
+      if (quickSellBusyRef.current) return;
+    }
     quickSellBusyRef.current = key;
     setQuickSellBusy(key);
     try {
@@ -13118,6 +13269,17 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       if (pct > 0) opts.maxDiscount = pct / 100;
     }
     if (busyRef.current) return;
+    // A low starting bid is how auctions work; its Buy Now price is not.
+    const sellsAt = sellType === 'AUCTION' ? opts.buyNowPrice : p;
+    const it = picking.item;
+    const going = goingPrice(pickedCompeting.floor,
+      picking.kind === 'steam' ? it.suggestedPrice : it.lowestPrice, pickedRecentMedian, it.steamPrice);
+    if (farBelow(sellsAt, going)) {
+      const at = sellType === 'AUCTION' ? `a ${fmtUsd(sellsAt)} Buy Now price` : fmtUsd(sellsAt);
+      if (!await askLowPrice({ title: `List "${it.name || 'this item'}" ${sellType === 'AUCTION' ? 'with' : 'at'} ${at}?`,
+        price: sellsAt, going, confirmLabel: `List at ${fmtUsd(sellsAt)}` })) return;
+      if (busyRef.current) return;
+    }
     busyRef.current = true;
     setBusy(true);
     try {
@@ -13205,12 +13367,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           'ok'
         );
       }
-      await onRefresh();
-      // A held listing is not on the market yet, so closing to /market left
-      // the seller looking for an item that is not there. My Stall shows it
-      // under "Waiting for your item" with the code the bot's offer carries.
-      if (held) navigate('/me/stall');
-      else onClose();
+      // A held listing is not on the market yet. My Stall shows it under
+      // "Waiting for your item" with the code the bot's offer carries.
+      if (held) { await onRefresh(); navigate('/me/stall'); return; }
+      // Otherwise back to his items, where the next one can be listed.
+      if (picking.kind !== 'steam') setInternal(rows => (rows || []).filter(l => l.id !== picking.listingId));
+      pickReturnRef.current = 'listed';
+      closeForm();
+      await Promise.all([onRefresh(), loadSteam(), loadInternal()]);
     } finally { setBusy(false); }
   };
 
@@ -13386,7 +13550,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-describedby': error && (errField == null || errField === 'Buy Now price') ? 'sell-error-msg' : undefined,
             placeholder: 'Leave blank for no Buy Now',
             value: sellBuyNow,
-            onChange: e => setSellBuyNow(e.target.value)})
+            onChange: e => { setSellBuyNow(e.target.value); fieldEdited('Buy Now price'); }})
         ),
         h('div', { className: 'dk-hint' },
           'Optional ceiling — a buyer can hit Buy Now at this price to close the auction instantly. Must be above the starting bid.')
@@ -13404,7 +13568,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // suggestion, and $0.00 is not a price this market will accept.
         placeholder: suggested || 'Set your price',
         value: price,
-        onChange: e => setPrice(e.target.value)
+        onChange: e => typePrice(e.target.value)
       }),
       // Price suggestion chips. Floor = current market low, Steam = what
       // Steam Community Market is charging, Undercut 5% = classic fast-sell
@@ -13457,7 +13621,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             type: 'button',
             className: 'price-suggest-chip',
             title: c.hint || '',
-            onClick: () => setPrice(c.v.toFixed(2))
+            onClick: () => typePrice(c.v.toFixed(2))
           },
             h('span', { className: 'price-suggest-chip-label' }, c.label),
             h('span', { className: 'price-suggest-chip-amt' }, fmtUsd(c.v))
@@ -13539,7 +13703,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-describedby': error && errField === 'Auto-accept discount percent' ? 'sell-error-msg' : undefined,
             placeholder: 'e.g. 10',
             value: sellAutoPct,
-            onChange: e => setSellAutoPct(e.target.value)}),
+            onChange: e => { setSellAutoPct(e.target.value); fieldEdited('Auto-accept discount percent'); }}),
           h('span', null, '%')
         ),
         (() => {
@@ -13627,19 +13791,32 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   };
   const bulkSteamRows = steamList.filter(si => bulkSelected.has(si.assetId) && steamPriceOf(si) > 0);
   const bulkSteam = bulkAtSteam && bulkSteamRows.length > 0;
+  const bulkRows = steamList.filter(si => bulkSelected.has(si.assetId));
+  const bulkText = (si) => {
+    if (bulkPrices[si.assetId] != null) return bulkPrices[si.assetId];
+    if (bulkPrice || (bulkPrice != null && bulkRows.length === 1)) return bulkPrice;
+    const v = priceAnchorFor(si, true).value;
+    return v > 0 ? v.toFixed(2) : '';
+  };
+  const bulkCents = (si) => Math.round((parseMoneyInput(bulkText(si)) || 0) * 100) / 100;
+  // One price for all of them, none changed on its own.
+  const bulkShared = bulkRows.length === 1 || (!!bulkPrice && !bulkRows.some(si => bulkPrices[si.assetId] != null));
+  // A box left empty leaves that skin out; it stays selected.
+  const bulkPriced = bulkSteam ? bulkSteamRows : bulkRows.filter(si => bulkText(si).trim() !== '');
   const submitBulk = async () => {
     // At Steam prices, only the skins Steam has priced; the rest stay selected.
-    const rows = bulkSteamRows;
-    const ids = bulkSteam ? rows.map(si => si.assetId) : Array.from(bulkSelected);
+    const rows = bulkPriced;
+    const ids = rows.map(si => si.assetId);
     const left = bulkSelected.size - ids.length;
     if (bulkBusy || ids.length === 0) return;
-    const p = parseMoneyInput(bulkPrice);
-    if (!bulkSteam) {
-      if (moneyInputError(bulkPrice)) { toast(moneyInputError(bulkPrice), 'err'); return; }
-      if (!p || p < 0.01) { toast('Price must be at least $0.01.', 'err'); return; }
-      if (p > 100000) { toast('Price must not exceed $100,000.', 'err'); return; }
+    if (!bulkSteam) for (const si of rows) {
+      const p = bulkCents(si);
+      const wrong = moneyInputError(bulkText(si))
+        || (!(p >= 0.01) ? 'Price must be at least $0.01.' : p > 100000 ? 'Price must not exceed $100,000.' : null);
+      if (wrong) { toast(bulkShared ? wrong : `${si.name}: ${wrong}`, 'err'); return; }
     }
-    const asks = bulkSteam ? rows.map(steamPriceOf) : ids.map(() => p);
+    const asks = rows.map(bulkSteam ? steamPriceOf : bulkCents);
+    const p = asks[0];
     // Optional auto-accept percent, same 1..50 range as the single-list
     // form. Empty / 0 / out-of-range silently drops the opts field so
     // the backend treats it as "no auto-accept" (null).
@@ -13654,15 +13831,19 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       }
       if (pct > 0) opts.maxDiscount = pct / 100;
     }
-    if (bulkSteam) opts.prices = Object.fromEntries(rows.map(si => [si.assetId, steamPriceOf(si)]));
-    const at = bulkSteam ? 'at Steam prices' : `at ${fmtUsd(p)} each`;
+    const each = bulkSteam || !bulkShared;
+    if (each) opts.prices = Object.fromEntries(rows.map((si, i) => [si.assetId, asks[i]]));
+    const at = bulkSteam ? 'at Steam prices' : each ? 'at the prices below' : `at ${fmtUsd(p)} each`;
+    const low = rows.map((si, i) => ({ si, price: asks[i], going: goingPrice(null, si.suggestedPrice, si.steamPrice) }))
+      .filter(x => farBelow(x.price, x.going));
     if (!await askConfirm({
       title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} ${at} (Buy Now)${opts.maxDiscount != null ? ` with ${Math.round(opts.maxDiscount * 100)}% auto-accept` : ''}?`,
-      body: (bulkSteam ? rows.map(si => `${si.name}: ${fmtUsd(steamPriceOf(si))}`).join('\n')
-          + (left > 0 ? `\n\n${left} without a Steam price ${left === 1 ? 'is' : 'are'} left out.` : '') + '\n\n' : '')
+      body: (each ? rows.map((si, i) => `${si.name}: ${fmtUsd(asks[i])}`).join('\n') + '\n\n' : '')
+        + (left > 0 ? `${left} without a ${bulkSteam ? 'Steam ' : ''}price ${left === 1 ? 'is' : 'are'} left out.\n\n` : '')
+        + (low.length ? `Check the decimal point. Far below the going price:\n${low.map(x => `${x.si.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')}\n\n` : '')
         + 'You can change or cancel each listing in My Stall.',
       amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
-      confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing'
+      confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing', danger: low.length > 0
     })) return;
     setBulkBusy(true);
     try {
@@ -13675,7 +13856,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       if (!res) { toast('Bulk list failed — check your listings before trying again.', 'err'); return; }
       const ok = (res?.ok || []).length;
       const failed = (res?.failed || []).length;
-      const atToast = bulkSteam ? 'at Steam prices' : `at ${fmt(p)}`;
+      const atToast = bulkSteam ? 'at Steam prices' : each ? 'at your prices' : `at ${fmt(p)}`;
       const heldCount = (res?.ok || []).filter(r => r && (r.status === 'PENDING_ESCROW' || r.escrowPending === true)).length;
       if (ok > 0) {
         // Keep the ones that failed, or were left out for having no Steam
@@ -13683,7 +13864,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         const done = new Set((res?.ok || []).map(r => r && String(r.assetId)));
         setBulkSelected(prev => new Set([...prev].filter(id => !done.has(String(id)))));
         setBulkAtSteam(false);
-        setBulkPrice('');
+        setBulkPrice(null);
+        setBulkPrices({});
         await onRefresh();
         await loadSteam();
       }
@@ -14008,14 +14190,12 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             ' selected for bulk list',
             // What the price means for him, after the fee, before he lists.
             (() => {
-              const p = parseMoneyInput(bulkPrice);
-              const asks = bulkSteam ? bulkSteamRows.map(steamPriceOf)
-                : p >= 0.01 ? Array.from(bulkSelected, () => p) : [];
-              const left = bulkSelected.size - bulkSteamRows.length;
+              const asks = bulkPriced.map(bulkSteam ? steamPriceOf : bulkCents).filter(v => v >= 0.01);
+              const left = bulkSelected.size - bulkPriced.length;
               return asks.length > 0 && h('div', { className: 'dk-sub', 'data-testid': 'bulk-payout' },
                 bulkSteam ? `${fmtUsd(asks.reduce((a, v) => a + v, 0))} on Steam. ` : '',
                 `You receive ${fmtUsd(sellerPayoutTotal(asks))} if all sell, after the 2% fee.`,
-                bulkSteam && left > 0 ? ` ${left} ${left === 1 ? 'has' : 'have'} no Steam price and will be left out.` : '');
+                left > 0 ? ` ${left} ${left === 1 ? 'has' : 'have'} no ${bulkSteam ? 'Steam ' : ''}price and will be left out.` : '');
             })()),
           bulkSteamRows.length > 0 && h('button', {
             type: 'button',
@@ -14023,16 +14203,16 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-pressed': bulkSteam,
             'data-testid': 'bulk-steam-prices',
             onClick: () => setBulkAtSteam(v => !v)
-          }, bulkSteam ? 'Use one price' : 'Use Steam prices'),
-          !bulkSteam && h('span', { className: 'dk-label' }, 'Price (USD)'),
+          }, bulkSteam ? 'Set my own prices' : 'Use Steam prices'),
+          !bulkSteam && h('span', { className: 'dk-label' }, bulkRows.length > 1 ? 'Same price for all (USD)' : 'Price (USD)'),
           !bulkSteam && h('input', {
             className: 'wallet-amount-input is-price',
             type: 'text', min: '0', max: '100000', step: '0.01',
             inputMode: 'decimal',
             'aria-label': 'Bulk list price in USD',
-            placeholder: '0.00',
-            value: bulkPrice,
-            onChange: e => setBulkPrice(e.target.value)
+            placeholder: bulkRows.length > 1 ? 'Optional' : 'Set price',
+            value: bulkRows.length === 1 ? bulkText(bulkRows[0]) : bulkPrice || '',
+            onChange: e => { setBulkPrice(e.target.value); setBulkPrices({}); }
           }),
           // Batch 648 — bulk auto-accept percent. Compact 60px input so it
           // fits inline with the Price field; empty = no auto-accept.
@@ -14049,21 +14229,32 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }),
           h('button', {
             className: 'btn btn-accent',
-            disabled: !bulkSteam && !bulkPrice,
+            disabled: bulkPriced.length === 0,
             // aria-disabled keeps focus here for a refusal; submitBulk ignores clicks while busy.
             'aria-disabled': bulkBusy || undefined,
             onClick: submitBulk
           }, bulkBusy ? 'Listing…' : bulkSteam ? `List ${bulkSteamRows.length} at Steam prices`
-            : `List ${bulkSelected.size} @ ${fmtUsd(parseMoneyInput(bulkPrice) || 0)}`),
+            : bulkShared && bulkPriced.length ? `List ${bulkPriced.length} @ ${fmtUsd(bulkCents(bulkPriced[0]))}`
+            : `List ${bulkPriced.length} item${bulkPriced.length === 1 ? '' : 's'}`),
           h('button', {
             className: 'btn btn-ghost',
             // The bar goes away with the selection; keep focus in the picker.
             onClick: (e) => {
               const box = e.currentTarget.closest('.sell-bulk-bar')?.parentElement;
-              setBulkSelected(new Set()); setBulkPrice(''); setBulkAutoPct(''); setBulkAtSteam(false);
+              setBulkSelected(new Set()); setBulkPrice(null); setBulkPrices({}); setBulkAutoPct(''); setBulkAtSteam(false);
               box?.querySelector('.sell-filter-bar input, .inventory-grid input[type="checkbox"]')?.focus();
             }
-          }, 'Clear')
+          }, 'Clear'),
+          !bulkSteam && bulkRows.length > 1 && h('div', { className: 'sell-bulk-prices', role: 'group', 'aria-label': 'Price of each item' },
+            bulkRows.map(si => h('label', { key: si.assetId },
+              h('span', null, si.name),
+              h('input', {
+                className: 'wallet-amount-input', type: 'text', inputMode: 'decimal',
+                'aria-label': `Price for ${si.name} in USD`,
+                placeholder: 'No price',
+                value: bulkText(si),
+                onChange: e => { const v = e.target.value; setBulkPrices(o => ({ ...o, [si.assetId]: v })); }
+              }))))
         ),
         // Filter bar — rarity chips + free-text search. Hides when the
         // inventory has <=6 items because the chips add noise for free.
@@ -15067,6 +15258,19 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // Latch: Save and Enter in any of the three inputs all land here, and a
     // double-click or repeated Enter sent two PATCHes and two toasts.
     if (savingEditRef.current) return;
+    // Only a lower price can be the slip; a new note on a cheap listing is not.
+    if (original && original.listingType !== 'AUCTION' && priceNum < oldPrice) {
+      savingEditRef.current = true;
+      try {
+        const m = await readGoing(original.item?.id, me.id);
+        // With no other seller the catalogue floor is this very listing.
+        const going = m.read ? goingPrice(m.floor, original.item?.steamPrice, oldPrice)
+          : goingPrice(null, original.item?.lowestPrice, original.item?.steamPrice, oldPrice);
+        if (farBelow(priceNum, going) && !await askLowPrice({
+          title: `Change ${itemName ? `"${itemName}"` : 'this listing'} to ${fmtUsd(priceNum)}?`,
+          price: priceNum, going, confirmLabel: `Change to ${fmtUsd(priceNum)}` })) return;
+      } finally { savingEditRef.current = false; }
+    }
     savingEditRef.current = true;
     let res;
     try {
@@ -15267,12 +15471,27 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       setBulkAdjustErr('Max ±50% per pass');
       return;
     }
+    const low = pct > 0 ? [] : stall.filter(l => l && l.listingType !== 'AUCTION').map(l => ({
+      name: l.item?.name || 'Item', price: (parseFloat(l.price) || 0) * (1 + pct / 100),
+      going: goingPrice(null, l.item?.lowestPrice, l.item?.steamPrice)
+    })).filter(x => farBelow(x.price, x.going));
+    if (low.length) {
+      if (!await askConfirm({
+        title: `Take ${Math.abs(pct)}% off your listings?`,
+        body: `${low.length} would be far below the going price:\n`
+          + low.slice(0, 5).map(x => `${x.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')
+          + (low.length > 5 ? `\nand ${low.length - 5} more` : ''),
+        confirmLabel: `Take ${Math.abs(pct)}% off`, cancelLabel: 'Change the percentage', danger: true
+      })) return;
+      if (bulkAdjustBusyRef.current) return;
+    }
     bulkAdjustBusyRef.current = true;
     setBulkAdjustBusy(true);
     try {
       const res = await bulkAdjustStall(pct);
       if (res && (res.error || res.code)) {
         setBulkAdjustErr(res.message || res.error || 'Bulk adjust failed');
+        if (res.code === 'PRICES_CHANGED') load();
         return;
       }
       setBulkAdjustOpen(false);
@@ -16652,7 +16871,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
   const handleAccept = async (id) => {
     if (busyRef.current) return;
     const o = findOffer(id);
-    if (o?.author === 'SELLER' && !await askAcceptCounter(o)) return;
+    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -18284,7 +18503,7 @@ function customerFacingRef(ref) {
   return /^admin(_.*)?$/.test(ref) ? 'admin' : ref;
 }
 
-export function WalletModal({ wallet, transactions, me, onClose, onRefresh, initialTab, prefillAmount }) {
+export function WalletModal({ wallet, transactions, me, onClose, onRefresh, initialTab, prefillAmount, buyReturn, onBuyReturn }) {
   // Everything on this page is in dollars, as it is charged and stored: a
   // euro balance over dollar presets mixed two currencies in one form. The
   // viewer's currency shows once, marked approx., under the balance.
@@ -18332,6 +18551,17 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       setTab('deposit');
     }
   }, [prefillAmount]);
+  // Topping up to buy something: fill in what is still missing, and once it is
+  // there put focus on the way back.
+  const missing = buyReturn ? missingFor(wallet, buyReturn.price) : 0;
+  const topUp = missing > 0 ? depositFor(wallet, missing) : null;
+  const wasMissingRef = useRef(0);
+  const buyReturnRef = useRef(null);
+  useEffect(() => {
+    if (topUp && tab === 'deposit') setAmount(topUp);
+    else if (!topUp && wasMissingRef.current > 0 && buyReturnRef.current) buyReturnRef.current.focus();
+    wasMissingRef.current = missing;
+  }, [topUp, buyReturn]);
   useEffect(() => {
     if (initialTab && (initialTab === 'deposit' || initialTab === 'withdraw' || initialTab === 'history')) {
       setTab(initialTab);
@@ -18767,6 +18997,17 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       // a wallet that has never moved, where four zero tiles would crowd
       // the balance for no information.
       // null = still loading: hold its place, so the tabs and the amount field do not drop when it lands.
+      buyReturn && !(missing > 0 && depositsClosedText(wallet)) && h('div', {
+        className: 'acct-note' + (missing > 0 ? ' warn' : ' ok'), style: { marginTop: 16 }, role: 'status', 'data-testid': 'buy-return'
+      },
+        h('p', { style: { marginBottom: 10 } }, missing > 0
+          ? [h('strong', { key: 'm' }, fmtUsd(missing)), ` more is needed for ${buyReturn.label}. `,
+              topUp !== missing.toFixed(2) ? `The amount below is ${fmtUsd(topUp)}, ${parseFloat(topUp) > Math.max(1, parseFloat(feeSchedule?.minDeposit) || 0) ? 'so that enough is left after the card fee' : 'the smallest deposit'}.` : 'The amount is filled in below.']
+          : `You now have enough for ${buyReturn.label}. Nothing has been bought yet.`),
+        h('a', {
+          ref: buyReturnRef, className: 'btn ' + (missing > 0 ? 'btn-ghost' : 'btn-accent'), href: buyReturn.href,
+          onClick: (e) => { followInternalLink(e); if (e.defaultPrevented) onBuyReturn(); }
+        }, missing > 0 ? `Back to ${buyReturn.label}` : 'Go back and finish buying')),
       me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
@@ -19088,22 +19329,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                 )
               );
             })()
+          : tab === 'deposit' && depositsClosedText(wallet) ? h('div', { className: 'acct-note', 'data-testid': 'deposits-closed' }, depositsClosedText(wallet))
           : h('div', null,
-              // Prefill source banner — when the cart low-balance handler
-              // sent the user here with a precomputed shortfall amount,
-              // show what triggered the prefill so the typed number isn't
-              // mysterious. Display amount in the user's currency via
-              // fmtUsd() (it's a label, not the input) while the input itself
-              // stays USD raw.
-              tab === 'deposit' && prefillAmount != null && parseFloat(prefillAmount) > 0 && amount === String(prefillAmount) && h('div', {
-                className: 'wallet-prefill-source acct-note warn',
-                style: { display: 'flex', gap: 10, alignItems: 'center' }
-              },
-                h('span', { style: { fontSize: 14 } }, '→'),
-                h('div', { style: { flex: 1 } },
-                  'Topping up to cover your cart shortfall · ',
-                  h('strong', null, fmtUsd(parseFloat(prefillAmount))))
-              ),
               // Email-verification gate for withdrawals. Must mirror
               // the server guard (WalletController.withdraw checks
               // emailVerified before calling Stripe). Rendered at the

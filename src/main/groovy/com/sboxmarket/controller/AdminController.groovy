@@ -785,7 +785,10 @@ class AdminController {
         def uid = requireAdmin(req)
         InputLimits.requireMax(body, 'note',
             InputLimits.MEDIUM_TEXT, 'NOTE_TOO_LONG', 'note')
-        ResponseEntity.ok(adminService.dismissListingReports(uid, id, body?.note as String))
+        // The newest report the admin's screen shows, so a later one isn't cleared unread.
+        def seen = body?.seenLastReportedAt?.toString()
+        ResponseEntity.ok(seen?.isLong() ? adminService.dismissListingReports(uid, id, body.note as String, seen as Long)
+            : adminService.dismissListingReports(uid, id, body?.note as String))
     }
 
     // ── Support ─────────────────────────────────────────────────────
@@ -848,7 +851,8 @@ class AdminController {
         // multi-MB payloads at the door.
         InputLimits.requireMax(body, 'body',
             InputLimits.LONG_TEXT, 'BODY_TOO_LONG', 'body')
-        def msg = adminService.staffReply(uid, id, body.body as String)
+        def seen = body.lastSeenMessageId?.toString()
+        def msg = seen?.isLong() ? adminService.staffReply(uid, id, body.body as String, seen as Long) : adminService.staffReply(uid, id, body.body as String)
         ResponseEntity.ok([id: msg.id, body: msg.body])
     }
 
@@ -1187,7 +1191,10 @@ class AdminController {
         def uid = requireAdmin(req)
         InputLimits.requireMax(body, 'reason',
             InputLimits.MEDIUM_TEXT, 'REASON_TOO_LONG', 'reason')
-        ResponseEntity.ok(adminService.forceReleaseTrade(uid, id, body?.reason as String))
+        // The state the admin's screen shows: a trade that moved since is not settled on it.
+        def seen = body?.seenState as String
+        ResponseEntity.ok(seen ? adminService.forceReleaseTrade(uid, id, body.reason as String, seen)
+            : adminService.forceReleaseTrade(uid, id, body?.reason as String))
     }
 
     @PostMapping("/trades/{id}/cancel")
@@ -1197,7 +1204,9 @@ class AdminController {
         def uid = requireAdmin(req)
         InputLimits.requireMax(body, 'reason',
             InputLimits.MEDIUM_TEXT, 'REASON_TOO_LONG', 'reason')
-        ResponseEntity.ok(adminService.forceCancelTrade(uid, id, body?.reason as String))
+        def seen = body?.seenState as String
+        ResponseEntity.ok(seen ? adminService.forceCancelTrade(uid, id, body.reason as String, seen)
+            : adminService.forceCancelTrade(uid, id, body?.reason as String))
     }
 
     // ── Stripe refunds (admin-only) ─────────────────────────────────
@@ -1225,7 +1234,11 @@ class AdminController {
         // refund" signals to structured 400s — mirrors the pattern in
         // WalletController.cancelWithdraw, the other Stripe-delegating route.
         try {
-            ResponseEntity.ok(stripeService.refundDeposit(id, amount, adminUserId))
+            // What the admin's screen says is left: a refund made since is not refunded on top of.
+            def seenLeft = body?.seenRemaining == null ? null :
+                com.sboxmarket.util.MoneyParse.parse(body.seenRemaining, 'seenRemaining', 'INVALID_AMOUNT')
+            ResponseEntity.ok(seenLeft == null ? stripeService.refundDeposit(id, amount, adminUserId)
+                : stripeService.refundDeposit(id, amount, adminUserId, seenLeft))
         } catch (NoSuchElementException ignored) {
             throw new com.sboxmarket.exception.NotFoundException("Transaction", id)
         } catch (IllegalStateException e) {

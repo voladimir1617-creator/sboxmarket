@@ -176,7 +176,7 @@ class SupportService {
         messageRepository.save(new SupportMessage(
             ticketId:   ticket.id,
             author:     'STAFF',
-            authorName: 'Clara (auto)',
+            authorName: AUTO_REPLY_NAME,
             body:       autoReply(cleanCategory),
             createdAt:  userMsgCreatedAt + 1L
         ))
@@ -384,6 +384,9 @@ class SupportService {
      *  hundred-thousand-row backlog inside a month. */
     static final int SWEEP_BATCH_LIMIT = 5000
 
+    /** Signs the automatic first answer, which is not a person answering. */
+    static final String AUTO_REPLY_NAME = 'Clara (auto)'
+
     /**
      * Daily sweep — flips any WAITING_USER ticket idle longer than
      * {@link #autoResolveWaitingUserDays} days to RESOLVED and pushes
@@ -473,18 +476,41 @@ class SupportService {
     }
 
     /**
-     * Staff close. The thread on their screen is the one they opened, so a
-     * message the user has sent since would be closed over unread. Given the
-     * newest message that screen shows, refuse and name what arrived; no id
-     * (an older tab, a script) closes as before.
+     * Staff close or reply. The thread on their screen is the one they opened,
+     * so a message the user has sent since would be closed or answered over
+     * unread. Given the newest message that screen shows, refuse and name what
+     * arrived; no id (an older tab, a script) goes through as before.
      */
-    static void requireNothingUnread(SupportMessageRepository messages, Long ticketId, Long lastSeenMessageId) {
+    static void requireNothingUnread(SupportMessageRepository messages, Long ticketId, Long lastSeenMessageId, String refused = 'Not closed') {
         if (lastSeenMessageId == null) return
         int unread = (messages.findByTicket(ticketId) ?: []).count { it.author == 'USER' && it.id > lastSeenMessageId } as int
         if (unread > 0) {
             throw new BadRequestException("TICKET_HAS_NEW_MESSAGE",
-                "Not closed: the user sent ${unread == 1 ? 'a new message' : unread + ' new messages'} since you opened this ticket.")
+                "${refused}: the user sent ${unread == 1 ? 'a new message' : unread + ' new messages'} since you opened this ticket.")
         }
+    }
+
+    /**
+     * Ticket id to when its user started waiting, for the tickets waiting on
+     * staff: their first message nobody has answered. `updatedAt` moves on
+     * every message, so asking again sent a user to the back of the queue. One
+     * query for the whole queue. A ticket not in the map (reopened without a
+     * new message) waits since its `updatedAt`.
+     */
+    static Map<Long, Long> waitingSince(SupportMessageRepository messages) {
+        (messages?.findUnansweredWaits(AUTO_REPLY_NAME) ?: []).collectEntries { row ->
+            def (id, updatedAt, first, last) = row as List<Long>
+            // A message and its ticket are stamped together; a ticket stamped
+            // well after its newest message was closed and reopened since.
+            [(id): updatedAt > last + 60_000L ? updatedAt : first]
+        }
+    }
+
+    /** The staff queue: longest wait on top, the first 500. */
+    static List<SupportTicket> longestWaitFirst(List<SupportTicket> tickets, Map<Long, Long> since) {
+        tickets.sort(false) { a, b ->
+            (since[a.id] ?: a.updatedAt) <=> (since[b.id] ?: b.updatedAt) ?: a.id <=> b.id
+        }.take(500)
     }
 
     /** Where a staff ticket ping should land: only ADMINs can open

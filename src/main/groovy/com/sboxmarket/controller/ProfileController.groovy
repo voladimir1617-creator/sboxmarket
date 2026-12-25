@@ -960,7 +960,7 @@ class ProfileController {
                     id: t.id, type: t.type, status: t.status,
                     amount: t.amount, currency: t.currency,
                     description: t.description, listingId: t.listingId,
-                    stripeReference: t.stripeReference, createdAt: t.createdAt
+                    stripeReference: com.sboxmarket.util.StaffNotes.reference(t.type, t.stripeReference), createdAt: t.createdAt
                 ] },
             // Batch 1082 — every listing the user has ever created, not
             // just the currently-ACTIVE ones. A SOLD / CANCELLED listing

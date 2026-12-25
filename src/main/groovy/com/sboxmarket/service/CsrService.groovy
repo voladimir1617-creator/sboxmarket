@@ -113,7 +113,9 @@ class CsrService {
         def waitingStaff = supportTicketRepository.countByStatus('WAITING_STAFF')
         def waitingUser  = supportTicketRepository.countByStatus('WAITING_USER')
         def open         = supportTicketRepository.countOpen()
-        def oldest       = supportTicketRepository.oldestWaitingStaffUpdatedAt()
+        // A wait starts at or before its ticket's updatedAt, so the smallest of both is the longest.
+        def oldest       = ([supportTicketRepository.oldestWaitingStaffUpdatedAt()] +
+            SupportService.waitingSince(supportMessageRepository).values()).findAll { it != null }.min()
         [
             openTickets:        open,
             waitingStaff:       waitingStaff,
@@ -231,7 +233,8 @@ class CsrService {
             : (supportTicketRepository.searchForAdmin(status, q) ?: [])
         // Newest first, but the waiting queue keeps its OLDEST 500, longest
         // wait on top, so the next ticket to answer is the first one.
-        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500).reverse() : all.take(500)
+        def since = all.any { it.status == 'WAITING_STAFF' } ? SupportService.waitingSince(supportMessageRepository) : [:]
+        def rows = status in ['OPEN', 'WAITING_STAFF'] ? SupportService.longestWaitFirst(all, since) : all.take(500)
         if (rows.isEmpty()) return []
         // Fraud-signal enrichment (batch 527). Mirrors batch 525's
         // admin-ticket enrichment so CSR has the same triage context
@@ -273,6 +276,7 @@ class CsrService {
                 username:        t.username,
                 createdAt:       t.createdAt,
                 updatedAt:       t.updatedAt,
+                waitingSince:    t.status == 'WAITING_STAFF' ? (since[t.id] ?: t.updatedAt) : null,
                 userCreatedAt:   user?.createdAt,
                 userEmailVerified: user?.emailVerified,
                 userBanned:      user?.banned,
@@ -290,7 +294,7 @@ class CsrService {
     }
 
     @Transactional
-    SupportMessage reply(Long csrUserId, Long ticketId, String body) {
+    SupportMessage reply(Long csrUserId, Long ticketId, String body, Long lastSeenMessageId = null) {
         requireCsr(csrUserId)
         def csr = steamUserRepository.findById(csrUserId)
             .orElseThrow { new ForbiddenException("Unknown CSR") }
@@ -315,6 +319,7 @@ class CsrService {
         if (!cleanBody || cleanBody.isEmpty()) {
             throw new BadRequestException("INVALID_BODY", "Reply body required")
         }
+        SupportService.requireNothingUnread(supportMessageRepository, ticketId, lastSeenMessageId, 'Not sent')
         def msg = supportMessageRepository.save(new SupportMessage(
             ticketId:   ticketId,
             author:     'STAFF',

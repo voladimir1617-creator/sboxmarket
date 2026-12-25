@@ -2280,8 +2280,9 @@ class BidServiceSpec extends Specification {
         // Listing sold to the winner.
         listing.status == 'SOLD'
         listing.buyerUserId == 10L
-        // Loser gets exactly one AUCTION_LOST push.
-        1 * notificationService.push(20L, 'AUCTION_LOST', _, _, 100L, _)
+        // Loser gets exactly one AUCTION_LOST push. It opens THIS auction: the
+        // bare item page shows the item's next copy, still taking bids.
+        1 * notificationService.push(20L, 'AUCTION_LOST', _, _, 100L, { it?.toString()?.endsWith('?listing=100') })
     }
 
     def "settle returns a no-bid auction to the seller's inventory"() {

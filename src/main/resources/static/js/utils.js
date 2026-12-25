@@ -678,3 +678,32 @@ export function signInWithSteam() {
     : '/api/auth/steam/login';
   window.location.href = url;
 }
+
+// ── Buying with too little money ──────────────────────────────
+const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+/** What is missing to pay `price`, in dollars. Money held on auctions the
+ *  viewer is winning can't be spent, so it counts as missing too. */
+export function missingFor(wallet, price) {
+  if (!wallet) return 0;
+  return Math.max(0, cents(price) - cents(wallet.balance) + cents(wallet.bidsAmount)) / 100;
+}
+/** The deposit that leaves at least `missing` in the wallet: never under the
+ *  minimum, and with the card fee added where one is taken off. */
+export function depositFor(wallet, missing) {
+  const s = wallet && wallet.feeSchedule;
+  const pct = s && s.active ? parseFloat(s.depositFeePercent) || 0 : 0;
+  const fixed = s && s.active ? parseFloat(s.depositFeeFixed) || 0 : 0;
+  const need = cents(missing);
+  // The server rounds the fee down to the cent; see feeFor in WalletModal.
+  const left = (c) => c - Math.floor(Math.round((c * pct / 100 + fixed * 100) * 1e4) / 1e4);
+  let c = Math.max(100, cents(s && s.minDeposit), need);
+  while (left(c) < need) c++;
+  return (c / 100).toFixed(2);
+}
+/** Why money can't be added on this server, or null when it can. */
+export function depositsClosedText(wallet) {
+  if (!wallet || !wallet.depositsClosed) return null;
+  return wallet.depositsClosed === 'demo'
+    ? 'This is a demo copy of the site. Payments are switched off here, so money can\'t be added.'
+    : 'Money can\'t be added right now. Please try again later.';
+}

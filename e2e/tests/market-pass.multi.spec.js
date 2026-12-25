@@ -320,9 +320,8 @@ test('auction: Atlas auctions an item, Pixel bids (nothing charged), Ghost buys 
   await pp.goto(`/item/${itemOf(house)}`);
   await pp.getByRole('button', { name: /^Min \$/ }).first().click();
   await pp.getByRole('button', { name: 'Place Bid' }).first().click();
-  const bidDlg = pp.getByRole('dialog').filter({ hasText: /bid/i }).last();
-  const confirmBid = bidDlg.getByRole('button', { name: /Confirm|Place bid/i });
-  if (await confirmBid.count()) await confirmBid.last().click();
+  // Asked when another copy can be bought for less than the bid.
+  await pp.getByRole('button', { name: /^Bid \$.* anyway$/ }).click({ timeout: 3_000 }).catch(() => {});
   await expect.poll(async () => {
     const b = await H.call(pixel, 'GET', `/api/bids/listing/${auction.id}`);
     return (Array.isArray(b.body) ? b.body : b.body?.bids || []).length;

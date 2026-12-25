@@ -118,7 +118,7 @@ class CartController {
                         if (listing.price != null && listing.price.compareTo(expected) != 0) {
                             results << [listingId: id, status: 'FAILED',
                                         code: 'PRICE_CHANGED',
-                                        error: "Price moved from \$${expected} to \$${listing.price} — refresh and retry",
+                                        error: "The price moved from \$${expected} to \$${listing.price}. You were not charged.",
                                         expected: expected, actual: listing.price]
                             continue
                         }
@@ -161,7 +161,7 @@ class CartController {
                 def expected = expectedPrices[id]
                 if (now?.status == 'ACTIVE' && expected != null && now.price != null && now.price.compareTo(expected) != 0) {
                     results << [listingId: id, status: 'FAILED', code: 'PRICE_CHANGED',
-                                error: "Price moved from \$${expected} to \$${now.price} — refresh and retry",
+                                error: "The price moved from \$${expected} to \$${now.price}. You were not charged.",
                                 expected: expected, actual: now.price]
                 } else if (now?.status == 'ACTIVE') {
                     results << [listingId: id, status: 'FAILED', code: 'LISTING_CHANGED',

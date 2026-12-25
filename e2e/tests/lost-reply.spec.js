@@ -12,6 +12,8 @@ async function cheapest(page) {
   const rows = await (await page.request.get(`${JAR}/api/listings?sort=price_asc`)).json();
   return rows.find(r => r.listingType === 'BUY_NOW' && r.sellerUserId !== me.id);
 }
+/** The page has found out who is signed in. */
+const signedIn = (page) => expect(page.locator('.user-chip')).toBeVisible();
 const call = (page, fn, ...args) => page.evaluate(async ([f, a]) => (await import('/js/api.js'))[f](...a), [fn, args]);
 
 test('a buy whose reply is lost is reported as bought, and charged once', async ({ page }) => {
@@ -103,6 +105,7 @@ test('pressing again after a long drop does not place a second buy order', async
 test('when signal returns the page says what happened, and placing it again is a new order', async ({ page, context }) => {
   test.setTimeout(60_000);
   await page.goto('/market');
+  await signedIn(page);
   const order = { itemId: 33, maxPrice: 0.03, quantity: 1 };
   const net = await loseReply(page, '**/api/buy-orders');
   await context.setOffline(true);
@@ -137,8 +140,112 @@ test('a two-step code is never kept in the browser', async ({ page }) => {
   await page.goto('/market');
   await page.route('**/api/wallet/withdraw', r => r.abort('failed'));
   page.evaluate(async () => (await import('/js/api.js')).withdrawFunds(7, undefined, '123456')).catch(() => {});
-  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('sb_money_open'))).toContain('wallet/withdraw');
-  expect(await page.evaluate(() => sessionStorage.getItem('sb_money_open'))).not.toContain('123456');
+  const kept = () => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  await expect.poll(kept).toContain('wallet/withdraw');
+  expect(await kept()).not.toContain('123456');
+});
+
+// ── The same buyer with two tabs open ─────────────────────────
+const wentThrough = (page) => page.locator('.sale-toast').filter({ hasText: 'Your buy order went through' });
+const cancelAll = async (page, max) => { for (const o of await activeOrders(page, max)) await call(page, 'deleteBuyOrder', o.id); };
+
+test('the same order pressed in a second tab does not place it twice', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const order = { itemId: 33, maxPrice: 0.05, quantity: 1 };
+  const other = await context.newPage();
+  await page.goto('/market');
+  await other.goto('/market');
+  const net = await loseReply(page, '**/api/buy-orders');
+  expect((await call(page, 'createBuyOrder', order)).code).toBe('NETWORK_ERROR');
+  const again = await call(other, 'createBuyOrder', order);
+  expect(again.id).toBeTruthy();
+  expect((await activeOrders(page, 0.05)).map(o => o.id)).toEqual([again.id]);
+  net.up();
+  // Told by that press: neither tab says it again.
+  await page.waitForTimeout(6000);
+  await expect(wentThrough(page)).toHaveCount(0);
+  await expect(wentThrough(other)).toHaveCount(0);
+  await cancelAll(page, 0.05);
+});
+
+test('a tab closed while waiting leaves its question to the other tab, told once', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const [second, closing] = [await context.newPage(), await context.newPage()];
+  for (const p of [page, second, closing]) await p.goto('/market');
+  for (const p of [page, second]) await signedIn(p);
+  const net = await loseReply(closing, '**/api/buy-orders');
+  closing.evaluate(async () => (await import('/js/api.js')).createBuyOrder({ itemId: 33, maxPrice: 0.06, quantity: 1 })).catch(() => {});
+  await expect.poll(async () => (await activeOrders(page, 0.06)).length).toBe(1);
+  expect(net.posts).toBe(1);
+  await closing.close();
+  const told = async () => await wentThrough(page).count() + await wentThrough(second).count();
+  await expect.poll(told, { timeout: 25_000 }).toBe(1);
+  await page.waitForTimeout(3000);
+  expect(await told()).toBe(1);
+  await cancelAll(page, 0.06);
+});
+
+test('an order still on its way from another tab is not asked about or called lost', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const order = { itemId: 33, maxPrice: 0.07, quantity: 1 };
+  const other = await context.newPage();
+  await page.goto('/market');
+  await other.goto('/market');
+  let checks = 0;
+  context.on('request', r => { if (r.headers()['x-request-check']) checks++; });
+  await page.route('**/api/buy-orders', async (r) => {
+    if (r.request().method() === 'POST') await new Promise(d => setTimeout(d, 7000));   // a slow phone
+    await r.continue();
+  });
+  const slow = call(page, 'createBuyOrder', order);
+  await other.waitForTimeout(500);
+  await other.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  // A different order needn't wait for it; the same one waits to see how it ends.
+  const different = await call(other, 'createBuyOrder', { ...order, maxPrice: 0.08 });
+  expect(different.id).toBeTruthy();
+  expect((await activeOrders(page, 0.07)).length).toBe(0);
+  const same = await call(other, 'createBuyOrder', order);
+  const first = await slow;
+  expect(first.id).toBeTruthy();
+  expect(same.id).toBeGreaterThan(first.id);
+  expect(checks).toBe(0);
+  await cancelAll(page, 0.07);
+  await cancelAll(page, 0.08);
+});
+
+test('a question older than the server remembers is told as unknown, then forgotten', async ({ page }) => {
+  await page.goto('/market');
+  let checks = 0;
+  page.on('request', r => { if (r.headers()['x-request-check']) checks++; });
+  await page.evaluate(async () => {
+    const me = await (await fetch('/api/auth/steam/me')).json();
+    const q = (key, uid, min) => localStorage.setItem('sb_money_open:' + key, JSON.stringify(
+      { key, url: '/api/buy-orders', what: 'x', uid, at: Date.now() - min * 60_000, lost: true }));
+    q('mine-0123456789abcdef', me.id, 31);
+    q('other-0123456789abcdef', me.id + 1, 31);
+  });
+  await page.reload();
+  await expect(page.locator('.sale-toast').filter({ hasText: 'could not confirm your buy order' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('sb_money_open')).length), { timeout: 8000 }).toBe(0);
+  expect(checks).toBe(0);
+});
+
+test('a page showing one account never orders as the account signed in since', async ({ browser }) => {
+  // A browser of its own: signing in as someone else ends the shared session.
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  const login = (id) => context.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/robots.txt`);
+  await login(3);
+  await page.goto(`${JAR}/market`);
+  await signedIn(page);
+  await login(4);
+  const now = await (await page.request.get(`${JAR}/api/auth/steam/me`)).json();
+  expect(now.id).toBe(4);
+  page.evaluate(async () => (await import('/js/api.js')).createBuyOrder({ itemId: 33, maxPrice: 0.09, quantity: 1 })).catch(() => {});
+  await expect(page.locator('.sale-toast').filter({ hasText: `now signed in as ${now.displayName}` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.sale-toast')).toContainText('was not sent');
+  expect((await activeOrders(page, 0.09)).length).toBe(0);
+  await context.close();
 });
 
 test('on the item page: lost signal, Close, and the next copy is not bought by pressing again', async ({ page, context }) => {

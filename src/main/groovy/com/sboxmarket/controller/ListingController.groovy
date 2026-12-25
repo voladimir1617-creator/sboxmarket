@@ -172,7 +172,9 @@ class ListingController {
         def quick = new com.sboxmarket.service.MarketListingPager.QuickFilters(
             deals: dealsOnly, minDiscountPct: Math.min(Math.max(minDiscountPct, 0), 99), newOnly: newOnly,
             budget: affordableOnly ? spendableBalance(viewer) : null,
-            hideSellerId: hideMine ? viewer : null)
+            hideSellerId: hideMine ? viewer : null,
+            // The front page's picks: one copy per item, those priced out of line last.
+            showcase: 'true' == req?.getParameter('showcase'))
         def result = listingService.getActiveListingsPage(sort, category, rarity, min, max,
             searchEscaped, typeParam, blockedIds, safeOffset, safeLimit, quick)
         // A first-page search that finds nothing is a buyer wanting an item
@@ -1363,7 +1365,7 @@ class ListingController {
             def lOpt = listingService.findById(id)
             if (lOpt != null && lOpt.price != null && lOpt.price.compareTo(expected) != 0) {
                 throw new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
-                    "Price moved from \$${expected} to \$${lOpt.price} — refresh and retry")
+                    "The price moved from \$${expected} to \$${lOpt.price}. You were not charged.")
             }
         }
 
@@ -1408,10 +1410,10 @@ class ListingController {
         if (now == null || now.status != 'ACTIVE') return lost
         if (expected != null && now.price != null && now.price.compareTo(expected) != 0) {
             return new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
-                "Price moved from \$${expected} to \$${now.price} — refresh and retry")
+                "The price moved from \$${expected} to \$${now.price}. You were not charged.")
         }
         new com.sboxmarket.exception.ConflictException("LISTING_CHANGED",
-            "This listing changed while you were buying it. Nothing was charged — refresh and try again.")
+            "This listing changed while you were buying it. You were not charged. Check it and try again.")
     }
 
     /** List an owned item back on the market (from inventory). */

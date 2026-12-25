@@ -43,6 +43,10 @@ interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     @Query("SELECT a FROM AuditLog a WHERE a.createdAt >= :since ORDER BY a.createdAt DESC")
     List<AuditLog> since(@Param("since") Long since, Pageable page)
 
+    /** One event type on a page of resources (the admin trade queue asks who opened each dispute). */
+    @Query("SELECT a FROM AuditLog a WHERE a.eventType = :e AND a.resourceId IN :ids ORDER BY a.id ASC")
+    List<AuditLog> byEventAndResources(@Param("e") String eventType, @Param("ids") Collection<Long> resourceIds)
+
     // Date-filtered variants (batch 556) — every existing filter gets a
     // companion that applies an optional `since` lower bound. Uses
     // nullable-sentinel param (caller passes 0L for "no floor") so the
