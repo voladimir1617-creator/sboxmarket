@@ -5,6 +5,7 @@ import com.sboxmarket.exception.ApiException
 import com.sboxmarket.exception.NotFoundException
 import groovy.util.logging.Slf4j
 import jakarta.servlet.http.HttpServletRequest
+import org.apache.catalina.connector.ClientAbortException
 import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
@@ -19,8 +20,10 @@ import org.springframework.web.bind.MissingPathVariableException
 import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.multipart.MaxUploadSizeExceededException
+import org.springframework.web.servlet.ModelAndView
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
 /**
@@ -388,6 +391,17 @@ class GlobalExceptionHandler {
         ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body)
     }
 
+    /** The visitor left before the answer was written: a closed auction page,
+     *  a cancelled download. Nothing failed and nobody is there to answer, so
+     *  no error line and no body. Matched by the types the server raises for
+     *  its OWN response only: a "Broken pipe" from Steam, Stripe or the
+     *  database is a plain IOException and still reaches handleAny. */
+    @ExceptionHandler([AsyncRequestNotUsableException, ClientAbortException])
+    ModelAndView handleClientGone(Exception ex, HttpServletRequest req) {
+        log.debug("Client left during ${req.method} ${req.requestURI}: ${ex.message}")
+        null   // a null ModelAndView means "handled, write nothing"
+    }
+
     @ExceptionHandler(Exception)
     ResponseEntity<ErrorResponse> handleAny(Exception ex, HttpServletRequest req) {
         log.error("Unhandled ${ex.class.simpleName} at ${req.method} ${req.requestURI}", ex)
@@ -439,6 +453,8 @@ class GlobalExceptionHandler {
             case 'WITHDRAW_CARD_HOLD':
             case 'WITHDRAW_SALE_HOLD':
             case 'WITHDRAW_BID_HOLD':
+            // Late Accept / Mark Sent: says what to do with an offer already out.
+            case 'TRADE_SEND_EXPIRED':
             // Trade-URL refusals (ProfileController.setTradeUrl). Each tells the
             // buyer exactly what to paste instead, and each is over 140 chars,
             // so a buyer who pasted a friend's trade URL, or the wrong link,

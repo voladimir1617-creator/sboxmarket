@@ -5,6 +5,7 @@ import com.sboxmarket.controller.SteamAuthController
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.model.SteamUser
 import com.sboxmarket.repository.SteamUserRepository
+import com.sboxmarket.service.EmailService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.mock.web.MockHttpServletRequest
@@ -65,19 +66,62 @@ class DefectPassFifteenSpec extends Specification {
         userRepo.findById(squatter.id).get().email == null
     }
 
-    def "a verified address on another account, or one with a live link, still blocks"() {
+    def "a taken address answers exactly like a free one, tells its inbox, and can never be verified"() {
         given:
-        def email = "taken${uniq}@example.com"
-        user('14', [email: email, canonicalEmail: email, emailVerified: verified,
+        def email = "taken${uniq}@example.com".toString()
+        ProfileController.clearEmailCooldowns()
+        def mail = Mock(EmailService)
+        def realMail = profileController.emailService
+        profileController.emailService = mail
+        def holder = user('14', [email: email, canonicalEmail: email, emailVerified: verified,
             emailVerificationToken: token, emailVerificationTokenExpiresAt: System.currentTimeMillis() + 3_600_000L])
-        def other = user('15')
+        def (other, control) = [user('15'), user('17')]
+        def free = "free${uniq}@example.com".toString()
+        def shape = { Map b -> b.findAll { !(it.key in ['email', 'token']) } + [hasToken: b.token != null] }
 
         when:
-        profileController.setEmail([email: email], signedIn(other.id))
+        def taken = profileController.setEmail([email: email], signedIn(other.id))
+        def ok = profileController.setEmail([email: free], signedIn(control.id))
+
+        then: 'same answer, and the inbox gets a notice, never a link'
+        taken.statusCode == ok.statusCode
+        taken.body.email == email
+        shape(taken.body) == shape(ok.body)
+        1 * mail.sendEmailAlreadyLinked(email)
+        1 * mail.sendVerification(free, _)
+        0 * mail.sendVerification(email, _)
+
+        when: 'a second try meets the cooldown the same way'
+        def codes = [[other, email], [control, free]].collect { u, addr ->
+            try { profileController.setEmail([email: addr], signedIn(u.id)); 'none' }
+            catch (BadRequestException e) { e.code }
+        }
 
         then:
-        def ex = thrown(BadRequestException)
-        ex.code == 'EMAIL_TAKEN'
+        codes == ['RESEND_COOLDOWN', 'RESEND_COOLDOWN']
+
+        when: 'Resend sends no link either'
+        ProfileController.clearEmailCooldowns()
+        def again = profileController.resendVerification(signedIn(other.id)).body
+
+        then:
+        again.resent == true
+        1 * mail.sendEmailAlreadyLinked(email)
+        0 * mail.sendVerification(_, _)
+
+        when: 'even the right token does not verify it'
+        profileController.verifyEmail(
+            [token: userRepo.findById(other.id).get().emailVerificationToken], signedIn(other.id))
+
+        then:
+        thrown(BadRequestException)
+        !userRepo.findById(other.id).get().emailVerified
+        userRepo.findById(holder.id).get().canonicalEmail == email
+        userRepo.findById(holder.id).get().emailVerified == verified
+
+        cleanup:
+        profileController.emailService = realMail
+        ProfileController.clearEmailCooldowns()
 
         where:
         verified | token

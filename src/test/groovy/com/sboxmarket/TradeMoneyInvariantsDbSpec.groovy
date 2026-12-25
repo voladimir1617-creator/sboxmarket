@@ -232,6 +232,99 @@ class TradeMoneyInvariantsDbSpec extends Specification {
         held() == heldBefore
     }
 
+    // ── the send deadline ──────────────────────────────────────────
+
+    @Unroll
+    def "after the send deadline the seller's #step is refused and the job refunds the buyer once"() {
+        given: 'the 3 days are over but the job has not run yet'
+        def buyer = person(100G)
+        def seller = person(0G)
+        def t = bought(buyer, seller)
+        if (step == 'mark sent') tradeService.sellerAccept(seller.id, t.id)
+        backdate(t, 3)
+
+        when:
+        step == 'accept' ? tradeService.sellerAccept(seller.id, t.id)
+                         : tradeService.sellerMarkSentByHand(seller.id, t.id)
+
+        then: 'told so, and nothing moved: the refund stays the job\'s'
+        def e = thrown(com.sboxmarket.exception.BadRequestException)
+        e.code == 'TRADE_SEND_EXPIRED'
+        trade(t).state == state
+        trade(t).sentAt == null
+        balance(buyer) == 50G
+
+        when:
+        2.times { tradeService.sweepStaleSellerResponse() }
+
+        then:
+        trade(t).state == 'CANCELLED'
+        balance(buyer) == 100G
+        balance(seller) == 0G
+
+        where:
+        step        | state
+        'accept'    | 'PENDING_SELLER_ACCEPT'
+        'mark sent' | 'PENDING_SELLER_SEND'
+    }
+
+    def "cover is not sold on a trade whose send deadline has passed"() {
+        given:
+        def buyer = person(100G)
+        def t = bought(buyer, person(0G))
+        backdate(t, 3)
+
+        when:
+        protectionService.enable(buyer.id, t.id)
+
+        then:
+        def e = thrown(com.sboxmarket.exception.BadRequestException)
+        e.code == 'TRADE_NOT_PROTECTABLE'
+        balance(buyer) == 50G
+        protectionRepo.findByTradeId(t.id) == null
+    }
+
+    @Timeout(120)
+    def "Mark Sent racing the send-deadline job either sends or refunds once, never both"() {
+        expect:
+        [0L, 30L, 60L, 90L].each { long early ->
+            3.times {
+                def buyer = person(100G)
+                def seller = person(0G)
+                def before = held()
+                def t = bought(buyer, seller)
+                tradeService.sellerAccept(seller.id, t.id)
+                jdbc.update('UPDATE trades SET created_at = ? WHERE id = ?',
+                    System.currentTimeMillis() - 3 * 86_400_000L + early, t.id)
+                race([{ tradeService.sellerMarkSentByHand(seller.id, t.id) },
+                      { sleep(early); tradeService.sweepStaleSellerResponse() },
+                      { sleep(early); tradeService.sweepStaleSellerResponse() }])
+                def now = trade(t)
+                assert now.state in ['PENDING_BUYER_CONFIRM', 'PENDING_SELLER_SEND', 'CANCELLED']
+                assert balance(buyer) == (now.state == 'CANCELLED' ? 100G : 50G)
+                assert held() == before
+            }
+        }
+    }
+
+    def "a trade marked sent after the job read it is not refunded"() {
+        given: 'the job holds a row from before the seller sent'
+        def buyer = person(100G)
+        def seller = person(0G)
+        def t = bought(buyer, seller)
+        tradeService.sellerAccept(seller.id, t.id)
+        def stale = trade(t)
+        tradeService.sellerMarkSentByHand(seller.id, t.id)
+
+        when:
+        new TransactionTemplate(tm).executeWithoutResult { tradeService.autoCancelStaleSellerTrade(stale) }
+
+        then:
+        thrown(org.springframework.dao.OptimisticLockingFailureException)
+        trade(t).state == 'PENDING_BUYER_CONFIRM'
+        balance(buyer) == 50G
+    }
+
     // ── who may move a trade ───────────────────────────────────────
 
     @Unroll

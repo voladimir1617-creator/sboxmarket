@@ -595,7 +595,11 @@ class TradeService {
             // has no chat history yet. Frontend renders inline when
             // chat panel is closed.
             lastMessage:    preview,
-            counterpartyTradeUrl: counterpartyTradeUrl,
+            // Only while there is something to send: a buyer who bought and
+            // cancelled kept the seller's private trade link for good.
+            counterpartyTradeUrl: (t.state in ['VERIFIED', 'CANCELLED'] ||
+                (t.state == 'PENDING_SELLER_ACCEPT' && viewerUserId != null && viewerUserId == t.buyerUserId))
+                ? null : counterpartyTradeUrl,
             counterpartyName:     counterpartyName,
             // Direct link to the counterparty's public Steam profile
             // (batch 399). Sellers use this to sanity-check the account
@@ -647,12 +651,34 @@ class TradeService {
             case 'PENDING_SELLER_SEND':
                 // From the purchase, same clock as findStaleSellerPending:
                 // accepting does not buy the seller another full window.
-                return (t.createdAt ?: t.updatedAt) + (sellerResponseDays * 24L * 60L * 60L * 1000L)
+                return sellerDeadline(t)
             case 'PENDING_BUYER_CONFIRM':
                 return t.updatedAt + (autoReleaseDays * 24L * 60L * 60L * 1000L)
             default:
                 return null
         }
+    }
+
+    /** When findStaleSellerPending starts cancelling and refunding this trade. */
+    private Long sellerDeadline(Trade t) {
+        Long from = t.createdAt ?: t.updatedAt
+        from == null ? null : from + (sellerResponseDays * 24L * 60L * 60L * 1000L)
+    }
+
+    /**
+     * Past the deadline the trade belongs to sweepStaleSellerResponse, which
+     * runs only every 30 minutes. An Accept or Mark Sent in that gap used to
+     * take a late trade out of the sweep's reach, so the buyer was not
+     * refunded. Only refuses: the refund stays the sweep's, so it is paid once.
+     * Not for the bot's own sellerMarkSent, whose Steam offer is already out.
+     */
+    private void requireBeforeSellerDeadline(Trade t) {
+        Long deadline = sellerDeadline(t)
+        if (deadline == null || System.currentTimeMillis() < deadline) return
+        String days = "${sellerResponseDays} ${sellerResponseDays == 1 ? 'day' : 'days'}"
+        throw new BadRequestException('TRADE_SEND_EXPIRED',
+            "The ${days} to send this item ran out, so the sale is being cancelled and the buyer refunded. " +
+            "If you sent a Steam offer, cancel it there. If the buyer already has the item, open a dispute now.")
     }
 
     Trade findForListing(Long listingId) {
@@ -763,6 +789,7 @@ class TradeService {
         def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
         require(t.state == 'PENDING_SELLER_ACCEPT', "Trade cannot be accepted in state ${t.state}")
+        requireBeforeSellerDeadline(t)
         transitionTo(t, 'PENDING_SELLER_SEND')
         notificationService?.safePush(t.buyerUserId, 'TRADE_ACCEPTED',
             "Seller accepted ${t.itemName}",
@@ -785,6 +812,7 @@ class TradeService {
             throw new BadRequestException("TRADE_BOT_DELIVERS",
                 "SkinBox's trade bot is holding this item and will send the Steam offer itself. Nothing to send by hand.")
         }
+        if (t.state == 'PENDING_SELLER_SEND') requireBeforeSellerDeadline(t)
         sellerMarkSent(sellerUserId, tradeId, tradeOfferUrl)
     }
 

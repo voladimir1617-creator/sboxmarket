@@ -255,8 +255,6 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .filter-toggle[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .filter-toggle[aria-pressed="true"]::after { background: radial-gradient(circle at 24px 50%, #fff 6.5px, transparent 7px) var(--blue); }
 
-/* a checkbox or radio with its words */
-
 /* form text */
 .field { display: grid; gap: 7px; }
 .field-label { color: var(--ink-2); font-size: 13px; font-weight: 600; }
@@ -284,7 +282,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .skeleton-line.short, .skeleton-line-sm { width: 40%; }
 
 .skeleton-card .skeleton-thumb { aspect-ratio: 1; border-radius: var(--r-lg); }
-.skeleton-body { padding: 16px 2px 0; }
+.skeleton-body { padding-top: 16px; }
 
 .price-freshness-chip { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
 .price-freshness-chip.is-stale .live-dot { background: var(--warn); }
@@ -605,7 +603,7 @@ body:has(.item-buy-bar) .app-back-to-top { bottom: calc(96px + env(safe-area-ins
 .date-range-filter.is-compact input { height: 32px; padding: 0 8px; }
 .grid-star:hover { background: #fff; color: #000; }
 .grid-star.on { color: #d3245b; }
-.grid-body { display: flex; flex-direction: column; padding: 14px 2px 0; }
+.grid-body { display: flex; flex-direction: column; padding-top: 14px; }
 .grid-name { order: 1; font-size: 15px; font-weight: 600; line-height: 1.3; }
 .grid-card-link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid-card-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-lg); }

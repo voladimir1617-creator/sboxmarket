@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=518'), import('./csfloat-modals.js'),
+      import('./modals.js?v=520'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -329,6 +329,8 @@ function PendingTradeReminder({ me }) {
                 // or otherwise ended without delivery.
                 && !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()));
           if (!mine) return false;
+          // Past the send deadline: being cancelled, nothing left to do.
+          if (t.sellerUserId === me.id && t.expiresAt && t.expiresAt <= serverNow()) return false;
           const age = now - (t.updatedAt || t.createdAt || now);
           return age > 2 * 3600 * 1000; // 2h
         });
@@ -2871,7 +2873,7 @@ function ContactSellerButton({ seller }) {
       'aria-controls': 'contact-seller-drawer',
       title: 'Contact this seller through support'
     },
-      h('span', { className: 'stall-share-icon', 'aria-hidden': 'true' }, '✉'),
+      h(MaterialIcon, { name: 'forum', size: 16 }),
       'Contact'),
     open && h('div', {
       ref: drawerRef,
@@ -5560,6 +5562,7 @@ export function App() {
       const res = await checkoutCart(ids, expectedPrices);
       if (res && res.error) {
         showToast(res.error, 'err');
+        if (res.code === 'NETWORK_ERROR' || res.code === 'REQUEST_UNKNOWN') loadWallet();
       } else if (res && res.results) {
         const ok = res.successful || 0;
         const fail = res.failed || 0;
@@ -6481,6 +6484,25 @@ export function App() {
   }, [routeName, search, sort, category, rarity, minPrice, maxPrice,
       minDiscountPct, dealsOnly, newOnly, affordableOnly, listingTypeFilter, marketView]);
 
+  // What the grid asks the server for. Page 1 and Load more send the same
+  // filters and sort, so later pages continue the same filtered list.
+  const marketQuery = useMemo(() => ({
+    sort,
+    category: category !== 'All' ? category : null,
+    rarity:   rarity !== 'All'   ? rarity   : null,
+    listingType: listingTypeFilter && listingTypeFilter !== 'ALL' ? listingTypeFilter : null,
+    minPrice: cleanPriceParam(minPrice),
+    maxPrice: cleanPriceParam(maxPrice),
+    search:   (search || '').trim() || null,
+    deals:    dealsOnly ? 1 : null,
+    discount: minDiscountPct > 0 ? minDiscountPct : null,
+    new:      newOnly ? 1 : null,
+    // The server compares with the signed-in wallet itself; the balance is
+    // never put in an address. Signed out, it filters nothing.
+    aff:      affordableOnly ? 1 : null
+  }), [sort, category, rarity, minPrice, maxPrice, search, listingTypeFilter,
+      dealsOnly, minDiscountPct, newOnly, affordableOnly]);
+
   // 2026-05-20 — monotonic load generation. Bumped on every fresh
   // (non-silent) listings fetch so an in-flight loadMore() can detect
   // that the filter set changed underneath it and abandon its append.
@@ -6498,25 +6520,7 @@ export function App() {
     if (!silent) { setLoading(true); setLoadingMore(false); loadSeqRef.current++; }
     const seqAtStart = loadSeqRef.current;
     try {
-      // 'discount' is sorted server-side — ListingController whitelists
-      // it. Sending it straight to the backend means page 2 from
-      // loadMore() is ordered against the global set, not re-sorted per
-      // page (which sank page 2's best discount below page 1's worst).
-      // It also makes a shared `?sort=discount` deep link match the
-      // request that's actually issued.
-      let data = await fetchListings({
-        sort,
-        category: category !== 'All' ? category : null,
-        rarity:   rarity !== 'All'   ? rarity   : null,
-        // Server-side listing-type filter so a "BUY_NOW only" or
-        // "AUCTION only" view doesn't ship the other half of the set.
-        // "ALL" falls through to no server filter; client-side guard
-        // still applies after the response lands (belt-and-braces).
-        listingType: listingTypeFilter && listingTypeFilter !== 'ALL' ? listingTypeFilter : null,
-        minPrice: cleanPriceParam(minPrice),
-        maxPrice: cleanPriceParam(maxPrice),
-        search:   (search || '').trim() || null
-      });
+      let data = await fetchListings(marketQuery);
       // A newer load (filter change / explicit refresh) superseded this
       // one while the request was in flight — drop the stale response so
       // the grid keeps the newer filter set's data.
@@ -6537,7 +6541,10 @@ export function App() {
           // With a full page, a row missing from the refresh may only have
           // been pushed past row 100 by a new or re-priced listing, so it is
           // not counted as sold. Only a short page shows every match.
-          const soldCount = data.length >= 100 ? 0 : [...prevIds].filter(id => !nextIds.has(id)).length;
+          // Nor do the quick filters: a listing leaves New by turning a day old
+          // and Deals when Steam's price moves.
+          const quickOn = marketQuery.deals || marketQuery.discount || marketQuery.new || marketQuery.aff;
+          const soldCount = data.length >= 100 || quickOn ? 0 : [...prevIds].filter(id => !nextIds.has(id)).length;
           // Gated by the Settings > "Sale notifications" toggle. Default
           // is ON (sb_notifs absent or not 'false'); a user who muted
           // the toggle sees the grid update silently. Without this
@@ -6567,7 +6574,7 @@ export function App() {
     // Only the newest load ends the skeleton: an older answer landing
     // first showed the previous rows under the new search.
     finally { if (!silent && seqAtStart === loadSeqRef.current) setLoading(false); }
-  }, [sort, category, rarity, minPrice, maxPrice, search, listingTypeFilter]);
+  }, [marketQuery]);
 
   // Fetch the next page and append. Uses the same filter state as the
   // initial load; the only difference is `offset = current listings count`
@@ -6588,13 +6595,7 @@ export function App() {
     const before = cardLinks().length;
     try {
       const next = await fetchListings({
-        sort,
-        category: category !== 'All' ? category : null,
-        rarity:   rarity !== 'All'   ? rarity   : null,
-        listingType: listingTypeFilter && listingTypeFilter !== 'ALL' ? listingTypeFilter : null,
-        minPrice: cleanPriceParam(minPrice),
-        maxPrice: cleanPriceParam(maxPrice),
-        search:   (search || '').trim() || null,
+        ...marketQuery,
         limit:    100,
         // Overlap the last page by 25 rows: rows shown earlier may have sold
         // since (the poll stops past 100 rows), which shifts everything
@@ -6642,9 +6643,15 @@ export function App() {
       };
       if (seqAtStart === loadSeqRef.current) requestAnimationFrame(go);
     }
-  }, [loadingMore, hasMore, sort, category, rarity, minPrice, maxPrice,
-      search, listingTypeFilter, listings.length]);
+  }, [loadingMore, hasMore, marketQuery, listings.length]);
   useEffect(() => { load(); }, [load]);
+  // Affordable follows the balance: ask again when a known one changes.
+  const balanceRef = useRef(null);
+  useEffect(() => {
+    const before = balanceRef.current;
+    balanceRef.current = wallet?.balance ?? null;
+    if (affordableOnly && before != null && before !== balanceRef.current) load();
+  }, [wallet?.balance]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
   // browse route, so sold items disappear and price drops appear without
@@ -6914,7 +6921,7 @@ export function App() {
         }
         // Stale view (sold / removed / repriced since render): re-load so the
         // dead row and the header balance don't linger.
-        if (res.code === 'LISTING_NOT_AVAILABLE' || res.code === 'PRICE_CHANGED' || res.code === 'LISTING_CHANGED') {
+        if (['LISTING_NOT_AVAILABLE', 'PRICE_CHANGED', 'LISTING_CHANGED', 'NETWORK_ERROR', 'REQUEST_UNKNOWN'].includes(res.code)) {
           if (routeName === 'item') setItemRetry(n => n + 1);
           load();
           loadWallet();
@@ -7018,9 +7025,9 @@ export function App() {
     minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine);
 
   // derived data
-  // The listings the browser-side filters (type, Deals, Hide mine, discount,
-  // New, Affordable) let through. The grid de-duplicates this pool, and the
-  // sidebar's category and rarity counts read it too, so a count matches
+  // The loaded listings less the viewer's own when "Hide mine" is on; every
+  // other filter is the server's (marketQuery). The grid de-duplicates this
+  // pool, and the sidebar's category and rarity counts read it too, so a count matches
   // what the grid can show.
   const filteredPool = useMemo(() => {
     // Apply the listing-type filter before dedup so "Auction only" doesn't
@@ -7030,27 +7037,6 @@ export function App() {
       : listings.filter(l => listingTypeFilter === 'AUCTION'
           ? l?.listingType === 'AUCTION'
           : l?.listingType !== 'AUCTION');
-    // Effective price for filtering / dedup. An AUCTION listing's `price`
-    // is the *starting bid*, not the cost to acquire it — once bidding
-    // has started the real comparable is `currentBid`. Keying the Deals /
-    // discount / Affordable filters and the dedup representative pick off
-    // raw `price` let a $0.01-opener auction masquerade as the cheapest,
-    // pollute every deal filter, and win the card slot over a genuine
-    // Buy-Now listing. Matches the backend discountRatio + GridCard.
-    const effPrice = (l) => {
-      if (l?.listingType === 'AUCTION' && l?.currentBid != null) {
-        const cb = parseFloat(l.currentBid);
-        if (isFinite(cb) && cb > 0) return cb;
-      }
-      return parseFloat(l?.price);
-    };
-    if (dealsOnly) {
-      pool = pool.filter(l => {
-        const sp = parseFloat(l?.item?.steamPrice);
-        const p  = effPrice(l);
-        return isFinite(sp) && isFinite(p) && sp > 0 && p < sp;
-      });
-    }
     // Batch 662 — hide-my-listings filter. Dropped from the pool so
     // the dedup step + count strip reflect what the seller actually
     // wants to look at. Silent when the viewer is anonymous or has
@@ -7058,36 +7044,8 @@ export function App() {
     if (hideMine && me?.id) {
       pool = pool.filter(l => l?.sellerUserId !== me.id);
     }
-    // Batch 651 — min-discount threshold filter. Only applies when
-    // minDiscountPct > 0 (chip inactive at 0). Items without a Steam
-    // reference price are excluded from the pool so the filter
-    // strictly narrows the set and never leaks "unknown discount"
-    // rows through a positive threshold.
-    if (minDiscountPct > 0) {
-      const floor = minDiscountPct / 100;
-      pool = pool.filter(l => {
-        const sp = parseFloat(l?.item?.steamPrice);
-        const p  = effPrice(l);
-        if (!(isFinite(sp) && sp > 0 && isFinite(p) && p > 0)) return false;
-        return (1 - p / sp) >= floor;
-      });
-    }
-    if (newOnly) {
-      const cutoff = Date.now() - 24 * 3600 * 1000;
-      pool = pool.filter(l => (l?.listedAt || 0) >= cutoff);
-    }
-    // Affordable-only (batch 367). Rides on the wallet balance fetched
-    // by the usual loadWallet() effect. Anon viewers never reach this
-    // branch because the chip is hidden for them.
-    if (affordableOnly && wallet && parseFloat(wallet.balance) > 0) {
-      const bal = parseFloat(wallet.balance);
-      pool = pool.filter(l => {
-        const p = effPrice(l);
-        return isFinite(p) && p <= bal;
-      });
-    }
     return pool;
-  }, [listings, listingTypeFilter, dealsOnly, minDiscountPct, newOnly, affordableOnly, hideMine, me?.id, wallet?.balance]);
+  }, [listings, listingTypeFilter, hideMine, me?.id]);
   const catCounts = useMemo(() => {
     const counts = {};
     filteredPool.forEach(l => { if (l?.item?.category) counts[l.item.category] = (counts[l.item.category] || 0) + 1; });
@@ -7191,10 +7149,9 @@ export function App() {
     let pool = filteredPool;
     // Effective price for filtering / dedup. An AUCTION listing's `price`
     // is the *starting bid*, not the cost to acquire it — once bidding
-    // has started the real comparable is `currentBid`. Keying the Deals /
-    // discount / Affordable filters and the dedup representative pick off
-    // raw `price` let a $0.01-opener auction masquerade as the cheapest,
-    // pollute every deal filter, and win the card slot over a genuine
+    // has started the real comparable is `currentBid`. Keying the dedup
+    // representative pick off raw `price` let a $0.01-opener auction
+    // masquerade as the cheapest and win the card slot over a genuine
     // Buy-Now listing. Matches the backend discountRatio + GridCard.
     const effPrice = (l) => {
       if (l?.listingType === 'AUCTION' && l?.currentBid != null) {
@@ -8480,7 +8437,7 @@ export function App() {
               { value: 'newest',      label: 'Newest first',           icon: 'schedule' },
               { value: 'popularity',  label: 'Most traded',            icon: 'local_fire_department' },
               { value: 'views',       label: 'Most viewed',            icon: 'visibility' },
-              { value: 'rarity',      label: 'Lowest supply',          icon: 'diamond' },
+              { value: 'rarity',      label: 'Fewest listings',          icon: 'diamond' },
               { value: 'discount',    label: 'Biggest discount vs Steam', icon: 'sell' },
               { value: 'ending_soon', label: 'Auctions ending soonest', icon: 'gavel' }
             ],
@@ -8970,10 +8927,8 @@ export function App() {
                 // The terminal empty-state only renders when there's
                 // genuinely nothing left to show — `!hasMore` guards it.
                 // When `hasMore` is true the server still has unfetched
-                // pages, so a 100-row page that the client-side filters
-                // (dealsOnly / minDiscountPct / newOnly / affordableOnly
-                // / hideMine / listing-type) happen to empty out must
-                // NOT replace the grid + Load-more with a dead end —
+                // pages, so a 100-row page that the browser-side filter
+                // (hideMine) happens to empty out must NOT replace the grid + Load-more with a dead end —
                 // that stranded 100+ matching rows on page 2. The grid
                 // branch below handles the "empty page but hasMore"
                 // case with a soft hint and a live Load-more button.
@@ -8988,18 +8943,13 @@ export function App() {
                 //     "No listings match your filters" with Clear.
                 //   - no filters at all (cold marketplace) → original "be
                 //     the first to list" empty copy.
-                // Also now triggers when client-side filters (dealsOnly,
-                // minDiscountPct, newOnly, affordableOnly) empty the grid —
-                // previously those paths rendered nothing instead of an
-                // empty-state because the check was on listings, not
-                // dedupedListings.
                 const hasQueryFilters = !!(search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice || minDiscountPct > 0);
-                // A browser-side filter (Deals, New, Affordable, Hide mine)
-                // can empty a type-filtered grid too; that is "nothing
-                // matches", not "no auctions right now".
-                const clientOn = dealsOnly || newOnly || affordableOnly || (hideMine && !!me?.id);
-                const onlyTypeFilter  = !hasQueryFilters && listingTypeFilter !== 'ALL' && !clientOn;
-                const hasClientFilters = !hasQueryFilters && clientOn;
+                // A quick filter (Deals, New, Affordable, Hide mine) can
+                // empty a type-filtered grid too; that is "nothing matches",
+                // not "no auctions right now".
+                const quickOn = dealsOnly || newOnly || affordableOnly || (hideMine && !!me?.id);
+                const onlyTypeFilter  = !hasQueryFilters && listingTypeFilter !== 'ALL' && !quickOn;
+                const hasQuickFilters = !hasQueryFilters && quickOn;
                 const isError = !!loadError;
                 let title, sub, nearQ = '';
                 if (isError) {
@@ -9011,7 +8961,7 @@ export function App() {
                   sub   = listingTypeFilter === 'AUCTION'
                     ? 'Check back soon — or list one of your own items as an auction.'
                     : 'Only auctions are active. Flip the filter to All to see them, or list your own Buy-Now item.';
-                } else if (hasClientFilters) {
+                } else if (hasQuickFilters) {
                   title = 'No listings match your filters';
                   // Name the filters that are on (as their chips do): price
                   // and discount can't be on here, Affordable and Hide mine can.
@@ -9027,11 +8977,11 @@ export function App() {
                   // escapes the text; it is cut so a pasted paragraph
                   // can't push the actions off screen.
                   const q = String(search || '').trim();
-                  // A type or browser-side filter (Deals, New, ...) can hide
+                  // A type or quick filter (Deals, New, ...) can hide
                   // listings that do match the words, so only a search alone
                   // may say nobody is selling it.
                   const onlySearch = !!q && category === 'All' && rarity === 'All' && !minPrice && !maxPrice && !(minDiscountPct > 0) &&
-                    listingTypeFilter === 'ALL' && !clientOn;
+                    listingTypeFilter === 'ALL' && !quickOn;
                   if (onlySearch && q.length > 1) nearQ = q;
                   title = onlySearch
                     ? 'No listings for "' + (q.length > 40 ? q.slice(0, 39) + '…' : q) + '"'
@@ -9046,7 +8996,7 @@ export function App() {
                   title = 'Marketplace is empty';
                   sub   = 'Be the first to list an item — head to Sell to put one of your skins up for grabs.';
                 }
-                const showClear = !isError && (hasQueryFilters || hasClientFilters || onlyTypeFilter);
+                const showClear = !isError && (hasQueryFilters || hasQuickFilters || onlyTypeFilter);
                 const emptyBox = h('div', { className: 'empty-state', role: isError ? 'alert' : undefined },
                   h('div', { className: 'empty-state-icon' },
                     h(MaterialIcon, { name: isError ? 'cloud_off' : (listingTypeFilter === 'AUCTION' ? 'gavel' : 'inventory_2'), size: 42 })
@@ -9299,7 +9249,20 @@ export function App() {
       onClose: () => closeToPrevious(paths.market())
     },
       stallData === null
-        ? h('div', { className: 'spinner' })
+        // The shape of the page to come: seller, figures, cards.
+        ? h('div', { role: 'status', 'aria-label': 'Loading stall' },
+            h('div', { className: 'stall-hero' },
+              h('div', { className: 'stall-avatar skeleton' }),
+              h('div', { className: 'stall-stat-grid' },
+                Array.from({ length: 4 }).map((_, i) => h('div', { key: i },
+                  h('div', { className: 'skeleton-line med' }),
+                  h('div', { className: 'skeleton-line short' }))))),
+            h('div', { className: 'listing-grid' },
+              Array.from({ length: 6 }).map((_, i) => h('div', { key: i, className: 'skeleton-card' },
+                h('div', { className: 'skeleton-thumb' }),
+                h('div', { className: 'skeleton-body' },
+                  h('div', { className: 'skeleton-line med' }),
+                  h('div', { className: 'skeleton-line short' }))))))
         : stallData.__notFound
           ? h('div', { className: 'empty-inline empty-state' },
               h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'storefront', size: 38 })),
@@ -9816,7 +9779,7 @@ export function App() {
                         h('option', { value: 'price_asc' },  'Price: Low → High'),
                         h('option', { value: 'price_desc' }, 'Price: High → Low'),
                         h('option', { value: 'newest' },     'Newest first'),
-                        h('option', { value: 'rarity' },     'Lowest supply')
+                        h('option', { value: 'rarity' },     'Fewest listings')
                       ),
                       // Rarity chips and the name filter change the grid silently; say how many show.
                       h('span', { className: 'visually-hidden', role: 'status' },

@@ -2,6 +2,7 @@ package com.sboxmarket.controller
 
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.UnauthorizedException
+import com.sboxmarket.model.SteamUser
 import com.sboxmarket.repository.SteamUserRepository
 import com.sboxmarket.service.EmailService
 import com.sboxmarket.service.ProfileService
@@ -174,6 +175,8 @@ class ProfileController {
     @Autowired(required = false) com.sboxmarket.repository.LoadoutFavoriteRepository loadoutFavoriteRepository
     @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
     @Autowired(required = false) com.sboxmarket.service.AuditService auditService
+    @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
+    @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.repository.ApiKeyRepository apiKeyRepository
     // Batch 1082 — GDPR /export completeness. Support correspondence,
     // trade chat, and audit history are first-class personal data under
@@ -481,12 +484,16 @@ class ProfileController {
         df.timeZone = java.util.TimeZone.getTimeZone('UTC')
         // Batch 979 — shared CsvUtil.safeCell (OWASP formula-injection safe).
         def csvEscape = com.sboxmarket.util.CsvUtil.&safeCell
+        // An offer is not a trade: it does not number an anonymous seller.
+        def offerSellers = rows.findAll { it.buyerUserId == uid }*.sellerUserId.findAll { it != null }.unique()
+        Set<Long> anonSellers = (offerSellers && anonymousShopService != null)
+            ? anonymousShopService.anonymousAmong(offerSellers) : ([] as Set<Long>)
         rows.each { o ->
             def isBuyer = (o.buyerUserId == uid)
             // Shadow-safe rename: the request-param `role` already
             // owns the outer name. Per-row label is `rowRole`.
             def rowRole = isBuyer ? 'BUYER' : 'SELLER'
-            def counterparty = isBuyer ? o.sellerUserId : o.buyerUserId
+            def counterparty = isBuyer ? (anonSellers.contains(o.sellerUserId) ? 'Anonymous' : o.sellerUserId) : o.buyerUserId
             sb.append(o.id ?: '').append(',')
               .append(df.format(new Date(o.createdAt ?: 0))).append(',')
               .append(rowRole).append(',')
@@ -606,6 +613,40 @@ class ProfileController {
 
     // ── Email ───────────────────────────────────────────────────────
 
+    /** The other account that holds this mailbox (verified, or with a live
+     *  verification link), or null when {@code uid} may claim it. */
+    private SteamUser mailboxHolder(String canonical, Long uid) {
+        if (canonical == null) return null
+        def other = (steamUserRepository.findByCanonicalEmail(canonical) ?: []).find { it.id != uid }
+        if (other == null) return null
+        boolean staged = other.emailVerificationToken?.startsWith('totp_pending:')
+        boolean pendingLink = other.emailVerificationToken && !staged &&
+            (other.emailVerificationTokenExpiresAt == null ||
+             other.emailVerificationTokenExpiresAt > System.currentTimeMillis())
+        if (Boolean.TRUE.equals(other.emailVerified) || pendingLink) return other
+        // An address another account typed in and never verified (its link has
+        // expired) is not theirs. Holding it forever let anyone lock the real
+        // owner out of verifying, and so out of withdrawals.
+        other.email = null
+        other.canonicalEmail = null
+        if (!staged) {
+            other.emailVerificationToken = null
+            other.emailVerificationTokenExpiresAt = null
+        }
+        steamUserRepository.saveAndFlush(other)
+        null
+    }
+
+    private void sendVerificationOrNotice(SteamUser user, SteamUser holder) {
+        if (holder == null) {
+            emailService.sendVerification(user.email, user.emailVerificationToken)
+        } else if (holder.emailSuppressed != EmailService.EMAIL_SUPPRESSED_BOUNCE) {
+            // The holder's own spelling, so every alias lands in the same
+            // 60-second duplicate window.
+            emailService.sendEmailAlreadyLinked(holder.email ?: user.email)
+        }
+    }
+
     @PutMapping("/email")
     @Transactional
     ResponseEntity<Map> setEmail(@RequestBody Map body, HttpServletRequest req) {
@@ -642,8 +683,8 @@ class ProfileController {
             throw new BadRequestException('TWOFA_IN_PROGRESS',
                 "Finish or cancel two-factor setup before changing your email address.")
         }
-        // Email-uniqueness check (batch 477). Refuse when another account
-        // already owns this email — closes the multi-account vector
+        // Email-uniqueness check (batch 477). One mailbox belongs to one
+        // account (see mailboxHolder) — closes the multi-account vector
         // (chargeback evasion, spam ticket flood, password-reset fishing).
         // Allow when the OWNING user is the same caller (re-saving their
         // own email triggers a new verification token).
@@ -660,30 +701,6 @@ class ProfileController {
         // trim only — no risk of false-positive collisions with privacy
         // providers that treat `+` as opaque.
         String canonical = com.sboxmarket.util.EmailNormalizer.canonicalize(emailRaw)
-        def existing = canonical != null
-            ? (steamUserRepository.findByCanonicalEmail(canonical) ?: [])
-            : []
-        def collision = existing.find { it.id != uid }
-        if (collision != null) {
-            long nowMs = System.currentTimeMillis()
-            boolean pendingLink = collision.emailVerificationToken &&
-                !collision.emailVerificationToken.startsWith('totp_pending:') &&
-                (collision.emailVerificationTokenExpiresAt == null || collision.emailVerificationTokenExpiresAt > nowMs)
-            if (Boolean.TRUE.equals(collision.emailVerified) || pendingLink) {
-                throw new BadRequestException("EMAIL_TAKEN",
-                    "That email is already linked to another SkinBox account. Use a different address or contact support if this is yours.")
-            }
-            // An address another account typed in and never verified (its
-            // link has expired) is not theirs. Holding it forever let anyone
-            // lock the real owner out of verifying, and so out of withdrawals.
-            collision.email = null
-            collision.canonicalEmail = null
-            if (!collision.emailVerificationToken?.startsWith('totp_pending:')) {
-                collision.emailVerificationToken = null
-                collision.emailVerificationTokenExpiresAt = null
-            }
-            steamUserRepository.saveAndFlush(collision)
-        }
         // Security-sensitive email-change notification (batch 512).
         // Before we overwrite, capture the previous verified address so
         // we can alert the OLD email that the account's login-recovery
@@ -703,6 +720,11 @@ class ProfileController {
         // a cooldown rejection leaves the row (and the prior pending token)
         // untouched.
         enforceVerificationSendCooldown(uid, System.currentTimeMillis())
+        // A taken address gets the same answer as a free one: an EMAIL_TAKEN
+        // reply told anyone signed in which addresses have an account. The
+        // mailbox is told instead, and the address is not claimed here
+        // (canonicalEmail stays null), so it can never be verified.
+        def holder = mailboxHolder(canonical, uid)
 
         // EMAIL_RE already limits this to plain address characters; the
         // 80-char short-text clean would cut a valid long address and
@@ -714,7 +736,7 @@ class ProfileController {
         // can see this row. canonical is null when the upstream regex
         // would have already rejected (defence-in-depth) — leave the
         // column null in that case rather than persisting a junk key.
-        user.canonicalEmail = canonical
+        user.canonicalEmail = holder == null ? canonical : null
         user.emailVerified = false
         // A new address starts clean: an earlier bounce or spam report was
         // about the old one.
@@ -731,7 +753,7 @@ class ProfileController {
         // email (SMTP configured) or logs it for local dev / CI. We only
         // echo the token back in the JSON when SMTP is NOT wired up, so
         // a real production instance with mail enabled never leaks it.
-        emailService.sendVerification(user.email, user.emailVerificationToken)
+        sendVerificationOrNotice(user, holder)
         if (prevVerifiedEmail != null && prevVerifiedEmail != user.email) {
             try {
                 emailService.sendEmailChanged(prevVerifiedEmail, user.displayName, user.email)
@@ -850,6 +872,7 @@ class ProfileController {
     @Transactional
     ResponseEntity<Map> setStallBio(@RequestBody Map body, HttpServletRequest req) {
         def uid = requireUser(req)
+        banGuard?.assertNotBanned(uid)
         def user = steamUserRepository.findById(uid).orElseThrow { new UnauthorizedException("Unknown user") }
         // Upstream cap. textSanitizer.medium silently truncates the
         // cleaned result to 500 chars, but it allocates intermediate
@@ -1445,8 +1468,14 @@ class ProfileController {
         // /email (set-new-email) behaviour so a user who rotates email
         // and then clicks resend gets a consistent expiry posture.
         user.emailVerificationTokenExpiresAt = now + (24L * 60L * 60L * 1000L)
+        // Same rule as PUT /email: no link for a mailbox another account
+        // holds, and nothing in the answer says so. Once it is free again,
+        // this claims it.
+        String canonical = com.sboxmarket.util.EmailNormalizer.canonicalize(user.email)
+        def holder = mailboxHolder(canonical, uid)
+        user.canonicalEmail = holder == null ? canonical : null
         steamUserRepository.save(user)
-        emailService.sendVerification(user.email, user.emailVerificationToken)
+        sendVerificationOrNotice(user, holder)
         def resp = [email: user.email, verified: false, resent: true] as Map
         if (echoVerificationToken()) resp.token = user.emailVerificationToken
         ResponseEntity.ok(resp)
@@ -1503,6 +1532,11 @@ class ProfileController {
                 && System.currentTimeMillis() > user.emailVerificationTokenExpiresAt) {
             throw new BadRequestException("TOKEN_EXPIRED",
                 "This verification link has expired. Open Profile and click Resend to get a new one.")
+        }
+        // No link is ever mailed for a mailbox another account holds. This
+        // refuses the token anyway where it is echoed (local dev).
+        if (mailboxHolder(com.sboxmarket.util.EmailNormalizer.canonicalize(user.email), uid) != null) {
+            throw new BadRequestException("INVALID_TOKEN", "Verification token does not match")
         }
         user.emailVerified = true
         // The link was opened from this inbox, so it takes mail again.

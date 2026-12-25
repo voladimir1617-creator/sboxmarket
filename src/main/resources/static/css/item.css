@@ -311,6 +311,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 /* ── Cart ───────────────────────────────────────────────────────────── */
 .cart-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 64px; align-items: start; }
 .item-note + .item-note, .item-note + .cart-grid { margin-top: 16px; }
+.item-panel .item-note { margin-top: 0; }
 .cart-list { border-top: 1px solid var(--line); }
 .cart-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto auto 40px; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .cart-row:hover .cart-name { text-decoration: underline; text-decoration-color: var(--ink-4); text-underline-offset: 3px; }

@@ -1,9 +1,11 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.config.ClientIpResolver
 import com.sboxmarket.exception.NotFoundException
 import com.sboxmarket.repository.ListingRepository
 import com.sboxmarket.service.AuctionEventBus
 import groovy.util.logging.Slf4j
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.GetMapping
@@ -30,9 +32,10 @@ class AuctionStreamController {
 
     @Autowired AuctionEventBus bus
     @Autowired ListingRepository listingRepository
+    @Autowired(required = false) ClientIpResolver clientIpResolver
 
     @GetMapping(path = "/{listingId}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter subscribe(@PathVariable Long listingId) {
+    SseEmitter subscribe(@PathVariable Long listingId, HttpServletRequest req) {
         if (listingId == null || listingId <= 0L) {
             throw new NotFoundException("Auction", listingId)
         }
@@ -49,7 +52,9 @@ class AuctionStreamController {
                 || listing.listingType != 'AUCTION') {
             throw new NotFoundException("Auction", listingId)
         }
-        def emitter = bus.subscribe(listingId)
+        def userId = req.getSession(false)?.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
+        def ip = clientIpResolver ? clientIpResolver.resolve(req) : req.remoteAddr
+        def emitter = bus.subscribe(listingId, AuctionEventBus.visitorKey(userId, ip))
         // For an auction that has already concluded (SOLD / EXPIRED /
         // CANCELLED), no further AuctionBidPlacedEvent will ever fire —
         // so a late subscriber would sit on a stale UI until the next

@@ -223,8 +223,9 @@ class ScamDefensePass4Spec extends Specification {
         long completedAgo = 2L * DAY
         def dep = cardDeposit(100.00G, completedAgo, 3.20G)
         txRepo.findCompletedDepositsUpdatedSince(500L, _) >> [dep]
+        // The next whole minute: at the cut-off one the money is still held.
         String expectedDate = java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy, HH:mm', Locale.ENGLISH)
-                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(dep.updatedAt + 7L * DAY))
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(dep.updatedAt + 7L * DAY).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusSeconds(60))
 
         when: 'balance 120 = 96.80 fresh card money + 23.20 older money; asking 50'
         holdService(txRepo).assertCardHoldAllowsWithdrawal(500L, 120.00G, 50.00G)
@@ -250,7 +251,7 @@ class ScamDefensePass4Spec extends Specification {
         def newer = cardDeposit(70G, 1L * DAY)
         txRepo.findCompletedDepositsUpdatedSince(500L, _) >> [newer, older]
         String olderFree = java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy, HH:mm', Locale.ENGLISH)
-                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(older.updatedAt + 7L * DAY))
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(older.updatedAt + 7L * DAY).truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusSeconds(60))
 
         when: 'balance 100, all fresh; 25 frees when the older 30 ages out'
         holdService(txRepo).assertCardHoldAllowsWithdrawal(500L, 100G, 25G)

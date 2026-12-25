@@ -38,6 +38,7 @@ class SellerFollowService {
     /** Anonymous shop: a follow must not tie the hidden-name listings back
      *  to their seller (the stall doesn't either). Absent in unit specs. */
     @Autowired(required = false) AnonymousShopService anonymousShopService
+    @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
 
     /** 200-follow cap per user — protects the fanout and keeps the
      *  profile tab scannable. */
@@ -66,6 +67,7 @@ class SellerFollowService {
     // WatchlistService noRollbackFor postures.
     @Transactional(noRollbackFor = [DataIntegrityViolationException])
     SellerFollow follow(Long followerUserId, Long sellerUserId) {
+        banGuard?.assertNotBanned(followerUserId)
         if (followerUserId == sellerUserId) {
             throw new BadRequestException('SELF_FOLLOW', "You can't follow yourself")
         }

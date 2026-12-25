@@ -765,8 +765,18 @@ class StripeService {
         if (refusal == null) return
         log.error("DEV_CREDIT_NOT_AUTHORIZED refusing ${action}: ${refusal}")
         throw new com.sboxmarket.exception.BadRequestException('DEV_CREDIT_NOT_AUTHORIZED',
-            "Deposits are temporarily unavailable. You haven't been charged and nothing was added to " +
-            'your balance. Please try again later.')
+            unavailable(action, 'Deposits'))
+    }
+
+    /** What a refused money action says. Only a deposit could have charged
+     *  the customer; a payout refusal is about the balance staying put. */
+    private static String unavailable(String action, String moneyIn) {
+        if (action == 'withdrawal') return 'Withdrawals are temporarily unavailable. ' +
+            'Nothing was taken from your balance. Please try again later.'
+        if (action == 'Connect onboarding') return 'Payout setup is temporarily unavailable. ' +
+            'Your balance is unchanged. Please try again later.'
+        moneyIn + " are temporarily unavailable. You haven't been charged and nothing was added to " +
+            'your balance. Please try again later.'
     }
 
     private void refuseIfIndeterminate(String action) {
@@ -780,8 +790,7 @@ class StripeService {
                       "(${com.sboxmarket.config.MoneyMode.TEST_PREFIXES.join('/')}), nor a blank/placeholder. " +
                       'Refusing rather than falling back to the simulated path.')
             throw new com.sboxmarket.exception.BadRequestException('STRIPE_MODE_INDETERMINATE',
-                "Payments are temporarily unavailable. You haven't been charged and nothing was added " +
-                'to your balance. Please try again later.')
+                unavailable(action, 'Payments'))
         }
     }
 
@@ -2664,8 +2673,11 @@ class StripeService {
             if (balance - stillHeld >= amount) { freeAt = m.freeAt as Long; break }
         }
         if (freeAt == null) freeAt = holds.last().freeAt as Long
+        // The next whole minute: cutting the seconds off named a moment at
+        // which the money was still held.
+        long shown = (freeAt.intdiv(60_000L) + 1L) * 60_000L
         String on = java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy, HH:mm', java.util.Locale.ENGLISH)
-                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(freeAt)) + ' UTC'
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(shown)) + ' UTC'
         boolean card = holds.any { it.kind == 'card' }
         boolean sale = holds.any { it.kind == 'sale' }
         Closure<String> days = { Long n -> "${n} ${n == 1L ? 'day' : 'days'}".toString() }

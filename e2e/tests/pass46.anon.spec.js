@@ -71,7 +71,8 @@ test.describe('defect pass 46', () => {
     await page.route('**/api/**', (r) => r.fulfill(json({})));
     await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ signedIn: false })));
     const item = { id: 46001, name: 'Old Auction Hat', lowestPrice: 3, rarity: 'Standard', category: 'Hats' };
-    await page.route('**/api/listings?**', (r) => r.fulfill(json([
+    // New is the server's filter: a five-day-old auction is not in its answer.
+    await page.route('**/api/listings?**', (r) => r.fulfill(json(new URL(r.request().url()).searchParams.get('new') ? [] : [
       { id: 4601, price: 3, currentBid: 5, listingType: 'AUCTION', status: 'ACTIVE', sellerName: 's', item,
         listedAt: Date.now() - 5 * 86_400_000, expiresAt: Date.now() + 86_400_000 },
     ])));

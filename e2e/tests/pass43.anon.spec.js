@@ -76,7 +76,9 @@ test.describe('defect pass 43', () => {
       id, price: 3, listingType: 'BUY_NOW', status: 'ACTIVE', sellerName: 's', sellerUserId: 900 + id, listedAt: Date.now() - age,
       item: { id: 60 + id, name: 'Count Hat ' + id, rarity: 'Standard', category: 'Hats', lowestPrice: 3, isListed: true },
     });
-    await page.route('**/api/listings?**', (r) => r.fulfill(json([l(1, 3 * 86_400_000), l(2, 3 * 86_400_000), l(3, 60_000)])));
+    // New is the server's filter: it answers with the listings of the last day.
+    await page.route('**/api/listings?**', (r) => r.fulfill(json(new URL(r.request().url()).searchParams.get('new')
+      ? [l(3, 60_000)] : [l(1, 3 * 86_400_000), l(2, 3 * 86_400_000), l(3, 60_000)])));
     await page.goto('/market');
     const standard = page.getByRole('radiogroup', { name: 'Rarity filter' })
       .locator('[role="radio"]', { hasText: 'Standard' }).locator('.filter-count');

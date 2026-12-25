@@ -21,6 +21,11 @@ export function noteServerClock(serverMs, atMs = Date.now()) {
 }
 export function serverNow() { return Date.now() + clockOffset; }
 
+// When held money frees up, to the next whole minute: cutting the seconds off
+// named a moment at which it was still held.
+export const freeAtText = (ms) => new Date((Math.floor(ms / 60000) + 1) * 60000)
+  .toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
 // ── Display-time currency conversion ──────────────────────────
 // Every amount in the database is USD. At display time we apply the user's
 // selected currency from localStorage (`sb_currency`) using a small static

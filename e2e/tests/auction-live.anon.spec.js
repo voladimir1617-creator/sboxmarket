@@ -51,3 +51,47 @@ test('bids made while the stream was down show as soon as it is back', async ({ 
   await page.evaluate(() => window.stream.fire('open'));
   await expect(panel).toContainText('$77.25', { timeout: 4000 });
 });
+
+test('a bid read by the panel also updates the price in the listing row', async ({ page }) => {
+  const row = await runningAuction(page);
+  await page.addInitScript(() => {
+    window.EventSource = class {
+      constructor() { this.on = {}; window.stream = this; }
+      addEventListener(k, f) { (this.on[k] = this.on[k] || []).push(f); }
+      fire(k, data) { (this.on[k] || []).forEach(f => f({ data })); }
+      close() { this.closed = true; }
+    };
+  });
+  await page.goto(`/item/${row.item.id}?listing=${row.id}`);
+  await expect(page.locator('.auction-panel')).toContainText('Time left');
+  await page.waitForTimeout(2000);
+  await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)),
+    { listingId: row.id, currentBid: '77.25', bidCount: (row.bidCount || 0) + 1, expiresAt: row.expiresAt, status: 'ACTIVE' });
+  await expect(page.locator('.auction-panel')).toContainText('$77.25');
+  await expect(page.locator(`[data-listing-id="${row.id}"]`)).toContainText('$77.25');
+});
+
+test('a stream replaced by a newer tab is closed, not reconnected, and the panel polls', async ({ page }) => {
+  const row = await runningAuction(page);
+  let opened = 0, reads = 0;
+  await page.route(`**/api/bids/stream/${row.id}`, r => { opened++;
+    return r.fulfill({ status: 200, contentType: 'text/event-stream', body: 'retry: 200\nevent: replaced\ndata: x\n\n' }); });
+  page.on('request', q => { if (q.url().endsWith(`/api/bids/listing/${row.id}`)) reads++; });
+  await page.goto(`/item/${row.item.id}?listing=${row.id}`);
+  await expect(page.locator('.auction-panel')).toContainText('Time left');
+  await page.waitForTimeout(1500);
+  const before = reads;
+  await expect.poll(() => reads, { timeout: 12_000 }).toBeGreaterThan(before);
+  expect(opened).toBe(1);
+});
+
+test('a link to an auction that is over says so above the other copies', async ({ page }) => {
+  const row = await runningAuction(page);
+  await page.route('**/api/listings/987654', r => r.fulfill({ json: { ...row, id: 987654, status: 'SOLD', currentBid: 4.1 } }));
+  await page.goto(`/item/${row.item.id}?listing=987654`);
+  await expect(page.getByTestId('ended-link-note')).toContainText('has ended at $4.10');
+  await page.goto(`/item/${row.item.id}?listing=${row.id}`);
+  await expect(page.locator('.auction-panel')).toContainText('Time left');
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('ended-link-note')).toHaveCount(0);
+});

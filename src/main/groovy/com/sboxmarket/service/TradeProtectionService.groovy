@@ -81,6 +81,9 @@ class TradeProtectionService {
     static final List<String> PROTECTABLE_STATES =
         ['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].asImmutable()
 
+    /** Same property and default as TradeService.sellerResponseDays. */
+    @org.springframework.beans.factory.annotation.Value('${trade.seller-response-days:3}') long sellerResponseDays
+
     @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired TradeProtectionRepository tradeProtectionRepository
     @Autowired TradeRepository tradeRepository
@@ -178,6 +181,13 @@ class TradeProtectionService {
         if (!(trade.state in PROTECTABLE_STATES)) {
             throw new BadRequestException("PROTECTION_WINDOW_CLOSED",
                 "Protection can only be added before the seller sends the item.")
+        }
+        // Past the send deadline TradeService's job is about to cancel and refund
+        // the trade: cover sold now is a fee for nothing.
+        if (sellerResponseDays > 0L && trade.createdAt != null &&
+                System.currentTimeMillis() >= trade.createdAt + sellerResponseDays * 86_400_000L) {
+            throw new BadRequestException("TRADE_NOT_PROTECTABLE",
+                "The seller ran out of time to send this item, so the trade is being cancelled and you'll be refunded.")
         }
         if (tradeProtectionRepository.existsByTradeId(tradeId)) {
             throw new BadRequestException("PROTECTION_EXISTS",

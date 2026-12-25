@@ -104,9 +104,9 @@ class SellerMarketSignalsDbSpec extends Specification {
         req.remoteAddr = '10.0.0.9'
 
         when:
-        def first = listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 100, 0, req)
-        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 100, 0, req)
-        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 24, 24, req)
+        def first = listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 100, 0, false, 0, false, false, req)
+        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 100, 0, false, 0, false, false, req)
+        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'All', 24, 24, false, 0, false, false, req)
 
         then:
         first.body == []
@@ -121,10 +121,10 @@ class SellerMarketSignalsDbSpec extends Specification {
         req.remoteAddr = '10.0.0.10'
 
         when:
-        listingController.getListings('price_asc', 'Hats', 'All', null, null, term, null, 'All', 100, 0, req)
-        listingController.getListings('price_asc', 'All', 'Standard', null, null, term, null, 'All', 100, 0, req)
-        listingController.getListings('price_asc', 'All', 'All', null, '0.01', term, null, 'All', 100, 0, req)
-        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'AUCTION', 100, 0, req)
+        listingController.getListings('price_asc', 'Hats', 'All', null, null, term, null, 'All', 100, 0, false, 0, false, false, req)
+        listingController.getListings('price_asc', 'All', 'Standard', null, null, term, null, 'All', 100, 0, false, 0, false, false, req)
+        listingController.getListings('price_asc', 'All', 'All', null, '0.01', term, null, 'All', 100, 0, false, 0, false, false, req)
+        listingController.getListings('price_asc', 'All', 'All', null, null, term, null, 'AUCTION', 100, 0, false, 0, false, false, req)
 
         then:
         tracker.top(ZeroResultSearchTracker.MAX_TERMS).find { it.term == term } == null

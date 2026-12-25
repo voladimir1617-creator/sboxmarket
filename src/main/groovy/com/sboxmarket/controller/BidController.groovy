@@ -33,7 +33,11 @@ class BidController {
         def user = steamUserRepository.findById(uid).orElseThrow { new UnauthorizedException("Unknown user") }
         def bid = bidService.placeBid(uid, user.displayName ?: "Player",
             body.listingId, body.amount, body.maxAmount)
-        ResponseEntity.ok([id: bid.id, amount: bid.amount, kind: bid.kind, status: bid.status])
+        def answer = [id: bid.id, amount: bid.amount, kind: bid.kind, status: bid.status]
+        // The bid panel words a tie differently from a higher cap. Left out,
+        // it told the bidder a rival "raised past" a cap that was matched.
+        if (bid.tied) answer.tied = true
+        ResponseEntity.ok(answer)
     }
 
     @GetMapping("/listing/{id}")

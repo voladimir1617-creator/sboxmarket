@@ -146,6 +146,26 @@ class DevCreditRequiresOptInSpec extends Specification {
         0 * walletRepository.save(_)
     }
 
+    @Unroll
+    def "a refused withdrawal talks about withdrawals, not deposits: #code"() {
+        given:
+        def service = svc(SpecEnvs.env([], [:]))
+        if (key) service.secretKey = key
+
+        when:
+        service.requestWithdrawal(500L, new BigDecimal('10'), 'x')
+
+        then:
+        def e = thrown(BadRequestException)
+        e.code == code
+        e.message == 'Withdrawals are temporarily unavailable. Nothing was taken from your balance. Please try again later.'
+
+        where:
+        code                        | key
+        'DEV_CREDIT_NOT_AUTHORIZED' | null
+        'STRIPE_MODE_INDETERMINATE' | 'garbage'
+    }
+
     def "the simulated Connect onboarding will not fabricate a dev_acct_ reference either"() {
         given:
         def wallet = new Wallet(id: 500L, username: 'steam_111', balance: BigDecimal.ZERO)
@@ -158,6 +178,7 @@ class DevCreditRequiresOptInSpec extends Specification {
         then: 'the same refusal — a fabricated payout destination is money-path state too'
         def e = thrown(BadRequestException)
         e.code == 'DEV_CREDIT_NOT_AUTHORIZED'
+        e.message.startsWith('Payout setup is temporarily unavailable.')
 
         and: 'and the wallet is untouched'
         wallet.stripeConnectAccountId == null

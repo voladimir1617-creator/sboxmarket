@@ -124,6 +124,16 @@ class BidControllerSpec extends Specification {
         resp.body == [id: 9L, amount: new BigDecimal('12.25'), kind: 'AUTO', status: 'OUTBID']
     }
 
+    def "place() says when the bid only tied an earlier auto-bid"() {
+        given:
+        authedSession(100L)
+        steamUserRepository.findById(100L) >> Optional.of(new SteamUser(id: 100L, displayName: 'alice'))
+        bidService.placeBid(*_) >> new Bid(id: 9L, amount: 4.00, kind: 'AUTO', status: 'OUTBID', tied: true)
+
+        expect:
+        controller.place(bidReq(9L, 4.00, 5.00), req).body.tied == true
+    }
+
     // ── history() ───────────────────────────────────────────────
 
     def "history() is anon-friendly — no 401, viewer passed as null"() {

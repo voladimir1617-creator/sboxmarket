@@ -89,6 +89,11 @@ class ListingController {
             @RequestParam(required = false, defaultValue = "All") String listingType,
             @RequestParam(required = false, defaultValue = "100") Integer limit,
             @RequestParam(required = false, defaultValue = "0") Integer offset,
+            // The quick filters, named as in the /market address.
+            @RequestParam(name = "deals", required = false, defaultValue = "false") boolean dealsOnly,
+            @RequestParam(name = "discount", required = false, defaultValue = "0") int minDiscountPct,
+            @RequestParam(name = "new", required = false, defaultValue = "false") boolean newOnly,
+            @RequestParam(name = "aff", required = false, defaultValue = "false") boolean affordableOnly,
             HttpServletRequest req
     ) {
         // Cap limit defensively — never let a client ask for the entire DB.
@@ -162,13 +167,16 @@ class ListingController {
         def viewer = req?.session?.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
         List<Long> blockedIds = (viewer != null && userBlockService != null) ?
             (userBlockService.blockedIdsFor(viewer) ?: []) : []
+        def quick = new com.sboxmarket.service.MarketListingPager.QuickFilters(
+            deals: dealsOnly, minDiscountPct: Math.min(Math.max(minDiscountPct, 0), 99), newOnly: newOnly,
+            budget: affordableOnly ? spendableBalance(viewer) : null)
         def result = listingService.getActiveListingsPage(sort, category, rarity, min, max,
-            searchEscaped, typeParam, blockedIds, safeOffset, safeLimit)
+            searchEscaped, typeParam, blockedIds, safeOffset, safeLimit, quick)
         // A first-page search that finds nothing is a buyer wanting an item
         // nobody sells. Tallied in memory for the staff dashboard. Only a
-        // bare search counts: with a category, rarity, price or type filter
+        // bare search counts: with a category, rarity, price, type or quick filter
         // on, an empty page says nothing about whether anyone sells it.
-        boolean narrowed = category != 'All' || rarity != 'All' || min != null || max != null || typeParam != null
+        boolean narrowed = category != 'All' || rarity != 'All' || min != null || max != null || typeParam != null || quick.any()
         if (safeOffset == 0 && search && !narrowed && zeroResultSearchTracker != null) {
             try {
                 // Asked again without the viewer's block list when that list
@@ -195,7 +203,9 @@ class ListingController {
         // already triggers a fresh fetch after the cache window, so the
         // effective staleness remains identical for users who stay on
         // the page.
-        def cache = 'private, max-age=10'
+        // Affordable depends on the balance, which the address doesn't carry: a
+        // stored answer would outlive a purchase or a deposit.
+        def cache = affordableOnly ? 'private, no-store' : 'private, max-age=10'
         // Return the array directly when no pagination params were used (back-compat with
         // existing frontend); when limit/offset are present, return a PageResponse.
         if (limit == 100 && offset == 0) {
@@ -204,6 +214,15 @@ class ListingController {
         ResponseEntity.ok()
             .header('Cache-Control', cache)
             .body([items: page, total: result.total, limit: safeLimit, offset: safeOffset])
+    }
+
+    /** The signed-in viewer's own balance for the Affordable filter, read here
+     *  so it never travels in an address or a log. Null (no filter) when
+     *  signed out or with nothing to spend, where the button isn't offered. */
+    private BigDecimal spendableBalance(Long viewer) {
+        def user = viewer != null ? steamUserRepository.findById(viewer).orElse(null) : null
+        def balance = user != null ? walletRepository.findByUsername("steam_" + user.steamId64)?.balance : null
+        balance != null && balance > BigDecimal.ZERO ? balance : null
     }
 
     /**
@@ -237,7 +256,9 @@ class ListingController {
     }
 
     @GetMapping("/item/{itemId}")
-    ResponseEntity<List<Listing>> getForItem(@PathVariable Long itemId, HttpServletRequest req) {
+    ResponseEntity<List<Listing>> getForItem(@PathVariable Long itemId,
+                                             @RequestParam(required = false, defaultValue = "0") Integer page,
+                                             HttpServletRequest req) {
         // Block-list filter applies here too (batch 347) — a buyer viewing
         // an item's listings panel shouldn't see the blocked seller's
         // row even though they got to the item via a catalog link. The
@@ -248,9 +269,13 @@ class ListingController {
         // filter) so shared caches would leak; 15s is tight because
         // the item modal's "live" feel depends on catching a sold-out
         // state promptly. Matches /api/listings cadence.
-        def rows = filterBlocked(listingService.getListingsForItem(itemId), req)
+        // One page at a time: a popular item's every copy in one answer grew
+        // without limit. Blocked sellers are left out by the query itself.
+        def viewer = viewerOf(req)
+        def blocked = (viewer != null && userBlockService != null) ? userBlockService.blockedIdsFor(viewer) : []
+        def rows = listingService.getListingsForItem(itemId, blocked, Math.min(Math.max(page ?: 0, 0), 10_000))
         decorateWithSellerRating(rows)
-        anonymize(rows, viewerOf(req))
+        anonymize(rows, viewer)
         ResponseEntity.ok()
             .header('Cache-Control', 'private, max-age=15')
             .body(rows)
@@ -303,7 +328,8 @@ class ListingController {
         // admins): the resource may exist in the DB but it is not addressable
         // from outside. The seller themselves still sees their own row so the
         // MyStall edit path keeps working off this endpoint.
-        if (Boolean.TRUE.equals(listing.hidden)) {
+        // Same for one still waiting for its item to reach the bot.
+        if (Boolean.TRUE.equals(listing.hidden) || listing.status == 'PENDING_ESCROW') {
             def viewer = req?.session?.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
             boolean isOwner = (viewer != null && viewer == listing.sellerUserId)
             // Short-circuit on owner BEFORE the admin probe so the owner-fetch

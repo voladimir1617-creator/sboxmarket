@@ -102,16 +102,16 @@ test.describe('pass244d · email verification and email change (real jar, writes
     await useJar(page, {
       read: withEmail({ verified: false }),
       write: (p) => (p === '/api/profile/email'
-        ? json({ code: 'EMAIL_TAKEN', message: 'That email is already linked to another SkinBox account. Use a different address or contact support if this is yours.' }, 400)
+        ? json({ code: 'INVALID_EMAIL', message: 'Please enter a valid email address' }, 400)
         : json({ ok: true })),
     });
     await signIn(page, 3);
     await page.goto(`${JAR}/profile/personal`);
     await page.getByRole('button', { name: 'Edit email address' }).click({ timeout: 20_000 });
     const box = page.getByRole('textbox', { name: 'Email address' });
-    await box.fill('taken@example.com');
+    await box.fill('refused@example.com');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: /already linked/ })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: /enter a valid email/ })).toBeVisible();
     await expect(box).toBeFocused();
   });
 

@@ -446,6 +446,42 @@ class GlobalExceptionHandlerSpec extends Specification {
         logger.level = originalLevel
     }
 
+    def "a visitor who leaves is not an error, but every other broken connection still is"() {
+        given:
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+            .standaloneSetup(new ThrowingController(toThrow: raised))
+            .setControllerAdvice(handler).build()
+        def logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler)
+        def appender = new ListAppender<ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+
+        when:
+        def resp = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get('/boom'))
+            .andReturn().response
+
+        then:
+        appender.list.count { it.level.isGreaterOrEqual(Level.WARN) } == errors
+        resp.contentAsString.contains('INTERNAL_ERROR') == (errors > 0)
+
+        cleanup:
+        logger.detachAppender(appender)
+
+        where:
+        raised                                                                                      | errors
+        new org.springframework.web.context.request.async.AsyncRequestNotUsableException('gone', new IOException('Broken pipe')) | 0
+        new org.apache.catalina.connector.ClientAbortException(new IOException('Broken pipe'))       | 0
+        new IOException('Broken pipe')                                                              | 1
+        new RuntimeException('Steam read failed', new IOException('Connection reset by peer'))      | 1
+    }
+
+    @org.springframework.web.bind.annotation.RestController
+    static class ThrowingController {
+        Exception toThrow
+        @org.springframework.web.bind.annotation.GetMapping('/boom')
+        String boom() { throw toThrow }
+    }
+
     def "handleClientState swallows a sensitive IllegalStateException message in production"() {
         // StripeService throws IllegalStateException with wallet balances in
         // the text (e.g. "Insufficient balance: have $X, need $Y"). In

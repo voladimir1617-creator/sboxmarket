@@ -106,14 +106,16 @@ class ListingService {
                                                   BigDecimal minPrice, BigDecimal maxPrice,
                                                   String search, String listingType,
                                                   Collection<Long> blockedSellerIds,
-                                                  int offset, int limit) {
+                                                  int offset, int limit,
+                                                  MarketListingPager.QuickFilters quick = null) {
         marketListingPager.page(sort, category, rarity, minPrice, maxPrice, search, listingType,
-            blockedSellerIds, offset, limit)
+            blockedSellerIds, offset, limit, quick)
     }
 
     /** The whole filtered market, sorted in memory. The definition of the
      *  market's order; requests go through {@link #getActiveListingsPage},
-     *  so a change to a filter or sort here must be made there too. */
+     *  so a change to a filter or sort here must be made there too. The
+     *  quick filters (MarketListingPager.QuickFilters) exist only there. */
     List<Listing> getActiveListings(String sort, String category, String rarity,
                                     BigDecimal minPrice, BigDecimal maxPrice,
                                     String search, String listingType) {
@@ -248,8 +250,13 @@ class ListingService {
         (steam - price).divide(steam, 6, java.math.RoundingMode.HALF_UP)
     }
 
-    List<Listing> getListingsForItem(Long itemId) {
-        listingRepository.findCheapestForItem(itemId)
+    /** Rows in one answer of /api/listings/item/{id}; api.js asks for the
+     *  next page while it gets this many (ITEM_PAGE there). */
+    static final int ITEM_PAGE = 200
+
+    List<Listing> getListingsForItem(Long itemId, Collection<Long> blockedSellerIds, int page) {
+        listingRepository.findPageForItem(itemId, blockedSellerIds ?: [-1L],
+            org.springframework.data.domain.PageRequest.of(page, ITEM_PAGE))
     }
 
     Listing getById(Long id) {

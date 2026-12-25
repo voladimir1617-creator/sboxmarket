@@ -46,7 +46,8 @@ test.describe('pass223b · stall search and bio (real jar, writes stubbed)', () 
   test('stall search: a pasted name with a zero-width space finds its listing, one alone filters nothing', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/stall/2`);
-    const cards = page.locator('.listing-grid > *');
+    // Real cards, not the grey ones shown while the stall loads.
+    const cards = page.locator('.listing-grid > :not(.skeleton-card)');
     await expect(cards.first()).toBeVisible({ timeout: 20_000 });
     const all = await cards.count();
     const box = page.getByRole('searchbox', { name: 'Filter stall by item name or category' });

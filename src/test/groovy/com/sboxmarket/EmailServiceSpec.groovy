@@ -1205,11 +1205,11 @@ class EmailServiceSpec extends Specification {
 
         then:
         1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
-            // CAN-SPAM footer + one-click unsubscribe line, unchanged.
             f.text.contains('Manage your email preferences') &&
             // The email switches live on Profile → Personal Info, not /settings.
             f.text.contains('/profile/personal') &&
-            f.text.contains('One-click unsubscribe: https://skinbox.example/api/unsubscribe?email=user%40example.com&t=') &&
+            // Preferences do not stop account or security mail, so no link.
+            !f.text.contains('/api/unsubscribe') &&
             // Anti-phishing line, on every email.
             f.text.contains('SkinBox will never ask for your Steam password, Steam Guard code or Web API key.') &&
             !f.text.contains('kind=') &&
@@ -1218,6 +1218,25 @@ class EmailServiceSpec extends Specification {
             msg.getHeader('List-Unsubscribe') == null &&
             msg.getHeader('List-Unsubscribe-Post') == null
         })
+    }
+
+    def "sign-in, email-change and two-step emails carry no unsubscribe link"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com',
+                             publicUrl: 'https://skinbox.example')
+        def texts = []
+
+        when:
+        svc.sendNewSignIn('user@example.com', 'U', '1.2.3.4', 'Some device')
+        svc.sendEmailChanged('user@example.com', 'U', 'new@example.com')
+        svc.send2faDisabled('user@example.com', 'U')
+        svc.sendTwoFactorReset('user@example.com', 'U', null)
+        svc.sendEmailAlreadyLinked('user@example.com')
+        svc.awaitSmtpForTests()
+
+        then:
+        5 * mailSender.send(_ as MimeMessage) >> { MimeMessage msg -> texts << fields(msg).text }
+        texts.every { !it.toLowerCase().contains('unsubscribe') }
     }
 
     def "a WATCHLIST email's List-Unsubscribe header and footer URL carry kind=WATCHLIST, with no mailto"() {

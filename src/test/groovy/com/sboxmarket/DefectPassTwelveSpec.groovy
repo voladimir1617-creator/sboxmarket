@@ -35,7 +35,7 @@ class DefectPassTwelveSpec extends Specification {
             status: 'ACTIVE', sellerName: 'p12', rarityScore: BigDecimal.ZERO))
 
         when:
-        def rows = listingController.getForItem(it.id, new MockHttpServletRequest()).body
+        def rows = listingController.getForItem(it.id, 0, new MockHttpServletRequest()).body
 
         then:
         rows*.id == [buyNow.id, auction.id]

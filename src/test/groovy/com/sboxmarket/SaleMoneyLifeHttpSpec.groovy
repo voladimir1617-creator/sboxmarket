@@ -108,6 +108,13 @@ class SaleMoneyLifeHttpSpec extends Specification {
         refused.code == 'WITHDRAW_SALE_HOLD'
         refused.message.contains('up to $10.00 now')
 
+        and: 'the moment it names is never before the money is free, nor over a minute after'
+        def named = java.time.LocalDateTime.parse((refused.message =~ /withdrawable on (.+) UTC/)[0][1] as String,
+            java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy, HH:mm', Locale.ENGLISH))
+            .toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        named > wallet.heldNextFreeAt
+        named <= wallet.heldNextFreeAt + 60_000L
+
         when: 'the amount every screen offers'
         def ok = call(Req.post('/api/wallet/withdraw'), seller, [amount: 10])
 

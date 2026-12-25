@@ -343,11 +343,11 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   const RARS = ['All','Limited','Off-Market','Standard'];
   // Boss QA D2 — sort labels ditched the "Generic"/"Rarest (lowest …)"
   // wording. Each option now uses the same `Sort: <criteria>` shape so
-  // the closed dropdown reads decisively (`Sort: Lowest supply ▾`) and
+  // the closed dropdown reads decisively (`Sort: Fewest listings ▾`) and
   // the open list mirrors the same prefix so the active option is
   // unambiguous.
   const SORTS = [
-    { v: 'rarest',      l: 'Sort: Lowest supply' },
+    { v: 'rarest',      l: 'Sort: Fewest listings' },
     { v: 'most_traded', l: 'Sort: Most traded' },
     { v: 'most_viewed', l: 'Sort: Most viewed' },
     { v: 'price_desc',  l: 'Sort: Price high to low' },
@@ -492,25 +492,27 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
       // Batch 558 — price range inputs. Backed by the new
       // minPrice/maxPrice query params. Sized narrow so they sit
       // alongside the other filters without stealing row width.
-      h('input', {
-        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
-        inputMode: 'decimal',
-        // Currency-aware placeholder so a CAD/EUR/etc. user sees
-        // "CA$ Min" / "€ Min" — matches the marketplace price-range
-        // chips sweep (commit 9038358).
-        placeholder: `${currencySymbol()} Min`, value: minPrice,
-        onChange: e => setMinPrice(e.target.value),
-        'aria-label': 'Minimum floor price',
-        title: 'Minimum floor price (blank = no lower bound)'
-      }),
-      h('input', {
-        className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
-        inputMode: 'decimal',
-        placeholder: `${currencySymbol()} Max`, value: maxPrice,
-        onChange: e => setMaxPrice(e.target.value),
-        'aria-label': 'Maximum floor price',
-        title: 'Maximum floor price (blank = no upper bound)'
-      })
+// One wrapper, so a narrow window never leaves Max alone on its own row.
+      h('div', { className: 'db-prices' },
+        h('input', {
+          className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
+          inputMode: 'decimal',
+          // Currency-aware placeholder so a CAD/EUR/etc. user sees
+          // "CA$ Min" / "€ Min" — matches the marketplace price-range
+          // chips sweep (commit 9038358).
+          placeholder: `${currencySymbol()} Min`, value: minPrice,
+          onChange: e => setMinPrice(e.target.value),
+          'aria-label': 'Minimum floor price',
+          title: 'Minimum floor price (blank = no lower bound)'
+        }),
+        h('input', {
+          className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
+          inputMode: 'decimal',
+          placeholder: `${currencySymbol()} Max`, value: maxPrice,
+          onChange: e => setMaxPrice(e.target.value),
+          'aria-label': 'Maximum floor price',
+          title: 'Maximum floor price (blank = no upper bound)'
+        }))
     ),
     /* Hide the "N results · page X / Y" line on the error path — with a
        failed fetch `data.total` is still its 0 initial value, so the meta
@@ -636,14 +638,15 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           // announce "table with 9 columns and N rows" with no
           // semantic anchor.
           h('caption', { className: 'visually-hidden' },
-            `s&box item database — ${data?.items?.length || 0} item${(data?.items?.length || 0) === 1 ? '' : 's'}, columns: rank, item, category, rarity, supply, sold, views, floor price, watchlist toggle.`),
+            `s&box item database — ${data?.items?.length || 0} item${(data?.items?.length || 0) === 1 ? '' : 's'}, columns: rank, item, category, rarity, listings, sold, views, floor price, watchlist toggle.`),
           h('thead', null, h('tr', { className: 'db-row db-head' },
             h('th', { scope: 'col' }, '#'),
             h('th', { scope: 'col' }, 'Item'),
             h('th', { scope: 'col' }, 'Category'),
             h('th', { scope: 'col' }, 'Rarity'),
             // aria-sort names the column the Sort select orders by.
-            h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'rarest' ? 'ascending' : undefined }, 'Supply'),
+            // `supply` is the count of active listings, kept by the floor sweep.
+            h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'rarest' ? 'ascending' : undefined }, 'Listings'),
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'most_traded' ? 'descending' : undefined }, 'Sold'),
             h('th', { scope: 'col', className: 'right', title: 'Times the item page was viewed', 'aria-sort': sort === 'most_viewed' ? 'descending' : undefined }, 'Views'),
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : undefined }, 'Floor'),
@@ -652,7 +655,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
             // header to "Watch" so users know what the toggle does and
             // there's no mistaking it for an "Open detail" arrow column
             // (the entire row is already clickable for that purpose).
-            h('th', { scope: 'col', title: 'Add / remove from watchlist' }, 'Watch')
+            h('th', { scope: 'col', className: 'center', title: 'Add / remove from watchlist' }, 'Watch')
           )),
           h('tbody', null,
             data.items.map((item, i) => h('tr', {
@@ -3813,7 +3816,7 @@ function kindIcon(kind) {
 }
 
 // ── Auction bid panel — embeds inside ItemModal for AUCTION listings ──
-export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
+export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive }) {
   const [history, setHistory] = useState([]);
   const [amount, setAmount]   = useState('');
   const [maxAmount, setMax]   = useState('');
@@ -3973,6 +3976,14 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           // The stream doesn't replay: read what was bid while it was down.
           if (missedBids) { missedBids = false; lastLoad = Date.now(); load(); }
         });
+        // This visitor has the auction open in more tabs than the server
+        // streams to, and a newer one took this place. Reconnecting would
+        // push out the next tab, so this one polls from here on.
+        es.addEventListener('replaced', () => {
+          sseAlive = false;
+          try { es.close(); } catch (_) {}
+          es = null;
+        });
         es.addEventListener('heartbeat', () => { lastSeen = Date.now(); });
         es.addEventListener('hello', (ev) => {
           try { noteServerClock(JSON.parse(ev.data).now); } catch (_) { /* keep the clock we have */ }
@@ -4054,6 +4065,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // isTerminal() reads liveRef.current for the freshest state without a
     // teardown+reopen on every soft-close bid. (audit P2)
   }, [load, listing?.id]);
+
+  // The item page quotes this auction outside the panel too (the "another
+  // copy" note and its listing row): pass on what the stream or a poll read.
+  useEffect(() => {
+    if (onLive && live?.id != null) onLive(live);
+  }, [onLive, live?.id, live?.currentBid, live?.bidCount]);
 
   // Tick every second for the countdown timer
   useEffect(() => {
@@ -4141,8 +4158,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       const res = await placeBid(listing.id, a, capNum);
       if (res.code || res.error) {
         setErr(res.message || res.error);
-        // Lost a same-instant race: show the bid that beat this one.
-        if (res.code === 'BID_CONFLICT') load();
+        // Lost a same-instant race, or the seller has since taken the
+        // auction down: show what is true now, not a form that can't work.
+        if (res.code === 'BID_CONFLICT' || res.code === 'NOT_ACTIVE') load();
         return;
       }
       setAmount(''); setMax('');
@@ -4160,7 +4178,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       // state change couldn't tell the click actually landed. Now a
       // toast confirms with the exact amount + auto-bid cap if set,
       // matching the buy-success personalisation pattern.
-      const cap = capNum;
+      // A leader's earlier, higher cap outlives a lower or blank one typed
+      // now (BidService.placeBid), so name the cap that really stands.
+      const cap = Math.max(capNum || 0, viewerIsTop ? yourAutoCap || 0 : 0);
       const name = listing?.item?.name;
       const parts = [`Bid ${fmt(a)}`];
       if (name) parts.push(`on "${name}"`);
@@ -4222,10 +4242,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
         if (Number.isFinite(v) && v > best) best = v;
       }
     });
-    // A cap the rival's bid already passed is spent: showing "we'll keep
-    // you on top up to this amount" next to "You were outbid" misleads.
+    // A cap the bidding has reached is spent, for the leader too: the next
+    // bid passes them, so "we'll keep you on top up to this amount" misleads.
     const cur = view.currentBid != null ? parseFloat(view.currentBid) : null;
-    if (!viewerIsTop && cur != null && best <= cur) return null;
+    if (cur != null && best <= cur) return null;
     return best > 0 ? best : null;
   })();
   // Active AUTO bid row for the viewer — needed so we can cancel the
@@ -4280,15 +4300,17 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     // glance; a screen-reader user needs an announcement. Both are
     // transient state, so `aria-live=polite` is right (not assertive —
     // neither banner requires interrupting an ongoing utterance).
-    viewerIsTop && h('div', {
+    viewerIsTop && !(ended && !settling) && h('div', {
       className: 'auction-status-banner winning',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
             h('span', null,
         h('strong', null, "You're the top bidder — "),
-        yourAutoCap != null && yourAutoCap > parseFloat(view.currentBid || 0)
-          ? 'your auto-bid cap is set.'
-          : 'staying on top is automatic if you set an auto-bid cap.'
+        settling
+          ? 'bidding has closed.'
+          : yourAutoCap != null
+            ? 'your auto-bid cap is set.'
+            : 'set an auto-bid cap above the current bid to stay on top automatically.'
       )
     ),
     viewerIsLosing && h('div', {
@@ -4347,6 +4369,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),
                 'Paid ', fmt(wonRow.amount), ' — open Profile → Trades to confirm.')
+          : me && me.id === view.sellerUserId
+            ? h('span', null,
+                h('strong', null, 'Your auction sold for ', fmt(wonRow.amount), '. '),
+                'Open Profile → Trades to send the item.')
             : h('span', null,
                 h('strong', null, 'Auction ended. '),
                 'Another bidder won at ' + fmt(wonRow.amount) + '.')
@@ -4399,7 +4425,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       ),
       h('div', { className: 'auction-clock' },
         h('div', { className: 'auction-label' }, ended ? 'Status' : 'Time left'),
-        h('div', { className: `auction-timer ${remaining < 60_000 ? 'urgent' : ''}` }, fmtTime(remaining))
+        h('div', { className: `auction-timer ${remaining < 60_000 ? 'urgent' : ''}` }, fmtTime(ended ? 0 : remaining))
       )
     ),
     // Your-auto-cap chip — CSFloat shows the bidder's own max-bid cap so
