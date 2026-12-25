@@ -32,6 +32,12 @@ import java.util.regex.Pattern
  * A refusal changed nothing: a check is told it, and pressing again tries again.
  * Answers are held in this process, per signed-in user. After a restart a check
  * for an older request says REQUEST_UNKNOWN rather than claiming it was lost.
+ * During a deploy the old copy still takes requests after this one has started,
+ * so the same goes for a request sent within OVERLAP_MS of the start.
+ *
+ * X-Request-Answer marks a reply that settles the question; any other reply to
+ * a check (a 401, a 429, "still working") leaves it open. X-Request-User is who
+ * sent the first try: another account's session can't answer for it.
  * Runs after the session, CSRF and rate-limit filters.
  */
 @Component
@@ -41,10 +47,14 @@ class LostReplyFilter extends OncePerRequestFilter {
 
     static final String KEY = 'X-Request-Key'
     static final String CHECK = 'X-Request-Check'
+    static final String USER = 'X-Request-User'
+    static final String ANSWER = 'X-Request-Answer'
+    /** Longer than a new copy's start-up plus the old one's last requests. */
+    static final long OVERLAP_MS = 5 * 60_000L
     static final long KEEP_MS = 30 * 60_000L
     static final int MAX_KEPT = 20_000
     static final int MAX_BODY = 256 * 1024
-    private static final String UNKNOWN = 'We could not confirm this. Check your balance and history before you try again.'
+    private static final String UNKNOWN = 'We could not confirm this. Check whether it is there before you try again.'
     long waitMs = 20_000L
 
     private static final Pattern KEY_SHAPE = Pattern.compile('[A-Za-z0-9-]{16,64}')
@@ -78,6 +88,11 @@ class LostReplyFilter extends OncePerRequestFilter {
         }
         if (uid == null) {
             chain.doFilter(req, resp)
+            return
+        }
+        def sender = req.getHeader(USER)
+        if (sender != null && sender != String.valueOf(uid)) {
+            refuse(resp, 'REQUEST_OTHER_USER', 'That was sent from another account. Sign in to it to see what happened.')
             return
         }
         sweep()
@@ -115,10 +130,12 @@ class LostReplyFilter extends OncePerRequestFilter {
             resp.status = answer.status
             if (answer.type) resp.contentType = answer.type
             resp.setHeader('Cache-Control', 'no-store')
+            resp.setHeader(ANSWER, '1')
             resp.outputStream.write(answer.body)
             return
         }
         if (check != null) {
+            resp.setHeader(ANSWER, '1')
             refuse(resp, 'REQUEST_UNKNOWN', UNKNOWN)
             return
         }
@@ -142,9 +159,10 @@ class LostReplyFilter extends OncePerRequestFilter {
     }
 
     private void notReceived(HttpServletResponse resp, String check) {
+        resp.setHeader(ANSWER, '1')
         long age
         try { age = Long.parseLong(check.trim()) } catch (NumberFormatException ignored) { age = Long.MAX_VALUE }
-        if (age < 0 || System.currentTimeMillis() - startedAt < age || age > KEEP_MS) {
+        if (age < 0 || System.currentTimeMillis() - startedAt - OVERLAP_MS < age || age > KEEP_MS) {
             refuse(resp, 'REQUEST_UNKNOWN', UNKNOWN)
         } else {
             refuse(resp, 'REQUEST_NOT_RECEIVED', 'That did not go through. Please try again.')

@@ -229,9 +229,9 @@ class CsrService {
         def all = q.isEmpty()
             ? (supportTicketRepository.findForAdmin(status) ?: [])
             : (supportTicketRepository.searchForAdmin(status, q) ?: [])
-        // Newest first, but the waiting queue keeps its OLDEST 500 so the
-        // longest-waiting tickets are never the ones cut off.
-        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500) : all.take(500)
+        // Newest first, but the waiting queue keeps its OLDEST 500, longest
+        // wait on top, so the next ticket to answer is the first one.
+        def rows = status in ['OPEN', 'WAITING_STAFF'] ? all.takeRight(500).reverse() : all.take(500)
         if (rows.isEmpty()) return []
         // Fraud-signal enrichment (batch 527). Mirrors batch 525's
         // admin-ticket enrichment so CSR has the same triage context
@@ -377,7 +377,7 @@ class CsrService {
     }
 
     @Transactional
-    SupportTicket close(Long csrUserId, Long ticketId) {
+    SupportTicket close(Long csrUserId, Long ticketId, Long lastSeenMessageId = null) {
         requireCsr(csrUserId)
         def t = supportTicketRepository.findById(ticketId)
             .orElseThrow { new NotFoundException("SupportTicket", ticketId) }
@@ -391,6 +391,7 @@ class CsrService {
         if (t.status == 'RESOLVED') {
             throw new BadRequestException("ALREADY_RESOLVED", "Ticket is already resolved")
         }
+        SupportService.requireNothingUnread(supportMessageRepository, ticketId, lastSeenMessageId)
         t.status = 'RESOLVED'
         t.updatedAt = System.currentTimeMillis()
         supportTicketRepository.save(t)
@@ -518,7 +519,7 @@ class CsrService {
 
         notificationService?.push(targetUserId, 'CSR_CREDIT',
             "Goodwill credit · +${com.sboxmarket.util.MoneyText.usd(amount)}",
-            note, null, '/wallet')
+            com.sboxmarket.util.StaffNotes.GOODWILL + '. The money is in your wallet now.', null, '/wallet')
 
         // Audit-log the goodwill credit (batch 484). The transaction
         // row carries the reason in its description, but staff actions

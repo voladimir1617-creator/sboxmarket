@@ -352,6 +352,11 @@ class WalletController {
         WITHDRAW:   'withdrawals',
         WITHDRAWAL: 'withdrawals',
         REFUND:     'refunds',
+        // Ledger rows of type PURCHASE that buy no item: the Trade Protection
+        // fee has its own figure, and a protection payout taken back is the
+        // price of an item already counted (money yes, another purchase no).
+        PROTECTION_FEE:      'protection',
+        PROTECTION_REVERSAL: 'purchases',
     ].asImmutable()
 
     /** Money in AND out of the signed-in user's wallet, per kind, for the
@@ -397,7 +402,7 @@ class WalletController {
     }
 
     private static Map<String, Map> emptyActivity() {
-        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds'].collectEntries {
+        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection'].collectEntries {
             [(it): [amount: BigDecimal.ZERO, count: 0L]]
         }
     }
@@ -408,7 +413,7 @@ class WalletController {
             String kind = ACTIVITY_KIND[row[0] as String]
             if (kind == null) return
             def b = buckets[kind]
-            b.count  = (b.count as Long) + ((row[1] as Number)?.longValue() ?: 0L)
+            if (row[0] != 'PROTECTION_REVERSAL') b.count = (b.count as Long) + ((row[1] as Number)?.longValue() ?: 0L)
             b.amount = (b.amount as BigDecimal) + ((row[2] as BigDecimal) ?: BigDecimal.ZERO)
         }
         buckets
@@ -439,7 +444,7 @@ class WalletController {
         // Previous code loaded everything then sliced in memory.
         def txs = transactionRepository.findByWalletIdOrderByCreatedAtDesc(
             wallet.id, org.springframework.data.domain.PageRequest.of(0, 500))
-        ResponseEntity.ok(txs)
+        ResponseEntity.ok(com.sboxmarket.util.StaffNotes.forOwner(txs))
     }
 
     /** CSV export of the signed-in user's transaction history. Intended
@@ -511,7 +516,7 @@ class WalletController {
               .append(csvEscape(tx.status ?: '')).append(',')
               .append(tx.amount?.toPlainString() ?: '').append(',')
               .append(csvEscape(tx.currency ?: '')).append(',')
-              .append(csvEscape(tx.description ?: '')).append(',')
+              .append(csvEscape(com.sboxmarket.util.StaffNotes.description(tx.type, tx.description) ?: '')).append(',')
               .append(tx.listingId ?: '').append(',')
               .append(csvEscape(tx.stripeReference ?: '')).append('\n')
         }

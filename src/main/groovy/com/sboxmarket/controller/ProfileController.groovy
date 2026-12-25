@@ -273,6 +273,12 @@ class ProfileController {
         totpService?.clearFails(uid)
     }
 
+    /** Staff reset the user's second factor: the wrong codes typed against the
+     *  old one must not lock the new one. TotpService keeps the other count. */
+    static void forgetFailedCodes(Long uid) {
+        if (uid != null) TWOFA_FAILS.remove(uid)
+    }
+
     @GetMapping("/me")
     ResponseEntity<Map> me(HttpServletRequest req) {
         def data = profileService.buildProfile(requireUser(req))
@@ -369,7 +375,7 @@ class ProfileController {
                 id:        r.id,
                 createdAt: r.createdAt,
                 eventType: r.eventType,
-                summary:   r.summary,
+                summary:   com.sboxmarket.util.StaffNotes.auditSummary(r.eventType, r.summary),
                 // Deliberately NOT including actorUserId — when staff
                 // takes an action (ban, 2FA reset, force-logout) the
                 // user sees "Staff action" not the specific admin's id.

@@ -243,7 +243,9 @@ class AdminController {
                 BigDecimal p = com.sboxmarket.util.MoneyParse.parse(raw, 'steamPrice', 'INVALID_PRICE')
                 if (p < BigDecimal.ZERO) throw new com.sboxmarket.exception.BadRequestException("INVALID_PRICE", "steamPrice must be ≥ 0")
                 if (p > new BigDecimal("100000")) throw new com.sboxmarket.exception.BadRequestException("PRICE_TOO_HIGH", 'steamPrice must not exceed $100,000')
-                if (item.steamPrice == null || item.steamPrice.compareTo(p) != 0) item.steamPrice = p
+                // Nothing sells for $0 on Steam: zero means "no price", not "Steam $0.00".
+                if (p.signum() == 0) item.steamPrice = null
+                else if (item.steamPrice == null || item.steamPrice.compareTo(p) != 0) item.steamPrice = p
             }
         }
         if (body.containsKey('rarity')) {
@@ -853,7 +855,8 @@ class AdminController {
     @PostMapping("/tickets/{id}/close")
     ResponseEntity<Map> close(@PathVariable Long id, HttpServletRequest req) {
         def uid = requireAdmin(req)
-        def t = adminService.closeTicket(uid, id)
+        def seen = req.getParameter('lastSeenMessageId')
+        def t = seen?.isLong() ? adminService.closeTicket(uid, id, seen as Long) : adminService.closeTicket(uid, id)
         ResponseEntity.ok([id: t.id, status: t.status])
     }
 
@@ -1128,9 +1131,10 @@ class AdminController {
 
     @GetMapping("/trades")
     ResponseEntity<List> trades(@RequestParam(required = false, defaultValue = "ALL") String state,
+                                @RequestParam(required = false) Long id,
                                 HttpServletRequest req) {
         requireAdmin(req)
-        ResponseEntity.ok(adminService.listTrades(state))
+        ResponseEntity.ok(id != null ? adminService.findTradeRow(id) : adminService.listTrades(state))
     }
 
     /** Admin trades CSV export (batch 559). Honors the same `state` filter
@@ -1197,6 +1201,12 @@ class AdminController {
     }
 
     // ── Stripe refunds (admin-only) ─────────────────────────────────
+
+    /** What the refund form shows before the irreversible call: whose deposit it is and what is left of it. */
+    @GetMapping("/deposits/{id}")
+    ResponseEntity<Map> deposit(@PathVariable Long id, HttpServletRequest req) {
+        ResponseEntity.ok(adminService.depositForRefund(requireAdmin(req), id))
+    }
 
     @PostMapping("/deposits/{id}/refund")
     ResponseEntity<Map> refundDeposit(@PathVariable Long id,

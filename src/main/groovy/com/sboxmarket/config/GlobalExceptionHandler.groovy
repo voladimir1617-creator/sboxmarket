@@ -473,6 +473,10 @@ class GlobalExceptionHandler {
             case 'OFFER_IN_FLIGHT':
             case 'BOT_OFFER_NOT_ACCEPTED':
             case 'BUYER_CANT_CANCEL_AFTER_SENT':
+            case 'BUYER_CANT_CANCEL_AFTER_ACCEPT':
+            // Why buying is paused, and what lifts it.
+            case 'PURCHASE_DISPUTE_HOLD':
+            case 'WALLET_FROZEN':
             // Seller payout refusals (StripeService / WalletController). They
             // say the balance was not charged and when to try again; the
             // generic line sent sellers into a retry loop.

@@ -60,24 +60,33 @@ test.describe('pass238 · market Sort chip keyboard (real jar)', () => {
 });
 
 test.describe('pass238 · market result count and empty-state wording', () => {
-  test('a first page Hide mine empties says "0 items found so far", not "0+"', async ({ page }) => {
-    const row = (n) => ({
+  // Hide mine was a browser-side filter: 100 rows of the viewer's own emptied
+  // the page. The server leaves them out now, so page 1 is other sellers' rows.
+  test('Hide mine asks the server, so a full page of my own listings hides nobody else\'s', async ({ page }) => {
+    const row = (n, seller) => ({
       id: 93000 + n, price: 1 + n / 100, status: 'ACTIVE', listingType: 'BUY_NOW', condition: 'Factory New',
-      sellerName: 'Pass238 Seller', sellerUserId: 2, listedAt: Date.now() - n * 1000,
+      sellerName: 'Pass238 Seller', sellerUserId: seller, listedAt: Date.now() - n * 1000,
       item: { id: 83000 + n, name: `Pass238 Item ${n}`, category: 'Hats', rarity: 'Standard', supply: 1, totalSold: 0, viewCount: 0, lowestPrice: 1 + n / 100, isListed: true, createdAt: Date.now() },
     });
     await useJar(page, {
-      // A full first page (so more remain), all of it the viewer's own.
-      read: (p, req, r, u) => (p === '/api/listings' && !Number(u.searchParams.get('offset') || 0)
-        ? json(Array.from({ length: 100 }, (_, i) => row(i))) : null),
+      // The viewer's own 100 rows come first; two other sellers' rows follow them.
+      read: (p, req, r, u) => (p === '/api/listings'
+        ? json(u.searchParams.get('hideMine') === '1' ? [row(201, 3), row(202, 3)] : Array.from({ length: 100 }, (_, i) => row(i, 2)))
+        : null),
     });
-    await page.addInitScript(() => localStorage.setItem('sb_market_hide_mine', '1'));
     await page.request.get(`${JAR}/api/auth/steam/dev-login?userId=2&next=/`);
     await page.goto(`${JAR}/market`);
-    await expect(page.getByRole('heading', { name: 'No matches on this page' })).toBeVisible({ timeout: 20_000 });
     const meta = page.locator('.results-meta').first();
-    await expect(meta).toHaveText(/^0 items found so far/);
-    await expect(meta).not.toContainText('0+');
+    await expect(meta).toHaveText(/^100\+ items found/, { timeout: 20_000 });
+    const hide = page.getByRole('button', { name: 'Hide mine' });
+    await hide.click();
+    await expect(meta).toHaveText(/^2 items found/);
+    await expect(page.locator('.grid-card-link')).toHaveCount(2);
+    await expect(page.getByRole('heading', { name: 'No matches on this page' })).toHaveCount(0);
+    // None of the viewer's rows is loaded now; the button stays to undo it.
+    await expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await hide.click();
+    await expect(meta).toHaveText(/^100\+ items found/);
   });
 
   test('an empty grid with no search typed does not ask for a broader search (real jar)', async ({ page }) => {

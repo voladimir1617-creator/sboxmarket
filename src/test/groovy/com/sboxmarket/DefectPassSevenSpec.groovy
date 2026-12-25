@@ -95,6 +95,34 @@ class DefectPassSevenSpec extends Specification {
         all.deposits.amount == new BigDecimal('100.00')
     }
 
+    def "a Trade Protection fee is named apart and does not count as another purchase"() {
+        given: 'one protected purchase, claimed and then settled for the seller'
+        def u = user()
+        def w = walletRepo.save(new Wallet(username: "steam_${u.steamId64}", balance: BigDecimal.ZERO))
+        def row = { String type, String ref, String amount ->
+            txRepo.save(new Transaction(walletId: w.id, type: type, status: 'COMPLETED', stripeReference: ref,
+                amount: new BigDecimal(amount), listingId: 4243L))
+        }
+        row('PURCHASE', 'wallet', '20.00')
+        row('PURCHASE', 'trade_protection', '0.40')
+
+        when:
+        def all = walletController.getActivitySummary(signedIn(u.id)).body.windows['all']
+
+        then:
+        all.purchases == [amount: new BigDecimal('20.00'), count: 1L]
+        all.protection == [amount: new BigDecimal('0.40'), count: 1L]
+
+        when: 'the payout is taken back: the money left again, still one item bought'
+        row('REFUND', 'trade_protection_claim', '20.00')
+        row('PURCHASE', 'trade_protection_reversal', '20.00')
+        all = walletController.getActivitySummary(signedIn(u.id)).body.windows['all']
+
+        then:
+        all.purchases == [amount: new BigDecimal('40.00'), count: 1L]
+        all.refunds.amount == new BigDecimal('20.00')
+    }
+
     // ── Saved searches ────────────────────────────────────────────
 
     def "a saved search keeps thousands separators and swaps reversed bounds"() {

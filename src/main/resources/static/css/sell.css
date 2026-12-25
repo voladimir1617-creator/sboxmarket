@@ -123,7 +123,7 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .sell-fee-note { grid-column: 1 / -1; font-size: 13px; }
 .sell-opt textarea { min-height: 84px; }
 .sell-form .sell-obligations { margin: 28px 0 0; }
-.wallet-error { margin-top: 16px; color: var(--down); font-weight: 550; }
+.wallet-error { margin-top: 16px; }
 .sell-form-actions { display: grid; grid-template-columns: auto 1fr; gap: 12px; margin-top: 26px; }
 
 /* ── My Stall ───────────────────────────────────────────────────────── */
@@ -438,7 +438,6 @@ tbody .db-row:hover { background: var(--bg-1); }
   .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .sell-filter-bar .sell-filter-search { flex-basis: 100%; }
   .sell-summary { gap: 4px 20px; }
-  .btn-sm, .dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .price-suggest-row .price-suggest-chip, .dk-chips .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful { min-height: 40px; }
   .item-panel .price-suggest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
   .item-panel .price-suggest-chip { justify-content: center; padding: 0; }
   .item-offer-drawer .price-suggest-row, .auction-bid-form .price-suggest-row { display: grid; grid-template-columns: 1fr 1fr; }
@@ -477,10 +476,9 @@ tbody .db-row:hover { background: var(--bg-1); }
   .wl-alert-gap { flex: 1; min-width: 0; text-align: left; }
   .loadout-tabs { gap: 8px 6px; justify-content: space-between; }
   .loadout-tabset { gap: 13px; }
-  .loadout-tabs .btn { min-height: 40px; padding: 0 12px; }
+  .loadout-tabs .btn { padding: 0 12px; }
   .db-controls .sort-select, .db-prices { flex: 1 1 auto; }
   .db-controls .db-price { flex: 1; min-width: 0; }
-  .seller-payouts-cta, .dk-seg .offer-tab { min-height: 42px; }
   .loadout-list, .loadout-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-total { width: 100%; margin: 0; }
@@ -514,7 +512,6 @@ tbody .db-row:hover { background: var(--bg-1); }
   /* My Stall tools: the switch, what the shelf is worth, then the actions */
   .stall-toolbar .toggle-switch::before { inset: -9px; }
   .stall-away-text { flex: 1 1 165px; margin: 0; }
-  .stall-toolbar > .dk-grow { flex-basis: 100%; }
   .stall-toolbar > .dk-grow ~ .btn { flex: 1; }
   .stall-toolbar > .dk-tag { margin-left: 0; }
   .stall-filter-chips + .sort-select { max-width: none; }
@@ -540,4 +537,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-row .item-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
   .stall-row .dk-tag { margin-left: 0; }
 }
-@media (min-width: 761px) and (max-width: 860px) { .seller-payouts .wallet-activity-tile { flex-basis: 0; } .seller-payouts .wallet-activity-tile + .wallet-activity-tile { padding-left: 20px; border-left: 1px solid var(--line); } }
+/* the shelf's own buttons move down together, never one alone */
+@media (max-width: 860px) { .stall-toolbar > .dk-grow { flex-basis: 100%; } }
+/* a visitor who is signed out has one button: it stays beside the name */
+@media (min-width: 761px) { .stall-hero:has(.stall-share-btn:only-child) { grid-template-columns: 96px minmax(0, 1fr) auto; } .stall-actions:has(> :only-child) { grid-column: auto; } }

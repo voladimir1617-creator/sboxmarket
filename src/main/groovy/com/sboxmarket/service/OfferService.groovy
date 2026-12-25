@@ -1178,9 +1178,15 @@ class OfferService {
                 // try-blocks don't get a fresh binding).
                 def buyerForEmail = steamUserRepository.findById(offer.buyerUserId).orElse(null)
                 if (buyerForEmail != null && emailService.canSendTo(buyerForEmail, 'TRADES')) {
-                    emailService.sendOfferAccepted(
-                        buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
-                        offer.amount, tradeId)
+                    if (chargedPrice < offer.amount) {
+                        emailService.sendOfferAccepted(
+                            buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
+                            offer.amount, tradeId, chargedPrice)
+                    } else {
+                        emailService.sendOfferAccepted(
+                            buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
+                            offer.amount, tradeId)
+                    }
                 }
             } catch (Exception e) {
                 log.warn("OFFER_ACCEPTED email failed for buyer ${offer.buyerUserId}: ${e.message}")

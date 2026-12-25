@@ -857,13 +857,14 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
     // proper announced identity.
     role: 'dialog',
     'aria-modal': 'false',
-    'aria-labelledby': titleId
+    'aria-labelledby': titleId,
+    'aria-describedby': hint ? titleId + '-hint' : undefined
   },
     h('div', {
       id: titleId,
       className: 'reason-drawer-title'
     }, title),
-    hint && h('div', { className: 'reason-drawer-hint' }, hint),
+    hint && h('div', { id: titleId + '-hint', className: 'reason-drawer-hint' }, hint),
     h('textarea', {
       ref: textareaRef,
       value: text,

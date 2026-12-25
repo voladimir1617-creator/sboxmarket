@@ -320,14 +320,14 @@ class RateLimitFilterSpec extends Specification {
         given:
         int allowed = 0
 
-        when: "200 plain GETs — more than any limiter budget"
+        when: "200 plain GETs — more than four frantic tabs send"
         (1..200).each {
             def resp = new MockHttpServletResponse()
             filter.doFilter(get('/api/listings'), resp, chain)
             if (resp.status != 429) allowed++
         }
 
-        then: "all 200 pass (not on any guarded surface)"
+        then: "all 200 pass (the browsing budget is 800)"
         allowed == 200
     }
 
@@ -831,5 +831,45 @@ class RateLimitFilterSpec extends Specification {
         then:
         allowed == 60
         blocked == 0
+    }
+
+    def "public browsing reads share one roomy limit per visitor, and a refusal says when to return"() {
+        given:
+        def paths = ['/api/listings', '/api/listings/hottest', '/api/database', '/api/items',
+                     '/api/loadouts/discover', '/api/listings/13']
+        def send = { String path, String ip ->
+            def resp = new MockHttpServletResponse()
+            filter.doFilter(get(path, ip), resp, chain)
+            resp
+        }
+
+        when: '800 reads spread over the public surfaces'
+        def first = (0..<800).collect { send(paths[it % paths.size()], '10.0.0.1').status }
+
+        then:
+        first.every { it == 200 }
+
+        when:
+        def refused = paths.collect { send(it, '10.0.0.1') }
+
+        then:
+        refused.every { it.status == 429 && it.contentAsString.contains('RATE_LIMITED') }
+        refused.every { (it.getHeader('Retry-After') as int) in 1..11 }
+
+        and: 'another address is not affected'
+        send('/api/listings', '10.0.0.2').status == 200
+    }
+
+    def "the sitemap, built from the whole catalogue, has its own small limit"() {
+        when:
+        def codes = (1..25).collect {
+            def resp = new MockHttpServletResponse()
+            filter.doFilter(get('/sitemap.xml'), resp, chain)
+            resp.status
+        }
+
+        then:
+        codes.count(200) == 20
+        codes.count(429) == 5
     }
 }

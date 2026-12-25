@@ -139,14 +139,13 @@
        Fraunces CDN request (a dead leftover from the pre-Roboto redesign) was
        dropped entirely. Self-hosted = reliable, fast, private, identical
        everywhere. -->
-  <link rel="modulepreload" href="/js/main.js?v=543">
-  <link rel="modulepreload" href="/js/app.js?v=573">
+  <link rel="modulepreload" href="/js/main.js?v=544">
+  <link rel="modulepreload" href="/js/app.js?v=574">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=34">
+  <link rel="modulepreload" href="/js/cards.js?v=35">
   <link rel="modulepreload" href="/js/nav-widgets.js">
-  <link rel="modulepreload" href="/js/help-modal.js">
   <link rel="modulepreload" href="/js/router.js">
   <link rel="modulepreload" href="/js/info-modal.js">
   <link rel="modulepreload" href="/js/dialog-a11y.js">
@@ -162,10 +161,10 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=415">
-  <link rel="stylesheet" href="/css/item.css?v=6">
-  <link rel="stylesheet" href="/css/account.css?v=5">
-  <link rel="stylesheet" href="/css/sell.css?v=6">
+  <link rel="stylesheet" href="/css/design.css?v=416">
+  <link rel="stylesheet" href="/css/item.css?v=7">
+  <link rel="stylesheet" href="/css/account.css?v=6">
+  <link rel="stylesheet" href="/css/sell.css?v=7">
   <link rel="stylesheet" href="/css/info.css?v=6">
   <link rel="stylesheet" href="/css/staff.css?v=3">
   <!-- Boss QA cycle 12 — inline critical CSS so the first paint on slow 3G
@@ -180,9 +179,6 @@
     body { font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif; }
     #root { min-height: 100vh; }
     .boot-skel { display: flex; flex-direction: column; min-height: 100vh; }
-    .boot-skel-nav { height: 68px; border-bottom: 1px solid #1c1f23; display: flex; align-items: center; padding: 0 24px; gap: 14px; }
-    .boot-skel-logo { width: 28px; height: 28px; border-radius: 6px; background: #1c1f23; }
-    .boot-skel-brand { width: 70px; height: 14px; border-radius: 3px; background: #1c1f23; }
     .boot-skel-link { width: 60px; height: 12px; border-radius: 3px; background: #1c1f23; margin-left: 18px; }
     .boot-skel-cta { width: 140px; height: 28px; border-radius: 9px; background: #1c1f23; margin-left: auto; }
     .boot-skel-main { flex: 1; padding: 40px 24px; display: grid; gap: 14px; max-width: 1200px; margin: 0 auto; width: 100%; }
@@ -225,14 +221,17 @@
        (logo, nav skeleton, header line) instead of a black void. -->
   <div id="root">
     <div class="boot-skel" aria-hidden="true">
-      <div class="boot-skel-nav">
-        <div class="boot-skel-logo"></div>
-        <div class="boot-skel-brand"></div>
-        <div class="boot-skel-link"></div>
-        <div class="boot-skel-link"></div>
-        <div class="boot-skel-link"></div>
+      <!-- The app's own header classes, so the real logo and name stand in
+           their final place while the scripts are still on their way. -->
+      <div class="nav"><div class="nav-inner">
+        <div class="nav-logo"><img class="nav-logo-icon" src="/img/logo.svg" width="30" height="30" alt=""><span class="nav-logo-text">SkinBox</span></div>
+        <div class="nav-links">
+          <div class="boot-skel-link"></div>
+          <div class="boot-skel-link"></div>
+          <div class="boot-skel-link"></div>
+        </div>
         <div class="boot-skel-cta"></div>
-      </div>
+      </div></div>
       <div class="boot-skel-main">
         <div class="boot-skel-line lg"></div>
         <div class="boot-skel-line md"></div>
@@ -267,6 +266,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=543"></script>
+  <script type="module" src="/js/main.js?v=544"></script>
 </body>
 </html>

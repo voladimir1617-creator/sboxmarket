@@ -788,12 +788,13 @@ class TradeService {
         banGuard.assertNotBanned(sellerUserId)
         def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
-        require(t.state == 'PENDING_SELLER_ACCEPT', "Trade cannot be accepted in state ${t.state}")
+        require(t.state == 'PENDING_SELLER_ACCEPT', wrongState(t))
         requireBeforeSellerDeadline(t)
         transitionTo(t, 'PENDING_SELLER_SEND')
         notificationService?.safePush(t.buyerUserId, 'TRADE_ACCEPTED',
             "Seller accepted ${t.itemName}",
-            "The seller now has to send the Steam trade offer.", t.id, '/profile?tab=trades')
+            "The seller now has to send the Steam trade offer. If it isn't sent within ${sellerResponseDays} days of your purchase, the trade cancels and ${MoneyText.usd(t.price)} goes back to your wallet.".toString(),
+            t.id, '/profile?tab=trades')
         t
     }
 
@@ -821,7 +822,7 @@ class TradeService {
         banGuard.assertNotBanned(sellerUserId)
         def t = getLocked(tradeId)
         requireParticipant(t, sellerUserId, 'seller')
-        require(t.state == 'PENDING_SELLER_SEND', "Trade cannot be marked sent in state ${t.state}")
+        require(t.state == 'PENDING_SELLER_SEND', wrongState(t))
         // Stamp the ship-time before the state flip (batch 550). Powers the
         // "Typically ships in ~N hours" stall metric — measured from trade
         // creation to this seller click. Set once and kept across future
@@ -862,7 +863,9 @@ class TradeService {
         if (botDelivered) return t
         notificationService?.safePush(t.buyerUserId, 'TRADE_SENT',
             "Steam trade offer sent · ${t.itemName}",
-            "Confirm the trade on Steam and then click Confirm Receipt.", t.id, '/profile?tab=trades')
+            // The deadline too: silence pays the seller, and only the email said so.
+            "Accept the offer in Steam, then click Confirm Receipt. If you do nothing, ${MoneyText.usd(t.price)} goes to the seller automatically after ${autoReleaseDays} days, so open a dispute before then if something is wrong.".toString(),
+            t.id, '/profile?tab=trades')
         // Trade-sent email to the buyer (batch 565). Pairs with the new
         // TRADE_OPENED email (batch 564) so the full "sale → shipped →
         // confirmed" loop has an email touchpoint at each stage. Same
@@ -890,7 +893,7 @@ class TradeService {
         banGuard.assertNotBanned(buyerUserId)
         def t = getLocked(tradeId)
         requireParticipant(t, buyerUserId, 'buyer')
-        require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be confirmed in state ${t.state}")
+        require(t.state == 'PENDING_BUYER_CONFIRM', wrongState(t))
         // A bot-delivered trade whose latest Steam offer ended without
         // delivery (declined, expired, canceled, ...) never reached the
         // buyer. Confirming it would pay the seller for an item the buyer
@@ -929,7 +932,7 @@ class TradeService {
         banGuard.assertNotBanned(buyerUserId)
         def t = getLocked(tradeId)
         requireParticipant(t, buyerUserId, 'buyer')
-        require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be confirmed in state ${t.state}")
+        require(t.state == 'PENDING_BUYER_CONFIRM', wrongState(t))
         t.deliveredAt = System.currentTimeMillis()
         release(t, false, false, null, true)
         t
@@ -947,7 +950,7 @@ class TradeService {
     Trade adminRelease(Long adminUserId, Long tradeId, String reason) {
         adminAuthorization?.requireAdmin(adminUserId)
         def t = getLocked(tradeId)
-        require(!(t.state in ['VERIFIED','CANCELLED']), "Trade cannot be released in state ${t.state}")
+        require(!(t.state in ['VERIFIED','CANCELLED']), wrongState(t))
         // Staff also trade here. Paying yourself the buyer's money, often over
         // the buyer's dispute, is another admin's call.
         if (adminUserId != null && adminUserId == t.sellerUserId) {
@@ -961,7 +964,7 @@ class TradeService {
         }
         release(t, false, true, staffNote)
         auditService?.log(AuditService.TRADE_FORCE_RELEASED, adminUserId, t.sellerUserId, t.id,
-            "Force-released: ${reason ?: '(no reason)'}")
+            "Force-released trade #${t.id}: ${reason ?: '(no reason)'}")
         t
     }
 
@@ -1046,7 +1049,11 @@ class TradeService {
         // dispute text.)
         notificationService?.safePush(t.buyerUserId, 'TRADE_VERIFIED',
             forced ? "Trade closed by staff · ${t.itemName}" : "Trade verified · ${t.itemName}",
-            forced ? (staffNote ? "Staff note: ${staffNote}" : 'Staff reviewed this trade and closed it.') : null,
+            // Nobody pressed Confirm on these two, so say why the money moved.
+            forced ? (staffNote ? "Staff note: ${staffNote}" : 'Staff reviewed this trade and closed it.')
+                : autoRelease ? "You didn't confirm or open a dispute within ${autoReleaseDays} days, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
+                : botVerified ? "Steam shows you accepted the offer, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
+                : null,
             t.id, '/profile?tab=trades')
         // Auto-release email to the buyer (batch 601). Only fires when
         // the 8-day sweeper triggered this release — the manual-confirm
@@ -1069,7 +1076,7 @@ class TradeService {
         if (t.sellerUserId != null) {
             notificationService?.safePush(t.sellerUserId, 'TRADE_VERIFIED',
                 "Funds released · ${t.itemName}",
-                "\$${(t.price - t.feeAmount)} credited to your wallet.", t.id, '/wallet')
+                "${MoneyText.usd(t.price - t.feeAmount)} credited to your wallet.${saleHoldLine()}".toString(), t.id, '/wallet')
             // Email the seller too — the auto-release path fires 8 days
             // after the buyer went quiet, which is plenty of time for a
             // seller to stop checking the in-app bell. A simple
@@ -1198,7 +1205,7 @@ class TradeService {
             throw new ForbiddenException("Only participants can dispute a trade")
         }
         require(t.state in ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM'],
-            "Trade cannot be disputed in state ${t.state}")
+            wrongState(t))
         // HTML-strip the user-supplied reason before it lands in the DB
         // and later shows up in the admin dispute queue. The old
         // `(reason ?: '').take(500)` only truncated — an attacker could
@@ -1390,7 +1397,7 @@ class TradeService {
             banGuard.assertNotBanned(actorUserId)
         }
         require(t.state != 'VERIFIED' && t.state != 'CANCELLED',
-            "Trade cannot be cancelled in state ${t.state}")
+            wrongState(t))
         // Anti-theft guard #2 — a DISPUTED trade is frozen for staff.
         // Without this a buyer sitting in PENDING_BUYER_CONFIRM could
         // call dispute() (state → DISPUTED), then cancel(): the
@@ -1522,7 +1529,9 @@ class TradeService {
         notificationService?.safePush(t.buyerUserId, 'TRADE_CANCELLED',
             alreadyPaidByProtection ? "Trade cancelled · ${cancelledItem}".toString()
                                     : "Trade cancelled · refund issued · ${cancelledItem}".toString(),
-            cleanReason, t.id, '/profile?tab=trades')
+            // Money first: the body is capped at 500 and the reason can fill it.
+            [refundLine(t, alreadyPaidByProtection), cleanReason].findAll().join(' '),
+            t.id, '/profile?tab=trades')
         if (t.sellerUserId != null) {
             notificationService?.safePush(t.sellerUserId, 'TRADE_CANCELLED',
                 "Trade cancelled · ${cancelledItem}".toString(), cleanReason, t.id, '/profile?tab=trades')
@@ -1589,6 +1598,19 @@ class TradeService {
         }
     }
 
+    /** Where the buyer's money went on a cancelled trade, for the bell. */
+    /** Sale money can be spent at once but withdrawn only after the hold. */
+    private String saleHoldLine() {
+        saleHoldDays > 0
+            ? " You can spend it now and withdraw it after ${saleHoldDays} ${saleHoldDays == 1 ? 'day' : 'days'}."
+            : ''
+    }
+
+    private static String refundLine(Trade t, boolean paidByProtection) {
+        (paidByProtection ? "Trade Protection had already refunded your ${MoneyText.usd(t.price)}."
+                          : "${MoneyText.usd(t.price)} is back in your wallet.").toString()
+    }
+
     /** The Trade Protection fee the buyer paid on {@code t}, or null. */
     private BigDecimal protectionFeeKept(Trade t) {
         try {
@@ -1638,6 +1660,21 @@ class TradeService {
         }
         if (role == 'buyer'  && t.buyerUserId  != userId) {
             throw new ForbiddenException("You are not the buyer on this trade")
+        }
+    }
+
+    /** Why an action no longer fits the trade, in the words its page uses. The
+     *  other side usually moved it while this page was open, and the raw state
+     *  name ("in state PENDING_BUYER_CONFIRM") told nobody what happened. */
+    private static String wrongState(Trade t) {
+        switch (t.state) {
+            case 'PENDING_SELLER_ACCEPT': return "This trade is still waiting for the seller to accept it."
+            case 'PENDING_SELLER_SEND':   return "This trade is already accepted and waiting for the seller to send the item."
+            case 'PENDING_BUYER_CONFIRM': return "The item is already marked as sent and waiting for the buyer to confirm."
+            case 'DISPUTED':              return "This trade is in dispute. Support has to settle it."
+            case 'CANCELLED':             return "This trade was already cancelled and the buyer refunded."
+            case 'VERIFIED':              return "This trade is already complete."
+            default:                      return "This trade has already moved on."
         }
     }
 
@@ -1763,7 +1800,7 @@ class TradeService {
     Trade holdBannedBuyerTrade(Long adminUserId, Long tradeId) {
         adminAuthorization.requireAdmin(adminUserId)
         def t = getLocked(tradeId)
-        require(t.state == 'PENDING_BUYER_CONFIRM', "Trade cannot be held in state ${t.state}")
+        require(t.state == 'PENDING_BUYER_CONFIRM', wrongState(t))
         t.note = 'Buyer account banned after the seller sent the item. Escrow held for staff review.'
         transitionTo(t, 'DISPUTED')
         auditService?.log(AuditService.TRADE_DISPUTED, adminUserId, t.buyerUserId, t.id,
@@ -2034,6 +2071,9 @@ class TradeService {
      *  who gets it, so waiting longer must never settle it by itself. */
     @Value('${trade.dispute-reminder-days:3}') long disputeReminderDays = 3L
 
+    /** Same setting StripeService holds sale money by. */
+    @Value('${wallet.sale-withdrawal-hold-days:8}') long saleHoldDays = 8L
+
     @Scheduled(fixedDelay = 24L * 60L * 60L * 1000L, initialDelay = 40L * 60L * 1000L)
     void sweepWaitingDisputes() {
         long now = System.currentTimeMillis()
@@ -2108,8 +2148,9 @@ class TradeService {
                 def hoursIdle = Math.max(24L, (long) ((System.currentTimeMillis() - (trade.createdAt ?: trade.updatedAt ?: 0L)) / 3_600_000L))
                 if (!bannedBuyers.contains(trade.buyerUserId)) {
                     notificationService?.push(trade.buyerUserId, 'TRADE_SLOW_SELLER',
-                        "Trade #${trade.id} — seller hasn't responded",
-                        "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark; chat the seller or file a dispute if you suspect a problem.",
+                        // A seller who accepted has responded; the item is what's missing.
+                        "Trade #${trade.id} — seller hasn't ${trade.state == 'PENDING_SELLER_SEND' ? 'sent the item yet' : 'responded'}".toString(),
+                        "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark and refunds you; chat the seller or file a dispute if you suspect a problem.",
                         trade.id, "/profile?tab=trades&openChat=${trade.id}".toString())
                 }
                 // Seller-side nudge (batch 563). The existing warning only
@@ -2194,7 +2235,7 @@ class TradeService {
         if (trade.buyerUserId != null) {
             notificationService?.safePush(trade.buyerUserId, 'TRADE_CANCELLED',
                 "Trade auto-cancelled · refund issued · ${trade.itemName ?: 'item'}".toString(),
-                "The item was not sent within ${sellerResponseDays} days. Your wallet has been refunded.",
+                "The item was not sent within ${sellerResponseDays} days. ${refundLine(trade, alreadyPaidByProtection)}".toString(),
                 trade.id, '/profile?tab=trades')
         }
         if (trade.sellerUserId != null) {
@@ -2671,7 +2712,8 @@ class TradeService {
         trade.cancelledBy = 'SELLER_BANNED'
         transitionTo(trade, 'CANCELLED')
         notificationService?.safePush(trade.buyerUserId, 'TRADE_CANCELLED',
-            "Trade cancelled · refund issued · ${trade.itemName ?: 'item'}".toString(), trade.note, trade.id, '/profile?tab=trades')
+            "Trade cancelled · refund issued · ${trade.itemName ?: 'item'}".toString(),
+            "${refundLine(trade, alreadyPaidByProtection)} ${trade.note}".toString(), trade.id, '/profile?tab=trades')
         auditService?.log(AuditService.TRADE_AUTO_CANCELLED, null, trade.sellerUserId, trade.id,
             "Seller banned — auto-cancelled after ${autoReleaseDays}d window")
         // Trade Protection cover is consumed by the arbiter at the top of

@@ -145,11 +145,15 @@ class OpenGraphController {
             ? '$' + item.lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
             : 'Out of stock'
         // "floor price Out of stock" read as broken copy in search results.
-        def stockLine = (item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO)
-            ? "from ${priceStr} on SkinBox."
-            : 'out of stock on SkinBox right now.'
-        def desc = "${name} — ${stockLine} " +
-                   "Your payment is held until the item is yours."
+        // With nothing but auctions the price is a bid, not one to buy at.
+        boolean inStock = item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO
+        boolean auctionOnly = inStock && isAuctionOnly(itemId)
+        def stockLine = !inStock ? 'out of stock on SkinBox right now.'
+            : auctionOnly ? "s&box skin up for auction on SkinBox, bidding at ${priceStr}."
+            : "s&box skin from ${priceStr} on SkinBox."
+        def desc = "${name} — ${stockLine}" +
+                   (inStock ? ' Your payment is held until the item is yours.'
+                            : ' Set an alert for this s&box skin and hear when it is listed again.')
         def image = item.imageUrl ?: (base + '/img/favicon-512.png')
         def title = "${name} · ${priceStr} · SkinBox"
 
@@ -250,6 +254,19 @@ class OpenGraphController {
             .body(out)
     }
 
+    /** True when copies are for sale but none at a Buy Now price. False when
+     *  the lookup can't answer, which keeps the plain "from" wording. */
+    private boolean isAuctionOnly(Long itemId) {
+        if (listingRepository == null) return false
+        try {
+            def floors = listingRepository.buyNowFloorsForItems([itemId])
+            return floors != null && floors.isEmpty()
+        } catch (Exception e) {
+            log.debug("OG buy-now lookup failed for item ${itemId}: ${e.message}")
+            return false
+        }
+    }
+
     /** Same rule as upscaleSteamImage() in primitives.js for the item page's
      *  big picture. The two must agree, or the browser fetches it twice. */
     static String heroImageUrl(String url) {
@@ -285,6 +302,11 @@ class OpenGraphController {
      *  browser hand the answer to fetch() instead of asking twice. */
     static final String FIRST_LISTINGS_LINK =
         '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc">'
+
+    /** The front page's opening pictures come from this shorter read. Asked for
+     *  only once the app ran, they started a whole round trip later. */
+    static final String FRONT_PAGE_LINK =
+        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8">'
 
     private static String injectFirstListings(String html, HttpServletRequest req) {
         int at = req.queryString || html == null ? -1 : html.indexOf('</head>')
@@ -370,7 +392,8 @@ class OpenGraphController {
         if (item.category) {
             sb.append(',"category":"').append(jsonEscape(item.category)).append('"')
         }
-        sb.append(',"brand":{"@type":"Brand","name":"SkinBox"}')
+        // The item belongs to the game; SkinBox is only where it is sold.
+        sb.append(',"brand":{"@type":"Brand","name":"s&box"}')
         // AggregateOffer needs lowPrice, so an out-of-stock item (or one the
         // count query could not answer for) keeps the single Offer.
         if (inStock && offerCount != null && offerCount > 0L) {
@@ -463,7 +486,7 @@ class OpenGraphController {
         def url = base + '/stall/' + userId
         def name = escape(user.displayName ?: 'Seller')
         def title = "${name}'s Stall · SkinBox"
-        def desc = "Browse ${name}'s active listings on SkinBox. Your payment is held until the item is yours."
+        def desc = "See the s&box skins ${name} is selling on SkinBox. Your payment is held until the item is yours."
         def image = user.avatarUrl ?: (base + '/img/favicon-512.png')
 
         def Q = java.util.regex.Matcher.&quoteReplacement
@@ -608,11 +631,27 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
+        if (!req.queryString) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             // Weak, so the server may still gzip it; a repeat visit is a 304.
             .eTag('W/"' + org.springframework.util.DigestUtils.md5DigestAsHex(out.getBytes(StandardCharsets.UTF_8)) + '"')
             .body(out)
+    }
+
+    /** The two standalone public pages, with their absolute addresses pointed
+     *  at this site like every other page: the sitemap lists them under it. */
+    @GetMapping(value = '/changelog.html', produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> changelogPage(HttpServletRequest req) { standalonePage('changelog.html', req) }
+
+    @GetMapping(value = '/status.html', produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> statusPage(HttpServletRequest req) { standalonePage('status.html', req) }
+
+    private ResponseEntity<String> standalonePage(String file, HttpServletRequest req) {
+        String html = new ClassPathResource('static/' + file).inputStream.getText(StandardCharsets.UTF_8.name())
+        ResponseEntity.ok()
+            .contentType(MediaType.TEXT_HTML)
+            .body(PublicBaseUrl.rebase(html, resolveBaseUrl(req)))
     }
 
     @GetMapping(value = ['/db', '/db/'], produces = MediaType.TEXT_HTML_VALUE)
@@ -874,6 +913,8 @@ class OpenGraphController {
         def out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
             .replaceFirst(/<meta name="robots"[^>]*>/,
                           Q('<meta name="robots" content="noindex, nofollow">'))
+            // A page kept out of search must not also call itself the home page.
+            .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, '')
         return ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
@@ -900,6 +941,8 @@ class OpenGraphController {
         def out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
             .replaceFirst(/<meta name="robots"[^>]*>/,
                           Q('<meta name="robots" content="noindex, nofollow">'))
+            // A page kept out of search must not also call itself the home page.
+            .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, '')
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
                 .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)

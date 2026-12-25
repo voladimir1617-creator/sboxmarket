@@ -663,6 +663,27 @@ class OfferServiceSpec extends Specification {
         offer.status == 'ACCEPTED'
     }
 
+    def "an offer accepted after the price dropped below it is mailed with the price charged"() {
+        given: 'a $50 offer on an item now asking $40'
+        def emailService = Mock(com.sboxmarket.service.EmailService)
+        service.emailService = emailService
+        def buyer = new SteamUser(id: 10L, steamId64: '111', email: 'a@example.com', displayName: 'Alice')
+        offerRepository.findById(1L) >> Optional.of(pendingOffer(amount: new BigDecimal("50")))
+        listingRepository.findById(100L) >> Optional.of(activeListing(price: new BigDecimal("40")))
+        steamUserRepository.findById(10L) >> Optional.of(buyer)
+        walletRepository.findByUsername('steam_111') >> new Wallet(id: 500L, balance: new BigDecimal("500"))
+        offerRepository.findPendingForListing(100L) >> []
+        offerRepository.save(_) >> { Offer o -> o }
+        listingRepository.save(_) >> { Listing l -> l }
+        emailService.canSendTo(buyer, 'TRADES') >> true
+
+        when:
+        service.acceptOffer(99L, 1L)
+
+        then:
+        1 * emailService.sendOfferAccepted('a@example.com', 'Alice', _, new BigDecimal("50"), _, new BigDecimal("40"))
+    }
+
     def "acceptOffer flips offer to EXPIRED when buyer's wallet is short"() {
         given:
         def offer   = pendingOffer(amount: new BigDecimal("40"))

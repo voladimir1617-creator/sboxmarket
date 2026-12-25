@@ -1692,6 +1692,22 @@ class EmailServiceSpec extends Specification {
         })
     }
 
+    def "sendOfferAccepted names what was charged when the price had dropped below the offer"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+
+        when:
+        svc.sendOfferAccepted('alice@example.com', 'Alice', 'Wizard Hat',
+            new BigDecimal('50.00'), 88L, new BigDecimal('40.00'))
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
+            f.text.contains('Your $50.00 (USD) offer') && f.text.contains('$40.00 (USD) is now in escrow') &&
+            f.text.contains('you paid the lower price')
+        })
+    }
+
     def "sendOfferAccepted short-circuits on a null amount"() {
         given:
         def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')

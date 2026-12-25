@@ -537,7 +537,9 @@ class AdminServiceSpec extends Specification {
         service.reset2faFor(1L, 22L, 'Lost phone')
 
         then:
-        1 * emailService.sendTwoFactorReset('alice@example.com', 'Alice', 'Lost phone')
+        // The note is for the audit log, so the email goes out without it.
+        1 * emailService.sendTwoFactorReset('alice@example.com', 'Alice', null)
+        1 * auditService.log('TWOFA_RESET', 1L, 22L, null, { it.contains('Lost phone') })
     }
 
     def "reset2faFor skips the security email when the user has no verified address"() {
@@ -1326,8 +1328,9 @@ class AdminServiceSpec extends Specification {
 
         then:
         saved.description == 'Admin adjustment: [clean] <script>alert(1)</script>'
-        1 * notificationService.push(20L, 'ADMIN_CREDIT', _ as String,
-                '[clean] <script>alert(1)</script>', _, '/wallet')
+        // The user reads a neutral line; the audit log keeps the cleaned note.
+        1 * notificationService.push(20L, 'ADMIN_CREDIT', _ as String, { !it.contains('alert') }, _, '/wallet')
+        1 * auditService.log('ADMIN_CREDIT', 1L, 20L, 500L, { it.contains('[clean] <script>alert(1)</script>') })
     }
 
     // ── Reported-listings moderation loop ─────────────────────────
@@ -1350,7 +1353,8 @@ class AdminServiceSpec extends Specification {
         def res = service.forceCancelListing(1L, 100L, 'Policy violation')
 
         then:
-        listing.status == 'CANCELLED'
+        listing.status == 'SOLD'
+        listing.buyerUserId == 999L
         // Seller gets the original LISTING_REMOVED notification
         1 * notificationService.push(999L, 'LISTING_REMOVED', _, _, _, _)
         // Each distinct reporter gets exactly one REPORT_ACTIONED notification
@@ -1382,7 +1386,8 @@ class AdminServiceSpec extends Specification {
         // Trade-cancel invoked with the admin user id — adminAuthorization
         // path on TradeService.cancel will pass for a real admin.
         1 * tradeService.cancel(1L, 500L, { String r -> r?.contains('Staff removed listing') })
-        listing.status == 'CANCELLED'
+        listing.status == 'SOLD'
+        listing.buyerUserId == 999L
     }
 
     def "forceCancelListing skips the trade-refund branch when no open trade exists"() {
@@ -1399,10 +1404,11 @@ class AdminServiceSpec extends Specification {
 
         then:
         0 * tradeService.cancel(_, _, _)
-        listing.status == 'CANCELLED'
+        listing.status == 'SOLD'
+        listing.buyerUserId == 999L
     }
 
-    def "forceCancelListing swallows a failing trade-cancel so the listing still flips to CANCELLED"() {
+    def "forceCancelListing swallows a failing trade-cancel so the listing still flips to CANCELLED, and does not hand the item back"() {
         given:
         def item = new com.sboxmarket.model.Item(id: 7L, name: 'Wizard Hat')
         def listing = new Listing(id: 100L, sellerUserId: 999L, status: 'ACTIVE', item: item, reportCount: 0)
@@ -1423,6 +1429,7 @@ class AdminServiceSpec extends Specification {
         // trade-refund side-channel fails; staff have manual
         // compensation flows.
         listing.status == 'CANCELLED'
+        listing.buyerUserId == null
         noExceptionThrown()
     }
 
@@ -1442,7 +1449,8 @@ class AdminServiceSpec extends Specification {
 
         then:
         // Still succeeds despite the notification failure
-        listing.status == 'CANCELLED'
+        listing.status == 'SOLD'
+        listing.buyerUserId == 999L
         noExceptionThrown()
     }
 

@@ -116,6 +116,22 @@ class DefectPassTwentyTwoSpec extends Specification {
         !row.summary.contains('name')
     }
 
+    def "a Steam price of zero set by hand means no price"() {
+        given:
+        def admin = user('ADMIN')
+        def itm = item()
+        adminController.updateItem(itm.id, [steamPrice: '12.50'], signedIn(admin.id))
+
+        when:
+        adminController.updateItem(itm.id, [steamPrice: '0'], signedIn(admin.id))
+        def saved = itemRepo.findById(itm.id).get()
+
+        then:
+        saved.steamPrice == null
+        saved.steamReference == null
+        saved.steamStatus == null
+    }
+
     def "the waiting queue keeps its longest-waiting ticket past 500 rows"() {
         given:
         def u = user()

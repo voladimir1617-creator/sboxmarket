@@ -58,14 +58,14 @@ test.describe('pass236c · home FAQ accordion and hero links on Back (real jar, 
     await expect(more).toBeInViewport();
   });
 
-  test('Hero: Back from the Database link puts focus back on it', async ({ page }) => {
+  test('Hero: Back from the Sell skins link puts focus back on it', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/`);
     const hero = page.locator('.csfloat-home-hero-actions');
-    await hero.getByRole('link', { name: /Database/ }).click({ timeout: 20_000 });
-    await expect(page).toHaveURL(/\/db$/);
+    await hero.getByRole('link', { name: /Sell skins/ }).click({ timeout: 20_000 });
+    await expect(page).toHaveURL(/\/sell$/);
     await page.goBack();
-    await expect(hero.getByRole('link', { name: /Database/ })).toBeFocused();
+    await expect(hero.getByRole('link', { name: /Sell skins/ })).toBeFocused();
   });
 
   test('Hero: Back from the Marketplace link puts focus back on it, and a fresh visit does not', async ({ page }) => {

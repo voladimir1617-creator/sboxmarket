@@ -182,7 +182,7 @@ class MarketPageMatchesFullListDbSpec extends Specification {
         def req = new MockHttpServletRequest()
         req.session.setAttribute(SteamAuthController.SESSION_USER_ID, viewer.id)
         def get = { String q, int limit, MockHttpServletRequest r ->
-            listingController.getListings('price_asc', 'All', 'All', null, null, q, null, 'All', limit, 0, false, 0, false, false, r).body
+            listingController.getListings('price_asc', 'All', 'All', null, null, q, null, 'All', limit, 0, false, 0, false, false, false, r).body
         }
 
         when:

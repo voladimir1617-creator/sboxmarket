@@ -56,6 +56,30 @@ test.describe('pass139 · My Stall toolbar (real jar)', () => {
     expect(writes).toEqual([{ hidden: true }]);
     await expect(sw).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByText(/Away Mode — all listings hidden/)).toBeVisible();
+    // The seed's auction with bids is never hidden and will still sell.
+    await expect(page.getByText('Away Mode — all listings hidden except 1 auction with bids')).toBeVisible();
+    await expect(page.getByText(/1 auction with bids stays live and will settle\./)).toBeVisible();
+  });
+
+  test('a slow first read of away mode does not flip a switch just turned on', async ({ page }) => {
+    await consent(page);
+    await noWrites(page);
+    let readDone = false;
+    await page.route('**/api/listings/away', async (r) => {
+      if (r.request().method() === 'POST') return r.fulfill(json({ hidden: true, affected: 0, until: null }));
+      await new Promise((ok) => setTimeout(ok, 4000));
+      await r.fulfill(json({ hidden: false, until: null }));
+      readDone = true;
+    });
+    await devLogin(page, 2);
+    await page.goto(`${base}/me/stall`);
+    const sw = page.getByRole('switch', { name: 'Away mode (hide all listings)' });
+    await sw.click({ timeout: 20_000 });
+    await expect(sw).toHaveAttribute('aria-checked', 'true');
+    expect(readDone).toBe(false);
+    await expect.poll(() => readDone, { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(400);
+    await expect(sw).toHaveAttribute('aria-checked', 'true');
   });
 
   test('a row.s Link button copies a link that opens on that listing', async ({ page }) => {

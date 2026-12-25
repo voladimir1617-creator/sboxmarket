@@ -86,7 +86,9 @@ class CsrController {
     @PostMapping("/tickets/{id}/close")
     ResponseEntity<Map> close(@PathVariable Long id, HttpServletRequest req) {
         def uid = requireCsr(req)
-        def t = csrService.close(uid, id)
+        // The newest message the CSR's screen shows, so a later one isn't closed over.
+        def seen = req.getParameter('lastSeenMessageId')
+        def t = seen?.isLong() ? csrService.close(uid, id, seen as Long) : csrService.close(uid, id)
         ResponseEntity.ok([id: t.id, status: t.status])
     }
 
