@@ -14638,11 +14638,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // <body>; once the stall is back, land on its selected tab.
   const stallRetryFocusRef = useRef(false);
   useEffect(() => {
-    if (!stallRetryFocusRef.current || stall == null) return;
+    if (!stallRetryFocusRef.current || stall == null || !stripsIn) return;
     stallRetryFocusRef.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
     document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]')?.focus();
-  }, [stall]);
+  }, [stall, stripsIn]);
   // A saved type chip whose bucket has emptied (or whose chip row is gone)
   // shows as All; forget it too, or hiding one listing later brought the
   // old Hidden filter back and every other listing vanished from the list.
@@ -14671,7 +14671,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   }, []);
   useEffect(() => {
     const href = backLinkRef.current;
-    if (!href || stall == null) return;
+    // The page is drawn once its strips are in too: before that no link is there to focus.
+    if (!href || stall == null || !stripsIn) return;
     const link = [...document.querySelectorAll(BACK_LINKS)].find(el => el.getAttribute('href') === href);
     const ready = tab === 'active' || (tab === 'sold' ? (sold != null || soldErr) : (analytics != null || analyticsErr));
     if (!link && !ready) return;
@@ -14679,7 +14680,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     try { const { mystallBack: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
     if (!link || (document.activeElement && document.activeElement !== document.body)) return;
     link.focus({ preventScroll: true });
-  }, [stall, tab, sold, soldErr, analytics, analyticsErr]);
+  }, [stall, stripsIn, tab, sold, soldErr, analytics, analyticsErr]);
   // A deposit offer the seller still has to accept in Steam.
   const heldAwaitingSeller = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller);
   // An offer he can actually go and accept: not one the bot never sent.

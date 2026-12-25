@@ -68,6 +68,15 @@ function preloadRouteMods() {
 }
 if (/^\/item\/\d+\/?$/.test(location.pathname)) loadRouteMods().catch(() => {});
 else preloadRouteMods();
+// Some browsers (Chrome 149 among them) remember a failed import() until the
+// page is reloaded, so Retry failed for good even once the connection was
+// back. When a retry fails and the site does answer, reload; when it does
+// not, say so again.
+function retryFailed(attempt, giveUp) {
+  if (!attempt) return giveUp();
+  fetch(window.location.href, { method: 'HEAD', cache: 'no-store' })
+    .then(r => (r.ok ? window.location.reload() : giveUp()), giveUp);
+}
 function lazyRouteModal(name, fallback = pageSkeleton) {
   function LazyRouteModal(props) {
     const [, setLoaded] = useState(!!_routeMods);
@@ -78,7 +87,7 @@ function lazyRouteModal(name, fallback = pageSkeleton) {
       // effect: re-render then, or the page sat on its fallback for good.
       if (_routeMods) { setLoaded(true); return; }
       let alive = true;
-      loadRouteMods().then(() => alive && setLoaded(true)).catch(e => alive && setErr(e));
+      loadRouteMods().then(() => alive && setLoaded(true)).catch(e => alive && retryFailed(attempt, () => alive && setErr(e)));
       return () => { alive = false; };
     }, [attempt]);
     if (_routeMods) return h(_routeMods[name], props);
@@ -194,7 +203,7 @@ function LazyStaffPanel({ which, me, onClose }) {
         if (!alive) return;
         setMod(() => (which === 'admin' ? mods.AdminModal : mods.CsrModal));
       })
-      .catch(e => alive && setErr(e));
+      .catch(e => alive && retryFailed(attempt, () => alive && setErr(e)));
     return () => { alive = false; };
   }, [which, attempt]);
   if (err) return h(LazyLoadFailed, { title: 'Staff panel failed to load', onClose,

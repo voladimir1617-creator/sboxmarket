@@ -25,6 +25,17 @@ for (const [path, ready] of [['/db', /^Database/], ['/faq', /./]]) {
   });
 }
 
+test('Retry opens the page in a browser that remembers a failed download', async ({ page }) => {
+  // Such a browser fails every import() of that file until the page is reloaded.
+  let opened = 0;
+  page.on('framenavigated', f => { if (f === page.mainFrame()) opened++; });
+  await page.route(PAGE_CODE, r => (opened < 2 ? r.abort() : r.continue()));
+  await page.goto('/db');
+  await page.getByRole('dialog', { name: 'Page failed to load' }).getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: /^Database/ }).first()).toBeVisible({ timeout: 20_000 });
+  expect(opened).toBe(2);
+});
+
 test('a page whose code is slow shows a loading frame, not an empty page', async ({ page }) => {
   let release;
   const held = new Promise(ok => { release = ok; });
