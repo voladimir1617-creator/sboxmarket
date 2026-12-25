@@ -460,3 +460,8 @@ a.trade-party:hover { color: var(--ink); }
   .trade-actions > .btn { flex: 1 1 auto; }
   .acct-tabset { margin-right: calc(var(--gutter) * -1); padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
 }
+
+/* ── Two-step sign-in setup ─────────────────────────────────────────── */
+.twofa-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 20px; }
+.twofa-qr { flex: none; width: 200px; height: 200px; border-radius: var(--r-md); }
+.twofa-setup-manual { display: flex; flex: 1 1 200px; flex-direction: column; gap: 12px; min-width: 0; }
