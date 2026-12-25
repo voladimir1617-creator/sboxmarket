@@ -920,6 +920,12 @@ class TradeService {
         adminAuthorization?.requireAdmin(adminUserId)
         def t = getLocked(tradeId)
         require(!(t.state in ['VERIFIED','CANCELLED']), "Trade cannot be released in state ${t.state}")
+        // Staff also trade here. Paying yourself the buyer's money, often over
+        // the buyer's dispute, is another admin's call.
+        if (adminUserId != null && adminUserId == t.sellerUserId) {
+            throw new BadRequestException("OWN_TRADE",
+                "This is your own sale, so another admin has to release it. You can cancel it to refund the buyer.")
+        }
         String staffNote = null
         if (reason != null && !reason.trim().isEmpty()) {
             t.note = textSanitizer.medium(reason)
@@ -1366,7 +1372,12 @@ class TradeService {
         // DISPUTED to dodge a fraud ruling. Once a trade is in dispute,
         // only staff may resolve it — admins keep access via the
         // isAdmin branch (and forceCancelTrade for CSR cleanup).
-        if (!isAdmin && t.state == 'DISPUTED') {
+        // A seller who is also staff may give in and refund the buyer; they
+        // can't release their own sale (adminRelease), so without this a
+        // site with one admin could never close the dispute.
+        boolean staffSellerRefunds = actorUserId == t.sellerUserId && t.state == 'DISPUTED' &&
+            adminAuthorization?.isAdmin(actorUserId)
+        if (!isAdmin && !staffSellerRefunds && t.state == 'DISPUTED') {
             throw new BadRequestException("TRADE_DISPUTED",
                 "This trade is in dispute — only SkinBox support can resolve it.")
         }

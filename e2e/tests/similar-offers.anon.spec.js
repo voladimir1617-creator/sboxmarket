@@ -1,7 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
-// "Similar offers" under an item: nearby items someone is selling right now,
+// "Similar items" under an item: nearby items someone is selling right now,
 // each with its cheapest price and how many offers back it. Items with no
 // live offer stay in "You might also like", with no price.
 
@@ -28,12 +28,12 @@ test('similar items on sale show their cheapest price and offer count; unsold on
 
   const offers = page.getByTestId('similar-offers');
   await expect(offers).toBeVisible({ timeout: 20_000 });
-  await expect(offers).toContainText('Similar offers');
+  await expect(offers).toContainText('Similar items');
   const busy = offers.locator('a.similar-card', { hasText: 'Busy Hat' });
   await expect(busy).toHaveAttribute('href', '/item/32');
   await expect(busy.locator('.similar-price')).toContainText('2.50');
-  await expect(busy.getByTestId('similar-offer-count')).toHaveText('4 offers');
-  await expect(offers.locator('a.similar-card', { hasText: 'Lone Hat' }).getByTestId('similar-offer-count')).toHaveText('1 offer');
+  await expect(busy.getByTestId('similar-offer-count')).toHaveText('4 listings');
+  await expect(offers.locator('a.similar-card', { hasText: 'Lone Hat' }).getByTestId('similar-offer-count')).toHaveText('1 listing');
   await expect(offers.locator('a.similar-card', { hasText: 'Unsold Hat' })).toHaveCount(0);
 
   const unsold = page.locator('a.similar-card', { hasText: 'Unsold Hat' });

@@ -35,6 +35,10 @@ Allow: /.well-known/security.txt
 # /api/listings/item/{id} counts nothing.
 Allow: /api/listings/item/
 Allow: /api/items/
+# Same for the lists the home, market, database and stall pages draw.
+Allow: /api/listings?
+Allow: /api/listings/stall/
+Allow: /api/database
 
 # Hide private / authenticated surfaces.
 Disallow: /api/

@@ -1129,8 +1129,11 @@ class ProfileController {
                 id:         a.id,
                 eventType:  a.eventType,
                 summary:    a.summary,
-                ipAddress:  a.ipAddress,
-                userAgent:  a.userAgent,
+                // The row holds the address of whoever acted. Only the
+                // user's own belongs here: a sale, dispute or staff action
+                // carries the other person's IP and browser.
+                ipAddress:  a.actorUserId == uid ? a.ipAddress : null,
+                userAgent:  a.actorUserId == uid ? a.userAgent : null,
                 createdAt:  a.createdAt
             ] } ?: []
         ]

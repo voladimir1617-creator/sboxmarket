@@ -358,9 +358,9 @@ class OpenGraphControllerSpec extends Specification {
         def market = controller.marketPage(req()).body as String
 
         then:
-        stall.contains("Browse AliceBob&#39;s active listings on SkinBox. Secure escrow, 2% fees.")
+        stall.contains("Browse AliceBob&#39;s active listings on SkinBox. Your payment is held until the item is yours.")
         !stall.contains('Stripe payouts')
-        market.contains('escrowed trades, 2% fees')
+        market.contains('Your payment is held until the item is yours.')
         !market.contains('Stripe checkout')
     }
 
@@ -728,5 +728,22 @@ class OpenGraphControllerSpec extends Specification {
         expect: 'a different size here would download the picture twice'
         js.contains("variant === 'hero'  ? '1024x768'")
         OpenGraphController.heroImageUrl('https://steamcommunity-a.akamaihd.net/economy/image/abc').endsWith('/1024x768')
+    }
+
+    def "home and an unfiltered market ask for their first listings from the page head"() {
+        given:
+        def link = '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc">'
+        def filtered = req()
+        filtered.queryString = 'category=Hats'
+
+        when:
+        def pages = [controller.homePage(req()), controller.marketPage(req())]*.body
+
+        then:
+        pages.every { it.count(link) == 1 && it.indexOf(link) < it.indexOf('</head>') }
+
+        and: 'an address with filters wants other listings, so nothing is fetched for nothing'
+        !controller.homePage(filtered).body.contains('as="fetch"')
+        !controller.marketPage(filtered).body.contains('as="fetch"')
     }
 }

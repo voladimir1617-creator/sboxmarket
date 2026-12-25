@@ -527,8 +527,17 @@ class ReviewService {
             throw new BadRequestException('SELF_VOTE',
                 "You can't upvote reviews of your own stall")
         }
+        // Two clicks at once: the second waits for the lock, then sees that the
+        // first already changed the vote and leaves it. Catching the unique-key
+        // error below is not enough: it has already doomed the transaction (500).
+        boolean voted = helpfulVoteRepository.existsByReviewAndUser(reviewId, userId)
+        steamUserRepository?.findByIdForUpdate(userId)
+        boolean votedNow = helpfulVoteRepository.existsByReviewAndUser(reviewId, userId)
+        if (votedNow != voted) {
+            return [ helpfulCount: helpfulVoteRepository.countByReview(reviewId), viewerHasVoted: votedNow ]
+        }
         boolean nowVoted
-        if (helpfulVoteRepository.existsByReviewAndUser(reviewId, userId)) {
+        if (votedNow) {
             helpfulVoteRepository.deleteByReviewAndUser(reviewId, userId)
             nowVoted = false
         } else {

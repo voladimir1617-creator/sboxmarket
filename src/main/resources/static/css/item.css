@@ -44,7 +44,7 @@
 .modal-preview-zoom { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--plate-ink); transition: background .15s; }
 .modal-preview-zoom:hover { background: var(--plate-hi); }
 .modal-preview-zoom:focus-visible { outline-color: var(--plate-ink); }
-.item-panel { --panel-h: 0px; grid-column: 2; grid-row: 1 / 3; display: grid; gap: 20px; position: sticky; top: min(calc(var(--nav-h) + 24px), calc(100dvh - var(--panel-h) - 24px)); }
+.item-panel { --panel-h: 0px; grid-column: 2; grid-row: 1 / 3; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; position: sticky; top: min(calc(var(--nav-h) + 24px), calc(100dvh - var(--panel-h) - 24px)); }
 .item-page .modal-body { min-width: 0; }
 
 .item-panel .modal-name-rarity { width: fit-content; font-size: 13px; }
@@ -120,7 +120,7 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .item-my-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .item-my-order .btn { margin-left: 8px; }
 .item-section { min-width: 0; margin-top: 56px; }
-.modal-section-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; font-size: 20px; font-weight: 680; letter-spacing: -.016em; scroll-margin-top: calc(var(--nav-h) + 24px); }
+.modal-section-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; font-size: 20px; font-weight: 680; letter-spacing: -.016em; overflow-wrap: anywhere; scroll-margin-top: calc(var(--nav-h) + 24px); }
 .modal-section-title:focus-visible { outline-offset: 6px; border-radius: var(--r-xs); }
 .item-more { width: 100%; margin-top: 14px; }
 .item-more-link { color: var(--blue-t); font-size: 14px; font-weight: 600; letter-spacing: 0; }
@@ -433,7 +433,8 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .modal-breadcrumb { margin-block: -14px 2px; }
   .item-skel-crumb { margin-bottom: 14px; }
   .chart-range-btn, .price-suggest-chip, .cart-row .cart-save { min-height: 44px; }
-  .item-panel .modal-name-rarity { min-height: 32px; }
+  .item-panel .modal-name-rarity { min-height: 44px; margin-block: -6px; }
+  .item-alert-row > .btn { min-height: 44px; }
   .steam-market-link.compact { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -8px; }
   .cart-row .cart-remove { width: 44px; height: 44px; }
   /* the buy bar is already there; a second floating button covered row controls */

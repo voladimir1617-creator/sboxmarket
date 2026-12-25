@@ -297,7 +297,7 @@ class BuyOrderService {
         if (order.id != null) {
             order = findFreshForUpdate(order.id) ?: order
         }
-        if (order.status != 'ACTIVE' || order.quantity <= 0) return
+        if (order.status != 'ACTIVE' || order.quantity <= 0 || pastIdleLimit(order)) return
         def candidates = listingRepository.findMatchingForBuyOrder(
             order.itemId, order.category, order.rarity, order.maxPrice,
             org.springframework.data.domain.PageRequest.of(0, 50)
@@ -716,13 +716,27 @@ class BuyOrderService {
                 // Re-read just before writing: a fill can land between the
                 // list read and this save, and writing the stale ACTIVE copy
                 // turned a FILLED order back into CANCELLED.
-                def fresh = buyOrderRepository.findById(stale.id)
-                def o = fresh != null ? fresh.orElse(null) : stale
-                if (o == null || !(o.status in OPEN_STATUSES)) return
-                o.status = 'CANCELLED'
-                o.updatedAt = now
-                buyOrderRepository.save(o)
-                n++
+                // The row lock makes that hold for a fill still in progress:
+                // it is waited for, then read. A ban calls this inside its own
+                // transaction and keeps the plain re-read, so it never waits
+                // on a fill while holding the user's row.
+                boolean inTx = org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                Closure cancelOne = {
+                    def o = inTx ? null : findFreshForUpdate(stale.id)
+                    if (o == null) {
+                        def fresh = buyOrderRepository.findById(stale.id)
+                        o = fresh != null ? fresh.orElse(null) : stale
+                    }
+                    if (o == null || !(o.status in OPEN_STATUSES)) return false
+                    o.status = 'CANCELLED'
+                    o.updatedAt = now
+                    buyOrderRepository.save(o)
+                    true
+                }
+                boolean done = false
+                if (inTx) done = cancelOne()
+                else runInIsolatedTx { done = cancelOne() }
+                if (done) n++
             } catch (Exception e) {
                 log.warn("Bulk cancel failed for order ${stale.id}: ${e.message}")
             }
@@ -1008,7 +1022,7 @@ class BuyOrderService {
                 // Falls back to the in-hand order when the lock query is
                 // unconfigured (a Mock repo in a unit test).
                 def locked = findFreshForUpdate(order.id) ?: order
-                if (locked.status != 'ACTIVE' || locked.quantity <= 0) continue
+                if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) continue
                 // Cap guard — never auto-buy above the order's ceiling.
                 // buy() charges whatever the listing says with no cap
                 // knowledge; the locked re-load can also surface a
@@ -1104,6 +1118,12 @@ class BuyOrderService {
      *  the right one" patience is respected, short enough that
      *  abandoned orders don't snipe a buyer's wallet months later. */
     private static final long IDLE_EXPIRE_MS = 30L * 24L * 60L * 60L * 1000L
+
+    /** The sweep below runs once a day, so an order can stay ACTIVE after the
+     *  expiry time its owner was shown. It must not buy in between. */
+    private static boolean pastIdleLimit(BuyOrder order) {
+        order.updatedAt != null && order.updatedAt < System.currentTimeMillis() - IDLE_EXPIRE_MS
+    }
 
     /**
      * Daily sweep that auto-expires ACTIVE buy orders idle for >30

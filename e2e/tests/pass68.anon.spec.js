@@ -46,7 +46,7 @@ test.describe('defect pass 68', () => {
     await expect(page.getByText("Couldn't load buy orders.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('There are no active buy orders for this item.')).toHaveCount(0);
     fail = false;
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByTestId('buy-offers').getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(page.getByText('There are no active buy orders for this item.')).toBeVisible();
   });
 

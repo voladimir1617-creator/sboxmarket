@@ -583,6 +583,45 @@ class SteamInventoryControllerSpec extends Specification {
         body.failed[0].code == 'NOT_TRADABLE'
     }
 
+    def "list-bulk lists each asset at its own price when prices are given, and says when it is hidden"() {
+        given: "a seller in Away Mode, whose new listings start hidden"
+        steamInventoryService.fetchInventory('111') >> [
+            asset(assetId: '1001', classId: '500', name: 'Wizard Hat', tradable: true),
+            asset(assetId: '2002', classId: '501', name: 'Cargo Pants', tradable: true)
+        ]
+        itemRepository.findByNameIgnoreCase(_) >> { args -> new Item(id: 12L, name: args[0] as String) }
+        def saved = []
+        listingService.createListing(_) >> { args -> saved << args[0]; args[0].tap { it.id = 7100L + saved.size(); it.hidden = true } }
+
+        when:
+        def body = controller.listBulkFromSteam(
+            [assetIds: ['1001', '2002'], prices: ['1001': 12.4, '2002': '40']], req).body
+
+        then:
+        saved.collect { it.price } == [12.40, 40.00]
+        body.ok.collect { it.price } == [12.40, 40.00]
+        body.ok.every { it.hidden == true }
+    }
+
+    @Unroll
+    def "list-bulk refuses the whole batch when one price is #why"() {
+        when:
+        controller.listBulkFromSteam([assetIds: ['1001', '2002'], prices: prices], req)
+
+        then:
+        def e = thrown(com.sboxmarket.exception.BadRequestException)
+        e.code == code
+        0 * steamInventoryService.fetchInventory(_)
+        0 * listingService.createListing(_)
+
+        where:
+        why           | prices                            || code
+        'missing'     | ['1001': 5]                       || 'INVALID_PRICE'
+        'zero'        | ['1001': 5, '2002': 0]            || 'INVALID_PRICE'
+        'over the cap'| ['1001': 5, '2002': 100001]       || 'PRICE_TOO_HIGH'
+        'not a map'   | [5, 6]                            || 'INVALID_BODY'
+    }
+
     def "list-bulk fetches the inventory exactly ONCE for the whole batch"() {
         given:
         itemRepository.findByNameIgnoreCase(_) >> { args -> new Item(id: 12L, name: args[0] as String) }

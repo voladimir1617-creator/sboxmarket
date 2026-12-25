@@ -109,7 +109,7 @@ test.describe('Item page price history (real jar)', () => {
     await consent(page);
     await page.route('**/api/items/1/history**', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await page.goto(`${base}/item/1`);
-    const heading = page.getByRole('heading', { name: 'Price History' });
+    const heading = page.getByRole('heading', { name: 'Price history' });
     await heading.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await expect(page.getByText(/Price history could not be loaded/)).toBeVisible();
     for (const r of ['7D', '1M', '3M', '1Y']) {

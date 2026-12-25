@@ -82,7 +82,7 @@ async function itemStubs(page, history) {
 }
 
 test.describe('Item price history', () => {
-  test('the Price History heading is named by its text, not by the range buttons', async ({ page }) => {
+  test('the Price history heading is named by its text, not by the range buttons', async ({ page }) => {
     const now = Date.now();
     const hist = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, price: 0.5 + i / 100, volume: 1, recordedAt: now - (19 - i) * DAY, dayLabel: 'D' + i }));
     await itemStubs(page, hist);
@@ -90,7 +90,7 @@ test.describe('Item price history', () => {
     const range = page.getByRole('button', { name: 'Show 7D price history' });
     await range.scrollIntoViewIfNeeded();
     await expect(range).toBeInViewport();
-    await expect(page.getByRole('heading', { name: 'Price History', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Price history', exact: true })).toBeVisible();
   });
 
   test('with one sale, a disabled range does not point to ALL, which is already showing nothing', async ({ page }) => {

@@ -750,11 +750,7 @@ class AdminServiceSpec extends Specification {
         def wallet = new Wallet(id: 500L, username: 'steam_999', balance: BigDecimal.ZERO)
         steamUserRepository.findById(60L) >> Optional.of(target)
         walletRepository.findByUsername('steam_999') >> wallet
-        transactionRepository.countByWalletAndType(500L, 'WITHDRAW') >> 1L
-        transactionRepository.findByWalletIdOrderByCreatedAtDesc(500L, _) >> [
-            new Transaction(id: 1L, walletId: 500L, type: 'WITHDRAW', status: 'PENDING',
-                amount: new BigDecimal('10'))
-        ]
+        transactionRepository.countPendingWithdrawals(500L) >> 1L
 
         when:
         service.finalizeDeletion(1L, 60L)

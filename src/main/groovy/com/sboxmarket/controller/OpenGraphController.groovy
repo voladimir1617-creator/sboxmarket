@@ -146,10 +146,10 @@ class OpenGraphController {
             : 'Out of stock'
         // "floor price Out of stock" read as broken copy in search results.
         def stockLine = (item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO)
-            ? "floor price ${priceStr} on SkinBox."
+            ? "from ${priceStr} on SkinBox."
             : 'out of stock on SkinBox right now.'
         def desc = "${name} — ${stockLine} " +
-                   "Browse live listings, trade safely with Stripe-secured checkout and 2% fees."
+                   "Your payment is held until the item is yours."
         def image = item.imageUrl ?: (base + '/img/favicon-512.png')
         def title = "${name} · ${priceStr} · SkinBox"
 
@@ -276,6 +276,19 @@ class OpenGraphController {
         int at = html.indexOf('<link rel="modulepreload"')
         if (at < 0) at = html.indexOf('</head>')
         at < 0 ? html : html.substring(0, at) + link + '  ' + html.substring(at)
+    }
+
+    /** The first page of the market, asked for from the page head: app.js reads
+     *  exactly this address when nothing is filtered, but only after all of its
+     *  code has arrived. A visit with filters in its address asks for something
+     *  else, so it gets no preload. {@code crossorigin} is what makes the
+     *  browser hand the answer to fetch() instead of asking twice. */
+    static final String FIRST_LISTINGS_LINK =
+        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc">'
+
+    private static String injectFirstListings(String html, HttpServletRequest req) {
+        int at = req.queryString || html == null ? -1 : html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + '  ' + FIRST_LISTINGS_LINK + '\n' + html.substring(at)
     }
 
     /**
@@ -450,7 +463,7 @@ class OpenGraphController {
         def url = base + '/stall/' + userId
         def name = escape(user.displayName ?: 'Seller')
         def title = "${name}'s Stall · SkinBox"
-        def desc = "Browse ${name}'s active listings on SkinBox. Secure escrow, 2% fees."
+        def desc = "Browse ${name}'s active listings on SkinBox. Your payment is held until the item is yours."
         def image = user.avatarUrl ?: (base + '/img/favicon-512.png')
 
         def Q = java.util.regex.Matcher.&quoteReplacement
@@ -515,11 +528,11 @@ class OpenGraphController {
         ['What is SkinBox?',
          "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and SkinBox sells some items itself. Your payment is held until the item is yours."],
         ['How do I sign in?',
-         "Click the 'Sign in through Steam' button in the top-right. You'll bounce to steamcommunity.com, approve the login, and land back here already authenticated. Your Steam password never touches our servers — everything goes through OpenID."],
+         "Click the 'Sign in through Steam' button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
         ['How do I buy something?',
-         "Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, they send you a Steam trade offer; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid. If they do not send it within the seller's response window, the purchase cancels and you are refunded in full."],
+         "Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid. If it is not sent within 3 days, the purchase cancels and you are refunded in full."],
         ['How does depositing work?',
-         "Open your Wallet, pick Deposit, enter an amount (anything from \$1 to \$10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, our webhook credits your balance automatically."],
+         "Open your Wallet, pick Deposit, enter an amount (anything from \$1 to \$10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, your balance is credited automatically."],
         ['How do withdrawals work?',
          "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Sale money can be spent right away and withdrawn 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days."],
         ['Is SkinBox cheaper than Steam?',
@@ -527,17 +540,17 @@ class OpenGraphController {
         ['Do s&box items have wear levels?',
          "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work."],
         ['Can I sell the items I own?',
-         "Yes. Anything you've bought on SkinBox appears under Sell Items. Pick an item, choose Buy Now or Auction, set a price (or starting bid + duration), and it goes live in your stall. When it sells, the buyer's payment (minus a 2% platform fee) drops straight into your wallet."],
+         "Yes. Sell Items shows the s&box items in your Steam inventory and anything you've bought on SkinBox. Pick an item, choose Buy Now or Auction, set a price (or starting bid + duration), and it goes live in your stall. When it sells, the buyer's payment (minus a 2% platform fee) reaches your wallet once the buyer has the item. You can spend it at once and withdraw it 8 days later."],
         ['How do auctions work?',
-         "Auction listings show a countdown + current-bid input. The minimum bid is one increment above the current top; the increment scales with price, from \$0.05 on cheap items up to \$100 on four-figure ones. Bidders can set an auto-bid cap so the bot keeps raising for them. Anti-snipe: a bid in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction. When the timer runs out the winner's wallet is charged automatically."],
+         "Auction listings show a countdown + current-bid input. The first bid must meet the starting price; each bid after that must beat the current top by one increment, which scales with price, from \$0.05 on cheap items up to \$100 from \$5,000. Bidders can set an auto-bid cap so the bot keeps raising for them. Anti-snipe: a bid in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction. When the timer runs out the winner's wallet is charged automatically. If the leader can't pay, the next highest bidder who can pay wins at their own bid."],
         ['How do I run an auction as a seller?',
          "In the Sell Items flow, toggle the Listing type to Auction. Pick a duration (6h through 7 days), set a starting bid, and hit List. Anti-snipe: a bid in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction. You can cancel or re-price it until the first bid lands; after that it's locked and settles when it ends. No bids by the end? The item returns to your inventory automatically."],
         ['What is a Stall?',
          "Your Stall is your personal storefront — the list of items you currently have up for sale. Other users can browse it via your profile. You can cancel any listing from My Stall and the item returns to your inventory."],
         ['What are Offers?',
-         "Offers are non-binding price suggestions. A buyer can propose less than your asking price; you get a notification and can accept or reject from the Offers tab."],
+         "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment."],
         ['Is my money safe?',
-         "Deposits go through Stripe, the same processor used by millions of websites. We never store card details — only the amount and a Stripe reference. Withdrawal requests are logged and reviewed before payout. All balances are held in USD."]
+         "Deposits go through Stripe, the same processor used by millions of websites. We never store card details — only the amount and a Stripe reference. When you buy from another player your payment is held in escrow until you confirm the item arrived. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD."]
     ]
 
     /**
@@ -594,7 +607,7 @@ class OpenGraphController {
     ResponseEntity<String> homePage(HttpServletRequest req) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
-        String out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
+        String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             // Weak, so the server may still gzip it; a repeat visit is a 304.
@@ -606,28 +619,28 @@ class OpenGraphController {
     ResponseEntity<String> dbPage(HttpServletRequest req) {
         return spaStaticPage(req, '/db',
             'Item Database · SkinBox',
-            "The complete s&box skin catalogue — every Workshop item indexed with supply, sale count, view count, and floor price. Filter by category and rarity, click any row to open the listing detail.")
+            "Every s&box skin SkinBox tracks, with its lowest price, copies for sale and copies sold here. Filter by category and rarity.")
     }
 
     @GetMapping(value = ['/help', '/help/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> helpPage(HttpServletRequest req) {
         return spaStaticPage(req, '/help',
             'Help Center · SkinBox',
-            "Step-by-step guide to SkinBox — sign in with Steam, top up your wallet, browse + bargain + buy, list from your inventory, withdraw earnings. Plus FAQs and keyboard shortcuts.")
+            "How to buy and sell s&box skins on SkinBox, step by step: sign in with Steam, add money, buy, list your own items and withdraw what you earn.")
     }
 
     @GetMapping(value = ['/loadout', '/loadout/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> loadoutIndexPage(HttpServletRequest req) {
         return spaStaticPage(req, '/loadout',
             'Loadout Lab · SkinBox',
-            "Curate your s&box look — drag listings into named slots, browse public loadouts, auto-generate from a budget, share via copy-link. CSFloat-style outfit builder for s&box cosmetics.")
+            "Put together an s&box outfit from skins on SkinBox. Browse looks other players share, or let a budget pick one for you.")
     }
 
     @GetMapping(value = ['/affiliate', '/affiliate/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> affiliatePage(HttpServletRequest req) {
         return spaStaticPage(req, '/affiliate',
             'Affiliate Program · SkinBox',
-            "Earn a cut of every trade you bring to SkinBox. Open to creators with 5K+ YouTube subs, 2K+ X/Twitter, 1K+ Twitch followers, or 10K+ Steam group members. Apply with a real audience.")
+            "For s&box creators: earn a share of the platform fees from the people you bring to SkinBox. See the audience you need and apply by email.")
     }
 
     @GetMapping(value = ['/market', '/market/', '/search', '/search/'], produces = MediaType.TEXT_HTML_VALUE)
@@ -637,7 +650,7 @@ class OpenGraphController {
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
         def title = 'Marketplace · SkinBox'
-        def desc = 'Browse every active s&box skin listing — filter by category, rarity, and price. Live auctions, instant Buy Now, escrowed trades, 2% fees.'
+        def desc = 'Browse every active s&box skin listing — filter by category, rarity, and price. Buy now, bid or make an offer. Your payment is held until the item is yours.'
         def url = base + '/market'
 
         def Q = java.util.regex.Matcher.&quoteReplacement
@@ -651,6 +664,8 @@ class OpenGraphController {
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
+
+        out = injectFirstListings(out, req)
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)

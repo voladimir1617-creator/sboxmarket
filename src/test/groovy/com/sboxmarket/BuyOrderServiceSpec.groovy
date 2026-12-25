@@ -1103,6 +1103,33 @@ class BuyOrderServiceSpec extends Specification {
         1 * buyOrderRepository.save({ it.status == 'FILLED' && it.quantity == 0 })
     }
 
+    def "an order past its 30-day expiry buys nothing while it waits for the daily sweep"() {
+        given:
+        def listingRepo = Mock(com.sboxmarket.repository.ListingRepository)
+        service.listingRepository = listingRepo
+        long hour = 3_600_000L
+        def order = new BuyOrder(id: 7L, buyerUserId: 10L, itemId: 1L, maxPrice: new BigDecimal("50"),
+            quantity: 1, status: 'ACTIVE', updatedAt: System.currentTimeMillis() - 30 * 24 * hour + age * hour)
+        def cheap = listingFor(id: 100L, price: new BigDecimal("30"))
+        listingRepo.findMatchingForBuyOrder(1L, null, null, _, _) >> [cheap]
+        buyOrderRepository.findMatching(*_) >> [order]
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: 'aaa'))
+        walletRepository.findByUsername('steam_aaa') >> new Wallet(id: 200L, balance: new BigDecimal("100"))
+
+        when:
+        if (path == 'order') service.tryFillFromExisting(order) else service.tryMatch(cheap)
+
+        then:
+        buys * purchaseService.buy(200L, 10L, 100L, _) >> [success: true]
+
+        where:
+        path      | age || buys
+        'order'   | -1  || 0
+        'listing' | -1  || 0
+        'order'   | 1   || 1
+        'listing' | 1   || 1
+    }
+
     def "tryFillFromExisting fills several listings and decrements quantity each time"() {
         given:
         def listingRepo = Mock(com.sboxmarket.repository.ListingRepository)

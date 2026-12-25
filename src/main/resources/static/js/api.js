@@ -1,6 +1,6 @@
 // Centralised fetch helpers. Every call the frontend makes lives here so
 // request shaping, error handling and the API base path are in one spot.
-import { API } from './utils.js';
+import { API, noteServerClock } from './utils.js';
 
 // ── Service-health broadcast ──────────────────────────────────
 // `sb:service-unavailable` / `sb:service-restored` drive the top-of-app
@@ -42,6 +42,27 @@ function noteApiStatus(status) {
   else if (status >= 200 && status < 400) sbDispatch('sb:service-restored');
 }
 
+// ── Refused reads (429) ───────────────────────────────────────
+// On a busy page the server can refuse one read of many ("too many requests,
+// come back in N s"). Most sections treat any failure as "nothing here" and
+// just vanish, so ask once more when the server says to, here where every
+// read passes. Once only, and never for longer than the limiter's own 10 s
+// window (it answers 1 to 11). A 5xx is not retried: the server is already
+// struggling, and the page says so. `retryRefused: false` in the call's options
+// opts out, for a lookup that is worthless seconds later.
+const REFUSED_READ_MAX_WAIT_S = 11;
+function retryRefusedRead(r, signal, again) {
+  if (r.status !== 429) return r;
+  const wait = parseInt(r.headers.get('Retry-After'), 10);
+  if (!(wait >= 0 && wait <= REFUSED_READ_MAX_WAIT_S)) return r;
+  return new Promise((resolve) => {
+    // Up to half a second of spread, so a page's refused reads don't all
+    // land in the first instant of the new window.
+    const id = setTimeout(() => resolve(again()), wait * 1000 + Math.random() * 500);
+    if (signal) signal.addEventListener('abort', () => { clearTimeout(id); resolve(r); }, { once: true });
+  });
+}
+
 // ── CSRF interceptor ──────────────────────────────────────────
 // The server plants an `sbox_csrf` double-submit cookie on every response.
 // For any non-GET request to /api/** we have to echo it back in the
@@ -67,7 +88,9 @@ function noteApiStatus(status) {
       req.credentials = req.credentials || 'same-origin';
       req.headers = Object.assign({}, req.headers || {}, { 'X-CSRF-Token': csrfToken() });
     }
-    const p = native(input, req);
+    const p = isApi && !isWrite && req.retryRefused !== false
+      ? native(input, req).then((r) => retryRefusedRead(r, req.signal, () => native(input, req)))
+      : native(input, req);
     // Health broadcast for EVERY /api/ call — including the ~30 helpers in
     // this file and the 9 in app.js that never touch `safeJson`, which is
     // why a blanket 5xx used to leave the home page, the market grid and
@@ -375,7 +398,13 @@ async function writeJsonOnce(url, opts) {
 // Prime the CSRF cookie on first module load by hitting a cheap GET. If
 // a first-time visitor's first click is a POST we otherwise race the
 // server's cookie-plant.
-try { fetch('/api/wallet', { credentials: 'same-origin' }).catch(() => {}); } catch {}
+try { fetch('/api/wallet', { credentials: 'same-origin' }).then(readServerClock).catch(() => {}); } catch {}
+
+// /api/wallet is never cached, so its Date header is the server's clock now.
+function readServerClock(r) {
+  const at = Date.parse(r.headers.get('Date') || '');
+  if (at) noteServerClock(at + 500);
+}
 
 // ── Listings ───────────────────────────────────────────────────
 export async function fetchListings(params = {}) {
@@ -455,7 +484,7 @@ export async function fetchItemsByIds(ids) {
 
 export async function fetchSimilar(itemId) {
   const data = await safeJson(`${API}/items/${itemId}/similar`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 
 /** Indexed counts of SOLD listings over rolling 24h/7d/30d windows,
@@ -488,8 +517,9 @@ export async function buyListing(id, expectedPrice) {
  *  ids that may have been bought/cancelled since they were carted — so it's
  *  muted to keep the console clean (same opt-out as the other read-by-id
  *  endpoints: item / stall / loadout). */
-export async function fetchListingById(id) {
-  return safeJson(`${API}/listings/${id}`, undefined, { expect: [404] });
+export async function fetchListingById(id, { fresh = false } = {}) {
+  // The browser may reuse this answer for 10 s; a live auction can't.
+  return safeJson(`${API}/listings/${id}`, fresh ? { cache: 'no-store' } : undefined, { expect: [404] });
 }
 
 /** User-facing report. Returns { reportCount, thanks } on success, or
@@ -673,7 +703,16 @@ export async function fetchListingsForItem(itemId) {
  * enhancement to a page that must still render when a policy lookup fails;
  * the honest degraded state is "no number", and the caller marks it as such.
  */
-export async function fetchDeliveryPolicy() {
+let policyRead = null;  // { at, p }: shared while in flight and for 10 minutes after a good answer
+export function fetchDeliveryPolicy() {
+  if (policyRead && Date.now() - policyRead.at < 600_000) return policyRead.p;
+  const mine = policyRead = { at: Date.now(), p: readDeliveryPolicy() };
+  // A failed or unusable answer is asked for again next time.
+  const drop = () => { if (policyRead === mine) policyRead = null; };
+  mine.p.then(v => { if (!v) drop(); }, drop);
+  return mine.p;
+}
+async function readDeliveryPolicy() {
   const data = await safeJson(`${API}/listings/delivery-policy`);
   const days = data && Number(data.sellerResponseDays);
   // A non-positive or unparseable deadline is not a deadline — treat it the
@@ -683,9 +722,12 @@ export async function fetchDeliveryPolicy() {
   // sell form leaves the "paid automatically after N days" clause out
   // rather than guess when it is missing.
   const release = Number(data.buyerConfirmDays);
-  return Number.isFinite(release) && release > 0
-    ? { sellerResponseDays: days, buyerConfirmDays: release }
-    : { sellerResponseDays: days };
+  const hold = Number(data.saleHoldDays);
+  return {
+    sellerResponseDays: days,
+    ...(Number.isFinite(release) && release > 0 ? { buyerConfirmDays: release } : {}),
+    ...(Number.isFinite(hold) && hold > 0 ? { saleHoldDays: hold } : {})
+  };
 }
 
 /** "More from this seller" rail on the ItemModal. Returns up to 8
@@ -696,7 +738,7 @@ export async function fetchOtherFromSeller(sellerUserId, excludeItemId, limit = 
   if (!sellerUserId || !excludeItemId) return [];
   const data = await safeJson(
     `${API}/listings/seller/${sellerUserId}/other?excludeItemId=${excludeItemId}&limit=${limit}`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 
 export async function fetchInventory() {
@@ -780,7 +822,7 @@ export async function fetchMyStall() {
  *  and until when. Always empty while the bot is off. Never throws. */
 export async function fetchMyPendingEscrow() {
   const data = await safeJson(`${API}/listings/my-stall/pending-escrow`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 
 /** The seller's skins in our bot: listing ids the bot holds (cancelling one
@@ -788,6 +830,7 @@ export async function fetchMyPendingEscrow() {
  *  bot is off. */
 export async function fetchMyBotCustody() {
   const data = await safeJson(`${API}/listings/my-stall/bot-custody`);
+  if (!data) return null;  // load failed
   return {
     heldListingIds: Array.isArray(data?.heldListingIds) ? data.heldListingIds : [],
     returning: Array.isArray(data?.returning) ? data.returning : []
@@ -824,7 +867,7 @@ export async function fetchMyStallWithTotal() {
 export async function fetchPublicStallSold(userId, limit) {
   const qs = (Number.isFinite(+limit) && limit > 0) ? `?limit=${Math.min(+limit, 200)}` : '';
   const data = await safeJson(`${API}/listings/stall/${userId}/recent-sales${qs}`, undefined, { expect: [404] });
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 export async function fetchPublicStall(userId, { fresh = false } = {}) {
   // Endpoint returns 200 with `{notFound: true}` for missing ids (keeps
@@ -880,6 +923,7 @@ export async function cancelListing(listingId) {
 export async function fetchWallet() {
   try {
     const r = await fetch(`${API}/wallet`, { credentials: 'same-origin' });
+    readServerClock(r);
     if (!r.ok) return null;
     return await r.json();
   } catch (_) { return null; }
@@ -1079,7 +1123,7 @@ export async function fetchOutgoingOffers() {
  *  Drives the MyStall "Best offer $X · N pending" chip. */
 export async function fetchBestOfferPerListing() {
   const data = await safeJson(`${API}/offers/best-per-listing`);
-  return data && typeof data === 'object' ? data : {};
+  return data && typeof data === 'object' ? data : null;  // null = load failed
 }
 
 export async function makeOffer(listingId, amount, message) {
@@ -1159,7 +1203,7 @@ export async function fetchOfferThread(listingId) {
 // ── Buy Orders ──────────────────────────────────────────────────
 export async function fetchBuyOrders() {
   const data = await safeJson(`${API}/buy-orders`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 
 /** Variant that also returns the server's true buy-order count via
@@ -1258,7 +1302,7 @@ export async function placeBid(listingId, amount, maxAmount) {
 
 export async function fetchBidHistory(listingId) {
   const data = await safeJson(`${API}/bids/listing/${listingId}`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 
 export async function fetchAutoBids() {
@@ -1270,13 +1314,13 @@ export async function fetchAutoBids() {
  *  they're still in. */
 export async function fetchActiveBids() {
   const data = await safeJson(`${API}/bids/my-active`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 /** Past bids — WON, LOST, CANCELLED. Drives the Profile → Bids → Past
  *  sub-tab (batch 361). Capped at 100 most-recent server-side. */
 export async function fetchPastBids() {
   const data = await safeJson(`${API}/bids/my-past`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 /** Cancel the auto-raise on one specific bid (winning bid stays put). */
 export async function cancelAutoBid(bidId) {
@@ -1921,10 +1965,10 @@ export async function fetchReviewsForUser(userId, { fresh = false } = {}) {
  *  returns [] when anonymous. Drives the Profile → Reviews → Given tab. */
 export async function fetchMyAuthoredReviews() {
   const data = await safeJson(`${API}/reviews/mine`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 export async function fetchReviewSummary(userId) {
-  return (await safeJson(`${API}/reviews/user/${userId}/summary`)) || { count: 0, average: null };
+  return safeJson(`${API}/reviews/user/${userId}/summary`);  // null = load failed, not "no reviews"
 }
 /** Verified trades between the viewer and this seller, each tagged with
  *  whether the viewer has already reviewed it. Drives the "Leave a review"
@@ -2122,7 +2166,7 @@ export async function fetchTopDeals() {
 export async function fetchPlatformRecentSales(limit) {
   const qs = limit ? `?limit=${limit}` : '';
   const data = await safeJson(`${API}/listings/recent-sales${qs}`);
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data : null;  // null = load failed
 }
 /** Auctions ending within the next hour — powers the "Ending soon" rail
  *  on the marketplace home. Public endpoint, 20-row cap server-side. */
@@ -2221,7 +2265,7 @@ export async function checkListingsActive(ids) {
  *  incoming (actionable for the seller) as the primary count. */
 export async function fetchOfferCounts() {
   const data = await safeJson(`${API}/offers/counts`);
-  return data && typeof data === 'object' ? data : { incomingPending: 0, outgoingPending: 0 };
+  return data && typeof data === 'object' ? data : null;  // null = load failed
 }
 /** Current sitewide announcement banner or null. Polled every 2 minutes
  *  so a freshly posted ops message reaches browsers already on the page. */
@@ -2721,7 +2765,9 @@ export async function buyNowAuction(listingId, expectedPrice) {
  *  Batch 648 — optional `maxDiscount` (0..1) applies uniformly to
  *  every listing in the batch. Null = no auto-accept. */
 export async function bulkListFromSteam(assetIds, price, opts = {}) {
-  const body = { assetIds: Array.isArray(assetIds) ? assetIds : [], price };
+  const body = { assetIds: Array.isArray(assetIds) ? assetIds : [] };
+  // `opts.prices` ({assetId: price}) lists each item at its own price.
+  if (opts.prices) body.prices = opts.prices; else body.price = price;
   if (opts.maxDiscount != null) body.maxDiscount = opts.maxDiscount;
   return writeJson(`${API}/steam/list-bulk`, {
     method: 'POST', credentials: 'same-origin',

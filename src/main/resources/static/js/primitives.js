@@ -1,5 +1,6 @@
 // Low-level visual primitives used by cards, rows, and modals.
 import { h, useState, useEffect, useRef, fmt, timeAgo } from './utils.js';
+import { useBackToClose } from './dialog-a11y.js';
 
 /**
  * Inline-SVG fallbacks for glyphs the SELF-HOSTED Material Symbols subset
@@ -196,6 +197,14 @@ export function SteamMarketLink({ item, compact }) {
  * Text content is exactly fmt(value), so copy/paste, screen readers and
  * tests see the same string as before; only the cents get a styling hook.
  */
+/** One section of a page failed to load: say so where it would have been,
+ *  with Retry, instead of leaving the section out as if it had nothing. */
+export function LoadFailedNote({ text, onRetry, testId }) {
+  return h('div', { role: 'alert', className: 'item-note', 'data-testid': testId },
+    h('span', null, text),
+    h('button', { type: 'button', className: 'btn btn-sm', onClick: onRetry }, 'Retry'));
+}
+
 export function Money({ value, className }) {
   const s = fmt(value);
   const dot = s.lastIndexOf('.');
@@ -411,7 +420,7 @@ export function RarityBadge({ rarity }) {
   // the canonical `tier`; an Off-Market pill reads "Scarce" in its tooltip
   // too, as on the Database legend (the tier's internal name never shows).
   const RARITY_TITLE = {
-    'Standard':   'Standard — common items everyone can craft.',
+    'Standard':   'Standard — common items.',
     'Off-Market': 'Scarce — limited-supply items Steam still sells.',
     'Limited':    'Limited — Steam no longer sells these.'
   };
@@ -761,6 +770,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
   onCancelRef.current = onCancel;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  useBackToClose(true, () => { if (!busyRef.current && onCancelRef.current) onCancelRef.current(); });
   useEffect(() => {
     const prev = document.activeElement;
     const id = requestAnimationFrame(() => {

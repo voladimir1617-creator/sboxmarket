@@ -11,6 +11,35 @@ export function fmtDelay(ms) {
   return Math.round(hours / 24) + 'd';
 }
 
+// Android's Back button or gesture closes what is open instead of leaving the
+// page under it. Touch screens only: with a keyboard, Escape is the caller's.
+// Browsers without CloseWatcher (Safari) keep their own Back.
+export function useBackToClose(open, onClose) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open || typeof window.CloseWatcher !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return;
+    let watcher = null, alive = true;
+    const arm = () => {
+      if (!alive) return;
+      try { watcher = new window.CloseWatcher(); } catch (_) { return; }
+      watcher.onclose = () => {
+        // An attached keyboard's Escape lands here too; the dialog has its own
+        // handler for that, and a second close would reach the one beneath.
+        if (performance.now() - escapeAt > 100 && closeRef.current) closeRef.current();
+        // A watcher works once. Still open (it was busy): listen again.
+        setTimeout(arm, 0);
+      };
+    };
+    arm();
+    return () => { alive = false; if (watcher) watcher.destroy(); };
+  }, [open]);
+}
+let escapeAt = -1000;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') escapeAt = performance.now(); }, true);
+}
+
 // Batch 1167 — full dialog a11y helper for the larger modal shells
 // (ItemModal, WalletModal, ReviewModal, ConfirmTradeModal,
 // BulkAdjustDrawer). Wraps:
@@ -26,6 +55,7 @@ export function fmtDelay(ms) {
 // `enabled` lets a caller suppress the hook (e.g. ItemModal in
 // page mode where the dialog is actually a routed page).
 export function useDialogA11y(panelRef, onClose, enabled = true) {
+  useBackToClose(enabled && typeof onClose === 'function', onClose);
   useEffect(() => {
     if (!enabled) return;
     if (typeof onClose !== 'function') return;

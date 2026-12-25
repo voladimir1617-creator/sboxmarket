@@ -24,6 +24,11 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     // a $99,999 "sale" in public price history and pad their sold count.
     // Inventory queries (buyerUserId = :uid) keep those rows on purpose.
 
+    /** Row lock, held to the end of the transaction. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT l FROM Listing l WHERE l.id = :id")
+    Listing findByIdForUpdate(@Param('id') Long id)
+
     List<Listing> findByItemIdAndStatus(Long itemId, String status)
 
     List<Listing> findByStatus(String status)
@@ -91,6 +96,17 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         ORDER BY l.listedAt DESC
     """)
     List<Listing> findActiveOrderByNewest()
+
+    /** The head of {@link #findActiveOrderByNewest}, cut in SQL, for the
+     *  "Just listed" rail. Listings from the same millisecond go newest id
+     *  first, so the cut always falls in the same place. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+        ORDER BY l.listedAt DESC, l.id DESC
+    """)
+    List<Listing> findNewestActive(org.springframework.data.domain.Pageable page)
 
     /** Cheapest-first active listings for one item (an auction counts at its
      *  current bid, as in the grid) — drives the public
@@ -1011,8 +1027,22 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query(value = """
         SELECT l FROM Listing l JOIN FETCH l.item
         WHERE l.reportCount > 0
-          AND l.status = 'ACTIVE'
+          AND (l.status = 'ACTIVE' OR l.id IN (
+                SELECT t.listingId FROM Trade t
+                WHERE t.state NOT IN ('VERIFIED', 'CANCELLED')))
         ORDER BY l.reportCount DESC, l.lastReportedAt DESC
     """)
     List<Listing> selectReportedActive()
+
+    /** IN, not a correlated EXISTS: PostgreSQL costs EXISTS per listing and
+     *  took half a second on 80,000 listings where this takes 10 ms.
+     *  Size of the queue above, for the admin Reports badge. */
+    @Query("""
+        SELECT COUNT(l) FROM Listing l
+        WHERE l.reportCount > 0
+          AND (l.status = 'ACTIVE' OR l.id IN (
+                SELECT t.listingId FROM Trade t
+                WHERE t.state NOT IN ('VERIFIED', 'CANCELLED')))
+    """)
+    long countReportedOpen()
 }

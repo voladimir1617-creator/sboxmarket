@@ -58,13 +58,13 @@ async function tabIntoView(page, target, barSelector) {
 }
 
 test.describe('Phone: keyboard focus is not hidden under the fixed bottom bars', () => {
-  test('item page Active Listings row buttons clear the Buy bar and tab bar (real app)', async ({ page }) => {
+  test('item page Active listings row buttons clear the Buy bar and tab bar (real app)', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await consent(page);
     await devLogin(page);
     await page.goto(`${base}/item/12`);
-    await expect(page.getByRole('heading', { name: /Active Listings/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: /Active listings/ })).toBeVisible({ timeout: 20_000 });
     const report = page.getByRole('button', { name: /^Report listing \d+$/ });
     const n = await report.count();
     expect(n).toBeGreaterThan(0);

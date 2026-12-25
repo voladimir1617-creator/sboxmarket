@@ -54,6 +54,7 @@ class WalletController {
     // mirroring the SteamInventoryController posture.
     @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.service.SellerPayoutService sellerPayoutService
+    @Autowired(required = false) com.sboxmarket.service.EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
 
     /** Rolling 24-hour withdrawal cap. Sum of PENDING + COMPLETED
@@ -153,6 +154,7 @@ class WalletController {
                 dailyWithdrawRemaining: dailyWithdrawalCap ?: BigDecimal.ZERO,
                 dailyWithdrawOldestAt:  null,
                 disputeHoldCount:       0L,
+                claimHoldCount:         0L,
                 dailyDepositCap:        stripeService.dailyDepositCap ?: BigDecimal.ZERO,
                 dailyDepositUsed:       BigDecimal.ZERO,
                 dailyDepositRemaining:  stripeService.dailyDepositCap ?: BigDecimal.ZERO,
@@ -193,6 +195,9 @@ class WalletController {
         // render a "Withdrawals paused" notice up front instead of
         // surfacing the WITHDRAW_DISPUTE_HOLD error only at submit.
         long disputeHoldCount = transactionRepository.countActiveDisputedDeposits(wallet.id)
+        // The same for WITHDRAW_CLAIM_HOLD: cover paid on a trade still in dispute.
+        long claimHoldCount = user == null ? 0L :
+            (tradeProtectionRepository?.countClaimedOnDisputedTrades(user.id) ?: 0L)
         // 24h deposit-cap usage (batch 497) — mirrors the withdrawal
         // cap surfacing so the Deposit modal can show "You have $X
         // remaining today" before the user hits submit instead of
@@ -225,8 +230,10 @@ class WalletController {
             dailyWithdrawRemaining: remaining24h,
             dailyWithdrawOldestAt: oldestWithdrawalAt,
             disputeHoldCount:   disputeHoldCount,
+            claimHoldCount:     claimHoldCount,
             // Fresh sale and card money: spendable now, withdrawable later.
-            withdrawableNow:    hold?.withdrawable,
+            // Nothing at all while /withdraw refuses every amount.
+            withdrawableNow:    disputeHoldCount + claimHoldCount > 0L ? BigDecimal.ZERO : hold?.withdrawable,
             heldAmount:         hold?.held,
             bidsAmount:         hold?.onBids,
             heldNextFreeAt:     hold?.nextFreeAt,
@@ -756,6 +763,15 @@ class WalletController {
             // recomputed, so this can never disagree with what was paid out.
             // Zero on the dev path and on any pre-pass-through row.
             def payoutFee = (tx.feeAmount ?: BigDecimal.ZERO) as BigDecimal
+            // A withdrawal made with a stolen session left no trace outside
+            // the site: no email and no bell.
+            if (emailService?.canSendSecurityTo(user)) {
+                try {
+                    emailService.sendWithdrawalMade(user.email, user.displayName, tx.amount, payoutFee)
+                } catch (Exception e) {
+                    log.warn("Withdrawal email failed for user ${user.id}: ${e.message}")
+                }
+            }
             return ResponseEntity.ok([
                 transactionId: tx.id,
                 status       : tx.status,

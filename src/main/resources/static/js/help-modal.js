@@ -1,7 +1,7 @@
 // Standalone Help Center — FAQ accordion, getting started guide, keyboard
 // shortcut reference, and a Contact Support CTA. Lives on its own route
 // `/help`, but also accepts being opened from any button via the same shell.
-import { h, useState, useEffect, useRef, highlightMatch, useTestMode, testModeCopy } from './utils.js';
+import { h, useState, useEffect, useRef, highlightMatch, useTestMode, testModeCopy, useCustodyCopy } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { MaterialIcon } from './primitives.js';
 import { navigate, paths } from './router.js';
@@ -20,7 +20,9 @@ const FAQ = [
   {
     s: 'trade',
     q: 'How do I list an item I own on Steam?',
-    a: "Open Sell Items from the user menu. The Steam Inventory tab fetches your real Steam inventory for s&box (appid 590830) — click any item, pick Buy Now or Auction, set a price (or starting bid + duration for auctions), and hit List for Sale. The listing goes live once it's ready (straight away, or after our escrow bot has received and held the item when escrow is on), and a 2% platform fee is deducted when it sells."
+    a: "Open Sell Items from the user menu. The Steam Inventory tab shows your s&box items — click any item, pick Buy Now or Auction, set a price (or starting bid + duration for auctions), and hit List for Sale. A 2% platform fee is deducted when it sells.",
+    bot: ' The listing goes live after our escrow bot has received and held the item.',
+    p2p: ' The listing goes live straight away. When it sells, you send the item to the buyer by Steam trade offer within 3 days.'
   },
   {
     s: 'trade',
@@ -30,7 +32,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'How does depositing money work?',
-    a: "Open Wallet → Deposit, enter any amount between $1 and $10,000, and you'll be handed off to Stripe Checkout. Once the payment clears, the webhook credits your balance automatically. There's a rolling $5,000 cap on how much you can deposit in any 24-hour window — the Deposit form shows how much you have left for the day before you submit. Test mode: no real money moves yet."
+    a: "Open Wallet → Deposit, enter any amount between $1 and $10,000, and you'll be handed off to Stripe Checkout. Once the payment clears, your balance is credited automatically. There's a rolling $5,000 cap on how much you can deposit in any 24-hour window — the Deposit form shows how much you have left for the day before you submit. Test mode: no real money moves yet."
   },
   {
     s: 'money',
@@ -55,12 +57,12 @@ const FAQ = [
   {
     s: 'trade',
     q: 'How do auctions work?',
-    a: "Auction listings show a countdown timer and a Bid input. Enter your bid — the first bid must meet the starting price, and each bid after that must beat the current top bid by one increment (the increment scales with price, from $0.05 on cheap items up to $100 from $5,000). You can also set an auto-bid cap, and the proxy-bidder will raise your bid by the minimum increment until it hits your cap. When the timer runs out, the winner's wallet is charged and a trade opens; the seller is paid (minus 2%) once delivery is confirmed."
+    a: "Auction listings show a countdown timer and a Bid input. Enter your bid — the first bid must meet the starting price, and each bid after that must beat the current top bid by one increment (the increment scales with price, from $0.05 on cheap items up to $100 from $5,000). You can also set an auto-bid cap, and the proxy-bidder will raise your bid by the minimum increment until it hits your cap. When the timer runs out, the winner's wallet is charged and a trade opens; the seller is paid (minus 2%) once delivery is confirmed. If the leader can't pay when the auction ends, the next highest bidder who can pay wins at their own bid, so keep that money in your wallet if you still want the item after being outbid."
   },
   {
     s: 'money',
     q: 'Is my money safe?',
-    a: "Deposits and refunds go through Stripe, the same processor used by millions of websites. When you buy an item the payment is held in escrow — not paid to the seller — until you confirm receipt or the 8-day auto-release window passes, so a seller can't take your money and ghost you. Withdrawals need a verified email (plus a 2FA code if you've enabled it) and are sent to your Stripe cash-out account as soon as you confirm. Session cookies are HttpOnly and SameSite=Lax in production, and every wallet write is logged with a correlation id for audit. Test mode: no real money moves yet."
+    a: "Deposits and refunds go through Stripe, the same processor used by millions of websites. When you buy an item the payment is held in escrow — not paid to the seller — until you confirm receipt or the 8-day auto-release window passes, so a seller can't take your money and ghost you. Withdrawals need a verified email (plus a 2FA code if you've enabled it) and are sent to your Stripe cash-out account as soon as you confirm. Every wallet movement is listed in Wallet → History. Test mode: no real money moves yet."
   },
   {
     s: 'money',
@@ -125,7 +127,9 @@ const FAQ = [
   {
     s: 'problems',
     q: 'How do I avoid scams?',
-    a: "SkinBox signs you in only through Steam's own page at steamcommunity.com, and it never asks for your Steam password, your Steam Guard code or a Steam Web API key. Check the address bar before you sign in. Accept a SkinBox trade offer only if its message ends with the offer code shown on your trade and it comes from our bot's Steam profile, linked next to that code. The code alone doesn't prove an offer is ours. If you didn't decline an offer yourself, revoke any Steam Web API key you didn't create at steamcommunity.com/dev/apikey and change your Steam password. If anyone contacts you claiming to be SkinBox staff, report it with a ticket from Profile → Support. (The SkinBox API keys under Profile → Developers are a different thing: they are keys you mint for your own scripts, not something anyone should ask you for.)"
+    a: "SkinBox signs you in only through Steam's own page at steamcommunity.com, and it never asks for your Steam password, your Steam Guard code or a Steam Web API key. Check the address bar before you sign in. Accept a trade offer only for a trade you can see in Profile → Trades. If you didn't decline an offer yourself, revoke any Steam Web API key you didn't create at steamcommunity.com/dev/apikey and change your Steam password. If anyone contacts you claiming to be SkinBox staff, report it with a ticket from Profile → Support. (The SkinBox API keys under Profile → Developers are a different thing: they are keys you mint for your own scripts, not something anyone should ask you for.)",
+    bot: " An offer from our bot ends its message with the offer code shown on your trade and comes from the bot's Steam profile, linked next to that code. The code alone doesn't prove an offer is ours.",
+    p2p: " SkinBox has no trade bot: a player's item comes from the seller shown on your trade, so refuse any offer that says it is from a SkinBox bot."
   },
   {
     s: 'problems',
@@ -202,24 +206,27 @@ const SHORTCUTS = [
 const STEPS = [
   { icon: 'login',        title: 'Sign in with Steam',  body: 'You sign in on steamcommunity.com. SkinBox never sees your password.' },
   { icon: 'account_balance_wallet', title: 'Top up your wallet', body: 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment. Test mode: no real money moves yet.' },
-  { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Press / to jump straight into search.' },
-  { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing instantly, or set a standing max price and walk away.' },
+  { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Tap an item to see every listing of it.' },
+  { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.' },
   { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once.' },
   { icon: 'verified',     title: 'Trade safely', body: 'Only accept offers that show up on your Trades page, and check the item before you confirm. If something looks wrong, open a dispute or a support ticket.' },
 ];
 
-// A seller's first listing, step by step. Kept to what the code does: the
+// A seller's first listing, step by step. `mode` marks a step that is only
+// true with (bot) or without (p2p) our escrow bot. Kept to what the code does: the
 // deposit offer asks for the one item and gives nothing back, the listing
 // goes live when the bot receives it (later if Steam holds the item), and
 // the seller is paid into the SkinBox wallet once delivery is confirmed.
 const SELL_STEPS = [
   { icon: 'login',        title: 'Sign in with Steam', body: 'Use the Sign in through Steam button. Steam handles the login; your password never reaches SkinBox.' },
-  { icon: 'swap_horiz',   title: 'Add your Steam trade URL', body: "Paste it into Profile → Personal Info. Our bot sends its trade offers to this link, so your listing can't go live without it." },
+  { mode: 'bot', icon: 'swap_horiz',   title: 'Add your Steam trade URL', body: "Paste it into Profile → Personal Info. Our bot sends its trade offers to this link, so your listing can't go live without it." },
   { icon: 'mail',         title: 'Verify your email', body: 'Add and verify an email address in Profile → Personal Info. You need it to withdraw what you earn.' },
   { icon: 'inventory_2',  title: 'Pick an item in Sell', body: 'Open Sell Items from the user menu. The Steam Inventory tab lists your s&box items; your Steam inventory must be public.' },
   { icon: 'sell',         title: 'Set your price', body: 'Choose Buy Now or Auction, set the price, and press List for Sale. The 2% fee is taken only when it sells.' },
-  { icon: 'verified',     title: 'Send the item to our bot', body: "Our bot sends you a Steam trade offer that asks for that one item and gives nothing back. Accept it only if its message ends with the offer code shown in My Stall and it comes from our bot's Steam profile linked there. Your listing goes live when the item arrives; if Steam holds the item, it goes live when Steam lets it move." },
-  { icon: 'payments',     title: 'Wait for a sale', body: 'When it sells, our bot sends the item to the buyer. Your price minus the 2% fee goes to your SkinBox wallet once delivery is confirmed.' },
+  { mode: 'bot', icon: 'verified',     title: 'Send the item to our bot', body: "Our bot sends you a Steam trade offer that asks for that one item and gives nothing back. Accept it only if its message ends with the offer code shown in My Stall and it comes from our bot's Steam profile linked there. Your listing goes live when the item arrives; if Steam holds the item, it goes live when Steam lets it move." },
+  { mode: 'p2p', icon: 'verified',     title: 'Send the item when it sells', body: 'You are told as soon as it sells. Accept the sale and send the buyer a Steam trade offer within 3 days, then mark it sent. Miss that and the sale cancels and the buyer is refunded.' },
+  { mode: 'p2p', icon: 'payments',     title: 'Get paid', body: 'Your price minus the 2% fee goes to your SkinBox wallet when the buyer confirms the item arrived, or 8 days after you mark it sent.' },
+  { mode: 'bot', icon: 'payments',     title: 'Wait for a sale', body: 'When it sells, our bot sends the item to the buyer. Your price minus the 2% fee goes to your SkinBox wallet once delivery is confirmed.' },
 ];
 
 export function HelpModal({ onClose }) {
@@ -350,7 +357,11 @@ export function HelpModal({ onClose }) {
   const q = foldQuotes(cleanSearch(search)).replace(/\s+/g, ' ').toLowerCase();
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
-  const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) }));
+  // Whether our bot holds players' items is the server's answer; until it
+  // comes, only what is true either way is shown.
+  const custody = useCustodyCopy();
+  const mode = !custody.known ? null : custody.shortLabel === 'escrow-protected' ? 'bot' : 'p2p';
+  const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) + ((mode && item[mode]) || '') }));
   const filteredFaq = q.length === 0
     ? faq.map((item, origIdx) => ({ ...item, origIdx }))
     : faq.map((item, origIdx) => ({ ...item, origIdx }))
@@ -401,7 +412,7 @@ export function HelpModal({ onClose }) {
     h('section', { className: 'info-section' },
     h('h2', { className: 'help-section-title', 'data-testid': 'help-first-listing' }, 'Your first listing'),
     h('div', { className: 'help-steps' },
-      SELL_STEPS.map((s, i) => h('div', { key: i, className: 'help-step' },
+      SELL_STEPS.filter(s => !s.mode || s.mode === mode).map((s, i) => h('div', { key: i, className: 'help-step' },
         h('div', { className: 'help-step-num' }, i + 1),
         h('div', null,
           h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),

@@ -53,7 +53,11 @@ interface SellerFollowRepository extends JpaRepository<SellerFollow, Long> {
     List<Long> findSellerIdsByFollower(@Param("uid") Long followerUserId,
                                        org.springframework.data.domain.Pageable pageable)
 
-    long deleteByFollowerUserIdAndSellerUserId(Long followerUserId, Long sellerUserId)
+    /** One DELETE, so a second click finds nothing to remove. The derived
+     *  version loaded the row first and failed when it was already gone. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM SellerFollow f WHERE f.followerUserId = :uid AND f.sellerUserId = :sid")
+    int deleteByFollowerUserIdAndSellerUserId(@Param("uid") Long followerUserId, @Param("sid") Long sellerUserId)
 
     /** Bulk-remove every follow row for one user in a single DELETE.
      *  Used by the "Unfollow all" bulk button and by the GDPR deletion

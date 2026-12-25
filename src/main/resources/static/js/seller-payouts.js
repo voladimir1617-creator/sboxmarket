@@ -23,10 +23,13 @@ const STATUS_LABEL = {
 
 const num = (v) => parseFloat(v || 0) || 0;
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const TEST_MODE = ' Test mode: payouts are recorded, no real money moves.';
+const TEST_MODE = ' Test mode: no real money moves.';
 // Takes up the room of `text` without showing it or reading it out.
 const hold = (text) => h('span', { style: { visibility: 'hidden' } }, text);
 const plural = (c, one, many) => c + ' ' + (c === 1 ? one : many);
+
+const ROWS_KEY = 'sb_payout_rows';
+const savedRows = () => { try { return Math.min(4, parseInt(localStorage.getItem(ROWS_KEY), 10) || 0); } catch (_) { return 0; } };
 
 // Next payout, in one sentence. Order: money already moving, then money the
 // seller can request now, then the next sale that releases into the balance.
@@ -37,16 +40,22 @@ export function nextPayoutLine(p, now = Date.now()) {
   if (num(p.inFlight && p.inFlight.amount) > 0 && moving) {
     return { date: null, text: 'Your requested payout is waiting to be sent to Stripe.' };
   }
+  if (p.frozen) {
+    return { date: null, text: 'Payouts are paused while your wallet is frozen.' };
+  }
+  if (p.paused) {
+    return { date: null, text: 'Payouts are paused until the open dispute is resolved.' };
+  }
   if (num(p.available) > 0) {
     return { date: null, text: 'You can request a payout now.' };
   }
   if (num(p.held) > 0 && p.heldNextFreeAt) {
-    return { date: Math.max(p.heldNextFreeAt, now), text: 'Your recent money can be withdrawn from' };
+    return { date: Math.max(p.heldNextFreeAt, now), text: 'Your waiting money frees up on' };
   }
   if (p.nextReleaseAt) {
-    return { date: Math.max(p.nextReleaseAt, now), text: 'Your next sale releases to your balance by' };
+    return { date: Math.max(p.nextReleaseAt, now), text: 'Your next sale money arrives by' };
   }
-  return { date: null, text: 'No payout scheduled. Sales release to your balance once the item is delivered and confirmed.' };
+  return { date: null, text: 'Request one once a sale is delivered and confirmed.' };
 }
 
 export function SellerPayoutsCard({ refreshKey, mask }) {
@@ -58,6 +67,9 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
     fetchSellerPayouts().then(r => { if (alive) setP(r); });
     return () => { alive = false; };
   }, [refreshKey, reload]);
+  useEffect(() => {
+    if (data) { try { localStorage.setItem(ROWS_KEY, String(Math.min((data.history || []).length, 4))); } catch (_) {} }
+  }, [data]);
   const money = mask || fmt;
 
   if (data === null) {
@@ -79,11 +91,16 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
   const next = nextPayoutLine(p);
   const history = p.history || [];
   const shown = showAll ? history : history.slice(0, 3);
+  // The history sits above the stall too: until it arrives, keep the room it
+  // took last time.
+  const lastRows = loading ? savedRows() : 0;
 
   const action = loading
     ? { label: 'Request payout', disabled: true, tip: 'Loading your payouts.' }
     : p.frozen
     ? { label: 'Wallet frozen', disabled: true, tip: 'Staff froze this wallet. Open a support ticket to resolve it.' }
+    : p.paused
+    ? { label: 'Payouts paused', disabled: true, tip: 'Payouts resume once support resolves the open dispute.' }
     : available <= 0
       ? { label: 'Request payout', disabled: true, tip: num(p.held) > 0
           ? 'Your recent sale and card money can be spent now and withdrawn once its waiting time ends.'
@@ -96,8 +113,12 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
 
   const tiles = [
     { key: 'available', label: 'Available', amt: available, dir: 'in',
-      sub: 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
-        + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' backing your bids' : '') },
+      // Every line here fits one row on a phone, so the stall under the card
+      // sits in the same place whatever the figures are.
+      sub: num(p.held) > 0 && num(p.onBids) > 0
+        ? money(p.held) + ' waiting · ' + money(p.onBids) + ' on bids'
+        : 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
+          + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' on bids' : '') },
     { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',
       sub: (pending.count > 0 ? plural(pending.count, 'sale', 'sales') + ' in escrow' : 'No sales in escrow')
         + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' on hold' : '') },
@@ -141,6 +162,11 @@ export function SellerPayoutsCard({ refreshKey, mask }) {
       loading ? hold('You can request a payout now.') : next.text,
       !loading && next.date ? h('span', null, ' ', h('strong', null, day(next.date)), '.') : null,
       !p.live && (loading ? hold(TEST_MODE) : h('span', null, TEST_MODE))
+    ),
+    lastRows > 0 && h('div', { className: 'seller-payouts-history', 'aria-hidden': 'true', style: { visibility: 'hidden' } },
+      h('div', { className: 'wallet-activity-label' }, 'Payout history'),
+      Array.from({ length: Math.min(lastRows, 3) }, (_, i) => h('div', { key: i, className: 'seller-payouts-row' }, '\u2014')),
+      lastRows > 3 && h('span', { className: 'dk-link' }, 'Show all')
     ),
     history.length > 0 && h('div', { className: 'seller-payouts-history' },
       h('div', { className: 'wallet-activity-label' }, 'Payout history'),

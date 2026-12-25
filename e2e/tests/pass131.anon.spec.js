@@ -81,10 +81,10 @@ test.describe('pass131 · empty and failed-load titles are headings (real jar)',
     await expect(page.getByRole('heading', { level: 2, name: 'No active listings' })).toBeVisible();
   });
 
-  test('item page: "No active listings" is a heading under Active Listings', async ({ page }) => {
+  test('item page: "No active listings" is a heading under Active listings', async ({ page }) => {
     await consent(page);
     await page.goto(`${base}/item/10`);
-    const section = page.getByRole('heading', { level: 2, name: /^Active Listings \(0\)/ });
+    const section = page.getByRole('heading', { level: 2, name: /^Active listings \(0\)/ });
     await section.scrollIntoViewIfNeeded({ timeout: 20_000 });
     const empty = page.getByRole('heading', { level: 3, name: 'No active listings' });
     await empty.scrollIntoViewIfNeeded();

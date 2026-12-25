@@ -20,7 +20,7 @@
 .help-step-title { font-size: var(--t-16); font-weight: 650; }
 .help-step-body { max-width: 56ch; margin-top: var(--s-4); color: var(--ink-3); line-height: 1.6; }
 .help-faq-preview { margin-top: var(--s-14); }
-.help-faq-preview-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); width: 100%; min-height: 40px; padding: 6px 0; color: var(--blue-t); font-weight: 550; }
+.help-faq-preview-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-12); width: 100%; min-height: 44px; padding: 6px 0; color: var(--blue-t); font-weight: 550; }
 .help-faq-preview-row:hover { color: var(--ink); }
 .help-faq-group { margin: var(--s-32) 0 var(--s-8); color: var(--ink-3); font-size: var(--t-14); font-weight: 600; letter-spacing: 0; }
 .help-faq > .help-faq-group:first-child { margin-top: var(--s-12); }

@@ -32,6 +32,7 @@ class FlowEndStatesDbSpec extends Specification {
     @Autowired BuyOrderService buyOrderService
     @Autowired SteamUserRepository userRepo
     @Autowired WalletRepository walletRepo
+    @Autowired TransactionRepository txRepo
     @Autowired ItemRepository itemRepo
     @Autowired ListingRepository listingRepo
     @Autowired TradeRepository tradeRepo
@@ -124,7 +125,8 @@ class FlowEndStatesDbSpec extends Specification {
     def "deleting an account closes its offers and auctions, and tells the other side once"() {
         given:
         def admin = person(0G, 'ADMIN')
-        def (seller, offerer, leader, trailer, otherSeller) = (1..5).collect { person() }
+        def seller = person(0G)
+        def (offerer, leader, trailer, otherSeller) = (1..4).collect { person() }
         // finished custody does not block
         custody(listing(seller, [status: 'SOLD']), 'DELIVERED')
         custody(listing(seller, [status: 'CANCELLED']), 'RETURNED', [returnConfirmedAt: 1L, returnRequestedAt: 1L])
@@ -148,6 +150,35 @@ class FlowEndStatesDbSpec extends Specification {
         told(otherSeller, 'OFFER_REJECTED').size() == 1
         told(leader, 'AUCTION_CANCELLED').size() == 1
         told(trailer, 'AUCTION_CANCELLED').size() == 1
+    }
+
+    def "an account with money in its wallet or a withdrawal on its way cannot be deleted"() {
+        given:
+        def admin = person(0G, 'ADMIN')
+        def rich = person(12.5G)
+        def waiting = person(0G)
+        def walletId = walletRepo.findByUsername("steam_${waiting.steamId64}").id
+        txRepo.save(new Transaction(walletId: walletId, type: 'WITHDRAW', status: 'PENDING', amount: 20G, currency: 'USD'))
+        txRepo.save(new Transaction(walletId: walletId, type: 'WITHDRAW', status: 'COMPLETED', amount: 5G, currency: 'USD'))
+        [rich, waiting].each { askDeletion(it) }
+
+        expect: 'the staff list shows the withdrawal still open'
+        adminService.listDeletionRequests().find { it.id == waiting.id }.pendingWithdrawals == 1L
+
+        when:
+        adminService.finalizeDeletion(admin.id, rich.id)
+        then:
+        def e = thrown(BadRequestException)
+        e.code == 'WALLET_NOT_EMPTY'
+        e.message.contains('$12.50')
+        balance(rich) == 12.5G
+        !userRepo.findById(rich.id).get().banned
+
+        when:
+        adminService.finalizeDeletion(admin.id, waiting.id)
+        then:
+        def e2 = thrown(BadRequestException)
+        e2.code == 'PENDING_WITHDRAWAL'
     }
 
     def "staff cannot pay the seller while the bot still holds the skin and has sent no offer"() {

@@ -311,6 +311,11 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(capBody)
         }
+        // Every other lost race that isn't about a listing (two staff freezing
+        // one wallet, a loadout deleted twice) has nothing to do with a sale.
+        if (!((req?.requestURI ?: '') ==~ /^\/api\/(admin\/|csr\/)?(listings|cart|offers|bids|buy-orders|steam)(\/.*)?$/)) {
+            return tryAgain(req)
+        }
         def body = new ErrorResponse(
             code         : 'LISTING_NOT_AVAILABLE',
             message      : 'This listing is no longer available — someone else bought it first',
@@ -327,6 +332,40 @@ class GlobalExceptionHandler {
     ResponseEntity<ErrorResponse> handleLockConflict(org.springframework.dao.PessimisticLockingFailureException ex,
                                                      HttpServletRequest req) {
         log.warn("Lock conflict at ${req.method} ${req.requestURI}: ${ex.message}")
+        tryAgain(req)
+    }
+
+    /** What the database refused to store. PostgreSQL and H2 report the same
+     *  SQL states. Anything else (a missing required value, a broken
+     *  reference) is our bug and stays a 500. */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException)
+    ResponseEntity<ErrorResponse> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex,
+                                                      HttpServletRequest req) {
+        String state = null
+        for (Throwable t = ex; t != null && state == null; t = t.cause) {
+            if (t instanceof java.sql.SQLException) state = t.SQLState
+        }
+        // 23505: another request saved the same thing first (two people
+        // claiming one email address). All rolled back; a retry gets the
+        // proper answer.
+        if (state == '23505') {
+            log.warn("Duplicate row at ${req.method} ${req.requestURI}: ${ex.message}")
+            return tryAgain(req)
+        }
+        // 22021: PostgreSQL cannot store a NUL character in text; H2 can.
+        if (state == '22021') {
+            log.info("Unstorable text at ${req.method} ${req.requestURI}")
+            return ResponseEntity.badRequest().body(new ErrorResponse(
+                code         : 'INVALID_TEXT',
+                message      : 'That text has a character we cannot save. Remove it and try again.',
+                path         : verboseErrors ? req.requestURI : null,
+                correlationId: MDC.get("cid")
+            ))
+        }
+        handleAny(ex, req)
+    }
+
+    private ResponseEntity<ErrorResponse> tryAgain(HttpServletRequest req) {
         def body = new ErrorResponse(
             code         : 'TRY_AGAIN',
             message      : 'Something else changed at the same moment. Nothing was saved. Refresh and try again.',

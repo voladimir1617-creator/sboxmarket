@@ -142,6 +142,10 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     @Query("SELECT COUNT(t) FROM Transaction t WHERE t.walletId = :walletId AND t.type = :type AND t.status = 'COMPLETED'")
     long countCompletedByWalletAndType(@Param('walletId') Long walletId, @Param('type') String type)
 
+    /** Withdrawals not paid out or rejected yet. */
+    @Query("SELECT COUNT(t) FROM Transaction t WHERE t.walletId = :walletId AND t.type = 'WITHDRAW' AND t.status = 'PENDING'")
+    long countPendingWithdrawals(@Param('walletId') Long walletId)
+
     /** Per-wallet per-type COMPLETED sum within a rolling window — drives
      *  the buyer-side spending summary on the wallet hero (batch 846).
      *  Excludes PENDING/FAILED so the numbers match what actually left the

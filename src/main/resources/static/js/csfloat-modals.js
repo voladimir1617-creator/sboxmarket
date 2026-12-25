@@ -5,7 +5,7 @@
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow } from './utils.js';
 import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
@@ -750,7 +750,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
         // `v` is the data value used for filtering; `label` is the display
         // name. 'Off-Market' shows as "Scarce" so the legend matches the
         // table's RarityBadge, which relabels that tier the same way.
-        { v: 'Standard',   label: 'Standard', t: 'Standard — common items everyone can craft.' },
+        { v: 'Standard',   label: 'Standard', t: 'Standard — common items.' },
         { v: 'Off-Market', label: 'Scarce',   t: 'Scarce — limited-supply items Steam still sells.' },
         { v: 'Limited',    label: 'Limited',  t: 'Limited — Steam no longer sells these.' }
       ].map(r => h('button', {
@@ -1275,7 +1275,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             h('div', { className: 'empty-state-title' },
               'No buy orders yet'),
             h('div', { className: 'empty-state-sub' },
-              'Set a standing "pay up to $X for this item" order and the matching engine auto-buys the next listing that drops to your max. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
+              'Set a standing "pay up to $X for this item" order and we buy the next listing at or under your max for you. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
             // "+ Create Buy Order" is right above. A second create button here
             // stayed live when that one was off for a missing trade URL.
             h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse items →'))
@@ -1402,7 +1402,49 @@ const loadoutQuery = (s) => String(s || '').replace(/[\p{Cf}\u115F\u1160\u3164\u
 const savedLoadoutName = (s) => String(s || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ')
   .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
 const loadoutsDiscoverPath = () => paths.loadouts() + (loadoutListQ ? '?q=' + encodeURIComponent(loadoutListQ) : '');
-export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
+// Share or copy a loadout's link: from its card and from its own page.
+async function shareLoadout(l, total) {
+  const url = `${window.location.origin}/loadout/${l.id}`;
+  // Batch 879 — personalise the share payload so a
+  // Discord/X preview reads "Wizard cosplay loadout on
+  // SkinBox · by @Bob · $47" instead of the raw name
+  // alone. Matches the stall-share improvement in
+  // batches 877–878.
+  const title = l.name
+    ? `${l.name} · ${BRAND.name} loadout`
+    : `${BRAND.name} loadout`;
+  const text = [
+    l.name ? `"${l.name}"` : 'Loadout',
+    l.ownerName ? `by @${l.ownerName}` : null,
+    total != null && parseFloat(total) > 0
+      ? `${fmt(total)} total`
+      : null
+  ].filter(Boolean).join(' · ') +
+    ` — clone or favorite it on ${BRAND.name}.`;
+  if (typeof navigator.share === 'function') {
+    try { await navigator.share({ title, text, url }); return; }
+    catch (e) {
+      // Closing the phone share sheet rejects with AbortError;
+      // that is the user saying no, not a reason for a pop-up.
+      if (e && e.name === 'AbortError') return;
+      // Any other refusal (the site's Permissions-Policy turns
+      // web-share off, so it always refuses) falls through to
+      // the clipboard, as the item page's Share does, instead
+      // of a "Copy this link" pop-up on every phone.
+    }
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      toast('Loadout link copied.', 'ok');
+    } else {
+      askCopy('Copy this loadout link', url);
+    }
+  } catch (_) {
+    askCopy('Copy this loadout link', url);
+  }
+}
+export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAddToCart, cartHas }) {
   // A shared /loadout/:id opens straight on its view (spinner until it
   // loads) instead of flashing the Discover list first.
   // /loadout?view=mine|favorites&q=… (kept in step below) so a reload stays put.
@@ -1999,6 +2041,35 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     } finally { dropBusy('gen:' + id); }
   };
 
+  // Put the cheapest copy of every item in the set in the cart, and name what
+  // could not go in: unlisted, auction-only, or the viewer's own listing.
+  const addingSet = busyKeys.has('cart:' + shownLoadoutId);
+  const handleAddSet = async () => {
+    const id = shownLoadoutId;
+    const filled = (Array.isArray(viewing?.slots) ? viewing.slots : []).filter(s => s && s.itemId != null);
+    if (!onAddToCart || !takeBusy('cart:' + id)) return;
+    try {
+      const reads = await Promise.all(filled.map(s => (s.buyNow
+        ? fetchListingsForItem(s.itemId).catch(() => null) : Promise.resolve([]))));
+      const left = [];
+      let added = 0, inCart = 0;
+      filled.forEach((s, i) => {
+        const skip = (why) => left.push(`${s.itemName} (${why})`);
+        if (!reads[i]) { skip('could not be checked, try again'); return; }
+        if (cartHas && reads[i].some(l => cartHas(l.id))) { inCart++; return; }
+        const fixed = reads[i].filter(l => l.listingType !== 'AUCTION');
+        const best = fixed.filter(l => !(me?.id != null && l.sellerUserId === me.id))
+          .sort((a, b) => parseFloat(a.price) - parseFloat(b.price))[0];
+        if (best) { onAddToCart(best, { quiet: true }); added++; return; }
+        skip(fixed.length > 0 ? 'your own listing' : !s.buyNow && parseFloat(s.currentPrice) > 0 ? 'auction only' : 'not listed');
+      });
+      toast([added > 0 && `Added ${added} item${added === 1 ? '' : 's'} to your cart.`,
+        inCart > 0 && `${inCart} ${inCart === 1 ? 'was' : 'were'} already in your cart.`,
+        !added && !inCart && 'Nothing added to your cart.'].filter(Boolean).join(' ')
+        + (left.length > 0 ? ` Not added: ${left.join(', ')}.` : ''), added + inCart > 0 ? 'ok' : 'err');
+    } finally { dropBusy('cart:' + id); }
+  };
+
   const handleDelete = async () => {
     if (!viewing) return;
     const name = viewing.loadout?.name || 'this loadout';
@@ -2089,6 +2160,22 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
     // Mirrors the Array.isArray(viewing?.slots) guards used elsewhere here.
     const slotsBySlot = Object.fromEntries((Array.isArray(viewing.slots) ? viewing.slots : []).map(s => [s.slot, s]));
 
+    const filledSlots = SLOT_NAMES.map(n => slotsBySlot[n]).filter(s => s && s.itemId != null);
+    const unlisted = filledSlots.filter(s => s.currentPrice != null && !(parseFloat(s.currentPrice) > 0)).length;
+    const buyable = filledSlots.filter(s => s.buyNow).length;
+    // The total leaves out what nobody sells right now, so it says so.
+    const totalBox = h('div', { className: 'loadout-total' },
+      unlisted > 0 && `${unlisted} of ${filledSlots.length} not listed · `,
+      'Total value ',
+      h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
+    );
+    const addSetBtn = onAddToCart && buyable > 0 && h('button', {
+      className: isOwner ? 'btn btn-ghost' : 'btn btn-accent',
+      'aria-disabled': addingSet || undefined,
+      title: 'Add the cheapest listing of each item to your cart',
+      onClick: handleAddSet
+    }, addingSet ? 'Adding…' : `Add ${buyable} item${buyable === 1 ? '' : 's'} to cart`);
+
     return h(InfoModal, { title: viewing.loadout.name, onClose },
       h('div', { className: 'loadout-action-row' },
         h('button', { className: 'btn btn-ghost', onClick: () => {
@@ -2107,6 +2194,12 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
         ),
+        // Hidden while private: the link opens for the owner only.
+        viewing.loadout.visibility !== 'PRIVATE' && h('button', {
+          className: 'btn btn-ghost',
+          title: 'Copy a link to this loadout',
+          onClick: (e) => { if (e.detail <= 1) shareLoadout(viewing.loadout, viewing.currentTotal); }
+        }, 'Copy link'),
         !isOwner && me && h('button', {
           className: 'btn btn-ghost',
           title: 'Copy this loadout to your own stable — starts as PRIVATE + unlocked so you can retune before publishing',
@@ -2274,10 +2367,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
       ),
       // What the whole outfit costs is the first thing a visitor asks too.
       !isOwner && h('div', { className: 'loadout-tools' },
-        h('div', { className: 'loadout-total' },
-          'Total value ',
-          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
-        )
+        totalBox,
+        addSetBtn
       ),
       isOwner && h('div', { className: 'loadout-tools' },
         h('input', {
@@ -2300,10 +2391,8 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
           'aria-disabled': generatingLoadout ? 'true' : undefined,
           title: 'Auto-fill unlocked slots with the cheapest active listing per category, capped at the budget. Locked slots are preserved.'
         }, generatingLoadout ? 'Generating…' : 'Generate'),
-        h('div', { className: 'loadout-total' },
-          'Total value ',
-          h('strong', null, fmt(viewing.currentTotal ?? viewing.loadout.totalValue))
-        )
+        totalBox,
+        addSetBtn
       ),
       // Batch 833 — inline rename panel. Replaces window.prompt.
       isOwner && renaming && h('div', {
@@ -2449,7 +2538,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                   // its old price. Older payloads only carry snapshotPrice.
                   h('div', { className: 'loadout-slot-price' },
                     s.currentPrice == null ? fmt(s.snapshotPrice)
-                      : parseFloat(s.currentPrice) > 0 ? fmt(s.currentPrice) : 'Not listed'),
+                      : parseFloat(s.currentPrice) > 0 ? fmt(s.currentPrice) + (s.buyNow === false ? ' · auction' : '') : 'Not listed'),
                   // Lock toggle (owner-only). Locked slots survive the
                   // Generate autopicker — CSFloat-parity behaviour for a
                   // user who wants a specific item but is happy to
@@ -2726,49 +2815,11 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true }) {
                 className: 'loadout-card-share',
                 title: 'Copy link to this loadout',
                 'aria-label': `Copy link to ${l.name || 'this loadout'}`,
-                onClick: async (e) => {
+                onClick: (e) => {
                   e.stopPropagation();
                   // A double click copied twice and stacked two "copied" toasts.
                   if (e.detail > 1) return;
-                  const url = `${window.location.origin}/loadout/${l.id}`;
-                  // Batch 879 — personalise the share payload so a
-                  // Discord/X preview reads "Wizard cosplay loadout on
-                  // SkinBox · by @Bob · $47" instead of the raw name
-                  // alone. Matches the stall-share improvement in
-                  // batches 877–878.
-                  const title = l.name
-                    ? `${l.name} · ${BRAND.name} loadout`
-                    : `${BRAND.name} loadout`;
-                  const text = [
-                    l.name ? `"${l.name}"` : 'Loadout',
-                    l.ownerName ? `by @${l.ownerName}` : null,
-                    l.totalValue != null && parseFloat(l.totalValue) > 0
-                      ? `${fmt(l.totalValue)} total`
-                      : null
-                  ].filter(Boolean).join(' · ') +
-                    ` — clone or favorite it on ${BRAND.name}.`;
-                  if (typeof navigator.share === 'function') {
-                    try { await navigator.share({ title, text, url }); return; }
-                    catch (e) {
-                      // Closing the phone share sheet rejects with AbortError;
-                      // that is the user saying no, not a reason for a pop-up.
-                      if (e && e.name === 'AbortError') return;
-                      // Any other refusal (the site's Permissions-Policy turns
-                      // web-share off, so it always refuses) falls through to
-                      // the clipboard, as the item page's Share does, instead
-                      // of a "Copy this link" pop-up on every phone.
-                    }
-                  }
-                  try {
-                    if (navigator.clipboard?.writeText) {
-                      await navigator.clipboard.writeText(url);
-                      toast('Loadout link copied.', 'ok');
-                    } else {
-                      askCopy('Copy this loadout link', url);
-                    }
-                  } catch (_) {
-                    askCopy('Copy this loadout link', url);
-                  }
+                  shareLoadout(l, l.totalValue);
                 }
               }, h(MaterialIcon, { name: 'content_copy', size: 16 }))
             ))
@@ -3364,7 +3415,7 @@ export function NotificationsModal({ onClose, me }) {
     (data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
       h('input', {
         className: 'price-input',
-        style: { width: '100%', fontSize: 13 },
+        style: { width: '100%' },
         'aria-label': 'Search notifications',
         placeholder: 'Search notifications…',
         value: search,
@@ -3373,7 +3424,7 @@ export function NotificationsModal({ onClose, me }) {
         onChange: e => setSearch(e.target.value)
       })
     ),
-    (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', onFocus: () => setChipsKept(true), style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
+    (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', className: 'wallet-tx-filter-row', onFocus: () => setChipsKept(true), style: { marginBottom: 14 } },
       [
         { id: 'ALL',      label: 'All' },
         { id: 'TRADES',   label: 'Trades' },
@@ -3429,10 +3480,10 @@ export function NotificationsModal({ onClose, me }) {
           // Not when the real ones already show (a ?find= or ?kind= link):
           // the page drew the box and chips twice.
           !(data.items.length > 5 || search || searchKept) && h('div', { style: { marginBottom: 12 } },
-            h('div', { className: 'skeleton-thumb', style: { width: '100%', height: 36, aspectRatio: 'auto' } })),
-          !(data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 } },
+            h('div', { className: 'skeleton-thumb notif-standin', style: { width: '100%', aspectRatio: 'auto' } })),
+          !(data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { className: 'wallet-tx-filter-row', style: { marginBottom: 14 } },
             [66, 90, 95, 80, 93, 80, 76].map((w, i) =>
-              h('div', { key: 'chip-' + i, className: 'skeleton-thumb', style: { width: w, height: 32, aspectRatio: 'auto' } }))),
+              h('div', { key: 'chip-' + i, className: 'skeleton-thumb notif-standin', style: { width: w, flex: 'none', aspectRatio: 'auto' } }))),
           h('div', { className: 'notif-feed' },
             h('div', { className: 'notif-feed-day' }, h('div', { className: 'skeleton-thumb', style: { width: 60, height: 11, aspectRatio: 'auto' } })),
             Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'notif-feed-row' },
@@ -3772,7 +3823,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
   // Auto-resets via the per-render busyRef sync after setBusy(false).
   const busyRef = useRef(busy); busyRef.current = busy;
   const [err, setErr]         = useState('');
-  const [now, setNow]         = useState(Date.now());
+  const [now, setNow]         = useState(serverNow());
   // Mirror of the server-side listing state. Refreshed every 8s so
   // remote bids + anti-snipe expiresAt extensions show up for viewers
   // who didn't place the last bid. Falls back to the prop on first
@@ -3828,13 +3879,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     if (!listing?.id) return;
     const hist = await fetchBidHistory(listing.id);
     if (!mountedRef.current) return;
-    setHistory(hist);
+    // A failed poll keeps the bids already read: emptied, the leader lost
+    // the "You're the top bidder" banner until the next good one.
+    if (Array.isArray(hist)) setHistory(hist);
     // Poll the listing itself — its expiresAt and currentBid both
     // change server-side without a placeBid on this tab (remote
     // bidders, sweeper). Without this the panel showed stale data
     // until the user placed their own bid.
     try {
-      const fresh = await (await import('./api.js')).fetchListingById(listing.id);
+      const fresh = await (await import('./api.js')).fetchListingById(listing.id, { fresh: true });
       if (!mountedRef.current) return;
       if (fresh && fresh.id === listing.id) {
         setLive(prev => {
@@ -3842,7 +3895,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
           if (fresh.expiresAt != null && prevExpires != null &&
               fresh.expiresAt > prevExpires + 500) {
             // Soft-close extension detected. Flash the banner for 8s.
-            setExtendedUntil(Date.now() + 8000);
+            setExtendedUntil(serverNow() + 8000);
           }
           // Monotonic merge: this REST poll may have STARTED before a newer SSE
           // 'bid' event already merged a higher bid. Blindly returning `fresh`
@@ -3899,19 +3952,31 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     const isTerminal = () => {
       const view = liveRef.current || listing;
       const terminal = view && view.status && view.status !== 'ACTIVE';
-      const wellPastEnd = view?.expiresAt && (Date.now() > view.expiresAt + 15_000);
+      const wellPastEnd = view?.expiresAt && (serverNow() > view.expiresAt + 15_000);
       return terminal && wellPastEnd;
     };
 
     // --- SSE stream ---------------------------------------------------
     let es = null;
     let sseAlive = false;
+    let missedBids = false;
+    let lastSeen = 0;      // last word from the stream; it beats every 20 s
+    let lastLoad = Date.now();
     let errCount = 0;
     let lastErrAt = 0;
     try {
       if (typeof window !== 'undefined' && 'EventSource' in window) {
         es = new window.EventSource(`/api/bids/stream/${encodeURIComponent(lid)}`);
-        es.addEventListener('open', () => { sseAlive = true; });
+        es.addEventListener('open', () => {
+          sseAlive = true;
+          lastSeen = Date.now();
+          // The stream doesn't replay: read what was bid while it was down.
+          if (missedBids) { missedBids = false; lastLoad = Date.now(); load(); }
+        });
+        es.addEventListener('heartbeat', () => { lastSeen = Date.now(); });
+        es.addEventListener('hello', (ev) => {
+          try { noteServerClock(JSON.parse(ev.data).now); } catch (_) { /* keep the clock we have */ }
+        });
         es.addEventListener('bid', (ev) => {
           if (!alive) return;
           try {
@@ -3925,7 +3990,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
               const prevExpires = base?.expiresAt ?? null;
               const nextExpires = data.expiresAt != null ? Number(data.expiresAt) : prevExpires;
               if (nextExpires != null && prevExpires != null && nextExpires > prevExpires + 500) {
-                setExtendedUntil(Date.now() + 8000);
+                setExtendedUntil(serverNow() + 8000);
               }
               return {
                 ...base,
@@ -3937,11 +4002,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
             });
             // Bid-history list refresh — cheap and keeps the panel rows
             // in sync with the summary tick we just applied.
-            fetchBidHistory(lid).then(rows => { if (alive) setHistory(rows); }).catch(() => {});
+            fetchBidHistory(lid).then(rows => { if (alive && Array.isArray(rows)) setHistory(rows); }).catch(() => {});
           } catch (_) { /* malformed event — ignore */ }
         });
         es.addEventListener('error', () => {
           sseAlive = false;
+          missedBids = true;
           // Over-capacity streams (>200 subs/listing) complete server-side
           // immediately, so the browser's auto-reconnect would retry every
           // ~3s forever. After a few RAPID failures, give up on SSE and lean
@@ -3965,14 +4031,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       if (isTerminal()) return;
       load();
     };
-    const pickInterval = () => (sseAlive ? 60_000 : 8_000);
-    let intervalId = setInterval(tick, pickInterval());
-    // Re-evaluate the cadence periodically so we speed up if SSE dies
-    // mid-session without a full remount.
-    const cadenceId = setInterval(() => {
-      clearInterval(intervalId);
-      intervalId = setInterval(tick, pickInterval());
-    }, 30_000);
+    // One timer that asks whether a read is due. It used to be restarted
+    // every 30 s to change pace, so the 60 s read never came round. A stream
+    // silent for 50 s (two missed beats) counts as down.
+    const intervalId = setInterval(() => {
+      const streaming = sseAlive && Date.now() - lastSeen < 50_000;
+      if (streaming && Date.now() - lastLoad < 60_000) return;
+      lastLoad = Date.now();
+      tick();
+    }, 8_000);
     const onVis = () => { if (!document.hidden) tick(); };
     document.addEventListener('visibilitychange', onVis);
 
@@ -3980,7 +4047,6 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
       alive = false;
       if (es) { try { es.close(); } catch (_) {} }
       clearInterval(intervalId);
-      clearInterval(cadenceId);
       document.removeEventListener('visibilitychange', onVis);
     };
     // NOTE: deliberately NOT depending on live?.status/live?.expiresAt — the
@@ -3991,7 +4057,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
 
   // Tick every second for the countdown timer
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const id = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -4558,7 +4624,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced }) {
     ),
     history.length > 0 && h('div', { className: 'auction-history' },
       h('h3', { className: 'auction-history-title' },
-        `Bid History (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),
+        `Bid history (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),
       // Progression sparkline — lets a viewer see the climb at a glance.
       // The history list is amount-DESC; rebuild a time-ordered copy for
       // the chart so the line reads left-to-right from first bid to last.

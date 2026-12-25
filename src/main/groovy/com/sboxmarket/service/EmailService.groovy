@@ -253,7 +253,7 @@ class EmailService {
      *  Subject lines keep the bare $X.XX form to stay under 45 chars. */
     static String usd(BigDecimal amount) {
         def b = amount ?: BigDecimal.ZERO
-        return '$' + b.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + ' (USD)'
+        return MoneyText.usd(b.setScale(2, java.math.RoundingMode.HALF_UP)) + ' (USD)'
     }
 
     /** Send the verification email for a new/changed address. */
@@ -299,9 +299,9 @@ Your Steam trade URL on SkinBox was just ${newTradeUrl ? 'changed' : 'removed'}.
 
 ${newTradeUrl ? 'New URL: ' + snippet : 'The URL has been cleared — you can no longer receive items on SkinBox until you set one again.'}
 
-Any future purchase or auction win ships the item to the trade URL on
+${newTradeUrl ? '''Any future purchase or auction win ships the item to the trade URL on
 file, so if this change wasn't you, an attacker could be redirecting
-shipments to their own Steam account.
+shipments to their own Steam account.''' : 'If this change was not you, somebody else may be signed in to your account.'}
 
 If this WASN'T you:
   1. Change your Steam password immediately.
@@ -492,6 +492,29 @@ email${appealUrl ? ' or by visiting ' + appealUrl : ''}. Appeals are reviewed wi
         send(toEmail, subject, body)
     }
 
+    /** Money left the wallet by the owner's own request. Always sent: it is
+     *  the only notice they get if somebody else is using their session. */
+    void sendWithdrawalMade(String toEmail, String displayName, BigDecimal amount, BigDecimal fee) {
+        if (!toEmail || amount == null) return
+        def charged = fee ?: BigDecimal.ZERO
+        def subject = "Withdrawal sent · ${MoneyText.usd(amount)}"
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+You withdrew ${usd(amount)} from your SkinBox wallet to your payout account.
+${charged > 0 ? "\nPayout fee:  ${usd(charged)}\nYou receive: ${usd(amount - charged)}\n" : ''}
+See it any time in your wallet history: ${publicUrl}/wallet/history
+
+If this WASN'T you:
+  1. Reply to this email right away so we can freeze the wallet.
+  2. Change your Steam password.
+  3. Use Profile → Personal Info → Sign out everywhere.
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, subject, body)
+    }
+
     /** Withdrawal approved — funds released to the destination. Fires
      *  from AdminService.approveWithdrawal (legacy PENDING rows only; new
      *  withdrawals complete at request time). No settlement time is quoted:
@@ -632,6 +655,9 @@ Current top bid: ${MoneyText.usd(newTopBid ?: BigDecimal.ZERO)}
 You can place a new bid or set an auto-bid cap from the item detail
 page${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 
+Your last bid still counts: if the leader can't pay when the auction
+ends, the next highest bidder who can pay wins at their own bid.
+
 If you've already set an auto-bid that hasn't been exhausted, our bot
 may have re-raised on your behalf since this email was sent — check the
 listing for the live state.
@@ -762,7 +788,7 @@ If this was NOT you:
         def body = """\
 Hi ${displayName ?: 'there'},
 
-A SkinBox admin has revoked every active session on your account. You've been signed out of every device / API key bearer currently holding a session cookie. Your account itself is NOT banned — you can sign in again whenever you're ready.
+A SkinBox admin signed you out of every device and revoked all of your API keys. Your account itself is NOT banned — you can sign in again whenever you're ready.
 
 ${cleanNote ? 'Staff note: ' + cleanNote + '\n\n' : ''}\
 Common reasons:
@@ -773,7 +799,8 @@ Common reasons:
 What to do:
   1. Sign in fresh with Steam at ${publicUrl}.
   2. If you have 2FA enabled, you'll need to present a fresh code as usual.
-  3. If this came out of the blue, reply to this email — staff may have more context or may be mid-investigation.
+  3. If you run a bot or script, create a new API key at Profile → Developers; the old ones no longer work.
+  4. If this came out of the blue, reply to this email — staff may have more context or may be mid-investigation.
 
 This alert cannot be disabled — security-critical events always fire.
 
@@ -1454,6 +1481,10 @@ Hi ${displayName ?: 'there'},
 We've received your request to delete your SkinBox account. Staff will
 review + finalise within 1-2 business days.
 
+Before we can finalise it, your wallet must be empty and any open trades
+and withdrawals must be finished. Withdraw your balance from:
+${publicUrl}/wallet/withdraw
+
 If you change your mind, you can cancel the request before finalisation
 from Profile → Personal → Delete account → Cancel deletion request.
 
@@ -1550,8 +1581,8 @@ This alert cannot be disabled — security-critical events always fire.
 Hi ${displayName ?: 'there'},
 
 Your SkinBox account has been reinstated and you can sign in as normal.
-Listings you had cancelled during the suspension were not auto-restored —
-you'll need to re-list anything you want back on the market.
+Listings cancelled by the suspension were not restored — re-list
+anything you want back on the market.
 
 Thanks for your patience.
 

@@ -56,7 +56,10 @@ class ItemController {
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Integer limit,
-            @RequestParam(required = false) Integer offset
+            @RequestParam(required = false) Integer offset,
+            // near=true: when nothing matches `q`, answer with the names a
+            // typo away instead. Opt-in, so other callers keep a plain search.
+            @RequestParam(required = false, defaultValue = "false") Boolean near
     ) {
         // Fall through to the alias when the canonical param is blank.
         if ((q == null || q.isBlank()) && search != null && !search.isBlank()) {
@@ -95,6 +98,9 @@ class ItemController {
         // deterministic regardless of caller case.
         if (sort != null) sort = sort.toLowerCase()
         def items = itemService.search(q, category, rarity, sort, minPrice, maxPrice)
+        if (near && q && items.isEmpty() && category == 'All' && rarity == 'All' && minPrice == null && maxPrice == null) {
+            items = itemService.closestByName(com.sboxmarket.util.SearchWords.unescapeLike(q), 5)
+        }
         // Batch 693 — server-side cap. The catalogue is currently ~80
         // items but is designed to scale to 10k+. Without a cap a
         // crafted `GET /api/items?category=All` would return every row

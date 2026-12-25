@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 // asking price. An over-asking offer keeps Send disabled; a valid one enables it.
 test('bargain dialog blocks over-asking offers, allows below-asking', async ({ page }) => {
   await page.goto('/item/4');
-  const bargain = page.getByRole('button', { name: /Bargain/i }).first();
+  const bargain = page.getByRole('button', { name: /Make an offer/i }).first();
   await expect(bargain).toBeVisible({ timeout: 15_000 });
   await bargain.click();
 

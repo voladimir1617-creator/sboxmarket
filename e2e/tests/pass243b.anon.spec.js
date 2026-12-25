@@ -77,6 +77,6 @@ test.describe('pass243b · Help Center and FAQ search (real jar, writes stubbed)
     const box = page.getByRole('textbox', { name: 'Search FAQ' });
     await box.fill('you’ll');
     await expect(page.getByText(/No FAQs match/)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'How do I sign in?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'How does depositing work?' })).toBeVisible();
   });
 });

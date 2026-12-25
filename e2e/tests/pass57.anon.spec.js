@@ -36,17 +36,19 @@ test.describe('defect pass 57', () => {
     await expect(page.locator('dialog.ask')).toHaveCount(0);
   });
 
-  test('a second Copy Filtered URL click mid-flash does not leave it stuck on Copied', async ({ page }) => {
+  test('a second Copy filtered URL click mid-flash does not leave it stuck on Copied', async ({ page }) => {
     await fakeClipboard(page);
     await signedIn(page);
     await page.route('**/api/listings?*', (r) => r.fulfill(json([])));
     await page.goto('/market?search=hat');
-    const btn = page.getByRole('button', { name: '⎘ Copy Filtered URL' });
+    const btn = page.getByRole('button', { name: 'Copy filtered URL' });
     await btn.click({ timeout: 20_000 });
     await page.waitForTimeout(300);
     await page.locator('button.btn-clear', { hasText: 'Copied' }).click();
     await page.waitForTimeout(1800);
     await expect(btn).toBeVisible();
+    // The flash changes the words only; it used to replace everything in the button.
+    await expect(btn.locator('.mi')).toHaveCount(1);
   });
 
   test('a second item Share click mid-flash does not leave it stuck on Copied', async ({ page }) => {

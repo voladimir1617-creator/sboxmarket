@@ -167,6 +167,9 @@ class WatchlistService {
         def cleaned = (incoming ?: []).findAll { it != null }.unique()
         if (cleaned.size() > MAX_PER_USER) cleaned = cleaned.take(MAX_PER_USER)
         if (cleaned.isEmpty()) return list(userId)
+        // Two tabs signing in at once both post their list. The second waits
+        // here, or both insert the same row and the second one answers 500.
+        steamUserRepository?.findByIdForUpdate(userId)
         // Pre-filter against the rows the user already has. This MUST be
         // the only guard against the UNIQUE (userId, itemId) constraint:
         // a JPA constraint violation marks the whole transaction

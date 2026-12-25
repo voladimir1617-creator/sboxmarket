@@ -2,6 +2,7 @@
 import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite } from './utils.js';
 import { fetchNotifications, fetchUnreadNotificationCount, markAllNotificationsRead, markNotificationRead, markNotificationsReadBatch } from './api.js';
 import { navigate, paths } from './router.js';
+import { useBackToClose } from './dialog-a11y.js';
 import { MaterialIcon } from './primitives.js';
 
 // Route a notification to the right page when the server didn't supply one.
@@ -548,6 +549,7 @@ export function NotificationBell({ me }) {
       window.removeEventListener('resize', onMove);
     };
   }, [open]);
+  useBackToClose(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const onDoc = e => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };

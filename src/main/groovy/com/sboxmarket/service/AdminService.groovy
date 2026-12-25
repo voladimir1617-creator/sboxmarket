@@ -1,5 +1,6 @@
 package com.sboxmarket.service
 
+import com.sboxmarket.util.MoneyText
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.NotFoundException
@@ -91,6 +92,7 @@ class AdminService {
     // by extracting BanGuard into its own bean — TradeService depends only on
     // BanGuard, so AdminService can depend on TradeService eagerly.
     @Autowired(required = false) TradeService tradeService
+    @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) BotDeliveryOfferGuard botDeliveryOfferGuard
     @Autowired(required = false) com.sboxmarket.repository.EscrowedItemRepository escrowedItemRepository
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
@@ -306,6 +308,7 @@ class AdminService {
             fees7d:                   (fees7d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             fees30d:                  (fees30d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             disputedTrades:           disputedTrades,
+            reportedListings:         listingRepository.countReportedOpen(),
             pendingSellerAccept:      pendingSellerAct,
             pendingSellerSend:        pendingSellerSend,
             pendingBuyerConfirm:      pendingBuyerConf,
@@ -793,7 +796,7 @@ class AdminService {
         }
 
         notifyWalletOwner(tx.walletId, 'WITHDRAWAL_COMPLETE',
-            "Withdrawal approved — \$${tx.amount.toPlainString()}",
+            "Withdrawal approved — ${MoneyText.usd(tx.amount)}",
             "Your payout has been released. Reference: ${finalRef}", tx.id)
 
         // Email the user too — money-out events should never rely on the
@@ -1674,7 +1677,7 @@ class AdminService {
             def wallet = walletRepository.findByUsername("steam_${u.steamId64}")
             def walletId = wallet?.id ?: -1L
             long pendingWithdrawals = wallet == null ? 0L :
-                transactionRepository.countCompletedByWalletAndType(walletId, 'PENDING') ?: 0L
+                transactionRepository.countPendingWithdrawals(walletId)
             // Open trades as either buyer or seller — admin must clear these before finalising.
             int openTrades = (tradeRepository?.findByParticipant(u.id) ?: [])
                 .count { t -> !(t.state in ['VERIFIED','CANCELLED']) } as int
@@ -1752,7 +1755,7 @@ class AdminService {
      * the user can't sign back in. Does NOT delete rows — listings,
      * trades, transactions stay intact for audit/chargeback defence.
      *
-     * Refuses if there's an outstanding PENDING withdrawal or an open
+     * Refuses if there's money in the wallet, a PENDING withdrawal or an open
      * (not VERIFIED / CANCELLED) trade the admin should resolve first.
      */
     @Transactional
@@ -1769,16 +1772,10 @@ class AdminService {
         def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
         if (wallet != null) {
             def walletId = wallet.id
-            def pendingTxCount = transactionRepository.countByWalletAndType(walletId, 'WITHDRAW') ?: 0L
-            // More precise: only PENDING (not COMPLETED/FAILED) withdrawals
-            // should block. We iterate — the count is tiny because withdrawals
-            // are rare per user.
-            def pendingWithdrawals = transactionRepository.findByWalletIdOrderByCreatedAtDesc(
-                walletId, org.springframework.data.domain.PageRequest.of(0, 200))
-                .findAll { it.type == 'WITHDRAW' && it.status == 'PENDING' }
-            if (!pendingWithdrawals.isEmpty()) {
+            long pendingWithdrawals = transactionRepository.countPendingWithdrawals(walletId)
+            if (pendingWithdrawals > 0L) {
                 throw new BadRequestException('PENDING_WITHDRAWAL',
-                    "User has ${pendingWithdrawals.size()} pending withdrawal(s) — approve or reject first")
+                    "User has ${pendingWithdrawals} pending withdrawal(s) — approve or reject first")
             }
         }
         if (tradeRepository != null) {
@@ -1791,6 +1788,12 @@ class AdminService {
             }
         }
         requireNothingHeldByBot(targetUserId)
+        // Finalising locks the account for good, so money left in the wallet
+        // could never be taken out. The help page promises this check.
+        if (wallet?.balance != null && wallet.balance > BigDecimal.ZERO) {
+            throw new BadRequestException('WALLET_NOT_EMPTY',
+                "User still has ${MoneyText.usd(wallet.balance)} in their wallet — it must be withdrawn or debited first")
+        }
         // Scrub PII. The row stays (soft-delete) for audit + chargeback
         // records — rows referencing this user id (listings, trades,
         // transactions) keep their foreign keys intact. Steam ID stays
@@ -2251,7 +2254,7 @@ class AdminService {
 
         notificationService?.push(targetUserId,
             amount > BigDecimal.ZERO ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
-            "Wallet adjusted by staff · ${amount > 0 ? '+' : '-'}\$${amount.abs().toPlainString()}",
+            "Wallet adjusted by staff · ${amount > 0 ? '+' : '-'}${MoneyText.usd(amount.abs())}",
             cleanNote, null, '/wallet')
 
         auditService?.log(AuditService.ADMIN_CREDIT, adminUserId, targetUserId, wallet.id,
@@ -2357,7 +2360,9 @@ class AdminService {
     // ── Listing moderation ──────────────────────────────────────────
 
     /**
-     * Returns active listings with at least one user report, ordered by
+     * Returns listings with at least one user report that are on the market
+     * or in an unfinished trade (a reported listing that has just been bought
+     * is the urgent one: a buyer's money is in it), ordered by
      * report_count DESC so the admin triages the loudest complaints first.
      * Each row includes the top 5 recent reasons + total distinct reporters
      * so the admin sees *what* is being flagged without opening a drill-down.
@@ -2374,6 +2379,9 @@ class AdminService {
                 .take((l.reportCount ?: 0) as int)
             def reasons = reports.take(5).collect { it.reason }
             def distinctReporters = reports.collect { it.reporterUserId }.unique().size()
+            // Sold: "remove" no longer applies, the sale itself is the remedy.
+            def openTrade = l.status == 'ACTIVE' ? null :
+                (tradeRepository?.findAllByListingId(l.id) ?: []).find { !(it.state in ['VERIFIED', 'CANCELLED']) }
             out << [
                 id:               l.id,
                 itemName:         l.item?.name,
@@ -2383,6 +2391,8 @@ class AdminService {
                 sellerUserId:     l.sellerUserId,
                 listedAt:         l.listedAt,
                 status:           l.status,
+                tradeId:          openTrade?.id,
+                tradeState:       openTrade?.state,
                 reportCount:      l.reportCount ?: 0,
                 lastReportedAt:   l.lastReportedAt,
                 distinctReporters: distinctReporters,
@@ -2839,6 +2849,10 @@ class AdminService {
         def itemIds = trades*.itemId.findAll { it != null }.unique()
         def imageByItemId = (itemIds.isEmpty() || itemRepository == null) ? [:] :
             itemRepository.findAllById(itemIds).collectEntries { [(it.id): it.imageUrl] }
+        // Whether Trade Protection already paid the buyer decides what both
+        // staff buttons do (cancel refunds nothing more, release takes it back).
+        def protectionByTradeId = (tradeProtectionRepository == null ? [] :
+            (tradeProtectionRepository.findByTradeIdIn(trades*.id) ?: [])).collectEntries { [(it.tradeId): it] }
         trades.collect { t ->
             def buyer = userById[t.buyerUserId]
             def seller = userById[t.sellerUserId]
@@ -2864,6 +2878,11 @@ class AdminService {
                 // URL so admin trades-tab + dispute triage can link straight
                 // to the exact offer without digging through Steam inboxes.
                 tradeOfferUrl: t.tradeOfferUrl,
+                protectionStatus: protectionByTradeId[t.id]?.status,
+                protectionCover:  protectionByTradeId[t.id]?.coverageAmount,
+                // Steam says the buyer has the item. Until now only the bell
+                // sent when the dispute opened said so, not the queue.
+                buyerHasItem: t.state == 'DISPUTED' && tradeService?.acceptedDeliveryStateFor(t) != null,
                 // Fraud signals (batch 526) — two halves per row.
                 buyerName:             buyer?.displayName,
                 buyerCreatedAt:        buyer?.createdAt,

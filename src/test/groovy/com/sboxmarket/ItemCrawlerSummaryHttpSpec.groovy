@@ -135,6 +135,7 @@ class ItemCrawlerSummaryHttpSpec extends Specification {
         lines.indexOf('Allow: /api/items/') < lines.indexOf('Disallow: /api/')
 
         and: 'the private API surfaces stay closed'
-        !lines.any { it.startsWith('Allow: /api/') && !(it in ['Allow: /api/listings/item/', 'Allow: /api/items/']) }
+        !lines.any { it.startsWith('Allow: /api/') && !(it in ['Allow: /api/listings/item/', 'Allow: /api/items/', 'Allow: /api/listings?',
+                                                                 'Allow: /api/listings/stall/', 'Allow: /api/database']) }
     }
 }

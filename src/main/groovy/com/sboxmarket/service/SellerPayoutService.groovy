@@ -53,6 +53,7 @@ class SellerPayoutService {
     @Autowired TradeRepository tradeRepository
     @Autowired TransactionRepository transactionRepository
     @Autowired StripeService stripeService
+    @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
 
     /** Same knob {@code TradeService.sweepPendingConfirm} reads. */
     @Value('${trade.auto-release-days:8}') long autoReleaseDays = 8L
@@ -88,9 +89,15 @@ class SellerPayoutService {
                 live:                  live,
                 cashoutReady:          !live,
                 frozen:                false,
+                paused:                false,
                 history:               []
             ]
         }
+
+        // /withdraw refuses every amount while a deposit dispute or a claimed
+        // cover on a disputed trade is open.
+        boolean paused = (transactionRepository.countActiveDisputedDeposits(wallet.id) ?: 0L) > 0L ||
+            (tradeProtectionRepository?.countClaimedOnDisputedTrades(sellerUserId) ?: 0L) > 0L
 
         def history = transactionRepository.findWithdrawalsByWallet(
                 wallet.id, PageRequest.of(0, HISTORY_LIMIT)) ?: []
@@ -105,7 +112,7 @@ class SellerPayoutService {
         } as long
 
         [
-            available:             hold ? hold.withdrawable : (wallet.balance ?: zero),
+            available:             paused ? zero : hold ? hold.withdrawable : (wallet.balance ?: zero),
             held:                  hold ? hold.held : zero,
             onBids:                hold && stripeService.newWithdrawalRules ? hold.onBids : zero,
             heldNextFreeAt:        hold?.nextFreeAt,
@@ -121,6 +128,7 @@ class SellerPayoutService {
             // finished Stripe Connect account; test mode records the payout.
             cashoutReady:          !live || Boolean.TRUE.equals(wallet.payoutsEnabled),
             frozen:                Boolean.TRUE.equals(wallet.frozen),
+            paused:                paused,
             history:               history.collect { t ->
                 [
                     id:        t.id,

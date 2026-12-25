@@ -18,6 +18,9 @@ interface TradeProtectionRepository extends JpaRepository<TradeProtection, Long>
     @Query("SELECT p FROM TradeProtection p WHERE p.tradeId = :tradeId")
     TradeProtection findByTradeId(@Param("tradeId") Long tradeId)
 
+    /** Bulk lookup for the staff trade queue. */
+    List<TradeProtection> findByTradeIdIn(Collection<Long> tradeIds)
+
     /** Pessimistic-write lock on the protection row for a trade — serialises
      *  the autoClaim payout against the cancel-path "skip refund if already
      *  CLAIMED" check across concurrent threads. Without it the two paths

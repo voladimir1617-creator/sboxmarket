@@ -58,7 +58,7 @@ test.describe('pass 105: reduced motion', () => {
     await expect(page.locator('#help-faq-panel-2')).toBeInViewport();
   });
 
-  test('the item page listings chip jumps to Active Listings when motion is reduced', async ({ page }) => {
+  test('the item page listings chip jumps to Active listings when motion is reduced', async ({ page }) => {
     await page.route('**/api/items/1', (r) => r.fulfill(json(item(1))));
     await page.route('**/api/listings/item/1', (r) => r.fulfill(json([listing(1, 1), listing(2, 1)])));
     await page.route('**/api/items/1/history', (r) => r.fulfill(json([])));
@@ -70,7 +70,7 @@ test.describe('pass 105: reduced motion', () => {
     await page.waitForTimeout(1200);
     const settled = await page.evaluate(scrollTops);
     expect(early).toBe(settled);
-    await expect(page.getByRole('heading', { name: /Active Listings \(2\)/ })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: /Active listings \(2\)/ })).toBeInViewport();
   });
 });
 

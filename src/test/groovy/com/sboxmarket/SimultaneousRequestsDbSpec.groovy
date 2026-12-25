@@ -34,6 +34,16 @@ class SimultaneousRequestsDbSpec extends Specification {
     @Autowired SellerFollowService followService
     @Autowired UserBlockService blockService
     @Autowired SavedSearchService savedSearchService
+    @Autowired ReviewService reviewService
+    @Autowired LoadoutService loadoutService
+    @Autowired WatchlistAlertService alertService
+    @Autowired ListingService listingService
+    @Autowired CsrService csrService
+    @Autowired com.sboxmarket.service.security.BanGuard banGuard
+    @Autowired ReviewRepository reviewRepo
+    @Autowired ReviewHelpfulVoteRepository voteRepo
+    @Autowired LoadoutRepository loadoutRepo
+    @Autowired LoadoutFavoriteRepository favoriteRepo
     @Autowired SteamUserRepository userRepo
     @Autowired WalletRepository walletRepo
     @Autowired ItemRepository itemRepo
@@ -153,6 +163,183 @@ class SimultaneousRequestsDbSpec extends Specification {
         'Save search'  | { t, me, s, l -> t.savedSearchService.upsert(me.id, [name: 'mine', q: 'hat']) }
     }
 
+    def "a double click on Unfollow is not an error"() {
+        expect:
+        10.times {
+            def me = user()
+            def seller = user()
+            followService.follow(me.id, seller.id)
+            assert !together([{ followService.unfollow(me.id, seller.id); 1 }] * 3).any { it instanceof Exception }
+        }
+    }
+
+    /** Runs {@code first} in an open transaction while {@code late} is already
+     *  under way; returns whether late waited for it, and late's outcome. */
+    private Map queued(Closure first, Closure late) {
+        def out = null
+        Thread t = null
+        boolean waited = false
+        new TransactionTemplate(tm).executeWithoutResult {
+            first()
+            t = Thread.start { try { out = late() } catch (Exception e) { out = e } }
+            t.join(700)
+            waited = t.alive
+        }
+        t.join()
+        [waited: waited, out: out]
+    }
+
+    @Unroll
+    def "#what waits for the same user's other request, so neither inserts a duplicate"() {
+        given:
+        def seller = user()
+        def me = user()
+        def l = listing(seller)
+
+        when:
+        def r = queued({ click(this, me, l) }) { click(this, me, l) }
+
+        then:
+        r.waited
+        !(r.out instanceof Exception)
+
+        where:
+        what                     | click
+        'a price alert'          | { t, w, i -> t.alertService.upsertAlert(w.id, i.item.id, 5G) }
+        'the watchlist sign-in merge' | { t, w, i -> t.watchlistService.bulkMerge(w.id, [i.item.id]) }
+        'the cart sign-in merge' | { t, w, i -> t.cartService.bulkMerge(w.id, [i.id]) }
+    }
+
+    def "two people reporting one listing at the same moment are both counted, a double click once"() {
+        given:
+        def l = listing(user())
+        def ann = user()
+        def bob = user()
+
+        when:
+        def other = queued({ listingService.reportListing(l.id, ann.id, 'Other', 'n') }) {
+            listingService.reportListing(l.id, bob.id, 'Other', 'n')
+        }
+
+        then:
+        other.out instanceof Map
+        listingRepo.findById(l.id).get().reportCount == 2
+
+        when:
+        def cat = user()
+        def again = queued({ listingService.reportListing(l.id, cat.id, 'Other', 'n') }) {
+            listingService.reportListing(l.id, cat.id, 'Other', 'n')
+        }
+
+        then:
+        again.out.code == 'ALREADY_REPORTED'
+        listingRepo.findById(l.id).get().reportCount == 3
+    }
+
+    def "a staff member's double click on Flag files one report"() {
+        given:
+        def staff = user()
+        staff.role = 'CSR'
+        userRepo.save(staff)
+        def l = listing(user())
+
+        when:
+        def r = queued({ csrService.flagListing(staff.id, l.id, 'bad') }) { csrService.flagListing(staff.id, l.id, 'bad') }
+
+        then:
+        r.out instanceof Map
+        listingRepo.findById(l.id).get().reportCount == 1
+    }
+
+    @Unroll
+    def "a row the database refused with SQL state #state answers #status #code"() {
+        when:
+        def r = new GlobalExceptionHandler().handleDataIntegrity(
+            new org.springframework.dao.DataIntegrityViolationException('x', new RuntimeException(new java.sql.SQLException('y', state))),
+            new MockHttpServletRequest('PUT', '/api/profile/email'))
+
+        then:
+        r.statusCode.value() == status
+        r.body.code == code
+
+        where:
+        state   | status | code
+        '23505' | 409    | 'TRY_AGAIN'
+        '22021' | 400    | 'INVALID_TEXT'
+        '23502' | 500    | 'INTERNAL_ERROR'
+    }
+
+    def "a double click on a review's Helpful counts once and never fails"() {
+        expect:
+        10.times {
+            def me = user()
+            def review = reviewRepo.save(new Review(fromUserId: user().id, toUserId: user().id,
+                tradeId: SEQ.getAndIncrement(), rating: 5, fromDisplayName: 'r', comment: 'good'))
+            def got = together([{ reviewService.toggleHelpful(me.id, review.id) }] * 2)
+            assert !got.any { it instanceof Exception }
+            assert got*.viewerHasVoted.count(true) >= 1
+            assert voteRepo.countByReview(review.id) <= 1
+        }
+    }
+
+    def "a double click on a loadout's Favorite counts once and never fails"() {
+        expect:
+        10.times {
+            def me = user()
+            def lo = loadoutRepo.save(new Loadout(ownerUserId: user().id, ownerName: 'o', name: 'L', visibility: 'PUBLIC'))
+            def got = together([{ loadoutService.toggleFavorite(me.id, lo.id) }] * 2)
+            assert !got.any { it instanceof Exception }
+            assert favoriteRepo.countByLoadout(lo.id) <= 1
+            assert loadoutRepo.findById(lo.id).get().favorites == favoriteRepo.countByLoadout(lo.id)
+        }
+    }
+
+    def "the second of two Helpful clicks waits, then leaves the first one's vote"() {
+        given:
+        def me = user()
+        def review = reviewRepo.save(new Review(fromUserId: user().id, toUserId: user().id,
+            tradeId: SEQ.getAndIncrement(), rating: 5, fromDisplayName: 'r', comment: 'good'))
+        def second = null
+
+        when:
+        waitingBehind(me, { second = reviewService.toggleHelpful(me.id, review.id) }) {
+            reviewService.toggleHelpful(me.id, review.id)
+        }
+
+        then:
+        second == [helpfulCount: 1L, viewerHasVoted: true]
+        voteRepo.countByReview(review.id) == 1
+    }
+
+    def "the second of two Favorite clicks waits, then leaves the first one's favorite"() {
+        given:
+        def me = user()
+        def lo = loadoutRepo.save(new Loadout(ownerUserId: user().id, ownerName: 'o', name: 'L', visibility: 'PUBLIC'))
+        def second = null
+
+        when:
+        waitingBehind(me, { second = loadoutService.toggleFavorite(me.id, lo.id) }) {
+            loadoutService.toggleFavorite(me.id, lo.id)
+        }
+
+        then:
+        second == [id: lo.id, favorites: 1, favorited: true]
+        favoriteRepo.countByLoadout(lo.id) == 1
+    }
+
+    /** Holds the user's lock, lets {@code late} read and queue behind it, then
+     *  runs {@code first} and commits. */
+    private void waitingBehind(SteamUser u, Closure late, Closure first) {
+        Thread t = null
+        new TransactionTemplate(tm).executeWithoutResult {
+            userRepo.findByIdForUpdate(u.id)
+            t = Thread.start { late() }
+            Thread.sleep(700)
+            first()
+        }
+        t.join()
+    }
+
     def "a request the database gave up on answers 409, not 500"() {
         when:
         def r = new GlobalExceptionHandler().handleLockConflict(
@@ -179,5 +366,7 @@ class SimultaneousRequestsDbSpec extends Specification {
         '/api/offers/1/accept'       | 'LISTING_CHANGED'
         '/api/listings/1/buy'        | 'LISTING_NOT_AVAILABLE'
         '/api/bids'                  | 'BID_CONFLICT'
+        '/api/admin/users/5/wallet/freeze' | 'TRY_AGAIN'
+        '/api/loadouts/7'            | 'TRY_AGAIN'
     }
 }

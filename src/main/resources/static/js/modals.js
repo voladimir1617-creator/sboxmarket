@@ -2,16 +2,16 @@
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError } from './utils.js';
-import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=33';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow } from './utils.js';
+import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote } from './primitives.js';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=34';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
 import { AuctionBidPanel } from './csfloat-modals.js';
 import { TradeProtectionPanel } from './trade-protection.js';
 import { SellerPayoutsCard } from './seller-payouts.js';
-import { useDialogA11y, useReturnFocus, fmtDelay } from './dialog-a11y.js';
+import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
 export { useDialogA11y, fmtDelay };
 import {
   fetchInventory, fetchInventoryWithTotal, fetchMyStall, fetchMyStallWithTotal, fetchMyPendingEscrow, fetchMyBotCustody, fetchMyStallSold, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, relistItem, cancelListing, fetchMyVerificationProgress, fetchMyStallEarnings,
@@ -92,6 +92,7 @@ const fmtUsd = (v) => {
  */
 
 export function DeliveryExpectation({ sellerUserId, days, compact }) {
+  const custody = useCustodyCopy();
   // THREE states, not two. `null` is the platform's own inventory — a real
   // answer. `undefined` means we never resolved the listing row, and
   // collapsing that into the platform branch would print "Delivered
@@ -122,7 +123,7 @@ export function DeliveryExpectation({ sellerUserId, days, compact }) {
     fromSeller
       ? h('span', null,
           h('strong', null, 'Delivery is not instant. '),
-          'Your wallet is charged straight away and the item comes to you as a Steam trade offer, from the seller or from our escrow bot. ',
+          `Your wallet is charged straight away and the item comes to you as a Steam trade offer${custody.offerFrom}. `,
           'Your money stays in escrow until the item is yours',
           days == null
             // We could not read the policy. Say what always holds and stop —
@@ -395,6 +396,10 @@ function SteamHistory({ item, chartRange, narrow }) {
       : h('div', { className: 'chart-empty' }, 'Steam was checked fewer than two times in this range.'));
 }
 
+// Item ids the catalogue answered for on this page load, and when.
+const inCatalogueAt = new Map();
+const IN_CATALOGUE_MS = 10 * 60_000;
+
 export function ItemModal({ item, listings, history, historyFailed, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode }) {
   // CSFloat-1:1 — the buy / offer surfaces must target the cheapest
   // BUY_NOW listing, not listings[0]. Listings come back sorted
@@ -500,11 +505,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // all collapse to the same 11 points). Snap back to 7D so the user sees
   // a label that matches the rendered slice.
   useEffect(() => {
-    // Wait for history to actually load before clamping — the parent fetches
-    // it async, so on first render `history` is null/[]. Demoting to 7D
-    // before data arrives would also stick on items that DO have rich
-    // history (the effect would run once with len=0 and never restore).
-    // ItemModal only mounts once history has loaded, so [] means no sales.
+    // null = still loading: demoting to 7D before the rows arrive would stick
+    // on items that DO have rich history. [] means no sales.
     if (!history) return;
     const cur = CHART_RANGES.find(r => r.id === chartRange);
     if (!cur || chartRangeUsable(history, cur)) return;
@@ -512,7 +514,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     const next = CHART_RANGES.find(r => chartRangeUsable(history, r));
     setChartRange(next ? next.id : 'ALL');
   }, [history, chartRange]);
-  const [similar, setSimilar] = useState(null);
+  const [similar, setSimilar] = useState(null);  // null = loading, false = the load failed
+  const [similarRetry, setSimilarRetry] = useState(0);
   // Batch 836 — expand/collapse the Active Listings list. Default
   // surfaces the cheapest 6 (matches the previous hard-coded slice);
   // "Show all N" swaps in every listing when a popular item has 10+
@@ -674,9 +677,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   useEffect(() => {
     if (!item) return;
     let alive = true;
-    fetchSimilar(item.id).then(s => { if (alive) setSimilar(s); });
+    fetchSimilar(item.id).then(s => { if (alive) setSimilar(s || false); });
     return () => { alive = false; };
-  }, [item?.id]);
+  }, [item?.id, similarRetry]);
   // Recently viewed strip: an item taken out of the catalogue since it was
   // viewed kept a card here that only ever led to "Item not found". Check the
   // remembered ids once and drop the ones the catalogue no longer has.
@@ -688,9 +691,18 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
       const r = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]');
       if (Array.isArray(r)) ids = r.map(x => x && x.id).filter(x => x != null && x !== '').map(String);
     } catch (_) { return; }
+    // Ids seen in the catalogue a moment ago are not asked about again: this
+    // read ran on every item opened and spent the same allowance as the page's
+    // own reads. The open item goes along, so "all the others are gone" does
+    // not look like a failed lookup.
+    const now = Date.now();
+    inCatalogueAt.set(String(item.id), now);
+    ids = ids.filter(x => !(now - inCatalogueAt.get(x) < IN_CATALOGUE_MS));
     if (ids.length === 0) return;
+    ids.push(String(item.id));
     let alive = true;
     fetchItemsByIds(ids).then(fresh => {
+      if (Array.isArray(fresh)) fresh.forEach(x => { if (x && x.id != null) inCatalogueAt.set(String(x.id), Date.now()); });
       // Nothing back: the lookup failed (or every id is gone) — keep the cards.
       if (!alive || !Array.isArray(fresh) || fresh.length === 0) return;
       const have = new Set(fresh.filter(x => x && x.id != null).map(x => String(x.id)));
@@ -798,9 +810,11 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     try {
       const { fetchBuyOrders } = await import('./api.js');
       const rows = await fetchBuyOrders();
+      // Failed read: keep this item's order if it is shown, never another's.
+      if (!Array.isArray(rows)) { setMyBuyOrder(o => (o && o.itemId === item.id ? o : null)); return; }
       // A buyer can hold several orders on one item; show the one next in
       // line (highest max), not whichever was placed last.
-      const mine = (rows || [])
+      const mine = rows
         .filter(o => o.itemId === item.id && o.status === 'ACTIVE')
         .sort((a, b) => parseFloat(b.maxPrice) - parseFloat(a.maxPrice) || (a.createdAt || 0) - (b.createdAt || 0))[0];
       setMyBuyOrder(mine || null);
@@ -994,7 +1008,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           const { fetchOtherFromSeller } = await import('./api.js');
           const rows = await fetchOtherFromSeller(cheapest.sellerUserId, item.id, 8);
           if (!alive) return;
-          setOtherFromSeller(rows.length > 0
+          setOtherFromSeller(rows && rows.length > 0
             ? { sellerId: cheapest.sellerUserId, sellerName: shownName(cheapest.sellerName, ''), listings: rows }
             : null);
         } catch (_) { /* quiet fail — rail just doesn't render */ }
@@ -1157,6 +1171,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // a real double-submit, and the fetch timeout bounds any in-flight POST.
     setBuyConfirm(null);
   }, []);
+  useBackToClose(offerOpen, () => setOfferOpen(false));
   useDialogA11y(buyConfirmRef, closeBuyConfirm, !!buyConfirm);
   const handleBackdropClick = (e) => {
      if (isPageMode) return;
@@ -1551,7 +1566,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   title: youOwn ? 'You are the seller of the cheapest listing' : cartHas && cartHas(cheap.id) ? 'Already in your cart' : 'Add this listing to your cart'
                 },
                   h(MaterialIcon, { name: 'shopping_cart', size: 18 }),
-                  cartHas && cartHas(cheap.id) ? 'In Cart' : 'Cart'
+                  cartHas && cartHas(cheap.id) ? 'In Cart' : 'Add to cart'
                 ),
                 !youOwn && h('button', {
                   className: 'item-rail-actions-bargain',
@@ -1563,7 +1578,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   }
                 },
                   h(MaterialIcon, { name: 'forum', size: 18 }),
-                  me ? (offerOpen ? 'Close' : 'Bargain') : 'Sign in to bargain'
+                  me ? (offerOpen ? 'Close' : 'Make an offer') : 'Sign in to offer'
                 )
               ),
               twoCopies && h('div', { className: 'item-note', 'data-testid': 'other-copy-note' },
@@ -1719,7 +1734,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           !auctionOnly && bidPanel,
 
           h('section', { className: 'item-section' },
-          h('h2', { className: 'modal-section-title active-listings-anchor', id: 'active-listings', tabIndex: -1 }, `Active Listings (${listings.length})`),
+          h('h2', { className: 'modal-section-title active-listings-anchor', id: 'active-listings', tabIndex: -1 }, `Active listings (${listings.length})`),
           h('div', { className: 'modal-listings' },
             listings.length === 0
               ? h('div', { className: 'item-empty' },
@@ -1967,8 +1982,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
 
           h('section', { className: 'item-section' },
             // The range buttons sit inside the heading; name it by its text alone.
-            h('h2', { className: 'modal-section-title', 'aria-label': 'Price History' },
-              'Price History',
+            h('h2', { className: 'modal-section-title', 'aria-label': 'Price history' },
+              'Price history',
               h('div', { className: 'chart-range' },
                 // Disable ranges that don't add information — if history has 11 rows,
                 // 1M/3M/1Y/ALL all return the same 11 points and clicking them
@@ -1979,7 +1994,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   const insufficient = !chartRangeUsable(history, r);
                   // Off because the history is shorter than the range before it,
                   // not because there is too little to draw: it would show ALL.
-                  const sameAsAll = insufficient && !historyFailed && r.needs > 0
+                  const sameAsAll = insufficient && history && !historyFailed && r.needs > 0
                     && historyWithinDays(history, r.days, true).length >= 2;
                   return h('button', {
                     key: r.id,
@@ -1991,12 +2006,12 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     title: sameAsAll
                       ? `Price history covers less than ${CHART_RANGES.find(x => x.days === r.needs)?.label || r.label}, so ${r.label} would show the same chart as ALL.`
                       : insufficient
-                      ? (historyFailed ? 'Price history could not be loaded.' : `Not enough price history in the last ${r.label} to draw a chart${history.length >= 2 ? ' — try ALL' : ''}.`)
+                      ? (historyFailed ? 'Price history could not be loaded.' : !history ? 'Price history is loading.' : `Not enough price history in the last ${r.label} to draw a chart${history.length >= 2 ? ' — try ALL' : ''}.`)
                       : null,
                     'aria-label': sameAsAll
                       ? `${r.label} (same as ALL)`
                       : insufficient
-                      ? `${r.label} (${historyFailed ? 'price history unavailable' : 'insufficient history'})`
+                      ? `${r.label} (${historyFailed ? 'price history unavailable' : !history ? 'loading' : 'insufficient history'})`
                       : `Show ${r.label} price history`
                   }, r.label);
                 })
@@ -2077,6 +2092,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 : h('div', { className: 'chart-empty' },
                     // Listed items only gain history from sales, so "next sync" never came.
                     historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
+                      : !history ? 'Loading price history…'
                       : 'Not enough sales in this range to chart yet.')
             ),
             // The series is SkinBox sales only; Steam's figure is stated beside it.
@@ -2089,7 +2105,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
 
           h('div', { className: 'item-pair' },
             h('section', { 'data-testid': 'buy-offers', className: 'item-section' },
-                h('h2', { className: 'modal-section-title' }, 'Buy offers'),
+                h('h2', { className: 'modal-section-title' }, 'Buy orders'),
                 h('div', { className: 'item-facts' },
                   bestBid != null && bestBid > 0 &&
                     h('div', { className: 'modal-demand-chip' },
@@ -2316,6 +2332,12 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           )
         ),
 
+        similar === false && h('div', null,
+          h('h2', { className: 'modal-section-title' }, 'Similar items'),
+          h(LoadFailedNote, {
+            testId: 'similar-failed', text: "Couldn't load similar items.",
+            onRetry: (e) => { focusPastOnUnmount(e.currentTarget); setSimilar(null); setSimilarRetry(n => n + 1); }
+          })),
         similar && similar.length > 0 && (() => {
           const offered = similar.filter(it => it.isListed && parseFloat(it.lowestPrice) > 0);
           const rest = similar.filter(it => !(it.isListed && parseFloat(it.lowestPrice) > 0));
@@ -2324,11 +2346,11 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
             className: 'similar-card',
             href: '/item/' + it.id,
             title: live && Number(it.supply) > 0
-              ? `${it.name}: ${Number(it.supply)} offer${Number(it.supply) === 1 ? '' : 's'}, cheapest shown`
+              ? `${it.name}: ${Number(it.supply)} listing${Number(it.supply) === 1 ? '' : 's'}, cheapest shown`
               : it.name,
-            // Read "$0.59, 4 offers", not the glued "$0.594 offers" (or the name twice).
+            // Read "$0.59, 4 listings", not the glued "$0.594 listings" (or the name twice).
             'aria-label': live
-              ? `${it.name}, ${fmt(it.lowestPrice)}` + (Number(it.supply) > 0 ? `, ${Number(it.supply).toLocaleString()} offer${Number(it.supply) === 1 ? '' : 's'}` : '')
+              ? `${it.name}, ${fmt(it.lowestPrice)}` + (Number(it.supply) > 0 ? `, ${Number(it.supply).toLocaleString()} listing${Number(it.supply) === 1 ? '' : 's'}` : '')
               : it.name
           },
             h('div', { className: 'similar-thumb' }, h(ItemImage, { item: it, variant: 'thumb' })),
@@ -2339,12 +2361,12 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               // supply is the active-listing count the floor sweep keeps.
               live && Number(it.supply) > 0 && h('span', {
                 'data-testid': 'similar-offer-count', className: 'similar-count'
-              }, Number(it.supply).toLocaleString() + (Number(it.supply) === 1 ? ' offer' : ' offers')))
+              }, Number(it.supply).toLocaleString() + (Number(it.supply) === 1 ? ' listing' : ' listings')))
           );
           return h(React.Fragment, null,
             offered.length > 0 && h('div', { 'data-testid': 'similar-offers' },
               h('h2', { className: 'modal-section-title' },
-                'Similar offers'),
+                'Similar items'),
               h('div', { className: 'similar-strip' }, offered.map(it => card(it, true)))),
             rest.length > 0 && h('div', null,
               h('h2', { className: 'modal-section-title' },
@@ -3391,7 +3413,7 @@ export function AffiliateModal({ onClose }) {
   ];
   return h(InfoModal, { title: 'Affiliate Program', onClose },
     h('p', { className: 'info-lead' },
-      `The ${BRAND.name} Affiliate Program pays you a share of the platform fees from every user you refer. Earnings are credited to your ${BRAND.name} wallet and can be cashed out to Stripe like any other sale proceeds.`),
+      `The ${BRAND.name} Affiliate Program pays creators a share of the platform fees from the people they bring. There is no automatic tracking yet: email us, and we agree the share and how it is paid with you.`),
 
     h('section', { className: 'info-section' },
       h('h2', { className: 'help-section-title' }, 'Requirements'),
@@ -3412,14 +3434,14 @@ export function AffiliateModal({ onClose }) {
     h('section', { className: 'info-section' },
       h('h2', { className: 'help-section-title' }, 'About Us'),
       h('p', { className: 'info-text' },
-        `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — a real marketplace grid, auctions with live bidding, standing buy orders, escrowed trades, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
+        `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. We're building the tools s&box traders have been asking for — live auctions, buy orders, trades held in escrow, and a wallet that pays out through Stripe. We want affiliates who share that mission.`)
     ),
 
     h('section', { className: 'info-section' },
       h('h2', { className: 'help-section-title' }, 'Ready to apply?'),
       h('div', null,
         h('p', { className: 'info-text' },
-          "Email us with your platform(s), audience size, and a link or two. We review every application within a week."),
+          "Email us with your platform(s), audience size, and a link or two."),
         h('div', { className: 'info-actions' },
           // Not a read-only text box beside "Apply": that read as a form
           // already filled in with somebody else's address.
@@ -3494,23 +3516,27 @@ export function FaqModal({ onClose }) {
       try { el.focus({ preventScroll: true }); } catch (_) {}
     });
   }, []);
+  const custody = useCustodyCopy();
+  const bot = custody.shortLabel === 'escrow-protected';
   const ENTRIES = [
     [`What is ${BRAND.name}?`,
       `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and ${BRAND.name} sells some items itself. Your payment is held until the item is yours.`],
     ['How do I sign in?',
-      "Click the ‘Sign in through Steam’ button in the top-right. You'll bounce to steamcommunity.com, approve the login, and land back here already authenticated. Your Steam password never touches our servers — everything goes through OpenID."],
+      "Click the ‘Sign in through Steam’ button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
     ['How do I buy something?',
-      `Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, they send you a Steam trade offer; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid. If they do not send it within the seller's response window, the purchase cancels and you are refunded in full. Items sold by ${BRAND.name} itself are delivered to your Platform Inventory at once.`],
+      `Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer${custody.offerFrom}; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid. If they do not send it within 3 days, the purchase cancels and you are refunded in full. Items sold by ${BRAND.name} itself are delivered to your Platform Inventory at once.`],
     ['How does depositing work?',
-      "Open your Wallet, pick Deposit, enter an amount (anything from $1 to $10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, our webhook credits your balance automatically. Test mode: no real money moves yet."],
+      "Open your Wallet, pick Deposit, enter an amount (anything from $1 to $10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, your balance is credited automatically. Test mode: no real money moves yet."],
     ['How do withdrawals work?',
-      "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Test mode: no real money moves yet."],
+      "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Sale money can be spent right away and withdrawn 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days. Test mode: no real money moves yet."],
     [`Is ${BRAND.name} cheaper than Steam?`,
       `It isn't always, so compare before you buy. On the Steam Community Market the buyer's price includes a 5% Steam fee plus a fee set by the game, 10% in many games; Steam shows the exact fees when you list an item. On ${BRAND.name} the fee on a sale is a flat 2%. The green '−%' chip on a card compares its price with the last Steam Community Market price we read.`],
     ['Do s&box items have wear levels?',
       "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work. The item you pick is the exact item you receive."],
     ['Can I sell the items I own?',
-      "Yes. Pick an item under Sell Items, set a price, and it goes live in your stall under My Stall. When it sells you are notified; accept the sale and send the buyer a Steam trade offer within the response window shown on the sell form. The payment (minus the 2% platform fee) reaches your wallet when the buyer confirms, or automatically a set number of days after you mark it sent. A sale you do not send in time is cancelled, the buyer is refunded, and it counts against your completion rate."],
+      bot
+        ? "Yes. Pick an item under Sell Items, set a price, and our bot sends you a Steam trade offer for it. Your listing goes live after the bot has the item, and the bot sends it to the buyer when it sells. The payment (minus the 2% platform fee) reaches your wallet once delivery is confirmed."
+        : "Yes. Pick an item under Sell Items, set a price, and it goes live in your stall under My Stall. When it sells you are notified; accept the sale and send the buyer a Steam trade offer within 3 days. The payment (minus the 2% platform fee) reaches your wallet when the buyer confirms, or automatically 8 days after you mark it sent. A sale you do not send in time is cancelled, the buyer is refunded, and it counts against your completion rate."],
     ['What is a Stall?',
       "Your Stall is your personal storefront — the list of items you currently have up for sale. Other users can browse it via your profile. You can cancel any listing from My Stall and the item returns to your inventory."],
     ['What are Offers?',
@@ -3522,9 +3548,9 @@ export function FaqModal({ onClose }) {
     ['What happens if I dispute a deposit with my bank?',
       "Stripe notifies us within seconds. We freeze the disputed amount, pause your withdrawals while the dispute is open, and review the case. If your bank rules in your favour we lose the deposit and you keep the items / balance. If we win the dispute we credit you again and lift the hold. Filing a chargeback for a deposit you actually received counts as friendly fraud and can get your account banned permanently. Test mode: no real money moves yet."],
     ['What are Auctions and how do they work?',
-      "Some listings are auctions instead of Buy Now — they carry a countdown clock and a current bid. Place a bid (the first bid must meet the starting price, then each bid must beat the current top by one increment — the increment scales with price, from $0.05 on cheap items up to $100 from $5,000), and if you're winning when the clock hits zero you pay your winning bid from your wallet. Anti-snipe: a bid placed in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction, so sniping is blunted. You can set an auto-raise cap (we'll outbid rivals up to your max) and cancel the cap any time — your current bid stays live, we just stop auto-raising. Use the \"Auctions ending soonest\" marketplace sort to find last-call auctions."],
+      "Some listings are auctions instead of Buy Now — they carry a countdown clock and a current bid. Place a bid (the first bid must meet the starting price, then each bid must beat the current top by one increment — the increment scales with price, from $0.05 on cheap items up to $100 from $5,000), and if you're winning when the clock hits zero you pay your winning bid from your wallet. If the leader can't pay when it ends, the next highest bidder who can pay wins at their own bid, so you can still win after being outbid. Anti-snipe: a bid placed in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction, so sniping is blunted. You can set an auto-raise cap (we'll outbid rivals up to your max) and cancel the cap any time — your current bid stays live, we just stop auto-raising. Use the \"Auctions ending soonest\" marketplace sort to find last-call auctions."],
     ['What are Buy Orders?',
-      "A standing \"I'll pay up to $X for this item\" request. When a seller lists (or drops their price to) at-or-below your max, our matcher auto-buys and opens an escrowed trade — no action needed on your side. Great for items you keep missing on drops. Cap: 200 active orders per account. Projected queue position shows up in the form so you know if you'd be #1 or stuck at #8 under current demand."],
+      "A standing \"I'll pay up to $X for this item\" request. When a seller lists (or drops their price to) at-or-below your max, we buy it for you and open the trade — no action needed on your side. Great for items you keep missing on drops. Cap: 200 active orders per account. Projected queue position shows up in the form so you know if you'd be #1 or stuck at #8 under current demand."],
     ['What is the Watchlist and what are Price Alerts?',
       "Click the ♡ heart on any item card to add it to your Watchlist — a saved browsing shortcut. Separately, open an item and click \"Set Price Alert\" with a target price: you'll get a notification (and optionally an email) within about 5 minutes of when an ACTIVE listing dips to or below your target. Alerts stay ACTIVE until they fire once (then flip to FIRED) or until you cancel. Max 50 active alerts per user."],
     ['What is the Loadout Lab?',
@@ -3712,9 +3738,6 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
     // the next render cycle / tab focus. Match the pattern used by the
     // NavPicker (app.js:5423) and the sb_privacy effect below.
     try {
-      if (typeof window !== 'undefined' && window.SBOX_CURRENCY !== undefined) {
-        window.SBOX_CURRENCY = currency;
-      }
       window.dispatchEvent(new StorageEvent('storage', {
         key: 'sb_currency', newValue: currency
       }));
@@ -4089,9 +4112,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
     const load = async () => {
       try {
         const [tr, oc, ti] = await Promise.all([
-          fetch('/api/trades', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []),
+          // null = load failed: the counts already shown stay.
+          fetch('/api/trades', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null),
           safeFetchJson('/api/offers/counts'),
-          fetch('/api/support/tickets', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : [])
+          fetch('/api/support/tickets', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null)
         ]);
         if (!alive) return;
         const tradeN = (Array.isArray(tr) ? tr : []).filter(t =>
@@ -4102,10 +4126,10 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           (t.buyerUserId  === me.id && t.state === 'PENDING_BUYER_CONFIRM' &&
             !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()))
         ).length;
-        setActionableTradeCount(tradeN);
-        setPendingOfferCount(Number(oc?.incomingPending || 0));
+        if (tr) setActionableTradeCount(tradeN);
+        if (oc) setPendingOfferCount(Number(oc.incomingPending || 0));
         const waitingN = (Array.isArray(ti) ? ti : []).filter(t => t.status === 'WAITING_USER').length;
-        setWaitingSupportCount(waitingN);
+        if (ti) setWaitingSupportCount(waitingN);
       } catch (_) {}
     };
     load();
@@ -4387,8 +4411,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
                 title: standing.note || 'See Account Standing below.'
               }, standing.label || 'At Risk');
             }
-            // Unknown until the profile loads (or if it failed): don't claim it.
-            if (!standing) return null;
+            // Unknown until the profile loads (or if it failed): don't claim it,
+            // but keep its room: on a small phone it takes a line of its own.
+            if (!standing) return h('span', { className: 'acct-tag ok', 'aria-hidden': 'true', style: { visibility: 'hidden', minWidth: 112 } }, '\u00a0');
             return h('span', {
               className: 'acct-tag ok',
               title: 'No flags on this account — good standing.'
@@ -4431,7 +4456,6 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
           // one hop.
           h('button', {
             className: 'profile-link',
-            style: { background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 600 },
             title: 'Copy your public stall link to the clipboard',
             onClick: async (e) => {
               e.preventDefault();
@@ -4460,7 +4484,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
     h('div', { className: 'profile-stats' },
       h('div', { className: 'profile-stat' },
         h('div', { className: 'profile-stat-label' }, 'Balance'),
-        h('div', { className: 'profile-stat-val accent' }, maskAmount(wallet?.balance || 0))
+        h('div', { className: 'profile-stat-val accent' }, wallet ? maskAmount(wallet.balance || 0) : '—')
       ),
       h('div', { className: 'profile-stat' },
         h('div', { className: 'profile-stat-label', title: 'Items you own at their current market floor, plus your active listings at your asking price.' }, 'Portfolio'),
@@ -5776,6 +5800,12 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
   ];
   const setupDone    = setupSteps.filter(s => s.done).length;
   const setupMissing = setupSteps.filter(s => !s.done);
+  const setupKey = 'sb_setup_done_' + me.id;
+  let setupSeenDone = false;
+  try {
+    if (profile) { if (setupDone === 4) localStorage.setItem(setupKey, '1'); else localStorage.removeItem(setupKey); }
+    else setupSeenDone = localStorage.getItem(setupKey) === '1';
+  } catch (_) {}
   return h('div', { className: 'profile-panel' },
     // Use a real class (not an inline rgba background) so this callout does
     // NOT match the leftover `.profile-panel > div[style*="rgba(250,204,21,0.08)"]`
@@ -5785,6 +5815,12 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // The class styling (.profile-setup-banner) keeps it a clean left-aligned
     // stacked callout.
     // Only once /profile/me answers: before that every step read as To do.
+    // Its room is kept meanwhile, or the rows below dropped 220px when it came
+    // (not for an account this browser has already seen at 4/4).
+    !profile && !setupSeenDone && h('div', { className: 'profile-setup-banner', 'aria-hidden': 'true', style: { visibility: 'hidden' } },
+      h('div', { style: { fontWeight: 650, marginBottom: 6 } }, '\u00a0'),
+      h('ul', { className: 'profile-setup-steps' }, setupSteps.map(s => h('li', { key: s.id }, h('span'), s.label)))
+    ),
     profile && setupDone < 4 && h('div', {
       className: 'profile-setup-banner' +
         (setupMissing.some(s => s.id === 'trade' || s.id === 'verified') ? ' warn' : '')
@@ -5859,7 +5895,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           h('a', {
-            className: 'mono',
+            className: 'mono profile-link',
             href: `/stall/${me.id}`,
             target: '_blank',
             rel: 'noopener noreferrer',
@@ -5987,7 +6023,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             autoFocus: true,
             placeholder: 'https://steamcommunity.com/tradeoffer/new/?partner=…&token=…',
             value: tradeUrlDraft,
-            style: { flex: 1, minWidth: 240, fontSize: 13 },
+            style: { flex: 1, minWidth: 240 },
             onChange: e => setTradeUrlDraft(e.target.value),
             onKeyDown: e => {
               if (e.key === 'Enter' && !tradeUrlBusy) { e.preventDefault(); saveTradeUrlDraft(); }
@@ -6431,7 +6467,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           onClick: async () => {
             if (!await askConfirm({
               title: 'Sign out of every device?',
-              body: "This will end your session here and on every other browser or bot you've signed in from. You'll need to sign in with Steam again.",
+              body: "This will end your session here and on every other browser you've signed in from, and revoke all your API keys. You'll need to sign in with Steam again.",
               confirmLabel: 'Sign out everywhere', cancelLabel: 'Stay signed in', danger: true
             })) return;
             let res;
@@ -6556,7 +6592,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 onClick: async () => {
                   if (!await askConfirm({
                     title: 'Request account deletion?',
-                    body: 'Your account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Pending withdrawals and open trades must be resolved first — staff will contact you if anything is outstanding.',
+                    body: 'Your account will be reviewed by staff and permanently deleted within 1-2 business days. You can cancel the request any time before finalisation. Withdraw your wallet balance first: staff can\'t finish while there is money in it, a withdrawal is pending or a trade is open.',
                     confirmLabel: 'Request deletion', cancelLabel: 'Keep my account', danger: true
                   })) return;
                   const { requestAccountDeletion } = await import('./api.js');
@@ -6918,7 +6954,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
         className: 'sort-select',
         value: txMonth,
         onChange: e => setTxMonth(e.target.value),
-        style: { flex: '0 1 135px', minWidth: 120, fontSize: 13 },
+        style: { flex: '0 1 126px', minWidth: 120 },
         title: 'Filter to a specific month',
         'aria-label': 'Filter transactions by month'
       },
@@ -6927,7 +6963,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
       ),
       h('input', {
         className: 'price-input',
-        style: { flex: '1 1 120px', minWidth: 110, maxWidth: 260, fontSize: 13 },
+        style: { flex: '1 1 90px', minWidth: 90, maxWidth: 260 },
         placeholder: 'Search description / id',
         value: txSearch,
         onChange: e => setTxSearch(e.target.value),
@@ -7163,7 +7199,7 @@ function ProfileBuyOrdersTab() {
     h('div', { className: 'empty-state-title' },
       'No buy orders yet'),
     h('div', { className: 'empty-state-sub' },
-      'Set a standing "pay up to $X" on any item and the matching engine auto-buys the next qualifying listing from your wallet. Great for items you check into but miss the drop on.'),
+      'Set a standing "pay up to $X" on any item and we buy the next listing at or under it for you, from your wallet. Great for items you check into but miss the drop on.'),
     h('a', { className: 'btn btn-ghost', href: '/buy-orders' }, '+ Create buy order')
   );
   const counts = {
@@ -7377,7 +7413,7 @@ function ProfileBuyOrdersTab() {
               },
                 h('input', {
                   className: 'price-input',
-                  style: { width: 80, padding: '4px 6px', fontSize: 13 },
+                  style: { width: 80, padding: '4px 6px' },
                   type: 'text', step: '0.01', min: '0.01',
                   inputMode: 'decimal',
                   // Buy orders are priced in USD (like the offer forms), so
@@ -7394,7 +7430,7 @@ function ProfileBuyOrdersTab() {
                 }),
                 h('input', {
                   className: 'price-input',
-                  style: { width: 52, padding: '4px 6px', fontSize: 13 },
+                  style: { width: 52, padding: '4px 6px' },
                   type: 'number', step: '1', min: '1',
                   inputMode: 'numeric',
                   'aria-label': 'New quantity',
@@ -7501,7 +7537,7 @@ function ProfileAutoBidsTab() {
   // settled history.
   const [err, setErr] = useState(false);
   const aliveRef = useRef(true);
-  const [past, setPast] = useState(null);
+  const [past, setPast] = useState(null);  // null = loading, false = the load failed
   const [busy, setBusy] = useState(false);
   // Date-range filter for bids CSV export — passes through to
   // /api/profile/bids.csv as ?from=&to= so a quarterly slice can be
@@ -7526,8 +7562,8 @@ function ProfileAutoBidsTab() {
     try {
       const { fetchPastBids } = await import('./api.js');
       const rows = await fetchPastBids();
-      setPast(Array.isArray(rows) ? rows : []);
-    } catch (_) { setPast([]); }
+      setPast(Array.isArray(rows) ? rows : false);
+    } catch (_) { setPast(false); }
   }, []);
   useEffect(() => {
     aliveRef.current = true;
@@ -7607,6 +7643,10 @@ function ProfileAutoBidsTab() {
   // ── Past sub-tab (batch 361) ───────────────────────────────────
   if (subtab === 'past') {
     if (past === null) return h('div', null, subTabPicker, h('div', { className: 'spinner' }));
+    if (past === false) return h('div', null, subTabPicker, h(LoadFailedNote, {
+      testId: 'past-bids-failed', text: "Couldn't load your past bids.",
+      onRetry: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setPast(null); }
+    }));
     if (past.length === 0) return h('div', null, subTabPicker,
       h('div', { className: 'empty-inline acct-empty' },
         h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -7835,7 +7875,7 @@ function ProfileAutoBidsTab() {
         },
           (() => {
             if (!b.listingExpiresAt) return timeAgo(b.createdAt);
-            const ms = b.listingExpiresAt - Date.now();
+            const ms = b.listingExpiresAt - serverNow();
             if (ms <= 0) return 'Ended';
             const s = Math.floor(ms / 1000);
             const d = Math.floor(s / 86400);
@@ -8708,7 +8748,7 @@ function ProfileTradesTab({ me, privacy }) {
       )),
       // Role toggle — muted divider then three pill buttons. Persisted
       // so a heavy seller doesn't have to flip "Selling" every visit.
-      h('div', { role: 'group', 'aria-label': 'Role', className: 'wallet-tx-filter-row' },
+      h('div', { role: 'group', 'aria-label': 'Role', className: 'wallet-tx-filter-row trade-role-seg' },
       ['all','buying','selling'].map(r => h('button', {
         key: r,
         className: `wallet-tx-filter-chip ${roleFilter === r ? 'active' : ''}`,
@@ -8728,7 +8768,7 @@ function ProfileTradesTab({ me, privacy }) {
         title: collapseActive
           ? 'Active escrow rows are hidden — click to show them again'
           : 'Hide in-flight escrow rows (PENDING_*) and show only settled trades'
-      }, collapseActive ? 'Active hidden' : 'Collapse active'),
+      }, collapseActive ? 'Active hidden' : 'Hide active'),
       // Search box (batch 374) — item name + counterparty + trade id.
       // Only rendered when the user has enough trades to make searching
       // worthwhile — single-row histories don't need a text filter.
@@ -9053,10 +9093,10 @@ function ProfileTradesTab({ me, privacy }) {
                           // End-points are people, drawn as a person; they
                           // were a bare "—" left behind by an emoji strip.
                           { step: 1, short: 'Seller',   icon: h(LineIcon, { name: 'user', size: 11 }), anchor: true  },
-                          { step: 2, short: 'Accepts',  icon: null, anchor: false },
-                          { step: 3, short: 'Sends',    icon: null, anchor: false },
-                          { step: 4, short: 'Receives', icon: null, anchor: false },
-                          { step: 5, short: 'Verified', icon: null, anchor: false },
+                          { step: 2, short: 'Accept',   icon: null, anchor: false },
+                          { step: 3, short: 'Send',     icon: null, anchor: false },
+                          { step: 4, short: 'Receive',  icon: null, anchor: false },
+                          { step: 5, short: 'Verify',   icon: null, anchor: false },
                           { step: 6, short: 'Buyer',    icon: h(LineIcon, { name: 'user', size: 11 }), anchor: true  }
                         ].map((p, idx, arr) => {
                           const ts = stepTime(p.step);
@@ -9151,7 +9191,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // sides during the active escrow window.
                 automated && ['PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM'].includes(t.state) &&
                   h('div', { className: 'trade-auto-banner' },
-                    h('span', { className: 'trade-auto-banner-icon' }, '🔒'),
+                    h('span', { className: 'trade-auto-banner-icon' }, h(MaterialIcon, { name: 'lock', size: 18 })),
                     h('span', null,
                       botOfferFailed ? botOfferFailedText + '.'
                       : t.state === 'PENDING_SELLER_SEND'
@@ -9260,7 +9300,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Automated: bot delivers — no "Mark Sent" button. Calm status
                 // pill instead so the seller knows nothing is required of them.
                 isSeller && t.state === 'PENDING_SELLER_SEND' && automated &&
-                  h('span', { className: 'trade-auto-status' }, '🔒 Delivering automatically'),
+                  h('span', { className: 'trade-auto-status' }, h(MaterialIcon, { name: 'lock', size: 16 }), 'Delivering automatically'),
                 // Manual fallback: seller marks the Steam offer as sent.
                 isSeller && t.state === 'PENDING_SELLER_SEND' && !automated &&
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onSent(t.id), 'aria-label': `Mark Sent for ${rowName}` }, 'Mark Sent'),
@@ -9274,15 +9314,6 @@ function ProfileTradesTab({ me, privacy }) {
                     className: 'btn btn-ghost btn-sm',
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
-                // A buyer can cancel only before the seller accepts, or while an
-                // automated send is pending: the server refuses a buyer cancel on a
-                // hand-delivered trade once the seller has accepted it.
-                ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
-                  || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
-                  h('button', {
-                    className: 'btn btn-danger btn-sm',
-                    disabled: busy, onClick: () => onCancel(t.id)
-                  }, 'Cancel'),
                 // Leave review — only the buyer of a VERIFIED trade. Opens
                 // the proper review modal below instead of native prompts.
                 // Backend is idempotent so re-reviewing updates the same row.
@@ -9315,7 +9346,6 @@ function ProfileTradesTab({ me, privacy }) {
                 (isSeller || isBuyer) && !['VERIFIED','CANCELLED'].includes(t.state) &&
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    style: { opacity: 0.7 },
                     disabled: busy,
                     title: 'Report the other party to support (scam / harassment)',
                     'aria-label': `Report ${t.counterpartyName || (isSeller ? 'the buyer' : 'the seller')} on ${rowName}`,
@@ -9358,6 +9388,15 @@ function ProfileTradesTab({ me, privacy }) {
                       h('span', { style: { marginLeft: 6, fontSize: 12, color: 'var(--text-muted)' } },
                         '· ' + chatThreads[t.id].length)
                   ),
+                // A buyer can cancel only before the seller accepts, or while an
+                // automated send is pending: the server refuses a buyer cancel on a
+                // hand-delivered trade once the seller has accepted it.
+                ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
+                  || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
+                  h('button', {
+                    className: 'btn btn-danger btn-sm',
+                    disabled: busy, onClick: () => onCancel(t.id)
+                  }, 'Cancel'),
                 // Inline last-message preview — shown only when the chat
                 // panel is closed (open = the user is reading the full
                 // thread). Server-truncated to 80 chars (batch 283).
@@ -9590,7 +9629,7 @@ function ProfileTradesTab({ me, privacy }) {
             value: reviewText,
             maxLength: 500,
             onChange: e => setReviewText(e.target.value),
-            style: { width: '100%', minHeight: 88, padding: '10px 12px', fontSize: 13, resize: 'vertical', marginBottom: 4 }
+            style: { width: '100%', minHeight: 88, padding: '10px 12px', resize: 'vertical', marginBottom: 4 }
           }),
           h('div', { style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'right', marginBottom: 14 } },
             reviewText.length + ' / 500'
@@ -9671,7 +9710,7 @@ function ProfileTradesTab({ me, privacy }) {
                 href: confirmTrade.counterpartySteamProfileUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                style: { fontSize: 12, color: 'var(--blue-t)', textDecoration: 'none', marginLeft: 4 },
+                className: 'trade-confirm-link',
                 title: 'Open seller Steam profile to verify the incoming offer came from this account'
               }, 'verify ↗')
             )
@@ -10002,7 +10041,8 @@ function ProfileOffersTab() {
       const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
       // The server may charge less than the offer (the ask dropped below it).
       const paid = res?.finalPrice != null ? parseFloat(res.finalPrice) : parseFloat(o?.amount || 0);
-      toast(`Accepted offer on ${label} for ${fmt(paid)} — trade opened.`, 'ok');
+      toast(o?.author === 'SELLER' ? `Accepted offer on ${label} for ${fmt(paid)} — trade opened.`
+        : `Sold ${label} for ${fmt(paid)}. Next: open Trades to finish the sale.`, 'ok');
     } finally { setBusy(false); }
   };
   const doReject = async (id) => {
@@ -10462,7 +10502,7 @@ function ProfileOffersTab() {
       // offer doesn't see noise.
       rawList.length > 1 && h('select', {
         className: 'sort-select',
-        style: { fontSize: 13, padding: '4px 8px' },
+        style: { padding: '4px 8px' },
         value: effSort,
         onChange: e => setSort(e.target.value),
         'aria-label': 'Sort offers',
@@ -10657,7 +10697,7 @@ function ProfileReviewsTab({ me }) {
       const list = rRes.ok ? await rRes.json() : [];
       if (seq !== readSeqRef.current.received) return;
       setReceived(Array.isArray(list) ? list : []);
-      setSummary(sum || { count: 0, average: null });
+      if (sum) setSummary(sum);   // a failed read is not "0 reviews"
     } catch (_) {
       // A failed re-read (after a reply) keeps the list already shown; it
       // used to swap the reviews for "Couldn't load your reviews".
@@ -11142,7 +11182,7 @@ function ProfileReviewsTab({ me }) {
                     autoFocus: true,
                     onKeyDown: e => { if (e.key === 'Escape' && !editGivenBusy) { e.preventDefault(); cancelEditGiven(); } },
                     placeholder: 'Share context so future buyers can judge this seller (optional, 500 chars).',
-                    style: { width: '100%', marginTop: 8, minHeight: 80, fontSize: 13 }
+                    style: { width: '100%', marginTop: 8, minHeight: 80 }
                   }),
                   h('div', {
                     style: { fontSize: 12, color: 'var(--text-muted)', textAlign: 'right', marginTop: 2 }
@@ -12227,6 +12267,7 @@ function ProfileDevelopersTab() {
 export function SellerObligations({ policy, custody, isAuction, net }) {
   const respond = policy && Number(policy.sellerResponseDays) > 0 ? Number(policy.sellerResponseDays) : null;
   const release = policy && Number(policy.buyerConfirmDays) > 0 ? Number(policy.buyerConfirmDays) : null;
+  const hold = policy && Number(policy.saleHoldDays) > 0 ? Number(policy.saleHoldDays) : null;
   const bot = !!(custody && custody.known && custody.shortLabel === 'escrow-protected');
   // The price field is USD, so the payout is literal USD (same as the fee
   // breakdown above), not fmt()'s display currency.
@@ -12247,7 +12288,10 @@ export function SellerObligations({ policy, custody, isAuction, net }) {
           h('li', { 'data-line': 'miss' }, 'Miss that and the sale cancels, the buyer is refunded, and it counts as a failed trade on your public completion rate.'),
           h('li', { 'data-line': 'paid' }, 'You are paid ', h('strong', null, pay), ' when the buyer confirms',
             release ? h(React.Fragment, null, ', or automatically ', h('strong', null, days(release)), ' after you mark it sent') : null,
-            '.'))
+            '.')),
+    hold && h('p', { className: 'dk-hint', 'data-line': 'hold' },
+      'You can spend that money on the market at once. It can be withdrawn ', h('strong', null, days(hold)),
+      ' after the sale completes, because Steam can still reverse a trade.')
   );
 }
 
@@ -12437,6 +12481,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   const [bulkSelected, setBulkSelected] = useState(() => new Set());
   const [bulkPrice, setBulkPrice] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  // Each picked skin at its own Steam price instead of one shared price.
+  const [bulkAtSteam, setBulkAtSteam] = useState(false);
   // Batch 648 — shared auto-accept percent for the bulk-list flow,
   // applied uniformly to every asset in the batch. Empty = no auto-
   // accept. Mirrors the single-list `sellAutoPct` semantics so sellers
@@ -12846,6 +12892,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       );
       else if (held) toast(
         `${itemName ? `"${itemName}"` : 'Your item'} is reserved at ${fmt(price)} — accept the Steam trade offer from our bot to send us the item, and it goes live automatically after a safety hold once we receive it.`,
+        'warn'
+      );
+      // Away mode hides the new listing, and buy orders skip hidden ones.
+      else if (res.hidden === true) toast(
+        `${itemName ? `"${itemName}"` : 'Your item'} is ready at ${fmt(price)}, but you're in Away Mode, so it won't sell until you turn that off in My Stall.`,
         'warn'
       );
       else toast(
@@ -13439,13 +13490,25 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // successes + failures via toast. Clears selection on any success.
   // Batch 648 — also threads the bulk auto-accept percent through to
   // the same endpoint so the whole batch inherits a uniform threshold.
+  const steamPriceOf = (si) => {
+    const v = Math.round((parseFloat(si?.steamPrice) || 0) * 100) / 100;
+    return v >= 0.01 && v <= 100000 ? v : 0;
+  };
+  const bulkSteamRows = steamList.filter(si => bulkSelected.has(si.assetId) && steamPriceOf(si) > 0);
+  const bulkSteam = bulkAtSteam && bulkSteamRows.length > 0;
   const submitBulk = async () => {
-    const ids = Array.from(bulkSelected);
+    // At Steam prices, only the skins Steam has priced; the rest stay selected.
+    const rows = bulkSteamRows;
+    const ids = bulkSteam ? rows.map(si => si.assetId) : Array.from(bulkSelected);
+    const left = bulkSelected.size - ids.length;
     if (bulkBusy || ids.length === 0) return;
-    if (moneyInputError(bulkPrice)) { toast(moneyInputError(bulkPrice), 'err'); return; }
     const p = parseMoneyInput(bulkPrice);
-    if (!p || p < 0.01) { toast('Price must be at least $0.01.', 'err'); return; }
-    if (p > 100000) { toast('Price must not exceed $100,000.', 'err'); return; }
+    if (!bulkSteam) {
+      if (moneyInputError(bulkPrice)) { toast(moneyInputError(bulkPrice), 'err'); return; }
+      if (!p || p < 0.01) { toast('Price must be at least $0.01.', 'err'); return; }
+      if (p > 100000) { toast('Price must not exceed $100,000.', 'err'); return; }
+    }
+    const asks = bulkSteam ? rows.map(steamPriceOf) : ids.map(() => p);
     // Optional auto-accept percent, same 1..50 range as the single-list
     // form. Empty / 0 / out-of-range silently drops the opts field so
     // the backend treats it as "no auto-accept" (null).
@@ -13460,9 +13523,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       }
       if (pct > 0) opts.maxDiscount = pct / 100;
     }
+    if (bulkSteam) opts.prices = Object.fromEntries(rows.map(si => [si.assetId, steamPriceOf(si)]));
+    const at = bulkSteam ? 'at Steam prices' : `at ${fmtUsd(p)} each`;
     if (!await askConfirm({
-      title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} at ${fmtUsd(p)} each (Buy Now)${opts.maxDiscount != null ? ` with ${(opts.maxDiscount*100)|0}% auto-accept` : ''}?`,
-      body: "This cannot be undone in one click — you'd have to cancel each listing individually.",
+      title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} ${at} (Buy Now)${opts.maxDiscount != null ? ` with ${Math.round(opts.maxDiscount * 100)}% auto-accept` : ''}?`,
+      body: (bulkSteam ? rows.map(si => `${si.name}: ${fmtUsd(steamPriceOf(si))}`).join('\n')
+          + (left > 0 ? `\n\n${left} without a Steam price ${left === 1 ? 'is' : 'are'} left out.` : '') + '\n\n' : '')
+        + 'You can change or cancel each listing in My Stall.',
+      amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
       confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing'
     })) return;
     setBulkBusy(true);
@@ -13476,21 +13544,29 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       if (!res) { toast('Bulk list failed — check your listings before trying again.', 'err'); return; }
       const ok = (res?.ok || []).length;
       const failed = (res?.failed || []).length;
+      const atToast = bulkSteam ? 'at Steam prices' : `at ${fmt(p)}`;
       const heldCount = (res?.ok || []).filter(r => r && (r.status === 'PENDING_ESCROW' || r.escrowPending === true)).length;
       if (ok > 0) {
-        // Keep the ones that failed selected so the seller can see and retry them.
-        setBulkSelected(new Set((res?.failed || []).map(f => f && String(f.assetId)).filter(id => ids.includes(id))));
+        // Keep the ones that failed, or were left out for having no Steam
+        // price, selected so the seller can see and price them.
+        const done = new Set((res?.ok || []).map(r => r && String(r.assetId)));
+        setBulkSelected(prev => new Set([...prev].filter(id => !done.has(String(id)))));
+        setBulkAtSteam(false);
         setBulkPrice('');
         await onRefresh();
         await loadSteam();
       }
       if (heldCount > 0) {
-        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} at ${fmt(p)}${failed ? ` · ${failed} failed` : ''} — accept the Steam trade offer from our bot and they go live automatically after a safety hold once we receive them.`, 'warn');
+        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} ${atToast}${failed ? ` · ${failed} failed` : ''} — accept the Steam trade offer from our bot and they go live automatically after a safety hold once we receive them.`, 'warn');
+      } else if (ok > 0 && failed === 0 && res.ok.every(r => r && r.hidden === true)) {
+        toast(`${ok} item${ok === 1 ? ' is' : 's are'} ready ${atToast}, but you're in Away Mode, so buyers can't see ${ok === 1 ? 'it' : 'them'} until you turn that off in My Stall.`, 'warn');
       } else if (failed === 0) {
-        toast(`Listed ${ok} item${ok === 1 ? '' : 's'} at ${fmt(p)}.`, 'ok');
+        toast(`Listed ${ok} item${ok === 1 ? '' : 's'} ${atToast}.`, 'ok');
       } else {
-        toast(`Listed ${ok} · ${failed} failed (${(res.failed || []).slice(0, 3).map(f => f.code).join(', ')}${failed > 3 ? '…' : ''})`,
-          ok > 0 ? 'ok' : 'err');
+        const nameOf = (f) => steamList.find(si => String(si.assetId) === String(f.assetId))?.name || 'One item';
+        toast(`Listed ${ok} · ${failed} failed. ${(res.failed || []).slice(0, 3)
+          .map(f => `${nameOf(f)}: ${f.message || 'could not be listed'}`).join('. ')}${failed > 3 ? '…' : '.'}`,
+          ok > 0 ? 'warn' : 'err');
       }
     } finally { setBulkBusy(false); }
   };
@@ -13605,7 +13681,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               : serverMsg)
           : couldNotRead
             ? "We couldn't read your inventory from Steam, so we don't yet know what you own. This is not the same as owning nothing — please try again."
-            : "Either your Steam inventory is set to Private, or there are no s&box cosmetics in it. If the inventory is public and you still see this, the sync cache may be stale — try again.";
+            : "Either your Steam inventory is set to Private, or there are no s&box cosmetics in it. If the inventory is public and you still see this, sync again.";
 
       // A failed read is an error, not an empty state: announce it.
       return h('div', { className: 'empty-inline empty-state', role: couldNotRead ? 'alert' : undefined },
@@ -13623,6 +13699,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       //    up to the toolbar's Sync Steam affordance.
       h('div', {
         className: 'empty-state-actions' },
+        h('button', {
+          className: 'btn btn-accent',
+          'aria-disabled': syncing || undefined,
+          // A sync that finds items swaps this card for the grid; keep focus on the Steam Inventory tab, not <body>.
+          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); }},
+          h(MaterialIcon, { name: syncing ? 'hourglass_top' : 'refresh', size: 14 }),
+          syncing ? 'Syncing…' : 'Re-sync now'
+        ),
         // Privacy-settings link is only relevant to the "private inventory"
         // empty state — hide it on a connection error, where it would
         // misdirect the user away from the real fix (Re-sync / retry).
@@ -13636,14 +13720,6 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         },
           'Open Steam privacy settings',
           h(MaterialIcon, { name: 'open_in_new', size: 14 })
-        ),
-        h('button', {
-          className: 'btn btn-accent',
-          'aria-disabled': syncing || undefined,
-          // A sync that finds items swaps this card for the grid; keep focus on the Steam Inventory tab, not <body>.
-          onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.sell-source-tabs .offer-tab[aria-pressed="true"]'); resync(); }},
-          h(MaterialIcon, { name: syncing ? 'hourglass_top' : 'refresh', size: 14 }),
-          syncing ? 'Syncing…' : 'Re-sync now'
         ),
         // A genuinely empty inventory (read fine, nothing in it) gets the
         // way forward CS.Deals gives: go buy something. Not on a fault,
@@ -13796,11 +13872,29 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // nothing is selected so the form stays clean for single-item use.
         bulkSelected.size > 0 && h('div', {
           className: 'sell-bulk-bar inline-cta-row' },
-          h('span', null,
+          h('div', null,
             h('b', null, bulkSelected.size),
-            ' selected for bulk list'),
-          h('span', { className: 'dk-label' }, 'Price (USD)'),
-          h('input', {
+            ' selected for bulk list',
+            // What the price means for him, after the fee, before he lists.
+            (() => {
+              const p = parseMoneyInput(bulkPrice);
+              const asks = bulkSteam ? bulkSteamRows.map(steamPriceOf)
+                : p >= 0.01 ? Array.from(bulkSelected, () => p) : [];
+              const left = bulkSelected.size - bulkSteamRows.length;
+              return asks.length > 0 && h('div', { className: 'dk-sub', 'data-testid': 'bulk-payout' },
+                bulkSteam ? `${fmtUsd(asks.reduce((a, v) => a + v, 0))} on Steam. ` : '',
+                `You receive ${fmtUsd(sellerPayoutTotal(asks))} if all sell, after the 2% fee.`,
+                bulkSteam && left > 0 ? ` ${left} ${left === 1 ? 'has' : 'have'} no Steam price and will be left out.` : '');
+            })()),
+          bulkSteamRows.length > 0 && h('button', {
+            type: 'button',
+            className: 'btn btn-ghost btn-sm',
+            'aria-pressed': bulkSteam,
+            'data-testid': 'bulk-steam-prices',
+            onClick: () => setBulkAtSteam(v => !v)
+          }, bulkSteam ? 'Use one price' : 'Use Steam prices'),
+          !bulkSteam && h('span', { className: 'dk-label' }, 'Price (USD)'),
+          !bulkSteam && h('input', {
             className: 'wallet-amount-input is-price',
             type: 'text', min: '0', max: '100000', step: '0.01',
             inputMode: 'decimal',
@@ -13824,17 +13918,18 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }),
           h('button', {
             className: 'btn btn-accent',
-            disabled: !bulkPrice,
+            disabled: !bulkSteam && !bulkPrice,
             // aria-disabled keeps focus here for a refusal; submitBulk ignores clicks while busy.
             'aria-disabled': bulkBusy || undefined,
             onClick: submitBulk
-          }, bulkBusy ? 'Listing…' : `List ${bulkSelected.size} @ ${fmtUsd(parseMoneyInput(bulkPrice) || 0)}`),
+          }, bulkBusy ? 'Listing…' : bulkSteam ? `List ${bulkSteamRows.length} at Steam prices`
+            : `List ${bulkSelected.size} @ ${fmtUsd(parseMoneyInput(bulkPrice) || 0)}`),
           h('button', {
             className: 'btn btn-ghost',
             // The bar goes away with the selection; keep focus in the picker.
             onClick: (e) => {
               const box = e.currentTarget.closest('.sell-bulk-bar')?.parentElement;
-              setBulkSelected(new Set()); setBulkPrice(''); setBulkAutoPct('');
+              setBulkSelected(new Set()); setBulkPrice(''); setBulkAutoPct(''); setBulkAtSteam(false);
               box?.querySelector('.sell-filter-bar input, .inventory-grid input[type="checkbox"]')?.focus();
             }
           }, 'Clear')
@@ -13959,7 +14054,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                 'aria-label': `List ${si.name} for sale${bulkSelected.has(si.assetId) ? ' (selected for bulk)' : ''}`,
                 onClick: e => { e.stopPropagation(); startPickSteam(si); }
               }, si.name),
-          h('div', { className: 'inventory-floor' }, (si.catalogueId && parseFloat(si.suggestedPrice) > 0) ? 'Floor ' + fmt(si.suggestedPrice) : 'Set your price'),
+          h('div', { className: 'inventory-floor' }, (si.catalogueId && parseFloat(si.suggestedPrice) > 0) ? 'Floor ' + fmt(si.suggestedPrice)
+            : steamPriceOf(si) > 0 ? 'Steam ' + fmt(si.steamPrice) : 'Set your price'),
           // Batch 551 — buy-order demand chip. When a standing buy order
           // exists at >= floor, highlight that price so the seller can
           // instantly match it instead of undercutting the floor. Uses
@@ -14329,6 +14425,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // They are not live and not in `stall`, so without this the seller had no
   // way to see them, or cancel one, until the 24h deposit timeout.
   const [held, setHeld] = useState([]);
+  const [heldFailed, setHeldFailed] = useState(false);
   // Skins the bot holds for this seller and ones on their way back to Steam.
   const [botCustody, setBotCustody] = useState({ heldListingIds: [], returning: [] });
   // Listings whose cancel request is still out. The ✕ gave no sign of it on
@@ -14443,7 +14540,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     const ae = document.activeElement;
     if (ae && ae !== document.body && ae.isConnected) return;
     const bar = document.querySelector('.stall-toolbar');
-    ([...(bar?.querySelectorAll('button') || [])].find(b => b.textContent === 'Schedule return')
+    ([...(bar?.querySelectorAll('button') || [])].find(b => ['Schedule return', 'Change date'].includes(b.textContent))
       || bar?.querySelector('[role="switch"]'))?.focus();
   }, [pickingAwayUntil]);
   // Per-item watcher counts on the seller's stall — bulk-fetched via
@@ -14474,6 +14571,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // windows. Lifetime first, then 30d, then 7d — tells the seller
   // "where am I at" + "how's it going recently" in one glance.
   const [earnings, setEarnings] = useState(null);
+  const [stripsIn, setStripsIn] = useState(false);
   // Batch 994 — honour sb_privacy on the MyStall earnings strip. Shoulder-
   // surfing protection was half-done: the nav wallet + WalletModal masked,
   // but the seller's lifetime revenue / 24h haul / fees-paid were rendered
@@ -14510,11 +14608,18 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       setStall(items);
       setStallTotal(total);
     });
-    fetchBestOfferPerListing().then(m => setOfferMap(m || {}));
-    fetchMyPendingEscrow().then(rows => setHeld(rows));
-    fetchMyBotCustody().then(v => setBotCustody(v));
-    fetchMyVerificationProgress().then(v => setVerify(v || null)).catch(() => {});
-    fetchMyStallEarnings().then(e => setEarnings(e || null)).catch(() => {});
+    // A failed re-read keeps what is shown: these carry offers waiting for an
+    // answer and items waiting to be sent.
+    fetchBestOfferPerListing().then(m => { if (m) setOfferMap(m); });
+    fetchMyPendingEscrow().then(rows => { if (rows) setHeld(rows); setHeldFailed(!rows); });
+    fetchMyBotCustody().then(v => { if (v) setBotCustody(v); });
+    // The strips drawn from these two sit above the toolbar and the listings,
+    // so the first paint waits for them (briefly) instead of being pushed down.
+    const strips = [
+      fetchMyVerificationProgress().then(v => { if (v) setVerify(v); }).catch(() => {}),
+      fetchMyStallEarnings().then(e => { if (e) setEarnings(e); }).catch(() => {})
+    ];
+    Promise.race([Promise.all(strips), new Promise(r => setTimeout(r, 1500))]).then(() => setStripsIn(true));
   }, []);
   useEffect(() => { if (me) load(); }, [me, load]);
   useEffect(() => {
@@ -14533,11 +14638,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // <body>; once the stall is back, land on its selected tab.
   const stallRetryFocusRef = useRef(false);
   useEffect(() => {
-    if (!stallRetryFocusRef.current || stall == null) return;
+    if (!stallRetryFocusRef.current || stall == null || !stripsIn) return;
     stallRetryFocusRef.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
     document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]')?.focus();
-  }, [stall]);
+  }, [stall, stripsIn]);
   // A saved type chip whose bucket has emptied (or whose chip row is gone)
   // shows as All; forget it too, or hiding one listing later brought the
   // old Hidden filter back and every other listing vanished from the list.
@@ -14566,7 +14671,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   }, []);
   useEffect(() => {
     const href = backLinkRef.current;
-    if (!href || stall == null) return;
+    // The page is drawn once its strips are in too: before that no link is there to focus.
+    if (!href || stall == null || !stripsIn) return;
     const link = [...document.querySelectorAll(BACK_LINKS)].find(el => el.getAttribute('href') === href);
     const ready = tab === 'active' || (tab === 'sold' ? (sold != null || soldErr) : (analytics != null || analyticsErr));
     if (!link && !ready) return;
@@ -14574,7 +14680,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     try { const { mystallBack: _drop, ...rest } = window.history.state || {}; window.history.replaceState(rest, '', window.location.href); } catch (_) {}
     if (!link || (document.activeElement && document.activeElement !== document.body)) return;
     link.focus({ preventScroll: true });
-  }, [stall, tab, sold, soldErr, analytics, analyticsErr]);
+  }, [stall, stripsIn, tab, sold, soldErr, analytics, analyticsErr]);
   // A deposit offer the seller still has to accept in Steam.
   const heldAwaitingSeller = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller);
   // An offer he can actually go and accept: not one the bot never sent.
@@ -14726,7 +14832,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         "Something interrupted the request for your stall. Your listings are safe — this is only a display hiccup."),
       h('div', { className: 'empty-state-actions' },
         h('button', { className: 'btn btn-secondary', onClick: () => { stallRetryFocusRef.current = true; setStallErr(false); load(); } }, 'Retry'))));
-  if (stall === null) return h(InfoModal, { title: 'My Stall', onClose }, h('div', { className: 'spinner' }));
+  if (stall === null || !stripsIn) return h(InfoModal, { title: 'My Stall', onClose }, h('div', { className: 'spinner' }));
 
   const doCancel = async (listing) => {
     // Batch 883 — take the full listing so the confirm + toast can
@@ -15363,6 +15469,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         },
         title: 'Pick a date when your stall should auto-resume'
       }, 'Schedule return'),
+      // Moving the date used to mean ending away mode first, which put every
+      // listing back on sale in between.
+      away && awayUntil && !pickingAwayUntil && h('button', {
+        className: 'btn btn-ghost btn-sm',
+        'data-testid': 'away-change-date',
+        onClick: () => { setAwayDraftDate(localYmd(new Date(awayUntil))); setPickingAwayUntil(true); }
+      }, 'Change date'),
       pickingAwayUntil && h('span', {
         className: 'inline-cta-row',
         // Escape from Set or Cancel closes the picker too; the date box handles its own.
@@ -15505,6 +15618,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // item, where the trade offer is (sent, accept in Steam, done), and the
     // security code our bot writes on the offer so he can tell it from an
     // impersonator's.
+    heldFailed && held.length === 0 && h(LoadFailedNote, {
+      testId: 'stall-held-failed', text: "Couldn't check for listings waiting for your item.",
+      onRetry: (e) => { focusPastOnUnmount(e.currentTarget); setHeldFailed(false); fetchMyPendingEscrow().then(rows => { if (rows) setHeld(rows); setHeldFailed(!rows); }); }
+    }),
     held.length > 0 && h('div', {
       className: 'stall-held bot-offer-panel',
       role: 'region', 'aria-label': 'Listings waiting for your item'
@@ -16047,6 +16164,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                         'aria-label': 'Auto-accept offers at this % below ask (1–50, blank = off)',
                         inputMode: 'numeric'})
                     ),
+                    parseFloat(l.item?.steamPrice) > 0 && h('div', { className: 'price-suggest-row' },
+                      h('button', {
+                        type: 'button', className: 'price-suggest-chip',
+                        onClick: () => setEditPrice(parseFloat(l.item.steamPrice).toFixed(2))
+                      },
+                        h('span', { className: 'price-suggest-chip-label' }, 'Steam price'),
+                        h('span', { className: 'price-suggest-chip-amt' }, fmtUsd(l.item.steamPrice)))),
                     // Batch 649 — live preview. Mirrors the sell-form
                     // preview from batch 646 so the seller sees exactly
                     // what the threshold resolves to before saving.
@@ -16099,7 +16223,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                     },
                       (() => {
                         if (!l.expiresAt) return 'Auction';
-                        const ms = l.expiresAt - Date.now();
+                        const ms = l.expiresAt - serverNow();
                         if (ms <= 0) return 'Ended';
                         const h1 = Math.floor(ms / 3600000);
                         const m  = Math.floor((ms % 3600000) / 60000);
@@ -16399,7 +16523,8 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
       // A SELLER-authored row is a counter the viewer (the buyer) accepted,
       // so "from <buyerName>" would name the viewer.
       const buyerBit = o?.author !== 'SELLER' && o?.buyerName ? ` from ${o.buyerName}` : '';
-      toast(`Accepted ${label}${amtBit}${buyerBit} — trade opened.`, 'ok');
+      toast(o?.author === 'SELLER' ? `Accepted ${label}${amtBit} — trade opened.`
+        : `Sold ${label}${amtBit}${buyerBit}. Next: open Trades to finish the sale.`, 'ok');
     } finally { setBusy(false); }
   };
   // Reject flow (V45 / batch 387). `rejectFor` is the offer id the seller
@@ -16615,15 +16740,18 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         h('div', { className: 'offer-amt' }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
         // While the USD counter box is open, both figures are in dollars too.
         h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textDecoration: 'line-through' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
-        h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : '')
+        h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : ''),
+        // Accept sells at once, so the payout is on the row before he does.
+        isIncoming && offer.status === 'PENDING' && counterFor !== offer.id && h('div', {
+          className: 'dk-sub', 'data-testid': 'offer-net', title: 'After the 2% platform fee'
+        }, 'You receive ', fmt(sellerPayout(parseFloat(offer.amount) || 0)))
       ),
       offer.status === 'PENDING'
         ? (counterFor === offer.id
-            ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 220 } },
-                h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+            ? h('div', { className: 'offer-reply' },
+                h('div', { className: 'offer-reply-row' },
                   h('input', {
                     className: 'wallet-amount-input',
-                    style: { width: 90, padding: '6px 8px', fontSize: 13 },
                     type: 'text', step: '0.01', min: '0.01',
                     inputMode: 'decimal', enterKeyHint: 'send',
                     'aria-label': isIncoming ? 'Counter-offer amount' : 'Raise offer to',
@@ -16659,8 +16787,15 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                 // Same wire-protocol as the initial makeOffer message so the
                 // thread reads as one conversation. Compact textarea so the
                 // inline drawer doesn't blow up the row height.
+                isIncoming && (() => {
+                  const amt = parseMoneyInput(counterAmt);
+                  const low = parseFloat(offer.amount) || 0, high = parseFloat(offer.askingPrice) || 0;
+                  const ok = amt > low && amt <= high;
+                  return h('div', { className: 'dk-hint', 'data-testid': 'counter-net' }, ok
+                    ? `You receive ${fmtUsd(sellerPayout(amt))} after the 2% fee.`
+                    : `Enter more than ${fmtUsd(low)}, up to your ${fmtUsd(high)} price.`);
+                })(),
                 h('textarea', {
-                  style: { width: '100%', minHeight: 40, padding: '6px 8px', fontSize: 13, resize: 'vertical', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)' },
                   'aria-label': isIncoming ? 'Optional note with your counter-offer' : 'Optional note with your raised offer',
                   placeholder: isIncoming
                     ? 'Optional note ("can\'t go lower — already 30% below median")'
@@ -16674,9 +16809,8 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                 })
               )
             : rejectFor === offer.id
-              ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 240 } },
+              ? h('div', { className: 'offer-reply' },
                   h('textarea', {
-                    style: { width: '100%', minHeight: 54, padding: '6px 8px', fontSize: 13, resize: 'vertical', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', color: 'var(--text-primary)' },
                     placeholder: 'Optional reason shown to the buyer ("already committed to another buyer, sorry")',
                     'aria-label': 'Optional reason shown to the buyer',
                     maxLength: 280,
@@ -16691,7 +16825,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
                     },
                     autoFocus: true
                   }),
-                  h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
+                  h('div', { className: 'offer-reply-row is-end' },
                     h('button', {
                       className: 'btn btn-ghost btn-sm',
                       onClick: () => { setRejectFor(null); setRejectReply(''); }
@@ -16881,7 +17015,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
         placeholder: 'Search by item name, counterparty, or note…',
         value: offerSearch,
         onChange: e => setOfferSearch(e.target.value),
-        style: { width: '100%', fontSize: 13, padding: '8px 12px' },
+        style: { width: '100%', padding: '8px 12px' },
         'aria-label': 'Search offers'
       })
     ),
@@ -18253,6 +18387,20 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       return;
     }
     if (num > 10000) { setError('Maximum per transaction is $10,000'); return; }
+    // Money still in its waiting time: the server refuses it, but only after
+    // the dialog below had promised "You receive" that amount.
+    const free = parseFloat(wallet && wallet.withdrawableNow);
+    // Not when a part has freed up since this page loaded: the server decides.
+    const stale = wallet && wallet.heldNextFreeAt && wallet.heldNextFreeAt <= Date.now();
+    // A dispute or claim pause has its own answer, and no date lifts it.
+    const paused = wallet && (wallet.disputeHoldCount > 0 || wallet.claimHoldCount > 0);
+    if (tab === 'withdraw' && !paused && parseFloat(wallet && wallet.heldAmount) > 0 && Number.isFinite(free) && !stale && num > free + 0.004) {
+      const until = wallet.heldNextFreeAt
+        ? ' More frees up on ' + new Date(wallet.heldNextFreeAt).toLocaleString(undefined,
+            { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : '';
+      setError((free > 0 ? `You can withdraw up to ${fmtUsd(free)} now.` : 'Nothing can be withdrawn yet.') + until);
+      return;
+    }
     // No typed "payout destination". The form used to REQUIRE one ("Stripe
     // Connect ID or bank reference") although StripeService.requestWithdrawal
     // never reads it: live payouts go to the wallet's Stripe Connect account
@@ -18576,15 +18724,6 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
           ? h(TransactionsError, { onRetry: onRefresh })
         : tab === 'history'
           ? (() => {
-              // 7-day summary — computed over ALL transactions (not the
-              // currently-filtered subset) so the card reflects a stable
-              // "last week" view regardless of the filter chips.
-              const weekAgo = Date.now() - 7 * 86_400_000;
-              const last7 = transactions.filter(t => (t.createdAt || 0) >= weekAgo && t.status === 'COMPLETED');
-              const sum = (pred) => last7.filter(pred).reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
-              const inbound7  = sum(t => isWalletCredit(t));
-              const outbound7 = sum(t => isWalletDebit(t));
-              const net7 = inbound7 - outbound7;
               // Filter by type first so the CSV export button renders the
               // "N transactions" count the user actually sees in the list.
               let filtered = txTypeFilter === 'ALL'
@@ -18632,25 +18771,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   ((tx.description || '') + ' ' + (customerFacingRef(tx.stripeReference) || '')).toLowerCase().includes(q));
               }
               return h('div', null,
-                last7.length > 0 && h('div', { className: 'wallet-7d-summary' },
-                  h('div', { className: 'wallet-7d-label' }, 'Last 7 days · ', last7.length, ' transaction', last7.length === 1 ? '' : 's'),
-                  h('div', { className: 'wallet-7d-row' },
-                    h('div', null,
-                      h('div', { className: 'wallet-7d-subtitle' }, 'Money in'),
-                      h('div', { className: 'wallet-7d-val in' }, (inbound7 > 0 ? '+' : '') + maskMoney(inbound7))
-                    ),
-                    h('div', null,
-                      h('div', { className: 'wallet-7d-subtitle' }, 'Money out'),
-                      h('div', { className: 'wallet-7d-val out' }, (outbound7 > 0 ? '−' : '') + maskMoney(outbound7))
-                    ),
-                    h('div', null,
-                      h('div', { className: 'wallet-7d-subtitle' }, 'Net'),
-                      h('div', { className: `wallet-7d-val ${net7 >= 0 ? 'in' : 'out'}` }, (net7 > 0 ? '+' : net7 < 0 ? '−' : '') + maskMoney(Math.abs(net7)))
-                    )
-                  )
-                ),
-                h('div', { className: 'wallet-tx-filter-row' },
-                  [
+                h('div', { className: 'wallet-tx-filter-row wallet-tx-tools' },
+                  h('div', { className: 'wallet-tx-filter-row', role: 'group', 'aria-label': 'Transaction type' }, [
                     { id: 'ALL',        label: 'All' },
                     { id: 'DEPOSIT',    label: 'Deposits' },
                     { id: 'SALE',       label: 'Sales' },
@@ -18662,7 +18784,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     className: `wallet-tx-filter-chip ${txTypeFilter === opt.id ? 'active' : ''}`,
                     onClick: () => setTxTypeFilter(opt.id),
                     'aria-pressed': txTypeFilter === opt.id
-                  }, opt.label)),
+                  }, opt.label))),
                   // Month picker (batch 638, CSFloat Visual Manual §24).
                   // Scopes the history view to a calendar month. Only
                   // renders when there's at least one transaction — an
@@ -18670,7 +18792,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   availableMonths.length > 0 && h('select', {
                     className: 'sort-select',
                     'aria-label': 'Filter transactions by month',
-                    style: { minWidth: 150, fontSize: 13 },
+                    style: { minWidth: 150 },
                     value: txMonth,
                     onChange: e => setTxMonth(e.target.value),
                     title: 'Filter transactions to a specific calendar month'
@@ -18732,7 +18854,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                               tx.createdAt && h('span', {
                                 style: { marginLeft: 8, fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 },
                                 title: new Date(tx.createdAt).toLocaleString()
-                              }, '· ', timeAgo(tx.createdAt))
+                              }, timeAgo(tx.createdAt))
                             ),
                             h('div', { className: 'wallet-tx-desc', title: tx.description || customerFacingRef(tx.stripeReference) || undefined }, tx.description || customerFacingRef(tx.stripeReference)),
                             // Copyable transaction id — lets users quote the
@@ -18880,6 +19002,14 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                   )
                 )
               ),
+              // Cover paid out on a trade still in dispute: /withdraw refuses
+              // every amount (WITHDRAW_CLAIM_HOLD) until staff decide it.
+              tab === 'withdraw' && me && wallet && wallet.claimHoldCount > 0 && !(wallet.disputeHoldCount > 0) && h('div', {
+                className: 'acct-note', 'data-testid': 'withdraw-claim-hold'
+              },
+                'Withdrawals are paused while ', wallet.claimHoldCount === 1 ? 'a protected trade is' : 'protected trades are',
+                ' in dispute. They resume once support resolves it.'
+              ),
               // Wallet-frozen banner (batch 509). Applies to BOTH tabs
               // because the freeze refuses deposit AND withdraw AND
               // purchase. Red hard-stop banner with the staff-supplied
@@ -19014,7 +19144,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                             key: 'max',
                             className: `wallet-preset-btn ${maxStr === amount ? 'active' : ''}`,
                             title: `Fill with everything you can withdraw now (${fmtUsd(maxable)})`,
-                            onClick: () => setAmount(maxStr)
+                            onClick: () => { setAmount(maxStr); setError(''); }
                           }, 'Max');
                         })()
                       )

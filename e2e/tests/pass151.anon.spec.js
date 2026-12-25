@@ -42,7 +42,7 @@ test.describe('pass151k · Help Center headings (real jar)', () => {
     // "Sign in with Steam" opens both walkthroughs.
     await expect(page.getByRole('heading', { level: 3, name: 'Sign in with Steam', exact: true })).toHaveCount(2);
     await expect(page.getByRole('heading', { level: 3, name: 'Top up your wallet', exact: true })).toBeVisible();
-    const last = page.getByRole('heading', { level: 3, name: 'Wait for a sale', exact: true });
+    const last = page.getByRole('heading', { level: 3, name: 'Get paid', exact: true });
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
   });
@@ -124,6 +124,7 @@ test.describe('pass151k · Support form, stubbed', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await consent(page);
     await signedIn(page);
+    await page.route('**/api/custody', (r) => r.fulfill(json({ custodial: true })));
     await page.goto('/help');
     const h = page.getByRole('heading', { level: 3, name: 'Send the item to our bot', exact: true });
     await h.scrollIntoViewIfNeeded();

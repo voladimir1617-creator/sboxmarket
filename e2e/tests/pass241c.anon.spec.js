@@ -100,6 +100,34 @@ test.describe('pass241c · Back focus on the item page (real jar, writes stubbed
     await expect(crumb).toBeFocused();
   });
 
+  test('a quick Back from the market keeps its filters off the item address', async ({ page }) => {
+    await useJar(page);
+    test.setTimeout(90_000);
+    const crumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Jackets' });
+    // Go Back a moment after the market has written its own address: the
+    // window is a few milliseconds wide, so step across it.
+    for (const wait of [0, 5, 10, 15, 20, 25, 30, 40, 50]) {
+      await page.goto(`${JAR}/item/7`);
+      await expect(crumb).toBeVisible({ timeout: 20_000 });
+      await crumb.evaluate((a, ms) => new Promise((done) => {
+        const write = window.history.replaceState;
+        window.history.replaceState = function (state, title, url) {
+          write.call(this, state, title, url);
+          if (!String(url).endsWith('/market?category=Jackets')) return;
+          window.history.replaceState = write;
+          setTimeout(() => window.history.back(), ms);
+        };
+        window.addEventListener('popstate', function back() {
+          if (window.location.pathname !== '/item/7') return;
+          window.removeEventListener('popstate', back);
+          setTimeout(done, 400);
+        });
+        a.click();
+      }), wait);
+      expect(await page.evaluate(() => window.location.pathname + window.location.search), `Back after ${wait} ms`).toBe('/item/7');
+    }
+  });
+
   test('Back from "Back to marketplace" on Item not found focuses that link', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/item/99999`);
