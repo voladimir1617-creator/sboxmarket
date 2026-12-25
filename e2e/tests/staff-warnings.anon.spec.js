@@ -44,7 +44,7 @@ test('the refund form shows the deposit and offers only what is left', async ({ 
   await page.getByLabel('Refund amount').fill('');
   await page.getByRole('button', { name: 'Process Refund' }).click();
   await page.locator('dialog.ask .ask-confirm').click();
-  await expect.poll(() => sent).toEqual({ amount: 75 });
+  await expect.poll(() => sent).toEqual({ amount: 75, seenRemaining: 75 });
 });
 
 test('closing over a new message shows it and leaves the ticket open; the wait label is true', async ({ page }) => {

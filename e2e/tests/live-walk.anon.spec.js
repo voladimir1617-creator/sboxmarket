@@ -85,6 +85,8 @@ test.describe('buying', () => {
   test('protection is not offered when its fee is more than the item', async ({ page }) => {
     await signIn(page, 5);
     const id = await stubItem(page, 0.15);
+    // Short of the price, the dialog offers a top-up instead of extras.
+    await page.route('**/api/wallet', (r) => r.fulfill(json({ balance: 50, currency: 'USD' })));
     await page.goto(`/item/${id}`);
     await page.locator('.item-rail-actions-buy').first().click({ timeout: 15_000 });
     const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
@@ -95,6 +97,8 @@ test.describe('buying', () => {
   test('protection is still offered on an item worth protecting', async ({ page }) => {
     await signIn(page, 5);
     const id = await stubItem(page, 3);
+    // Short of the price, the dialog offers a top-up instead of extras.
+    await page.route('**/api/wallet', (r) => r.fulfill(json({ balance: 50, currency: 'USD' })));
     await page.goto(`/item/${id}`);
     await page.locator('.item-rail-actions-buy').first().click({ timeout: 15_000 });
     await expect(page.getByRole('dialog', { name: 'Confirm purchase' }).getByTestId('buy-confirm-protection-note')).toBeVisible();
