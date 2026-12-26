@@ -1,5 +1,6 @@
 package com.sboxmarket
 
+import com.sboxmarket.config.H2CredentialGuard
 import com.sboxmarket.config.ProdConfigValidator
 import org.springframework.core.env.Environment
 import spock.lang.Specification
@@ -543,6 +544,54 @@ class ProdConfigValidatorSpec extends Specification {
         if (profiles) env.setActiveProfiles(profiles as String[])
         env.propertySources.addFirst(new org.springframework.core.env.MapPropertySource('spec', values as Map<String, Object>))
         env
+    }
+
+    def "#name on another address than APP_PUBLIC_URL (#value) → refuse to start"() {
+        given: "a sign-in or payment that returns to another host arrives without the session cookie"
+        Map<String, String> env = validEnv()
+        env[name] = value
+        stubEnv(env)
+
+        when:
+        def violations = validator.findViolations()
+
+        then:
+        violations.size() == 1
+        violations[0].contains(name)
+
+        where:
+        name                   | value
+        'STEAM_REALM'          | 'https://www.skinbox.market/'
+        'STEAM_RETURN_URL'     | 'http://skinbox.market/api/auth/steam/return'
+        'STRIPE_SUCCESS_URL'   | 'https://old.example/?deposit=success'
+        'STRIPE_CANCEL_URL'    | '/?deposit=cancel'
+        'CORS_ALLOWED_ORIGINS' | 'https://old.example'
+    }
+
+    def "APP_PUBLIC_URL must be a full https address (#value)"() {
+        given:
+        Map<String, String> env = validEnv()
+        env.APP_PUBLIC_URL = value
+        stubEnv(env)
+
+        expect:
+        validator.findViolations().any { it.startsWith('APP_PUBLIC_URL must be a full https address') } == refused
+
+        where:
+        value                     | refused
+        'http://skinbox.market'   | true
+        'skinbox.market'          | true
+        'https://skinbox.market/' | false
+        'https://SkinBox.market'  | false
+    }
+
+    def "with no database setting at all the whole list is still printed, not one unresolved placeholder"() {
+        when: "Spring sorts the start-up checks"
+        def checks = [new H2CredentialGuard(), new ProdConfigValidator()]
+        org.springframework.core.annotation.AnnotationAwareOrderComparator.sort(checks)
+
+        then: "the check that lists everything runs before the one that reads the datasource"
+        checks[0] instanceof ProdConfigValidator
     }
 
     def "a misconfigured prod start is refused before the context exists"() {

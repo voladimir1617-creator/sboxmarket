@@ -156,29 +156,26 @@ test.describe('phone', () => {
     expect(wide).toEqual({});
   });
 
-  test('a staff table shows that more columns lie past its edge, until they are reached', async ({ page }) => {
+  // Was: the table scrolled sideways and glowed at its edge until the last column showed.
+  test('a staff table fits the screen, with every column named and every button in reach', async ({ page }) => {
     await site(page, { id: 3, displayName: 'carol', role: 'ADMIN' });
     await page.route('**/api/admin/check', (r) => r.fulfill(json({ admin: true })));
     await page.route('**/api/admin/users**', (r) => r.fulfill(json([4, 5, 6].map((id) => ({ id, displayName: 'user ' + id, steamId64: '7656120225523273' + id, role: 'USER', createdAt: 1 })))));
     await page.goto('/admin?tab=users');
     const table = page.locator('.db-table').first();
     await expect(table).toBeVisible({ timeout: 15_000 });
-    // The glow is part of the page's pixels: the edge strip of the header row
-    // is lighter than the page while there is more, and plain at the end.
-    const edge = async () => {
-      const b = await table.boundingBox();
-      const png = (await page.screenshot({ clip: { x: b.x + b.width - 3, y: b.y + 2, width: 2, height: 3 } })).toString('base64');
-      return page.evaluate(async (src) => {
-        const i = new Image(); i.src = 'data:image/png;base64,' + src; await i.decode();
-        const c = document.createElement('canvas'); c.width = c.height = 1;
-        const x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(0, 0, 1, 1).data[0];
-      }, png);
-    };
-    expect(await table.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(20);
-    const more = await edge();
-    await table.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
-    const end = await edge();
-    expect(more - end).toBeGreaterThan(20);
+    expect(await table.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    const width = page.viewportSize().width;
+    const buttons = table.locator('tbody tr').first().getByRole('button');
+    expect(await buttons.count()).toBeGreaterThan(4);
+    for (const b of await buttons.all()) {
+      const r = await b.boundingBox();
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(width);
+      expect(r.height).toBeGreaterThanOrEqual(40);
+    }
+    const shown = await table.locator('td[data-label]').first().evaluate((e) => getComputedStyle(e, '::before').content);
+    expect(shown).toBe('"Steam ID"');
   });
 });
 

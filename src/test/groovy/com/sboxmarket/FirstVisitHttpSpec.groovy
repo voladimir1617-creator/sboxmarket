@@ -51,7 +51,8 @@ class FirstVisitHttpSpec extends Specification {
         !r.contentAsString.contains('another-name.example.net')
 
         where:
-        path << ['/index.html', '/market', '/faq', '/sell', '/item/987654321', '/robots.txt', '/sitemap.xml', '/opensearch.xml']
+        path << ['/index.html', '/market', '/faq', '/sell', '/item/987654321', '/robots.txt', '/sitemap.xml', '/opensearch.xml',
+                 '/api-reference.html', '/.well-known/security.txt']
     }
 
     def "a repeat visit to the front page is a 304"() {

@@ -244,9 +244,9 @@ curl -s https://skinbox.market/api/wallet | python -c "import sys,json;d=json.lo
 curl -s -o /dev/null -w "%{redirect_url}\n" https://skinbox.market/api/auth/steam/login
 # Expect: https://steamcommunity.com/openid/login?...openid.return_to=https%3A%2F%2Fskinbox.market%2Fapi%2Fauth%2Fsteam%2Freturn...
 
-# 5. Catalogue is seeded
+# 5. Catalogue answers. 0 is right on a new database: items appear as sellers list them
 curl -s "https://skinbox.market/api/items?limit=5" | python -c "import sys,json;d=json.load(sys.stdin);print('items:',len(d.get('items',[])))"
-# Expect: items: 5  (the catalogue seed populated)
+# Expect: items: 0 on day one (see step 1.2)
 
 # 6. Health check passes (NOT /actuator/health — actuator is disabled in prod)
 curl -s https://skinbox.market/api/health

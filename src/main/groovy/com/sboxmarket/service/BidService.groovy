@@ -182,6 +182,12 @@ class BidService {
         }
     }
 
+    /** An auction taken down before its end (seller, staff or a ban): open
+     *  pages kept counting down and telling the leader they were on top. */
+    void announceCancelled(Listing listing) {
+        if (listing?.listingType == 'AUCTION') publishBidEvent(listing, 'cancelled')
+    }
+
     /**
      * Run {@code work} in a fresh REQUIRES_NEW transaction when a
      * PlatformTransactionManager is wired (production), otherwise run

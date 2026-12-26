@@ -138,7 +138,7 @@ test.describe('defect pass 88 · staff', () => {
     const dismiss = page.getByRole('button', { name: /Dismiss reports on listing #1/ });
     await dismiss.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('textbox')).toBeFocused();
+    await expect(page.locator('.reason-drawer').getByRole('textbox')).toBeFocused();
     await page.getByRole('button', { name: 'Dismiss reports', exact: true }).click();
     await expect(page.getByRole('button', { name: /Dismiss reports on listing #1/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Dismiss reports on listing #2/ })).toBeVisible();

@@ -152,12 +152,15 @@ class NotificationService {
         }
     }
 
-    /** The caller's wording for this recipient's bell, or null. One-shot. */
-    static Map claimActionBell(Long userId) {
+    /** The caller's wording for this recipient's bell, or null. One-shot.
+     *  `price` is what was really charged: a `lead` given as a closure is
+     *  worded from it. */
+    static Map claimActionBell(Long userId, BigDecimal price = null) {
         if (userId == null) return null
         def bell = ACTION_BELLS.get()?.get(userId)
         if (bell == null || bell.used) return null
         bell.used = true
+        if (bell.lead instanceof Closure) bell.lead = (bell.lead as Closure).call(price)
         bell
     }
 

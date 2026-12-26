@@ -6,12 +6,12 @@ import { askConfirm, askForm, askText, askCopy } from './ask.js';
 import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError, unsentText, useLiveRead, useLiveThread } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
-import { ReasonDrawer, MaterialIcon, Avatar } from './primitives.js';
+import { ReasonDrawer, MaterialIcon, LineIcon, Avatar } from './primitives.js';
 import {
   adminStats, adminWithdrawals, adminApproveWithdrawal, adminRejectWithdrawal,
   adminUsers, adminUserSummary, adminUserTransactions, adminMessageUser, adminBanUser, adminUnbanUser, adminForceLogout, adminGrant, adminRevoke,
   adminGrantCsr, adminRevokeCsr, adminReset2fa, adminReadNotes, adminWriteNotes,
-  adminDeletionRequests, adminFinalizeDeletion,
+  adminDeletionRequests, adminFinalizeDeletion, fetchListingById, fetchListings,
   adminCreditWallet, adminFreezeWallet, adminUnfreezeWallet, adminRemoveListing, adminReportedListings, adminDismissReports, adminTickets, adminTicket,
   adminTicketReply, adminCloseTicket, adminDeposit, adminRefundDeposit, adminAudit,
   adminFraudSignals, adminApiKeyLookup,
@@ -37,8 +37,33 @@ function showTab(id) {
   if (strip) strip.scrollLeft += el.getBoundingClientRect().left - strip.getBoundingClientRect().left - 16;
 }
 
-// PENDING_SELLER_SEND -> "Pending seller send", for filter buttons.
-const sentence = (code) => code.charAt(0) + code.slice(1).replace(/_/g, ' ').toLowerCase();
+// What a pasted id or link names: { user } is a "#5" id, a Steam ID or the text itself.
+export function pasted(text) {
+  const t = String(text || '').trim();
+  const at = (re) => (re.exec(t) || [])[1] || null;
+  const partner = at(/[?&]partner=(\d{1,10})(?!\d)/);
+  const stall = at(/\/stall\/(\d+)/);
+  const link = /^https?:|^\/|\w\.\w+\//.test(t);
+  // "trade 5" is a trade only; a bare "5" is whatever the box looks for.
+  const num = (kind) => at(new RegExp('^(?:' + kind + '\\s*)?#?(\\d{1,15})$', 'i'));
+  const userNo = at(/^user\s*#?(\d{1,15})$/i);
+  return {
+    link,
+    listing: at(/[?&]listing=(\d+)/) || num('listing'),
+    trade: at(/[?&](?:trade|highlight)=(\d+)/) || num('trade'),
+    user: stall || userNo ? '#' + (stall || userNo)
+      : partner ? String(76561197960265728n + BigInt(partner))
+      : at(/steamcommunity\.com\/(?:profiles|id)\/([^/?#\s]+)/) || t
+  };
+}
+// Two people can share a name, so what acts on one of them says the number too.
+const who = (u) => `${u.displayName || u.steamId64} (#${u.id})`;
+const refreshCounts = () => window.dispatchEvent(new Event('sb:admin-counts'));
+const arrow = (up) => h(LineIcon, { name: up ? 'up' : 'down', size: 13 });
+const TICKET_STATUS = { WAITING_STAFF: 'Waiting on us', WAITING_USER: 'Waiting on user', RESOLVED: 'Resolved' };
+
+// PENDING_SELLER_SEND -> "Pending seller send".
+const sentence = (code) => { const c = String(code || ''); return c.charAt(0) + c.slice(1).replace(/_/g, ' ').toLowerCase(); };
 
 // Freezing stops money leaving and buying, not selling. Nothing on the screen
 // said so, and staff took a frozen seller for a stopped one.
@@ -62,7 +87,7 @@ function tradeStanding(r) {
     : r.state === 'PENDING_SELLER_ACCEPT' ? 'The seller has not accepted this sale and has not sent the item.'
     : r.state === 'PENDING_SELLER_SEND' ? 'The seller accepted this sale but has not sent the item.'
     : unsent ? 'The seller never marked the item sent.'
-    : `The seller marked the item sent${r.sentAt ? ' ' + timeAgo(r.sentAt) : ''}, and the buyer has not confirmed getting it.`;
+    : `The seller marked the item sent${r.sentAt ? ' ' + timeAgo(r.sentAt).replace('Just', 'just') : ''}, and the buyer has not confirmed getting it.`;
   return { unsent, text: lead + where + (r.buyerHasItem ? ' Steam shows the buyer accepted the item.' : '') };
 }
 
@@ -161,7 +186,7 @@ export function AdminModal({ onClose, me }) {
     h('div', { className: 'staff-shell' },
     h('div', { className: 'staff-banner admin' },
       h('strong', null, 'Admin mode.'),
-      ' Every action here is logged with your Steam ID and is reversible only by another admin. Use with care.'
+      " Every action here is logged under your name. Payouts, refunds and deletions can't be undone."
     ),
     // Batch 938 — tablist semantics on the admin tab strip (matches the
     // profile + wallet + offers tablist work in batches 936/937).
@@ -595,11 +620,7 @@ function AdminDeletionsTab() {
     const ok = await askConfirm({
       title: `Finalise deletion for ${r.displayName || ('#' + r.id)}?`,
       confirmLabel: 'Finalise deletion', cancelLabel: 'Not yet', danger: true,
-      body: `• Display name → "Deleted user #${r.id}"\n` +
-      `• Email, avatar, trade URL, 2FA secret → cleared\n` +
-      `• Account banned (user can't sign back in)\n` +
-      `• Listings, trades, transactions stay for audit\n\n` +
-      `This is irreversible.`
+      body: `The account becomes "Deleted user #${r.id}". Its email, picture, trade link and two-step sign-in are erased, and it is banned, so nobody can sign in to it again. Its listings, trades and payments stay on record.\n\nThis can't be undone.`
     });
     if (!ok) return;
     // Batch 943 — capture the display name BEFORE finalise (after the
@@ -610,10 +631,11 @@ function AdminDeletionsTab() {
       const res = await adminFinalizeDeletion(r.id);
       if (res && (res.error || res.code)) { toast(res.message || res.error, 'err'); return; }
       await load();
+      refreshCounts();
       // Final-state toast names the user + what happened so the admin
       // has a concrete audit trail in their UI session before the
       // next tab switch.
-      toast(`${label} deletion finalised — PII cleared, account banned, ledger rows retained.`, 'ok');
+      toast(`${label} deletion finalised — personal data erased, account banned, payments kept on record.`, 'ok');
     } finally { setBusy(false); }
   };
   if (rows === null) return h('div', { className: 'spinner' });
@@ -627,7 +649,7 @@ function AdminDeletionsTab() {
         'No pending deletion requests.')));
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-note' },
-      `${rows.length} user${rows.length === 1 ? '' : 's'} have requested account deletion (GDPR/DSAR). Check the "open" columns before finalising — wallet balance, pending withdrawals and open trades must be cleared first.`),
+      `${rows.length === 1 ? '1 user has' : rows.length + ' users have'} asked for their account to be deleted. You can finalise one once its balance, withdrawals and trades are all cleared.`),
     h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'User'),
@@ -644,10 +666,10 @@ function AdminDeletionsTab() {
             h('div', { className: 'db-name' }, r.displayName || 'Player'),
             h('div', { className: 'db-sub' }, '#' + r.id + ' · ' + (r.email || 'no email'))
           ),
-          h('td', { className: 'cell-sub' }, timeAgo(r.deletionRequestedAt)),
-          h('td', { className: r.walletBalance > 0 ? 'right db-mono is-bad' : 'right db-mono' }, fmt(r.walletBalance || 0)),
-          h('td', { className: r.pendingWithdrawals > 0 ? 'right is-bad' : 'right is-muted' }, r.pendingWithdrawals),
-          h('td', { className: r.openTrades > 0 ? 'right is-bad' : 'right is-muted' }, r.openTrades),
+          h('td', { 'data-label': 'Requested', className: 'cell-sub' }, timeAgo(r.deletionRequestedAt)),
+          h('td', { 'data-label': 'Balance', className: r.walletBalance > 0 ? 'right db-mono is-bad' : 'right db-mono' }, fmt(r.walletBalance || 0)),
+          h('td', { 'data-label': 'Open withdrawals', className: r.pendingWithdrawals > 0 ? 'right is-bad' : 'right is-muted' }, r.pendingWithdrawals),
+          h('td', { 'data-label': 'Open trades', className: r.openTrades > 0 ? 'right is-bad' : 'right is-muted' }, r.openTrades),
           h('td', { className: 'right' },
             h('button', {
               className: 'btn btn-danger btn-sm',
@@ -684,7 +706,43 @@ const mayDropDraft = async (draft, title, confirmLabel) => !draft.trim() || askC
 const withTemplate = (draft, body, lastTemplate) =>
   !draft.trim() || draft === lastTemplate ? body : draft.trimEnd() + ' ' + body;
 
+// Opens one listing from its number or link, or the live ones of an item.
+function ListingFinder({ gone, onRemove }) {
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState(null);  // false = the search failed
+  const seqRef = React.useRef(0);
+  const run = async (text) => {
+    if (!text.trim()) return;
+    const seq = ++seqRef.current;
+    const p = pasted(text);
+    let r = false;
+    try {
+      const one = p.listing && await fetchListingById(p.listing);
+      r = p.listing ? (one ? [one] : []) : p.link ? [] : (await fetchListings({ search: text.trim(), limit: 20 })).slice(0, 20);
+    } catch (_) { /* said below */ }
+    if (seq === seqRef.current) setRows(r);
+  };
+  return h('div', { className: 'staff-section' },
+    h('div', { className: 'staff-h' }, 'Find a listing'),
+    h('div', { className: 'staff-bar' },
+      h('input', { className: 'price-input staff-grow', placeholder: 'Listing #, link or item name', 'aria-label': 'Find a listing by id, link or item name', value: q,
+        onChange: e => { setQ(e.target.value); if (pasted(e.target.value).link) run(e.target.value); else { seqRef.current++; setRows(null); } },
+        onKeyDown: e => { if (e.key === 'Enter') run(q); } }),
+      h('button', { className: 'btn btn-accent btn-sm', onClick: () => run(q) }, 'Find')),
+    rows === false ? h('div', { className: 'wallet-error', role: 'alert' }, "The search failed. ", h('button', { className: 'btn btn-sm', onClick: () => run(q) }, 'Retry'))
+      : rows && !rows.length ? h('div', { className: 'staff-note', role: 'status' }, 'No listing matches. A listing link has "listing=" and a number in it.')
+      : rows && rows.map(l => {
+        const live = l.status === 'ACTIVE' && l.id !== gone;
+        return h('div', { key: l.id, className: 'staff-row' },
+          h('span', { className: 'staff-grow' }, h('strong', null, l.item?.name || 'Item'),
+            h('span', { className: 'cell-sub' }, ` #${l.id} · ${fmt(l.price)} · ${l.sellerName || 'no seller name'} · ${live ? 'On the market' : l.id === gone ? 'Removed' : sentence(l.status)}`)),
+          l.item?.id && h('a', { className: 'btn btn-ghost btn-sm', href: `/item/${l.item.id}?listing=${l.id}`, target: '_blank', rel: 'noopener noreferrer' }, 'View ', h(LineIcon, { name: 'external' })),
+          live && h('button', { className: 'btn btn-danger btn-sm', 'aria-haspopup': 'dialog', 'aria-label': `Remove listing #${l.id} — ${l.item?.name || 'item'}`, onClick: () => onRemove({ id: l.id, itemName: l.item?.name || 'item' }) }, 'Remove'));
+      }));
+}
+
 function AdminReportedTab() {
+  const [gone, setGone] = useState(null);  // the listing removed last
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState({});  // listingId → bool
@@ -702,6 +760,7 @@ function AdminReportedTab() {
         const res = await adminRemoveListing(row.id, text);
         if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
         toast(`Listing #${row.id} (${row.itemName}) removed — seller notified.`);
+        setGone(row.id);
       } else {
         const res = await adminDismissReports(row.id, text, row.lastReportedAt || undefined);
         if (res.code || res.error) {
@@ -729,6 +788,8 @@ function AdminReportedTab() {
       });
     } finally { setBusy(false); }
   };
+  const finder = h(ListingFinder, { key: 'find', gone, onRemove: (row) => setActionDraft({ kind: 'remove', row }) });
+  const queue = (() => {
   if (rows === null) return h('div', { className: 'spinner' });
   if (rows === false) return h('div', { className: 'profile-panel' },
     h('div', { className: 'wallet-error', role: 'alert' }, 'Reported listings failed to load, so this is not an empty queue. ',
@@ -737,7 +798,7 @@ function AdminReportedTab() {
     return h('div', { className: 'profile-panel' },
       h('div', { className: 'empty-inline' },
         h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'flag', size: 26 })),
-        h('div', null, 'No user-reported listings. Good signal — the marketplace is clean right now.'))
+        h('div', null, 'No reported listings.'))
     );
   }
   return h('div', { className: 'profile-panel' },
@@ -745,7 +806,7 @@ function AdminReportedTab() {
       // The server returns at most 200 rows, so a full page is the top 200, not the total.
       (rows.length >= 200
         ? 'The 200 most-reported listings with active user reports (more are queued behind them).'
-        : `${rows.length} reported listing${rows.length === 1 ? '' : 's'} on the market or in an open trade.`) + ` Sorted highest-report-count-first. Clicking a row expands the recent report notes.`),
+        : `${rows.length} reported listing${rows.length === 1 ? '' : 's'} on the market or in an open trade.`) + ` Most reported first. Open a row to read the reports.`),
     h('table', { className: 'db-table' },
       h('thead', null, h('tr', null,
         h('th', null, 'Listing'),
@@ -778,18 +839,18 @@ function AdminReportedTab() {
             r.tradeId && h('div', { className: 'cell-tags' },
               h('span', { className: 'tag tag-bad' }, `Sold · trade #${r.tradeId} still open`))
           ),
-          h('td', { className: 'db-mono cell-name' }, r.sellerName || '#' + (r.sellerUserId || '?')),
-          h('td', { className: 'right db-mono accent' }, fmt(r.price)),
-          h('td', { className: 'right' },
+          h('td', { 'data-label': 'Seller', className: 'db-mono cell-name' }, r.sellerName || '#' + (r.sellerUserId || '?')),
+          h('td', { 'data-label': 'Price', className: 'right db-mono accent' }, fmt(r.price)),
+          h('td', { 'data-label': 'Reports', className: 'right' },
             h('span', {
               className: r.reportCount >= 3 ? 'tag tag-bad' : 'tag tag-warn'
             }, r.reportCount + (r.distinctReporters > 1 ? ` from ${r.distinctReporters} users` : ''))
           ),
-          h('td', { className: 'cell-sub' },
+          h('td', { 'data-label': 'Top reasons', className: 'cell-sub' },
             // Two reporters picking the same reason read as "SCAM · SCAM".
             [...new Set(r.topReasons || [])].slice(0, 2).join(' · ')
           ),
-          h('td', { className: 'right cell-sub' },
+          h('td', { 'data-label': 'Last', className: 'right cell-sub' },
             r.lastReportedAt ? timeAgo(r.lastReportedAt) : '—'
           ),
           h('td', { className: 'right' },
@@ -797,7 +858,7 @@ function AdminReportedTab() {
               h('a', {
                 className: 'btn btn-ghost btn-sm',
                 href: `/item/${r.itemId}`, target: '_blank', rel: 'noopener noreferrer'
-              }, 'View ↗'),
+              }, 'View ', h(LineIcon, { name: 'external' })),
               h('button', {
                 className: 'btn btn-ghost btn-sm',
                 disabled: busy,
@@ -844,7 +905,9 @@ function AdminReportedTab() {
           )
         )
       ]).flat())
-    ),
+    ));
+  })();
+  return h('div', null, finder, queue,
     actionDraft && h('div', { className: 'staff-block' },
       h(ReasonDrawer, {
         // Key on kind + row so switching the drawer to a different
@@ -854,15 +917,15 @@ function AdminReportedTab() {
         // mount) and the reason composed for #A submits against #B.
         key: actionDraft.kind + ':' + actionDraft.row.id,
         title: actionDraft.kind === 'remove'
-          ? `Force-cancel listing #${actionDraft.row.id} — ${actionDraft.row.itemName}`
+          ? `Remove listing #${actionDraft.row.id} — ${actionDraft.row.itemName}`
           : `Dismiss ${actionDraft.row.reportCount} report${actionDraft.row.reportCount === 1 ? '' : 's'} on #${actionDraft.row.id}`,
         hint: actionDraft.kind === 'remove'
-          ? 'The seller gets the item back and sees this reason in a notification. Logged in the audit trail.'
+          ? 'It leaves the market and no money moves. The seller gets the item back and sees this reason in a notification. Logged in the audit trail.'
           : 'Logged for audit. Keeps the listing live, clears the report queue.',
         initial: actionDraft.kind === 'remove'
           ? (actionDraft.row.topReasons?.[0] || 'Policy violation')
           : 'No policy violation',
-        cta: actionDraft.kind === 'remove' ? 'Force-cancel listing' : 'Dismiss reports',
+        cta: actionDraft.kind === 'remove' ? 'Remove listing' : 'Dismiss reports',
         busy,
         onCancel: () => setActionDraft(null),
         onSubmit: submitReportAction
@@ -885,7 +948,7 @@ function AdminAnnouncementsTab() {
   const [bcBody, setBcBody]   = useState('');
   const [bcPath, setBcPath]   = useState('');
   const [bcBusy, setBcBusy]   = useState(false);
-  const [bcMsg, setBcMsg]     = useState('');
+  const [bcMsg, setBcMsg]     = useState(null);
   // A failed load is not "No announcements yet." — a live banner may exist.
   const [loadErr, setLoadErr] = useState(false);
   // Banner ids with a Stop in flight (double-click latch).
@@ -1083,23 +1146,23 @@ function AdminAnnouncementsTab() {
               title: `Send "${bcTitle.trim()}" to every active user?`, body: "This fans out one notification per user and can't be undone.",
               confirmLabel: 'Send to everyone', cancelLabel: 'Keep editing', danger: true
             })) return;
-            setBcBusy(true); setBcMsg('');
+            setBcBusy(true); setBcMsg(null);
             try {
               const { adminBroadcast } = await import('./api.js');
               const res = await adminBroadcast(bcTitle.trim(), bcBody.trim(), bcPath.trim());
               if (res && (res.error || res.code)) {
-                setBcMsg(res.message || res.error || 'Broadcast failed');
+                setBcMsg({ ok: false, text: res.message || res.error || 'Broadcast failed' });
                 return;
               }
-              setBcMsg(`✓ Sent to ${res.sent} user${res.sent === 1 ? '' : 's'} in ${res.batches} batch${res.batches === 1 ? '' : 'es'}`);
+              setBcMsg({ ok: true, text: `Sent to ${res.sent} user${res.sent === 1 ? '' : 's'}.` });
               setBcTitle(''); setBcBody(''); setBcPath('');
             } finally { setBcBusy(false); }
           }
         }, bcBusy ? 'Broadcasting…' : 'Send broadcast'),
         bcMsg && h('span', {
-          role: bcMsg.startsWith('✓') ? 'status' : 'alert',
-          className: bcMsg.startsWith('✓') ? 'is-ok' : 'is-bad'
-        }, bcMsg)
+          role: bcMsg.ok ? 'status' : 'alert',
+          className: bcMsg.ok ? 'is-ok' : 'is-bad'
+        }, bcMsg.text)
       )
     ),
     live.length > 0 && h('div', { ref: liveListRef, className: 'staff-section staff-live' },
@@ -1217,7 +1280,7 @@ function ApiKeyLookupPanel() {
         h('th', null, 'Last Used'))),
       h('tbody', null, rows.map(k => h('tr', { key: k.id, className: 'db-row' },
         h('td', { className: 'db-rank' }, '#' + k.id),
-        h('td', null, h('button', {
+        h('td', { 'data-label': 'Owner' }, h('button', {
           type: 'button',
           // The link previously dead-ended (just preventDefault) and the
           // accent-blue underline made it look navigable. Copy the user id
@@ -1245,15 +1308,15 @@ function ApiKeyLookupPanel() {
           className: 'staff-link',
           title: 'Copy user id ' + k.userId + ' to clipboard'
         }, 'user #' + k.userId)),
-        h('td', null, k.label || '—'),
-        h('td', null, h('span', {
+        h('td', { 'data-label': 'Label' }, k.label || '—'),
+        h('td', { 'data-label': 'Scope' }, h('span', {
           className: k.scope === 'RO' ? 'tag' : 'tag tag-warn'
         }, k.scope || 'RW')),
-        h('td', { className: 'db-mono' }, k.publicPrefix + '…'),
-        h('td', null, k.revoked
+        h('td', { 'data-label': 'Prefix', className: 'db-mono' }, k.publicPrefix + '…'),
+        h('td', { 'data-label': 'Status' }, k.revoked
           ? h('span', { className: 'tag tag-bad' }, 'REVOKED')
           : h('span', { className: 'is-ok' }, 'ACTIVE')),
-        h('td', { className: 'cell-sub' },
+        h('td', { 'data-label': 'Last Used', className: 'cell-sub' },
           k.lastUsedAt ? timeAgo(k.lastUsedAt) : 'Never')
       )))
     )
@@ -1483,17 +1546,15 @@ function AdminDisputesTab() {
       }
       setActionDraft(null);
       load();
+      refreshCounts();
     } finally { setActionBusy(false); }
   };
   return h('div', { className: 'admin-tab-content' },
     h('div', { className: 'admin-card' },
       h('div', { className: 'admin-card-title' }, 'Stripe Chargebacks'),
       h('div', { className: 'admin-card-note' },
-        "Deposit transactions Stripe has flagged as DISPUTED. The webhook " +
-        "marks the row + notifies you in real time; this tab is your queue. " +
-        "Investigate the user, decide if you need to ban + clawback the " +
-        "credit (Users tab → Credit), and let the Stripe dispute resolve in " +
-        "the dashboard."),
+        "Card payments a user's bank is taking back. Look at the user, freeze the wallet if the money is still in it, " +
+        "and answer the dispute in the Stripe dashboard. To take the credit back, open Users and press Wallet."),
       h('div', { className: 'staff-bar' },
         h('button', {
           className: 'btn btn-ghost btn-sm', 
@@ -1524,17 +1585,17 @@ function AdminDisputesTab() {
         h('tbody', null,
           rows.map(r => h('tr', { key: r.id, className: 'db-row' },
             h('td', { className: 'db-mono' }, '#' + r.id),
-            h('td', null,
+            h('td', { 'data-label': 'User' },
               r.userDisplayName || ('user_' + r.userId),
               r.userBanned && h('span', {
                 className: 'tag tag-bad'
               }, 'BANNED')
             ),
-            h('td', { className: 'right db-mono accent' }, fmt(r.amount)),
+            h('td', { 'data-label': 'Amount', className: 'right db-mono accent' }, fmt(r.amount)),
             // Fraud-signal chips on disputes (batch 515). Same visual
             // pattern as the withdrawal queue — helps staff spot
             // repeat chargeback-offenders + fresh-account abuse.
-            h('td', { className: 'cell-tags' }, (() => {
+            h('td', { 'data-label': 'Signals', className: 'cell-tags' }, (() => {
               const chips = [];
               if (r.userCreatedAt) {
                 const ageDays = Math.floor((Date.now() - r.userCreatedAt) / 86400000);
@@ -1568,9 +1629,9 @@ function AdminDisputesTab() {
                 ? h('span', { className: 'is-muted' }, '—')
                 : chips;
             })()),
-            h('td', null, r.createdAt ? timeAgo(r.createdAt) : ''),
-            h('td', { className: 'cell-sub' }, r.description || '—'),
-            h('td', null,
+            h('td', { 'data-label': 'When' }, r.createdAt ? timeAgo(r.createdAt) : ''),
+            h('td', { 'data-label': 'Note', className: 'cell-sub' }, r.description || '—'),
+            h('td', { className: 'right' }, h('div', { className: 'row-actions' },
               // Clear-dispute (batch 467). Flips the row back to
               // COMPLETED so the user's withdrawal hold lifts. Used
               // when the cardholder dropped the dispute or we won it
@@ -1585,7 +1646,7 @@ function AdminDisputesTab() {
                   actionDraft && actionDraft.kind === 'clear' && actionDraft.row.id === r.id
                     ? null
                     : { kind: 'clear', row: r })
-              }, 'Clear'),
+              }, 'Clear hold'),
               // Inline Freeze (batch 515). Lets staff freeze the wallet
               // directly from the dispute queue — one click instead of
               // bouncing to the Users tab + opening the detail drawer.
@@ -1600,7 +1661,7 @@ function AdminDisputesTab() {
                   actionDraft && actionDraft.kind === 'freeze' && actionDraft.row.id === r.id
                     ? null
                     : { kind: 'freeze', row: r })
-              }, 'Freeze')
+              }, 'Freeze'))
             )
           ))
         )
@@ -1615,7 +1676,7 @@ function AdminDisputesTab() {
             ? `Clear dispute #${actionDraft.row.id} — ${fmt(actionDraft.row.amount)}`
             : `Freeze wallet for ${actionDraft.row.userDisplayName || ('#' + actionDraft.row.userId)}`,
           hint: actionDraft.kind === 'clear'
-            ? 'Logged in the audit trail. Lifts the withdrawal hold for the user.'
+            ? `${actionDraft.row.walletFrozen ? 'The wallet stays frozen, so nothing can be withdrawn until you unfreeze it.' : `${actionDraft.row.userDisplayName || 'The user'} can withdraw again.`} No money moves. Logged in the audit trail.`
             : [h('div', { key: 'r' }, 'Reason is shown to the user and logged in the audit trail.'), ...FREEZE_FACTS.split('\n\n').map(p => h('div', { key: p }, p))],
           initial: actionDraft.kind === 'clear'
             ? 'Stripe dispute resolved in our favour'
@@ -1726,9 +1787,9 @@ function AdminSimulatorTab() {
         h('div', {
           className: 'staff-note'
         },
-          '• Each simulated listing picks a real catalogue item and applies a random price jitter so the grid looks lived-in.',
-          h('br'), '• ~1 in 5 picks also spawns a 24h auction so you can smoke-test the bid flow.',
-          h('br'), '• Rows are marked "SIM · <handle>" in the seller column and tagged "[SIMULATED]" in the description — safe to leave in place during QA, nuke with Clear before launch.'
+          'Each simulated listing picks a real catalogue item and applies a random price jitter so the grid looks lived-in.',
+          h('br'), '~1 in 5 picks also spawns a 24h auction so you can smoke-test the bid flow.',
+          h('br'), 'Rows are marked "SIM · <handle>" in the seller column and tagged "[SIMULATED]" in the description — safe to leave in place during QA, nuke with Clear before launch.'
         )
       )
     )
@@ -1748,6 +1809,22 @@ function AdminTradesTab() {
     const id = new URLSearchParams(window.location.search).get('trade');
     return /^\d{1,18}$/.test(id || '') ? id : null;
   });
+  // Typed: an item or a person. Pasted: a trade, listing or stall.
+  const [find, setFind]     = useState('');
+  const search = (v) => {
+    // Find or Enter once a link has opened its trade: that trade stays.
+    if (only && !v.trim()) return;
+    const p = pasted(v);
+    if (p.trade && !/listing/i.test(v)) { setOnly(p.trade); setFind(''); return; }
+    setOnly(null); setFind(v);
+  };
+  const matches = (r) => {
+    const p = pasted(find), q = p.user.toLowerCase();
+    if (p.listing && (p.link || /listing/i.test(find))) return String(r.listingId) === p.listing;
+    if (p.trade) return String(r.id) === p.trade;
+    if (q[0] === '#') return ['#' + r.buyerUserId, '#' + r.sellerUserId].includes(q);
+    return [r.itemName, r.buyerName, r.sellerName].some(x => (x || '').toLowerCase().includes(q));
+  };
   const [busy, setBusy]     = useState(false);
   // Age sort toggle — defaults off (uses backend's newest-first), flips
   // to oldest-first so ops can attack the tail of the queue without
@@ -1800,10 +1877,10 @@ function AdminTradesTab() {
   const load = useCallback(async () => {
     const reqId = ++tradesReqId.current;
     setRows(null);
-    const data = await adminTrades(only ? 'ALL' : filter, only);
+    const data = await adminTrades(only || find ? 'ALL' : filter, only);
     if (reqId !== tradesReqId.current) return;
     setRows(Array.isArray(data) ? data : false);
-  }, [filter, only]);
+  }, [filter, only, !!find]);
   useEffect(() => { load(); }, [load]);
 
   // The trade moved while the drawer was open: show where it stands now and
@@ -1830,6 +1907,7 @@ function AdminTradesTab() {
       }
       setActionDraft(null);
       await load();
+      refreshCounts();
     } finally { setBusy(false); }
   };
 
@@ -1838,24 +1916,35 @@ function AdminTradesTab() {
   // Effective rows — optionally reverse newest-first ordering. The
   // backend returns rows sorted by updatedAt DESC; flipping here gives
   // ops a "fix the oldest trade first" view.
-  const display = rows === false ? false : rows ? (oldestFirst ? [...rows].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0)) : rows) : null;
+  const found = rows && find.trim() && !only ? rows.filter(matches) : rows;
+  const display = found && oldestFirst ? [...found].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0)) : found;
+  const names = (r) => [r.buyerName || 'The buyer', r.sellerName || 'The seller'];
 
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-bar' },
+      h('input', {
+        className: 'price-input staff-grow', placeholder: 'Trade #, link, item, buyer or seller', 'aria-label': 'Find a trade by id, link, item, buyer or seller',
+        value: find,
+        // A pasted link opens at once; a typed number waits for Enter.
+        onChange: e => { if (pasted(e.target.value).link) search(e.target.value); else { setOnly(null); setFind(e.target.value); } },
+        onKeyDown: e => { if (e.key === 'Enter') search(find); }
+      }),
+      h('button', { className: 'btn btn-accent btn-sm', onClick: () => search(find) }, 'Find')),
+    h('div', { className: 'staff-bar' },
       STATES.map(s => h('button', {
         key: s,
-        className: `offer-tab ${!only && filter === s ? 'active' : ''}`,
-        'aria-pressed': !only && filter === s,
-        onClick: () => { setOnly(null); setFilter(s); }
+        className: `offer-tab ${!only && !find && filter === s ? 'active' : ''}`,
+        'aria-pressed': !only && !find && filter === s,
+        onClick: () => { setOnly(null); setFind(''); setFilter(s); }
       }, sentence(s))),
-      only && h('button', { className: 'wallet-tx-filter-chip active', onClick: () => setOnly(null), 'aria-label': `Showing trade #${only} only. Show the queue` }, `Trade #${only} ✕`),
+      only && h('button', { className: 'wallet-tx-filter-chip active', onClick: () => setOnly(null), 'aria-label': `Showing trade #${only} only. Show the queue` }, `Trade #${only} `, h(LineIcon, { name: 'close', size: 12 })),
       h('div', { className: 'staff-end' }),
       h('button', {
         className: `wallet-tx-filter-chip ${oldestFirst ? 'active' : ''}`,
         'aria-pressed': oldestFirst,
         onClick: () => setOldestFirst(v => !v),
         title: oldestFirst ? 'Currently oldest-first — click to reset' : 'Sort oldest-first (tail of queue)'
-      }, oldestFirst ? '↑ Oldest first' : '↓ Newest first'),
+      }, arrow(oldestFirst), oldestFirst ? ' Oldest first' : ' Newest first'),
       // Batch 559 — CSV export honors the current state filter so the
       // download matches the visible queue. Server hard-caps at 5000
       // rows; a fuller history needs a tighter filter + re-download.
@@ -1873,7 +1962,7 @@ function AdminTradesTab() {
       : display.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'swap_horiz', size: 26 })),
-            h('div', null, only ? `There is no trade #${only}.` : `No ${filter.toLowerCase()} trades.`))
+            h('div', null, only ? `There is no trade #${only}.` : find ? `No trade matches that${rows.length >= 500 ? ' in the newest 500' : ''}. Try its number.` : filter === 'ALL' ? 'No trades yet.' : `No trades are ${sentence(filter).toLowerCase()}.`))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'),
@@ -1890,7 +1979,7 @@ function AdminTradesTab() {
                 // The dispute reason (the trade note) came back on every row
                 // but was never shown, so staff resolved disputes without
                 // seeing what was claimed.
-                h('td', null, r.itemName || '—',
+                h('td', null, h('strong', null, r.itemName || '—'),
                   r.note && h('div', { dir: 'auto', className: 'cell-note' }, r.note),
                   (r.protectionStatus === 'CLAIMED' || r.protectionStatus === 'ACTIVE' || r.buyerHasItem) && h('div', { className: 'cell-tags' },
                     r.protectionStatus === 'CLAIMED' && h('span', { className: 'tag tag-warn' }, `Protection paid buyer ${fmt(r.protectionCover)}`),
@@ -1901,7 +1990,7 @@ function AdminTradesTab() {
                 // account (amber), banned (red). Clicking a name row
                 // still drops into the chat thread via the existing
                 // row-click handler below.
-                h('td', null,
+                h('td', { 'data-label': 'Buyer' },
                   h('div', { className: 'db-mono cell-name' }, r.buyerName || ('#' + (r.buyerUserId || '?'))),
                   h('div', { className: 'cell-tags' },
                     (() => {
@@ -1916,7 +2005,7 @@ function AdminTradesTab() {
                     })()
                   )
                 ),
-                h('td', null,
+                h('td', { 'data-label': 'Seller' },
                   h('div', { className: 'db-mono cell-name' }, r.sellerName || (r.sellerUserId ? '#' + r.sellerUserId : 'system')),
                   h('div', { className: 'cell-tags' },
                     (() => {
@@ -1931,10 +2020,10 @@ function AdminTradesTab() {
                     })()
                   )
                 ),
-                h('td', { className: 'cell-state' }, (r.state || '').replace(/_/g, ' '),
+                h('td', { 'data-label': 'State', className: 'cell-state' }, sentence(r.state),
                   r.disputedBy && h('div', { className: 'cell-sub' }, `Opened by ${r.disputedBy.toLowerCase()}`)),
-                h('td', { className: 'right db-mono accent' }, fmt(r.price)),
-                h('td', { className: 'right cell-sub' }, timeAgo(r.updatedAt)),
+                h('td', { 'data-label': 'Price', className: 'right db-mono accent' }, fmt(r.price)),
+                h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(r.updatedAt)),
                 h('td', { className: 'right' },
                   h('div', { className: 'row-actions' },
                     // Batch 781 — staff-side deep link to the Steam
@@ -1964,8 +2053,8 @@ function AdminTradesTab() {
                         actionDraft && actionDraft.kind === 'release' && actionDraft.row.id === r.id
                           ? null
                           : { kind: 'release', row: r }),
-                      title: 'Force-release funds to seller'
-                    }, 'Release'),
+                      title: 'Release the money to the seller'
+                    }, 'Release to seller'),
                     !['VERIFIED','CANCELLED'].includes(r.state) && h('button', {
                       className: 'btn btn-danger btn-sm',
                       disabled: busy,
@@ -1975,8 +2064,8 @@ function AdminTradesTab() {
                         actionDraft && actionDraft.kind === 'cancel' && actionDraft.row.id === r.id
                           ? null
                           : { kind: 'cancel', row: r }),
-                      title: 'Force-cancel and refund the buyer'
-                    }, 'Cancel')
+                      title: 'Cancel the trade and refund the buyer'
+                    }, 'Cancel and refund')
                   )
                 )
               ),
@@ -2045,14 +2134,15 @@ function AdminTradesTab() {
         hint: [h('strong', { key: 's', className: tradeStanding(actionDraft.row).unsent && actionDraft.kind === 'release' ? 'is-bad' : undefined },
             tradeStanding(actionDraft.row).text
             + (actionDraft.kind === 'release' && tradeStanding(actionDraft.row).unsent
-              ? ` The buyer paid ${fmt(actionDraft.row.price)} and has nothing for it. Releasing gives that money to the seller and the buyer gets no refund. To refund the buyer, close this and press the red Cancel on the trade's row.` : '')),
+              ? ` The buyer paid ${fmt(actionDraft.row.price)} and has nothing for it. Releasing gives that money to the seller and the buyer gets no refund. To refund the buyer, close this and press the red Cancel and refund on the trade's row.` : '')),
           h('div', { key: 'h' }, actionDraft.kind === 'release'
           ? (actionDraft.row.protectionStatus === 'CLAIMED'
-              ? 'Seller gets paid and the Trade Protection payout is taken back from the buyer; '
-              : 'Seller gets paid; ') + 'this reason is shown on the trade to both parties. Logged in the audit trail.'
+              ? `${names(actionDraft.row)[1]} gets paid and the Trade Protection payout is taken back from ${actionDraft.row.buyerName || 'the buyer'}. `
+              : actionDraft.row.feeAmount == null ? `${names(actionDraft.row)[1]} gets paid. `
+              : `${names(actionDraft.row)[1]} gets ${fmt(actionDraft.row.price - actionDraft.row.feeAmount)}: the ${fmt(actionDraft.row.price)} price less our ${fmt(actionDraft.row.feeAmount)} fee. `) + 'This reason is shown on the trade to both parties. Logged in the audit trail.'
           : (actionDraft.row.protectionStatus === 'CLAIMED'
-              ? 'Trade Protection already refunded the buyer, so no more money moves; both parties'
-              : 'Buyer is refunded; both parties') + ' receive a notification with this reason. Logged in the audit trail.')],
+              ? 'Trade Protection already refunded the buyer, so no more money moves. Both'
+              : `${names(actionDraft.row)[0]} gets ${fmt(actionDraft.row.price)} back in their wallet. ${names(actionDraft.row)[1]} is not paid. Both`) + ' receive a notification with this reason. Logged in the audit trail.')],
         initial: '',
         cta: actionDraft.kind !== 'release' ? 'Force-cancel trade'
           : tradeStanding(actionDraft.row).unsent ? 'Pay seller, item not sent' : 'Force-release trade',
@@ -2163,7 +2253,7 @@ function AdminAuditTab() {
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-bar' },
       h('select', { className: 'sort-select', 'aria-label': 'Filter by audit event', value: filter.event, onChange: e => setFilter(f => ({ ...f, event: e.target.value })) },
-        EVENTS.map(ev => h('option', { key: ev || 'all', value: ev }, ev || 'All events'))
+        EVENTS.map(ev => h('option', { key: ev || 'all', value: ev }, sentence(ev) || 'All events'))
       ),
       h('input', { className: 'price-input staff-narrow', placeholder: 'Actor user #id', 'aria-label': 'Actor user #id', value: filter.actor, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, actor: e.target.value.replace(/\D/g, '') })) }),
       h('input', { className: 'price-input staff-narrow', placeholder: 'Subject user #id', 'aria-label': 'Subject user #id', value: filter.subject, inputMode: 'numeric', onChange: e => setFilter(f => ({ ...f, subject: e.target.value.replace(/\D/g, '') })) }),
@@ -2228,13 +2318,13 @@ function AdminAuditTab() {
             )),
             h('tbody', null, displayRows.slice(0, 200).map(r => h('tr', { key: r.id, className: 'db-row' },
               h('td', { className: 'db-rank' }, timeAgo(r.createdAt)),
-              h('td', { className: 'cell-state' }, r.eventType),
-              h('td', { className: 'db-mono' }, auditUser(r.actorUserId, r.actorName, 'system')),
-              h('td', { className: 'db-mono cell-name' }, auditUser(r.subjectUserId, r.subjectName, '—')),
+              h('td', { className: 'cell-state' }, sentence(r.eventType)),
+              h('td', { 'data-label': 'Actor', className: 'db-mono' }, auditUser(r.actorUserId, r.actorName, 'system')),
+              h('td', { 'data-label': 'Subject', className: 'db-mono cell-name' }, auditUser(r.subjectUserId, r.subjectName, '—')),
               h('td', { className: 'cell-sub' },
                 auditTradeId(r) && h('a', { className: 'staff-link', href: `/admin?tab=trades&trade=${auditTradeId(r)}` }, `Trade #${auditTradeId(r)}`),
                 h('div', { className: 'cell-note', dir: 'auto' }, r.summary || '—')),
-              h('td', { className: 'db-mono cell-sub' }, r.ipAddress || '—')
+              h('td', { 'data-label': 'IP', className: 'db-mono cell-sub' }, r.ipAddress || '—')
             )))
           ),
     // The table renders 200 of the up-to-500 rows loaded; say so instead of
@@ -2330,7 +2420,7 @@ function AdminDashboardTab({ onNavTab }) {
         className: `admin-stat-delta ${dlt.direction === 'up' ? 'up' : 'down'}`,
         title: 'vs. the prior 24 h window'
       },
-        dlt.direction === 'up' ? '▲ ' : '▼ ',
+        arrow(dlt.direction === 'up'), ' ',
         dlt.pct == null ? dlt.label : `${dlt.pct >= 0 ? '+' : ''}${dlt.pct.toFixed(0)}%`,
         dlt.pct == null ? '' : ' vs yesterday'
       ),
@@ -2432,7 +2522,7 @@ function AdminDashboardTab({ onNavTab }) {
       ),
       h('div', { className: 'admin-activity-list' },
         recent.map(r => h('div', { key: r.id, className: 'admin-activity-row' },
-          h('span', { className: 'admin-activity-event' }, r.eventType),
+          h('span', { className: 'admin-activity-event' }, sentence(r.eventType)),
           h('span', { className: 'admin-activity-summary' },
             (r.summary || '—'),
             r.actorUserId && h('span', { className: 'is-muted' },
@@ -2450,9 +2540,13 @@ function AdminWithdrawalsTab() {
   const [filter, setFilter] = useState('PENDING');
   const [busy, setBusy]     = useState(false);
   const [rejectRow, setRejectRow] = useState(null);
+  // Only the newest filter's reply may land: Approve shows on the Pending rows.
+  const reqRef = React.useRef(0);
   const load = useCallback(async () => {
+    const seq = ++reqRef.current;
     setRows(null);
-    setRows(await adminWithdrawals(filter));
+    const r = await adminWithdrawals(filter);
+    if (seq === reqRef.current) setRows(r || false);
   }, [filter]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setRejectRow(null); }, [filter]);
@@ -2487,8 +2581,9 @@ function AdminWithdrawalsTab() {
       // context, so an admin processing a queue could tell which click
       // landed. Approve was the inconsistent outlier — same toast pattern
       // applied for symmetry.
-      toast(`✓ Approved withdrawal #${row.id} — ${fmt(row.amount)} to ${who}.`, 'ok');
+      toast(`Approved withdrawal #${row.id} — ${fmt(row.amount)} to ${who}.`, 'ok');
       await load();
+      refreshCounts();
     } finally { setBusy(false); }
   };
   const submitReject = async (reason) => {
@@ -2500,6 +2595,7 @@ function AdminWithdrawalsTab() {
       toast(`Rejected withdrawal #${rejectRow.id} — ${fmt(rejectRow.amount)} returned to wallet`);
       setRejectRow(null);
       await load();
+      refreshCounts();
     } finally { setBusy(false); }
   };
 
@@ -2508,7 +2604,7 @@ function AdminWithdrawalsTab() {
       ['PENDING','COMPLETED','FAILED'].map(f =>
         h('button', { key: f, className: `offer-tab ${filter === f ? 'active' : ''}`, onClick: () => setFilter(f) }, sentence(f))
       ),
-      h('div', { className: 'staff-grow' }),
+      h('div', { className: 'staff-end' }),
       // Batch 577 — CSV export with the current status filter. Matches
       // the pattern used by trades.csv / tickets.csv / audit.csv so
       // ops can download + diff in Excel.
@@ -2521,6 +2617,9 @@ function AdminWithdrawalsTab() {
     ),
     rows === null
       ? h('div', { className: 'spinner' })
+      : rows === false
+      ? h('div', { className: 'wallet-error', role: 'alert' }, "Couldn't load withdrawals, so this is not an empty queue. ",
+          h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : rows.length === 0
         ? h('div', { className: 'empty-inline' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'payments', size: 26 })),
@@ -2536,15 +2635,15 @@ function AdminWithdrawalsTab() {
               h('th', { className: 'right' }, 'Action'))),
             h('tbody', null, rows.map(r => h('tr', { key: r.id, className: 'db-row' },
               h('td', { className: 'db-rank' }, '#' + r.id),
-              h('td', { className: 'db-mono' }, r.walletUsername || ('wallet ' + r.walletId)),
-              h('td', { className: 'cell-sub cell-clip' }, r.destination || '—'),
-              h('td', { className: 'right db-mono accent' }, fmt(r.amount)),
+              h('td', { 'data-label': 'Wallet', className: 'db-mono' }, r.ownerUserId ? auditUser(r.ownerUserId, r.ownerDisplayName) : r.walletUsername || ('wallet ' + r.walletId)),
+              h('td', { 'data-label': 'Destination', className: 'cell-sub cell-clip' }, r.destination || '—'),
+              h('td', { 'data-label': 'Amount', className: 'right db-mono accent' }, fmt(r.amount)),
               // Fraud-signal cell (batch 514). Chips compress the three
               // key review signals — account age, active + lifetime
               // chargebacks, wallet-frozen state, email-verified state —
               // into one glance per row so finance can triage without
               // opening the user detail drawer.
-              h('td', { className: 'cell-tags' }, (() => {
+              h('td', { 'data-label': 'Signals', className: 'cell-tags' }, (() => {
                 const chips = [];
                 if (r.ownerCreatedAt) {
                   const ageDays = Math.floor((Date.now() - r.ownerCreatedAt) / 86400000);
@@ -2579,7 +2678,7 @@ function AdminWithdrawalsTab() {
                   ? h('span', { className: 'is-muted' }, '—')
                   : chips;
               })()),
-              h('td', { className: 'cell-sub' },
+              h('td', { 'data-label': 'Created', className: 'cell-sub' },
                 timeAgo(r.createdAt),
                 // Urgency badge — surface any PENDING withdrawal that's
                 // been waiting more than 24 hours. Keeps finance team
@@ -2608,7 +2707,7 @@ function AdminWithdrawalsTab() {
         // submit the reason typed for the previous withdrawal.
         key: 'reject:' + rejectRow.id,
         title: `Reject withdrawal #${rejectRow.id} — ${fmt(rejectRow.amount)}`,
-        hint: 'Reason is shown to the user and logged in the audit trail. Funds return to their wallet.',
+        hint: `Nothing is paid out. ${fmt(rejectRow.amount)} goes back to ${rejectRow.ownerDisplayName || 'the user'}'s wallet, and they see this reason. Logged in the audit trail.`,
         initial: '',
         cta: 'Reject withdrawal',
         busy,
@@ -2742,13 +2841,13 @@ function AdminCatalogueTab() {
           h('div', { className: 'db-item-cell' },
             it.imageUrl
               ? h('img', { src: it.imageUrl, alt: '' })
-              : h('span', null, ({Hats:'◈',Jackets:'▲',Shirts:'■',Pants:'▮',Gloves:'◉',Boots:'▼',Accessories:'◆',Workshop:'❖'})[it.category] || '—'),
+              : null,
             h('span', null, it.name)
           )
         ),
-        h('td', { className: 'cell-sub' }, it.rarity || 'Standard'),
-        h('td', { className: 'right db-mono accent' }, it.lowestPrice != null ? fmt(it.lowestPrice) : '—'),
-        h('td', { className: 'right db-mono' }, it.steamPrice != null ? fmt(it.steamPrice) : '—'),
+        h('td', { 'data-label': 'Rarity', className: 'cell-sub' }, it.rarity || 'Standard'),
+        h('td', { 'data-label': 'Floor', className: 'right db-mono accent' }, it.lowestPrice != null ? fmt(it.lowestPrice) : '—'),
+        h('td', { 'data-label': 'Steam', className: 'right db-mono' }, it.steamPrice != null ? fmt(it.steamPrice) : '—'),
         h('td', { className: 'right' },
           h('button', {
             className: 'btn btn-ghost btn-sm',
@@ -2838,6 +2937,16 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
   const [picked, setPicked] = useState('');
   // A template chip fills the reason; the caret goes there to edit it.
   const reasonRef = React.useRef(null);
+  const busyRef = React.useRef(busy);
+  busyRef.current = busy;
+  // Escape closes it, focus starts on the reason and goes back to the row's Ban.
+  useEffect(() => {
+    const opener = document.activeElement;
+    const onKey = (e) => { if (e.key === 'Escape' && !busyRef.current) { e.stopPropagation(); onCancel(); } };
+    document.addEventListener('keydown', onKey);
+    reasonRef.current?.focus();
+    return () => { document.removeEventListener('keydown', onKey); if (opener?.isConnected) opener.focus(); };
+  }, []);
   const choose = (t) => { setPicked(t.id); setReason(t.reason); reasonRef.current?.focus(); };
   return h('div', {
     className: 'cart-confirm-backdrop',
@@ -2846,13 +2955,13 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
     h('div', {
       className: 'cart-confirm-panel',
       onClick: e => e.stopPropagation(),
-      role: 'dialog',
+      role: 'dialog', 'aria-modal': 'true',
       'aria-labelledby': 'ban-reason-title'
     },
       h('div', { id: 'ban-reason-title', className: 'cart-confirm-title' },
-        'Ban ', user.displayName || user.steamId64),
+        'Ban ', who(user)),
       h('div', { className: 'cart-confirm-sub' },
-        'The reason is recorded in the audit log and shown to the user in their banned state. Pick a template or type your own.'),
+        "This signs them out for good and cancels their listings, offers, bids and buy orders. Open trades are cancelled and the buyer refunded; disputed trades and items already sent stay open for you to decide. The money in their wallet stays there. They are shown the reason."),
       // Inset like ReportListingDrawer: the panel itself has no padding.
       h('div', null,
       h('div', { className: 'wallet-tx-filter-row' },
@@ -2868,7 +2977,7 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
         value: reason,
         onChange: e => { setReason(e.target.value); setPicked(''); },
         maxLength: 500,
-        placeholder: 'Ban reason (3–500 chars)'
+        'aria-label': 'Ban reason', placeholder: 'Ban reason (3–500 chars)'
       })),
       h('div', { className: 'cart-confirm-actions' },
         h('button', {
@@ -2913,7 +3022,7 @@ function AdminUsersTab({ me }) {
   // to `banned=true` without constraining role.
   const usersReqId = React.useRef(0);
   const load = useCallback(async () => {
-    const opts = { search };
+    const opts = { search: pasted(search).user };
     if (roleFilter === 'BANNED') {
       opts.banned = true;
     } else if (roleFilter !== 'ALL') {
@@ -3013,7 +3122,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doUnban = async (u) => {
-    if (!await askConfirm({ title: `Unban ${u.displayName || u.steamId64}?`, confirmLabel: 'Unban', cancelLabel: 'Keep banned' })) return;
+    if (!await askConfirm({ title: `Unban ${who(u)}?`, body: 'They can sign in, trade and withdraw again. Listings and trades cancelled by the ban are not brought back.', confirmLabel: 'Unban', cancelLabel: 'Keep banned' })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -3025,7 +3134,7 @@ function AdminUsersTab({ me }) {
   };
   const doForceLogout = async (u) => {
     if (!await askConfirm({
-      title: `Revoke every live session for ${u.displayName || u.steamId64}?`, body: "They'll have to sign in again on every device. The account is NOT banned — this is just a session wipe.",
+      title: `Revoke every live session for ${who(u)}?`, body: "They'll have to sign in again on every device. The account is NOT banned — this is just a session wipe.",
       confirmLabel: 'Revoke sessions', cancelLabel: 'Keep sessions', danger: true
     })) return;
     setBusy(true);
@@ -3036,7 +3145,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doGrant = async (u) => {
-    if (!await askConfirm({ title: `Grant ADMIN role to ${u.displayName || u.steamId64}?`, confirmLabel: 'Grant ADMIN', cancelLabel: "Don't grant", danger: true })) return;
+    if (!await askConfirm({ title: `Grant ADMIN role to ${who(u)}?`, body: 'They can do everything here: pay out and refund money, ban users and make other admins.', confirmLabel: 'Grant ADMIN', cancelLabel: "Don't grant", danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -3050,7 +3159,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doRevoke = async (u) => {
-    if (!await askConfirm({ title: `Revoke ADMIN role from ${u.displayName || u.steamId64}?`, confirmLabel: 'Revoke ADMIN', cancelLabel: 'Keep role', danger: true })) return;
+    if (!await askConfirm({ title: `Revoke ADMIN role from ${who(u)}?`, confirmLabel: 'Revoke ADMIN', cancelLabel: 'Keep role', danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -3062,7 +3171,7 @@ function AdminUsersTab({ me }) {
   };
   const doGrantCsr = async (u) => {
     if (!await askConfirm({
-      title: `Grant CSR role to ${u.displayName || u.steamId64}?`, body: "They'll see the Customer Service panel and can handle tickets + issue small goodwill credits.",
+      title: `Grant CSR role to ${who(u)}?`, body: "They'll see the Customer Service panel and can handle tickets + issue small goodwill credits.",
       confirmLabel: 'Grant CSR', cancelLabel: "Don't grant"
     })) return;
     const label = u.displayName || u.steamId64;
@@ -3075,7 +3184,7 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doRevokeCsr = async (u) => {
-    if (!await askConfirm({ title: `Revoke CSR role from ${u.displayName || u.steamId64}?`, confirmLabel: 'Revoke CSR', cancelLabel: 'Keep role', danger: true })) return;
+    if (!await askConfirm({ title: `Revoke CSR role from ${who(u)}?`, confirmLabel: 'Revoke CSR', cancelLabel: 'Keep role', danger: true })) return;
     const label = u.displayName || u.steamId64;
     setBusy(true);
     try {
@@ -3086,13 +3195,13 @@ function AdminUsersTab({ me }) {
     } finally { setBusy(false); }
   };
   const doCredit = async (u) => {
-    const label = u.displayName || u.steamId64;
+    const label = who(u);
     const form = await askForm({
       title: `Adjust wallet for ${label}`, body: NOTE_HINT, confirmLabel: 'Review adjustment', cancelLabel: 'Leave wallet as is',
       fields: [
         { name: 'amount', label: 'Amount in $ (positive credits, negative debits)', required: true,
           validate: v => moneyInputError(v) || (isNaN(parseMoneyInput(v)) ? 'Enter a number' : parseMoneyInput(v) === 0 ? 'Amount must be non-zero' : null) },
-        { name: 'note', label: 'Note (internal, audit log)' }
+        { name: 'note', label: 'Note (internal, audit log)', required: true }
       ]
     });
     if (!form) return;
@@ -3103,7 +3212,7 @@ function AdminUsersTab({ me }) {
     // admin can catch a mistyped value before it lands in the ledger.
     const verb = amt >= 0 ? 'CREDIT' : 'DEBIT';
     if (!await askConfirm({
-      title: `${verb} ${usdAmount(Math.abs(amt))} ${amt >= 0 ? 'to' : 'from'} ${label}'s wallet?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
+      title: `${verb} ${usdAmount(Math.abs(amt))} ${amt >= 0 ? 'to' : 'from'} the wallet of ${label}?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
       confirmLabel: `${amt >= 0 ? 'Credit' : 'Debit'} ${usdAmount(Math.abs(amt))}`, cancelLabel: 'Leave wallet as is', danger: amt < 0
     })) return;
     setBusy(true);
@@ -3125,7 +3234,7 @@ function AdminUsersTab({ me }) {
       h('input', {
         className: 'price-input staff-grow', 
         placeholder: 'Search by name, Steam ID…',
-        'aria-label': 'Search by name, Steam ID or #user id',
+        'aria-label': 'Search by name, Steam ID, user id or link',
         value: search,
         onChange: e => setSearch(e.target.value),
         onKeyDown: e => { if (e.key === 'Enter') load(); }
@@ -3138,7 +3247,7 @@ function AdminUsersTab({ me }) {
         // Carry the role / banned chip too: "Banned" used to export everyone.
         href: (() => {
           const p = new URLSearchParams();
-          if (search) p.set('search', search);
+          if (search) p.set('search', pasted(search).user);
           if (roleFilter === 'BANNED') p.set('banned', 'true');
           else if (roleFilter !== 'ALL') { p.set('role', roleFilter); p.set('banned', 'false'); }
           const qs = p.toString();
@@ -3213,11 +3322,11 @@ function AdminUsersTab({ me }) {
                   )
                 )
               ),
-              h('td', { className: 'db-mono' }, u.steamId64),
-              h('td', null,
+              h('td', { 'data-label': 'Steam ID', className: 'db-mono' }, u.steamId64),
+              h('td', { 'data-label': 'Role' },
                 h('span', { className: u.role === 'ADMIN' ? 'tag tag-bad' : u.role === 'CSR' ? 'tag tag-info' : 'tag' }, u.role || 'USER')
               ),
-              h('td', null,
+              h('td', { 'data-label': 'Status' },
                 u.banned
                   ? h('span', { className: 'tag tag-bad' }, 'BANNED')
                   : h('span', { className: 'is-ok' }, 'active')
@@ -3232,21 +3341,13 @@ function AdminUsersTab({ me }) {
                   }, 'View'),
                   h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doCredit(u), 'aria-label': `Adjust wallet for ${u.displayName || ('user #' + u.id)}` }, 'Wallet'),
                   u.role === 'USER'
-                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrantCsr(u), title: 'Grant CSR role', 'aria-label': `Grant CSR role to ${u.displayName || ('user #' + u.id)}` }, '+CSR')
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrantCsr(u), title: 'Grant CSR role', 'aria-label': `Grant CSR role to ${u.displayName || ('user #' + u.id)}` }, 'Add CSR')
                     : u.role === 'CSR'
-                      ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevokeCsr(u), title: 'Revoke CSR role', 'aria-label': `Revoke CSR role from ${u.displayName || ('user #' + u.id)}` }, '−CSR')
+                      ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevokeCsr(u), title: 'Revoke CSR role', 'aria-label': `Revoke CSR role from ${u.displayName || ('user #' + u.id)}` }, 'Remove CSR')
                       : null,
                   u.role !== 'ADMIN'
-                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrant(u), 'aria-label': `Grant admin role to ${u.displayName || ('user #' + u.id)}` }, '+Admin')
-                    : (me?.id !== u.id && h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevoke(u), 'aria-label': `Revoke admin role from ${u.displayName || ('user #' + u.id)}` }, '−Admin')),
-                  u.banned
-                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doUnban(u), 'aria-label': `Unban ${u.displayName || ('user #' + u.id)}` }, 'Unban')
-                    // Hide Ban on self — banning your own admin account
-                    // locks you out of the panel and bumps your session
-                    // epoch. The Force-logout button below already guards
-                    // self; Ban (a strict superset of force-logout) was
-                    // missing the same check.
-                    : (me?.id !== u.id && h('button', { className: 'btn btn-danger btn-sm', disabled: busy, onClick: () => doBan(u), 'aria-label': `Ban ${u.displayName || ('user #' + u.id)}` }, 'Ban')),
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doGrant(u), 'aria-label': `Grant admin role to ${u.displayName || ('user #' + u.id)}` }, 'Add admin')
+                    : (me?.id !== u.id && h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doRevoke(u), 'aria-label': `Revoke admin role from ${u.displayName || ('user #' + u.id)}` }, 'Remove admin')),
                   // Force-logout — revoke every live session without banning.
                   // Hidden on self (the admin has logout-all on their own
                   // profile) and on already-banned users (ban already
@@ -3257,7 +3358,15 @@ function AdminUsersTab({ me }) {
                     title: 'Revoke every live session (does not ban)',
                     // Every row's buttons otherwise read the same to a screen reader.
                     'aria-label': `Force logout ${u.displayName || ('user #' + u.id)}`
-                  }, 'Force logout')
+                  }, 'Force logout'),
+                  u.banned
+                    ? h('button', { className: 'btn btn-ghost btn-sm', disabled: busy, onClick: () => doUnban(u), 'aria-label': `Unban ${u.displayName || ('user #' + u.id)}` }, 'Unban')
+                    // Hide Ban on self — banning your own admin account
+                    // locks you out of the panel and bumps your session
+                    // epoch. The Force-logout button below already guards
+                    // self; Ban (a strict superset of force-logout) was
+                    // missing the same check.
+                    : (me?.id !== u.id && h('button', { className: 'btn btn-danger btn-sm', disabled: busy, onClick: () => doBan(u), 'aria-label': `Ban ${u.displayName || ('user #' + u.id)}` }, 'Ban'))
                 )
               )
             )))
@@ -3298,7 +3407,7 @@ function AdminUsersTab({ me }) {
           h('a', {
             className: 'btn btn-ghost btn-sm',
             href: `/stall/${detailUser.id}`, target: '_blank', rel: 'noopener noreferrer'
-          }, 'Open stall ↗'),
+          }, 'Open stall ', h(LineIcon, { name: 'external' })),
           // Batch 589 — listings CSV drill-down. Shown unconditionally
           // (a brand-new user with zero listings gets an empty CSV,
           // which is more useful than hiding the button).
@@ -3345,7 +3454,7 @@ function AdminUsersTab({ me }) {
                 toast(res.message || res.error || 'Could not send message', 'err');
                 return;
               }
-              toast('✓ Message sent to user\'s bell.', 'ok');
+              toast('Message sent. It is in their notifications.', 'ok');
             }
           }, 'Message'),
           // Reset 2FA — support flow for users who have lost access to
@@ -3380,7 +3489,7 @@ function AdminUsersTab({ me }) {
                 : d);
               // Batch 944 — name the user in the toast so staff see which
               // reset just landed when bulk-supporting multiple accounts.
-              toast(`✓ 2FA reset for ${label} — they'll re-enrol on next sign-in.`, 'ok');
+              toast(`2FA reset for ${label} — they'll re-enrol on next sign-in.`, 'ok');
             }
           }, 'Reset 2FA'),
           // Wallet freeze (batch 509). Softer than ban — halts money-in/out
@@ -3388,8 +3497,8 @@ function AdminUsersTab({ me }) {
           // buttons because we don't have the wallet's current frozen
           // state in the detail drawer; both paths are idempotent so a
           // wrong click is a no-op.
-          h('button', {
-            className: 'btn btn-ghost btn-sm',
+          !detailData?.summary?.walletFrozen && h('button', {
+            className: 'btn btn-danger btn-sm',
             title: 'Freeze this wallet: no deposits, withdrawals or buying. Their listings keep selling.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
@@ -3417,15 +3526,15 @@ function AdminUsersTab({ me }) {
                 : `${label}'s wallet frozen: no deposits, withdrawals or buying. Their listings can still be bought. The user sees the reason.`,
                 'ok');
             }
-          }, 'Freeze'),
-          h('button', {
+          }, 'Freeze wallet'),
+          detailData?.summary?.walletFrozen !== false && h('button', {
             className: 'btn btn-ghost btn-sm',
             title: 'Unfreeze this wallet — restores deposit / withdraw / purchase.',
             onClick: async () => {
               const label = detailUser.displayName || ('#' + detailUser.id);
               // Capture target — drawer-switch race same as Freeze above.
               const targetId = detailUser.id;
-              if (!await askConfirm({ title: `Unfreeze wallet for ${label}?`, confirmLabel: 'Unfreeze wallet', cancelLabel: 'Keep frozen' })) return;
+              if (!await askConfirm({ title: `Unfreeze wallet for ${label}?`, body: 'They can deposit, withdraw and buy again at once.', confirmLabel: 'Unfreeze wallet', cancelLabel: 'Keep frozen' })) return;
               const res = await adminUnfreezeWallet(targetId);
               if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
               // Same in-place patch as Freeze above so the Wallet health-card
@@ -3436,10 +3545,10 @@ function AdminUsersTab({ me }) {
                 : d);
               toast(res.noChange
                 ? `${label}'s wallet already unfrozen — no-op.`
-                : `✓ ${label}'s wallet unfrozen — money-in/out restored.`,
+                : `${label}'s wallet unfrozen — money-in/out restored.`,
                 'ok');
             }
-          }, 'Unfreeze')
+          }, 'Unfreeze wallet')
         ),
         detailData === null
           ? h('div', { className: 'spinner' })
@@ -3459,7 +3568,7 @@ function AdminUsersTab({ me }) {
                   h('div', { className: 'health-card-label' }, 'Reviews'),
                   h('div', { className: 'health-card-value', ...(detailData.stall?.rating?.count ? { role: 'img', 'aria-label': `Rated ${Number(detailData.stall.rating.average || 0).toFixed(1)} out of 5` } : {}) },
                     detailData.stall?.rating?.count
-                      ? `${Number(detailData.stall.rating.average || 0).toFixed(1)} ★`
+                      ? [Number(detailData.stall.rating.average || 0).toFixed(1) + ' ', h(LineIcon, { key: 's', name: 'star', size: 16, fill: true })]
                       : '—'
                   ),
                   h('div', { className: 'health-card-hint' }, `${detailData.stall?.rating?.count ?? 0} review${detailData.stall?.rating?.count === 1 ? '' : 's'}`)
@@ -3619,7 +3728,7 @@ function AdminUsersTab({ me }) {
                 h('div', { className: 'staff-h' }, 'Most recent reviews'),
                 detailData.reviews.slice(0, 6).map(r => h('div', { key: r.id, className: 'staff-row staff-review' },
                   h('div', { className: 'cell-sub' },
-                    h('span', { role: 'img', 'aria-label': `${r.rating} out of 5 stars` }, '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)),
+                    h('span', { role: 'img', 'aria-label': `${r.rating} out of 5 stars` }, [1, 2, 3, 4, 5].map(n => h(LineIcon, { key: n, name: 'star', fill: n <= r.rating }))),
                     ' · ', r.fromDisplayName || 'Anonymous',
                     ' · ', new Date(r.createdAt).toLocaleDateString()
                   ),
@@ -3660,13 +3769,13 @@ function AdminUsersTab({ me }) {
                         h('td', { className: 'db-mono' }, tx.type === 'DEPOSIT' && tx.status === 'COMPLETED'
                           ? h('a', { className: 'staff-link', href: `/admin?tab=refunds&deposit=${tx.id}`, title: 'Open this deposit on the Refunds tab' }, '#' + tx.id)
                           : '#' + tx.id),
-                        h('td', { className: 'db-mono cell-sub' },
+                        h('td', { 'data-label': 'When', className: 'db-mono cell-sub' },
                           new Date(tx.createdAt).toLocaleString()),
-                        h('td', null, tx.type),
-                        h('td', { className: 'right db-mono ' + (inbound ? 'is-ok' : 'is-bad') },
+                        h('td', { 'data-label': 'Type' }, sentence(tx.type)),
+                        h('td', { 'data-label': 'Amount', className: 'right db-mono ' + (inbound ? 'is-ok' : 'is-bad') },
                           (inbound ? '+' : '−') + fmt(parseFloat(tx.amount) || 0)),
-                        h('td', { className: `wallet-tx-status ${tx.status}` }, tx.status),
-                        h('td', { className: 'cell-sub cell-clip' },
+                        h('td', { 'data-label': 'Status', className: `wallet-tx-status ${tx.status}` }, tx.status),
+                        h('td', { 'data-label': 'Ref / Desc', className: 'cell-sub cell-clip' },
                           tx.stripeReference && !/^admin(_\d+)?$/.test(tx.stripeReference)
                             ? h('span', { title: tx.stripeReference }, tx.stripeReference)
                             : (tx.description || '—'))
@@ -3692,7 +3801,7 @@ function AdminUsersTab({ me }) {
                     h('span', { className: 'mono cell-sub staff-who' },
                       a.createdAt ? new Date(a.createdAt).toLocaleString() : '—'),
                     h('span', { className: 'cell-state' },
-                      a.eventType || 'UNKNOWN'),
+                      sentence(a.eventType) || 'Unknown'),
                     h('span', {
                       className: 'cell-sub cell-clip',
                       title: a.summary || ''
@@ -3857,7 +3966,7 @@ function AdminTicketsTab() {
         h('div', { className: 'staff-grow' },
           h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
           h('div', { className: 'cell-sub' },
-            viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
+            sentence(viewing.ticket.category) + ' · ' + (TICKET_STATUS[viewing.ticket.status] || viewing.ticket.status) + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
         ),
         viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close Ticket')
       ),
@@ -3955,11 +4064,11 @@ function AdminTicketsTab() {
             },
               h('td', { className: 'db-rank' }, '#' + t.id),
               h('td', { dir: 'auto', className: 'cell-name' }, t.subject),
-              h('td', { className: 'db-mono cell-name' }, t.username || '#' + t.userId),
+              h('td', { 'data-label': 'User', className: 'db-mono cell-name' }, t.username || '#' + t.userId),
               // Fraud-signal chips on tickets (batch 525). Lets support
               // spot the "3 chargebacks + fresh account + unverified email"
               // pattern at a glance instead of opening every ticket.
-              h('td', { className: 'cell-tags' }, (() => {
+              h('td', { 'data-label': 'Signals', className: 'cell-tags' }, (() => {
                 const chips = [];
                 if (t.userCreatedAt) {
                   const ageDays = Math.floor((Date.now() - t.userCreatedAt) / 86400000);
@@ -3997,8 +4106,8 @@ function AdminTicketsTab() {
                   ? h('span', { className: 'is-muted' }, '—')
                   : chips;
               })()),
-              h('td', { className: 'cell-state' }, t.status),
-              h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
+              h('td', { 'data-label': 'Status', className: 'cell-state' }, TICKET_STATUS[t.status] || t.status),
+              h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(t.updatedAt))
             )))
           )
   );
@@ -4219,14 +4328,20 @@ function CsrFlagTab() {
     h('div', { className: 'staff-bar' },
       h('input', {
         className: 'price-input staff-narrow',
-        placeholder: 'Listing ID',
+        placeholder: 'Listing ID or link',
         'aria-label': 'Listing ID',
         ref: idRef,
         value: id,
         inputMode: 'numeric',
         // Clear the prior result so a stale "Flag note appended to #5"
         // banner doesn't sit next to a fresh listing id being typed.
-        onChange: e => { setId(e.target.value.replace(/[^0-9]/g, '')); setResult(null); }
+        // A link keeps its own listing number: stripping letters turned item 8,
+        // listing 61 into listing 861.
+        onChange: e => {
+          const p = pasted(e.target.value);
+          setId(p.link ? p.listing || '' : e.target.value.replace(/[^0-9]/g, ''));
+          setResult(p.link && !p.listing ? { ok: false, msg: 'That link names an item, not one listing. Open the listing first and copy its link.' } : null);
+        }
       }),
       h('select', {
         className: 'price-input staff-grow',
@@ -4321,15 +4436,19 @@ function CsrLookupTab() {
     setBusy(true);
     try {
       // "#42" is how user ids are written here; the server matches the bare number.
-      const res = await csrLookup(q.trim().replace(/^#(?=\d+$)/, ''));
+      const who = pasted(q).user;
+      const id = (/^#(\d+)$/.exec(who) || [])[1];
+      let res = await csrLookup(id || who);
+      // It also returns Steam IDs that merely contain the number.
+      if (id && res && res.matches) res = { ...res, matches: res.matches.filter(u => String(u.id) === id) };
       if (seq === lookupSeqRef.current) setData(res);
     } finally { if (seq === lookupSeqRef.current) setBusy(false); }
   };
   const giveCredit = async (u) => {
-    const label = u.displayName || u.steamId64;
+    const label = who(u);
     if (busy) return;
     const form = await askForm({
-      title: `Goodwill credit for ${label}`, body: 'The max per CSR adjustment applies.\n\n' + NOTE_HINT,
+      title: `Goodwill credit for ${label}`, body: `The money goes to their wallet and they can spend it at once.\n\n${NOTE_HINT}`,
       confirmLabel: 'Review credit', cancelLabel: "Don't credit",
       fields: [
         // Guard the parse — a non-numeric entry would otherwise post NaN to
@@ -4347,20 +4466,20 @@ function CsrLookupTab() {
     // without an admin debit; a fat-fingered amount must be catchable
     // before it lands in the ledger.
     if (!await askConfirm({
-      title: `CREDIT ${usdAmount(value)} to ${label}'s wallet?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
+      title: `CREDIT ${usdAmount(value)} to the wallet of ${label}?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
       confirmLabel: `Credit ${usdAmount(value)}`, cancelLabel: "Don't credit"
     })) return;
     setBusy(true);
     try {
       const res = await csrGoodwill(u.id, value, note);
       if (res.code || res.error) { toast(res.message || res.error, 'err'); return; }
-      toast(`Credited. New balance: $${res.newBalance}`, 'ok');
+      toast(`Credited. New balance: ${usdAmount(res.newBalance)}`, 'ok');
       search();
     } finally { setBusy(false); }
   };
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-bar' },
-      h('input', { className: 'price-input staff-grow', placeholder: 'Steam ID / display name / user #id', 'aria-label': 'Look up a user by Steam ID, display name or user id', value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') search(); } }),
+      h('input', { className: 'price-input staff-grow', placeholder: 'Steam ID / display name / user #id / link', 'aria-label': 'Look up a user by Steam ID, display name or user id', value: q, onChange: e => setQ(e.target.value), onKeyDown: e => { if (e.key === 'Enter') search(); } }),
       // aria-disabled keeps focus on the button while it searches; the click is ignored while busy
       // or with an empty box (search() needs a query), so it looks blocked then too.
       h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !q.trim()) || undefined, onClick: () => { if (!busy) search(); } }, busy ? '…' : 'Search')
@@ -4376,21 +4495,21 @@ function CsrLookupTab() {
             h(Avatar, { src: u.avatarUrl, name: u.displayName, alt: '', className: 'staff-avatar', style: { width: 56, height: 56 } }),
             h('div', { className: 'staff-person-main' },
               h('div', { className: 'db-name' }, u.displayName || 'Player'),
-              h('div', { className: 'cell-sub' }, u.steamId64 + ' · ' + u.role + (u.banned ? ' · BANNED' : '')),
+              h('div', { className: 'cell-sub' }, `#${u.id} · ` + u.steamId64 + ' · ' + u.role + (u.banned ? ' · BANNED' : '')),
               // Rating chip (batch 489). Single-glance trust signal
               // alongside the banned/chargeback signals further down.
               u.rating && u.rating.count > 0 && h('div', {
                 className: 'cell-sub',
                 role: 'img',
                 'aria-label': `Rated ${Number(u.rating.average || 0).toFixed(2)} out of 5 from ${u.rating.count} review${u.rating.count === 1 ? '' : 's'}`
-              }, '★ ', Number(u.rating.average || 0).toFixed(2), ' · ', u.rating.count, ' review', u.rating.count === 1 ? '' : 's')
+              }, h(LineIcon, { name: 'star', fill: true }), ' ', Number(u.rating.average || 0).toFixed(2), ' · ', u.rating.count, ' review', u.rating.count === 1 ? '' : 's')
             ),
             h('div', { className: 'right' },
               h('div', { className: 'cell-sub' }, 'Balance'),
               h('div', { className: 'staff-balance' }, usdAmount(u.balance || 0))
             ),
             // Every match card's button otherwise reads just "+ Goodwill".
-            h('button', { className: 'btn btn-accent btn-sm', disabled: busy, onClick: () => giveCredit(u), 'aria-label': `Give goodwill credit to ${u.displayName || ('user #' + u.id)}` }, '+ Goodwill')
+            h('button', { className: 'btn btn-accent btn-sm', disabled: busy, onClick: () => giveCredit(u), 'aria-label': `Give goodwill credit to ${u.displayName || ('user #' + u.id)}` }, 'Give goodwill')
           ),
           u.banned && h('div', { className: 'staff-result is-bad' },
             'Ban reason: ', u.banReason || '(none)'),
@@ -4415,7 +4534,7 @@ function CsrLookupTab() {
           (u.recentTx || []).length === 0
             ? h('div', { className: 'cell-sub' }, 'No transactions.')
             : h('div', null, (u.recentTx || []).slice(0, 6).map(t => h('div', { key: t.id, className: 'csr-tx-row' },
-                h('span', { className: 'cell-sub staff-who' }, t.type),
+                h('span', { className: 'cell-sub staff-who' }, sentence(t.type)),
                 h('span', { className: 'cell-sub cell-clip' }, t.description || '—'),
                 h('span', { className: 'db-mono' }, fmt(t.amount))
               )))
@@ -4563,7 +4682,7 @@ function CsrTicketsTab() {
         h('button', { className: 'btn btn-ghost', onClick: async () => { if (!await mayDropDraft(reply, 'Leave this ticket without sending your reply?', 'Leave without sending')) return; openSeqRef.current++; backFocusRef.current = viewing.ticket.id; setView(null); setReply(''); } }, '← Tickets'),
         h('div', { className: 'staff-grow' },
           h('div', { ref: threadHeadRef, tabIndex: -1, className: 'staff-thread-title' }, '#' + viewing.ticket.id + ' · ' + viewing.ticket.subject),
-          h('div', { className: 'cell-sub' }, viewing.ticket.category + ' · ' + viewing.ticket.status + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
+          h('div', { className: 'cell-sub' }, sentence(viewing.ticket.category) + ' · ' + (TICKET_STATUS[viewing.ticket.status] || viewing.ticket.status) + ' · ' + (viewing.ticket.username || '#' + viewing.ticket.userId))
         ),
         viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close')
       ),
@@ -4650,10 +4769,10 @@ function CsrTicketsTab() {
               },
                 h('td', { className: 'db-rank' }, '#' + t.id),
                 h('td', { dir: 'auto', className: 'cell-name' }, t.subject),
-                h('td', { className: 'db-mono cell-name' }, t.username || '#' + t.userId),
+                h('td', { 'data-label': 'User', className: 'db-mono cell-name' }, t.username || '#' + t.userId),
                 // Fraud-signal chips on CSR tickets (batch 527). Same
                 // shape as the admin Tickets tab (batch 525).
-                h('td', { className: 'cell-tags' }, (() => {
+                h('td', { 'data-label': 'Signals', className: 'cell-tags' }, (() => {
                   const chips = [];
                   if (t.userCreatedAt) {
                     const ageDays = Math.floor((Date.now() - t.userCreatedAt) / 86400000);
@@ -4691,11 +4810,11 @@ function CsrTicketsTab() {
                     ? h('span', { className: 'is-muted' }, '—')
                     : chips;
                 })()),
-                h('td', { className: 'cell-state' },
-                  t.status,
+                h('td', { 'data-label': 'Status', className: 'cell-state' },
+                  TICKET_STATUS[t.status] || t.status,
                   urgent && h('span', { className: 'withdraw-urgent', title: 'Time since the first message nobody has answered' }, waitedH > 24 ? 'over 24h' : 'over 2h')
                 ),
-                h('td', { className: 'right cell-sub' }, timeAgo(t.updatedAt))
+                h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(t.updatedAt))
               );
             }))
           )

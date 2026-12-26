@@ -782,13 +782,16 @@ class OpenGraphController {
             .body(out)
     }
 
-    /** The two standalone public pages, with their absolute addresses pointed
+    /** The standalone public pages, with their absolute addresses pointed
      *  at this site like every other page: the sitemap lists them under it. */
     @GetMapping(value = '/changelog.html', produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> changelogPage(HttpServletRequest req) { standalonePage('changelog.html', req) }
 
     @GetMapping(value = '/status.html', produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> statusPage(HttpServletRequest req) { standalonePage('status.html', req) }
+
+    @GetMapping(value = '/api-reference.html', produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> apiReferencePage(HttpServletRequest req) { standalonePage('api-reference.html', req) }
 
     private ResponseEntity<String> standalonePage(String file, HttpServletRequest req) {
         String html = new ClassPathResource('static/' + file).inputStream.getText(StandardCharsets.UTF_8.name())

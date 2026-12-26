@@ -349,7 +349,11 @@ class SavedSearchService {
         if (s.isEmpty()) return ''
         try {
             def v = new BigDecimal(s)
-            return v.signum() < 0 ? '' : v.toPlainString()
+            // "1e30000000" would be written out as 30 MB of zeros; the column
+            // holds 16 characters. A bound that cannot be kept is dropped.
+            if (v.signum() < 0 || !com.sboxmarket.util.MoneyParse.isSane(v)) return ''
+            def plain = v.toPlainString()
+            return plain.length() > 16 ? '' : plain
         } catch (NumberFormatException ignore) {
             return ''
         }

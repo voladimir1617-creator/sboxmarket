@@ -1,6 +1,7 @@
 // The site's own question box, in place of the browser's confirm, prompt and
 // alert pop-ups. One <AskHost/> is mounted in App; everything else calls:
 //   askConfirm({ title, body, amount, confirmLabel, cancelLabel, danger }) -> true | false
+//     amount: { label, value, note }; the note says the dollars charged (approxNote)
 //   askForm({ title, body, fields, confirmLabel, ... })  -> { name: text } | null
 //   askText({ title, label, initial, required, ... })    -> text | null
 //   askCopy(title, text)  shows text the clipboard refused, ready to copy
@@ -191,7 +192,8 @@ function AskBox({ q }) {
       (paragraphs.length > 0 || q.amount) && h('div', { id: 'ask-body', className: 'ask-body' },
         paragraphs.map((p, i) => h('p', { key: i }, p)),
         q.amount && h('div', { className: 'ask-amount' },
-          h('span', null, q.amount.label), ' ', h('strong', null, q.amount.value))),
+          h('span', null, q.amount.label), ' ', h('strong', null, q.amount.value)),
+        q.amount?.note && h('p', null, q.amount.note)),
       fields.map(f => h('label', { key: f.name, className: 'field' },
         h('span', { className: 'field-label' }, f.label),
         h(f.multiline ? 'textarea' : 'input', {

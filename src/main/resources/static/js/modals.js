@@ -54,7 +54,7 @@ const askAcceptCounter = async (offer) => {
     title: `Buy ${label} for ${fmt(pay)}?`,
     body: ["This accepts the seller's counter-offer. Your wallet is charged now and a trade opens.", balanceLine]
       .filter(Boolean).join('\n\n'),
-    amount: { label: 'Charged to your wallet', value: fmt(pay) },
+    amount: { label: 'Charged to your wallet', value: fmt(pay), note: approxNote(pay) },
     confirmLabel: `Buy for ${fmt(pay)}`, cancelLabel: 'Not now'
   });
 };
@@ -147,7 +147,7 @@ const okToSellForOffer = async (offer) => {
  * states on the page and in the tests, not the same sentence.
  */
 
-export function DeliveryExpectation({ sellerUserId, days, compact }) {
+export function DeliveryExpectation({ sellerUserId, days, compact, auction }) {
   const custody = useCustodyCopy();
   // THREE states, not two. `null` is the platform's own inventory — a real
   // answer. `undefined` means we never resolved the listing row, and
@@ -179,7 +179,8 @@ export function DeliveryExpectation({ sellerUserId, days, compact }) {
     fromSeller
       ? h('span', null,
           h('strong', null, 'Delivery is not instant. '),
-          `Your wallet is charged straight away and the item comes to you as a Steam trade offer${custody.offerFrom}. `,
+          // A bid takes nothing from the wallet: only the winner pays, at the close.
+          `${auction ? 'If you win, your wallet is charged when the auction ends' : 'Your wallet is charged straight away'} and the item comes to you as a Steam trade offer${custody.offerFrom}. `,
           'Your money stays in escrow until the item is yours',
           days == null
             // We could not read the policy. Say what always holds and stop —
@@ -1555,8 +1556,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const endedRow = gone?.row;
   const endedNote = gone && !pickedFixed && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
     h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
-      h('span', null, h('strong', null, endedRow ? 'The auction you opened has ended' : 'The listing you opened is not available'),
-        endedRow?.currentBid != null ? ` at ${fmt(endedRow.currentBid)}. ` : '. ',
+      // A cancelled or unpaid auction has a last bid too, but no price it ended at.
+      h('span', null, h('strong', null, !endedRow ? 'The listing you opened is not available'
+        : endedRow.status === 'CANCELLED' ? 'The auction you opened was cancelled' : 'The auction you opened has ended'),
+        endedRow?.status === 'SOLD' && !endedRow.unsold && endedRow.currentBid != null ? ` at ${fmt(endedRow.currentBid)}. ` : endedRow?.unsold ? ' without a sale. ' : '. ',
         listings.length > 0 && 'The listings here are other copies.'));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
@@ -1773,8 +1776,8 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           // The buying decision is made HERE, next to the price. Keyed off
           // the listing the button targets, so the lines always describe the
           // purchase the button would make.
-          panelListing && h(DeliveryExpectation, { sellerUserId: panelListing.sellerUserId, days: deliveryDays }),
-          panelListing && h(SellerTrustCard, {
+          panelListing && !mine(panelListing) && h(DeliveryExpectation, { sellerUserId: panelListing.sellerUserId, days: deliveryDays, auction: panelListing === liveAuction }),
+          panelListing && !mine(panelListing) && h(SellerTrustCard, {
             listing: panelListing,
             trust: sellerTrust,
             avatarUrl: panelListing.sellerUserId != null ? sellerAvatars[panelListing.sellerUserId] : null,
@@ -7269,15 +7272,17 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
         'ok');
     } finally { setBusy(false); }
   };
-  const load = useCallback(async () => {
-    setErr(false);
+  // quiet: a refresh nobody asked for keeps the rows on screen when it fails.
+  const load = useCallback(async (quiet) => {
+    if (quiet !== true) setErr(false);
     try {
       // A server error shows the Retry card below, not "No buy orders yet".
       // Refresh in place, so a reload after an edit or a cancel doesn't
       // flash a spinner over the rows.
       const res = await fetchBuyOrdersWithTotal();
       if (!aliveRef.current) return;
-      if (res.error) { setErr(true); return; }
+      if (res.error) { if (quiet !== true) setErr(true); return; }
+      setErr(false);
       const rows = res.items;
       // The Active view is the default, but once every order has filled
       // (the "Buy order filled" bell links here) it showed only "No active
@@ -7297,6 +7302,12 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
     return () => { aliveRef.current = false; };
   }, [load]);
   useEffect(() => { if (reload) load(); }, [reload, load]);
+  // An order that filled by itself is told here through the bell.
+  useEffect(() => {
+    const onChanged = () => load(true);
+    window.addEventListener('sb:wallet-changed', onChanged);
+    return () => window.removeEventListener('sb:wallet-changed', onChanged);
+  }, [load]);
   const shownCount = orders === null || err ? null
     : filter === 'ALL' ? orders.length : orders.filter(o => o.status === filter).length;
   useEffect(() => { if (onCount) onCount(shownCount); }, [shownCount, onCount]);

@@ -766,7 +766,7 @@ class TradeService {
         // A caller (offer accept, buy-order fill, auction close) may hand in
         // its own title / lead sentence so each side gets ONE bell for the
         // action: this one, which carries the trade id and the amount.
-        def buyerBell = notificationService != null ? NotificationService.claimActionBell(buyerUserId) : null
+        def buyerBell = notificationService != null ? NotificationService.claimActionBell(buyerUserId, price) : null
         notificationService?.safePush(buyerUserId, 'TRADE_OPENED',
             (buyerBell?.title ?: "Escrow opened · ${itemName}") as String,
             NotificationService.joinActionBody(buyerBell, (botHeld

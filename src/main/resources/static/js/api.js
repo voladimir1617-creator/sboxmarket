@@ -1943,7 +1943,8 @@ export async function adminStats() {
 }
 export async function adminWithdrawals(status = 'PENDING') {
   const data = await safeJson(`${API}/admin/withdrawals?status=${encodeURIComponent(status)}`);
-  return Array.isArray(data) ? data : [];
+  // null = the load failed; the queue must not read that as empty.
+  return Array.isArray(data) ? data : null;
 }
 export async function adminApproveWithdrawal(id, payoutRef) {
   return writeJson(`${API}/admin/withdrawals/${id}/approve`, {
@@ -2242,7 +2243,7 @@ export async function adminSimulateListings(count = 20) {
   });
 }
 export async function adminClearSimulated() {
-  return writeJson(`${API}/admin/simulate/clear`, {
+  return writeJson(`${API}/admin/simulate/clear?confirm=true`, {
     method: 'POST', credentials: 'same-origin'
   });
 }

@@ -35,7 +35,7 @@ const haveDeals = (page) => page.route(/\/api\/listings\?discount=10&limit=1$/, 
 const rail = (page) => page.locator('.csfloat-home-rail');
 const tail = (page) => page.locator('a.csfloat-home-preview-tail');
 // The market has settled (its URL sync has run) once the result count shows.
-const marketShown = (page) => expect(page.getByText(/\d+ items? found/)).toBeVisible({ timeout: 15_000 });
+const marketShown = (page) => expect(page.getByText(/(\d+|No) items? found/)).toBeVisible({ timeout: 15_000 });
 const goHome = (page) => page.evaluate(() => { history.pushState({}, '', '/'); dispatchEvent(new PopStateEvent('popstate')); });
 
 test.describe('pass237 · home marketplace rail and View all (real jar, writes stubbed)', () => {

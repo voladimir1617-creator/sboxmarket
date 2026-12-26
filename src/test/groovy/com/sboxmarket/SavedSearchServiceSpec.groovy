@@ -28,6 +28,23 @@ class SavedSearchServiceSpec extends Specification {
     SavedSearchService service = new SavedSearchService(
         repository: repository, banGuard: banGuard, textSanitizer: textSanitizer)
 
+    def "a price bound too big or too fine to keep is dropped, not written out in full"() {
+        given:
+        repository.countByUser(10L) >> 0L
+        repository.save(_) >> { SavedSearch s -> s }
+
+        expect:
+        service.upsert(10L, [name: 'x', maxPrice: raw]).maxPrice == kept
+
+        where:
+        raw       | kept
+        '1e300'   | ''
+        '1e-300'  | ''
+        '1e20'    | ''
+        '1e3'     | '1000'
+        '12.50'   | '12.50'
+    }
+
     def "upsert creates a new row when none with the same name exists"() {
         given:
         repository.findByUserAndName(10L, 'cheap hats') >> null

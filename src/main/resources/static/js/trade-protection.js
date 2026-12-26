@@ -17,7 +17,7 @@
 //          → { tradeId, protected, protection }
 //   POST /api/trades/{id}/protection
 //          → TradeProtection | { error, code }
-import { h, useState, useEffect, useRef, fmt, toast, serverNow, walletChanged, afterLostReply, LOST_TEXT } from './utils.js';
+import { h, useState, useEffect, useRef, fmt, approxNote, toast, serverNow, walletChanged, afterLostReply, LOST_TEXT } from './utils.js';
 import { MaterialIcon } from './primitives.js';
 import { fetchTradeProtectionQuote, fetchTradeProtection, enableTradeProtection, noAnswer } from './api.js';
 
@@ -127,7 +127,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
   const termsId = `trade-protection-terms-${trade.id}`;
   return h('div', { className: 'trade-protection-panel' },
     h('div', { className: 'trade-protection-act' },
-      h('span', null, `Trade Protection, optional: a dispute refunds ${coverage} at once, not after staff review. `,
+      h('span', null, `Trade Protection, optional: a dispute refunds ${coverage} at once, not after staff review. ${approxNote(fee) ? `Fee: ${approxNote(fee)} ` : ''}`,
         h('button', {
           type: 'button', className: 'is-quiet-link',
           'aria-expanded': open, 'aria-controls': termsId,

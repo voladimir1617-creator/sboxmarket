@@ -79,6 +79,7 @@ class SellService {
      */
     @Autowired(required = false) PlatformTransactionManager transactionManager
     @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingService listingService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy BidService bidService
     private void runInIsolatedTx(Closure work) {
         if (transactionManager == null) {
             // No Spring context (Spock plain-prop test) — run inline.
@@ -820,6 +821,7 @@ class SellService {
         if (steamCustody) {
             listing.status = SteamEscrowService.STATUS_CANCELLED
             listingRepository.save(listing)
+            bidService?.announceCancelled(listing)
             final Long _cancelledItemId = listing.item?.id
             if (_cancelledItemId != null && listingFloorRefreshService != null) {
                 deferOrRun { listingFloorRefreshService.refreshItem(_cancelledItemId) }
@@ -836,6 +838,7 @@ class SellService {
         listing.buyerUserId = sellerUserId
         listing.soldAt = System.currentTimeMillis()
         listingRepository.save(listing)
+        bidService?.announceCancelled(listing)
         final Long _floorItemId = listing.item?.id
         if (_floorItemId != null && listingFloorRefreshService != null) {
             deferOrRun { listingFloorRefreshService.refreshItem(_floorItemId) }

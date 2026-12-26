@@ -255,6 +255,9 @@ class BuyOrderController {
     ResponseEntity<Map> projectedPosition(
             @RequestParam Long itemId,
             @RequestParam BigDecimal maxPrice) {
+        // 1e30000000 parses, but the database query and the JSON answer write
+        // out every zero of it: one signed-out request held a thread for good.
+        com.sboxmarket.util.MoneyParse.requireSane(maxPrice, 'maxPrice')
         if (itemId == null || maxPrice == null || maxPrice <= BigDecimal.ZERO) {
             return ResponseEntity.ok([itemId: itemId, maxPrice: maxPrice, position: null])
         }

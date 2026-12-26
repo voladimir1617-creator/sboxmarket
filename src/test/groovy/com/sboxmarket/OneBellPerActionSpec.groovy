@@ -109,6 +109,29 @@ class OneBellPerActionSpec extends Specification {
         bells(w.seller.id)*.kind == ['TRADE_REQUESTED']
     }
 
+    def "a fill bell names the price charged when the seller reprices at that moment"() {
+        given: 'the matcher holds the listing as it was before the new price'
+        def w = world('r')
+        def order = buyOrderService.create(w.buyer.id, 'Bob', w.item.id, null, null, new BigDecimal('8.00'), 1)
+        def old = listingRepo.findById(w.listing.id).get()
+        old.price = new BigDecimal('7.42')
+        def now = listingRepo.findById(w.listing.id).get()
+        now.price = new BigDecimal('7.72')
+        now.sellerUserId = house ? null : w.seller.id
+        listingRepo.save(now)
+
+        when:
+        buyOrderService.tryMatch(old)
+
+        then:
+        order.status == 'ACTIVE'
+        bells(w.buyer.id)*.body.every { it.startsWith('Paid $7.72 (cap $8.00)') && !it.contains('7.42') }
+        bells(w.buyer.id).size() == 1
+
+        where:
+        house << [false, true]
+    }
+
     def "an auction close rings the winner once and the seller once"() {
         given:
         def w = world('a')

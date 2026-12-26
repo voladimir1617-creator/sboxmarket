@@ -157,6 +157,6 @@ test.describe('pass130 · Database empty and error states', () => {
     await page.route('**/api/listings*', (r) => r.fulfill(json({ items: [], total: 0 })));
     await page.goto('/');
     await expect(page.getByTestId('home-market-empty')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole('heading', { level: 2, name: 'Marketplace is empty' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Be the first to sell on SkinBox' })).toBeVisible();
   });
 });

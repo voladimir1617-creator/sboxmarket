@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=523'), import('./csfloat-modals.js'),
+      import('./modals.js?v=524'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -3882,6 +3882,11 @@ function sensiblyPricedFirst(rows) {
 // the same into the page itself: the two must agree, or they load twice.
 // 34vw for a phone's half-width pair: twice as sharp as it is drawn is plenty,
 // and three times weighed about 300 KB a picture.
+/** Said on the front page and the market while nothing is listed yet. */
+const FIRST_LISTING = {
+  title: 'Be the first to sell on SkinBox',
+  sub: 'Nothing is listed yet, so yours would be the first skin buyers see. Listing is free, and the 2% fee is taken only when an item sells. Here to buy? Sign in, pick a category or price range on the market and press Save search: you get a notification when a match is listed.'
+};
 const HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'];
 
 export function App() {
@@ -4010,6 +4015,7 @@ export function App() {
   // no filters, so the hero remains stable across the session.
   const [homeFeatured, setHomeFeatured] = useState([]);
   const [homeTotalListings, setHomeTotalListings] = useState(null);
+  const fewListings = homeTotalListings != null && homeTotalListings < 10;
   // The Top Deals link shows once the market is known to have one: with none
   // it opened "0 items found".
   const [homeHasDeals, setHomeHasDeals] = useState(false);
@@ -5373,8 +5379,10 @@ export function App() {
   // charges the current price at checkout — the cart display should
   // match what the user will actually pay). Falls back to the cached
   // client-side price when freshness isn't loaded yet.
+  // A row that sold or was removed can't be bought, so it is not counted.
   const cartTotal = useMemo(() => cart.reduce((s, it) => {
     const fresh = cartFreshness?.[it.id];
+    if (fresh && !fresh.active) return s;
     const p = fresh && fresh.active && fresh.price != null
       ? parseFloat(fresh.price)
       : (parseFloat(it.price) || 0);
@@ -5553,6 +5561,7 @@ export function App() {
   const cartSavings = useMemo(() => Math.max(0, cart.reduce((sum, it) => {
     const steam = parseFloat(cartItems[String(it.itemId)]?.steamPrice);
     const fresh = cartFreshness?.[it.id];
+    if (fresh && !fresh.active) return sum;
     const price = parseFloat(fresh && fresh.active && fresh.price != null ? fresh.price : it.price);
     return steam > 0 && Number.isFinite(price) ? sum + Math.round(steam * 100) - Math.round(price * 100) : sum;
   }, 0) / 100), [cart, cartItems, cartFreshness]);
@@ -8024,8 +8033,12 @@ export function App() {
                 )
               )),
               // Until the listings are in, the pictures the page came with stay
-              // up, without a name, a price or a link.
-              ...Array.from({ length: 3 - picks.length }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' },
+              // up, without a name, a price or a link. A young market has one
+              // or two listings, or none: then the window holds only those,
+              // or our own mark, never blank plates.
+              !loading && picks.length === 0 && h('div', { key: 'hero-mark', className: 'hero-mark', 'aria-hidden': 'true' },
+                h('div', { className: 'plate' }, h('div', { className: 'item-poster' }, h('img', { src: '/img/favicon-512.png', alt: '', width: 220, height: 220 })))),
+              ...Array.from({ length: loading ? 3 - picks.length : 0 }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' },
                 h('div', { className: 'plate' }, loading && picks.length === 0 && bootPictures[i] &&
                   h(ItemImage, { item: bootPictures[i], alt: '', sizes: HERO_SIZES[i] }))))
             );
@@ -8063,10 +8076,11 @@ export function App() {
         // moved yet, so the heading names what they are.
         h('div', { className: 'csfloat-home-metrics-eyebrow' }, 'SkinBox in numbers'),
         h('div', { className: 'csfloat-home-metrics-row' },
+          // A count worth reading, or the price of adding to it: never a big 0 or 1.
           h('div', { className: 'csfloat-home-metric' },
             h('div', { className: 'csfloat-home-metric-num' },
-              homeTotalListings != null ? homeTotalListings.toLocaleString() : '—'),
-            h('div', { className: 'csfloat-home-metric-label' }, 'Live listings')
+              fewListings ? 'Free' : homeTotalListings != null ? homeTotalListings.toLocaleString() : '—'),
+            h('div', { className: 'csfloat-home-metric-label' }, fewListings ? 'to list a skin' : 'Live listings')
           ),
           h('div', { className: 'csfloat-home-metric' },
             h('div', { className: 'csfloat-home-metric-num' }, '2%'),
@@ -8084,9 +8098,9 @@ export function App() {
       h('div', { className: 'csfloat-home-rail-inner' },
         h('h2', { className: 'csfloat-home-rail-title' }, 'On the market now'),
         h('nav', { className: 'csfloat-home-rail-tabs', 'aria-label': 'Featured marketplace views' },
-          [
+          homeTotalListings !== 0 && [
             { key: 'newest',  label: 'Newest Items', href: '/market?sort=newest' },
-            { key: 'rare',    label: 'Scarce Items', href: '/market?rarity=Off-Market' },
+            !fewListings && { key: 'rare', label: 'Scarce Items', href: '/market?rarity=Off-Market' },
             // Last: it arrives after the others and must not push them along.
             homeHasDeals && { key: 'deals', label: 'Top Deals', href: '/market?sort=discount&discount=10' }
           ].filter(Boolean).map((tab) => h('a', {
@@ -8138,18 +8152,17 @@ export function App() {
         )
       ),
     routeName === 'home' && !loading && !loadError && homeTotalListings === 0 && homeFeatured.length === 0 && listings.length === 0 &&
-      h('section', { className: 'csfloat-home-preview', 'aria-label': 'Marketplace is empty' },
+      h('section', { className: 'csfloat-home-preview', 'aria-label': 'Be the first to sell' },
         h('div', { className: 'csfloat-home-preview-inner' },
           h('div', { className: 'empty-state' },
             h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'inventory_2', size: 42 })),
-            h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2, 'data-testid': 'home-market-empty' }, 'Marketplace is empty'),
-            h('div', { className: 'empty-state-sub' },
-              me ? 'Be the first to list an item — put one of your skins up for grabs.'
-                 : 'Be the first to list an item — sign in through Steam, then put one of your skins up for grabs.'),
+            h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2, 'data-testid': 'home-market-empty' }, FIRST_LISTING.title),
+            h('div', { className: 'empty-state-sub' }, FIRST_LISTING.sub),
             h('div', { className: 'empty-state-actions' },
               me
                 ? h('a', { className: 'btn btn-accent', href: paths.sell(), onClick: followInternalLink }, 'Sell Items')
-                : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in through Steam')
+                : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in through Steam'),
+              h('a', { className: 'btn btn-ghost', href: paths.market(), onClick: followInternalLink }, 'Set up a saved search')
             )
           )
         )
@@ -8207,6 +8220,12 @@ export function App() {
               cartHas: (id) => cart.some(c => c.id === id)
             });
           }),
+          // One to three cards leave most of the row bare; ask for the next one there.
+          homeFeatured.length > 0 && homeFeatured.length < 4 && fewListings && h('div', { className: 'empty-state', style: { gridColumn: 'span 2', justifyContent: 'center', padding: '0 0 0 12px' }, 'data-testid': 'home-sell-prompt' },
+            h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 3 }, 'Yours could be next'),
+            h('div', { className: 'empty-state-sub' }, 'With so few skins up, every one gets seen. Listing is free, and the 2% fee is taken only when an item sells.'),
+            h('div', { className: 'empty-state-actions' },
+              h('a', { className: 'btn btn-ghost', href: paths.sell(), onClick: followInternalLink }, 'Sell Items'))),
           (homeFeatured.length > 0 || listings.length > 0) && h('a', {
             className: 'csfloat-home-preview-tail',
             href: paths.market(),
@@ -8262,7 +8281,10 @@ export function App() {
             h('div', { className: 'csfloat-home-tile-title', role: 'heading', 'aria-level': 3 }, 'Live Auctions'),
             h('div', { className: 'csfloat-home-tile-blurb' },
               'Bid in real time on rare s&box items. A bid in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times.'),
-            h('a', { className: 'csfloat-home-tile-link', href: '/market?type=AUCTION', 'data-home-return': 'tile-auctions', onClick: followHomeLink('tile-auctions') }, 'See live auctions')
+            // With one to nine listings the loaded ones are all there is.
+            homeTotalListings === 0 || (fewListings && !(homeFeatured || []).some(l => l?.listingType === 'AUCTION'))
+              ? h('a', { className: 'csfloat-home-tile-link', href: paths.sell(), 'data-home-return': 'tile-auctions', onClick: followHomeLink('tile-auctions') }, 'Start an auction')
+              : h('a', { className: 'csfloat-home-tile-link', href: '/market?type=AUCTION', 'data-home-return': 'tile-auctions', onClick: followHomeLink('tile-auctions') }, 'See live auctions')
           )
         ),
         h('div', { className: 'csfloat-home-tile' },
@@ -8957,8 +8979,8 @@ export function App() {
                   // sidebar summing to 79 read as two different answers.
                   // "+" while more pages remain: the count covers only the
                   // listings loaded so far.
-                  h('strong', null, dedupedListings.length + (hasMore && dedupedListings.length > 0 ? '+' : '')),
-                  (dedupedListings.length === 1 && !hasMore) ? ' item found'
+                  (dedupedListings.length > 0 || hasMore) && h('strong', null, dedupedListings.length + (hasMore && dedupedListings.length > 0 ? '+' : '')),
+                  (dedupedListings.length === 0 && !hasMore) ? 'No items found' : (dedupedListings.length === 1 && !hasMore) ? ' item found'
                     // Not "0+ items found": the loaded page held no match and more pages remain.
                     : (dedupedListings.length === 0 && hasMore) ? ' items found so far' : ' items found',
                   (() => {
@@ -9217,8 +9239,8 @@ export function App() {
                     // No words were typed, so don't ask for a broader search.
                     : 'Nothing matches these filters. Clear the filters to see more, or list one of your own items.';
                 } else {
-                  title = 'Marketplace is empty';
-                  sub   = 'Be the first to list an item — head to Sell to put one of your skins up for grabs.';
+                  title = FIRST_LISTING.title;
+                  sub   = FIRST_LISTING.sub;
                 }
                 const showClear = !isError && (hasQueryFilters || hasQuickFilters || onlyTypeFilter);
                 const emptyBox = h('div', { className: 'empty-state', role: isError ? 'alert' : undefined },
@@ -9260,7 +9282,8 @@ export function App() {
                       href: paths.buyorders(),
                       'data-testid': 'market-empty-buy-order'
                     }, '+ Create buy order'),
-                    !isError && me && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
+                    // Nothing listed at all: the way in shows signed out too.
+                    !isError && (me || !showClear) && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
                   )
                 );
                 // A search or filter that found nothing gets a row of
@@ -10953,6 +10976,7 @@ export function App() {
             // the grand total, reading as broken arithmetic.
             const hiddenSum = cart.slice(12).reduce((s, it) => {
               const f = cartFreshness?.[it.id];
+              if (f && !f.active) return s;
               const p = (f && f.active && f.price != null)
                 ? parseFloat(f.price) : (parseFloat(it.price) || 0);
               return s + (isFinite(p) ? p : 0);
@@ -10990,6 +11014,7 @@ export function App() {
           ),
           h('div', { className: 'cart-confirm-total-amt' }, fmt(cartTotal))
         ),
+        approxNote(cartTotal) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'cart-confirm-approx' }, approxNote(cartTotal)),
         // Batch 788 — trade-URL preflight. Backend's /api/cart/checkout
         // opens a Trade per row; each trade requires the buyer's Steam
         // trade URL for the seller to send the item. Without this banner,

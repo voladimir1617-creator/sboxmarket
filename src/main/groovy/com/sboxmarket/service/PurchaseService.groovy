@@ -394,7 +394,7 @@ class PurchaseService {
             // second "Purchased" bell for the same click is only sent when
             // no trade was opened (house listing, or no TradeService).
             if (listing.sellerUserId == null || tradeService == null) {
-                def bell = NotificationService.claimActionBell(buyerUserId)
+                def bell = NotificationService.claimActionBell(buyerUserId, listing.price)
                 notificationService.safePush(buyerUserId, 'ITEM_PURCHASED',
                     (bell?.title ?: "Purchased ${listing.item.name}") as String,
                     (bell?.lead ?: "Paid ${MoneyText.usd(listing.price)} from balance${listing.sellerUserId == null ? '. It is in your Platform Inventory now' : ''}") as String,

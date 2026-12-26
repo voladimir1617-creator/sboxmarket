@@ -249,4 +249,12 @@ class Listing {
     @Transient
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     Integer copies
+
+    /** True when it left the market without a sale: an ended auction goes back
+     *  to its seller as SOLD to themselves, so status alone says it sold. */
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    Boolean getUnsold() {
+        status == 'EXPIRED' || (status == 'SOLD' && sellerUserId != null && buyerUserId == sellerUserId) ? true : null
+    }
 }

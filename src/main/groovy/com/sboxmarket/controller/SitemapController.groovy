@@ -71,7 +71,7 @@ class SitemapController {
         [loc: '/legal/responsible-disclosure.html', freq: 'yearly', priority: '0.3']
     ]
 
-    /** robots.txt and the browser search-box file name absolute addresses, so
+    /** robots.txt, security.txt and the browser search-box file name absolute addresses, so
      *  they follow the public URL too. Same files, same text otherwise. */
     @GetMapping(value = '/robots.txt', produces = 'text/plain')
     ResponseEntity<String> robots(HttpServletRequest req) {
@@ -81,6 +81,11 @@ class SitemapController {
     @GetMapping(value = '/opensearch.xml', produces = 'application/xml')
     ResponseEntity<String> openSearch(HttpServletRequest req) {
         rebasedFile('opensearch.xml', 'application/xml; charset=utf-8', req)
+    }
+
+    @GetMapping(value = '/.well-known/security.txt', produces = 'text/plain')
+    ResponseEntity<String> securityTxt(HttpServletRequest req) {
+        rebasedFile('.well-known/security.txt', 'text/plain; charset=utf-8', req)
     }
 
     private ResponseEntity<String> rebasedFile(String name, String type, HttpServletRequest req) {

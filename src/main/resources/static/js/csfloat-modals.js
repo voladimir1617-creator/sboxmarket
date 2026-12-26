@@ -5,10 +5,11 @@
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, walletChanged, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, itemBidTag, ReactDOM } from './utils.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, walletChanged, failedWrite, highlightMatch, currencySymbol, approxNote, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, itemBidTag, ReactDOM } from './utils.js';
 import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer, LineIcon } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
+import { kindIcon } from './nav-widgets.js';
 import { navigate, paths, followInternalLink } from './router.js';
 import {
   fetchDatabase, createBuyOrder, fetchBuyOrderProjectedPosition,
@@ -457,7 +458,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
   // the title above it still stated a count of zero. A number we never
   // received is not zero; it is unknown, and the honest render omits it.
   return h(InfoModal, {
-    title: (loadErr || !loaded)
+    title: (loadErr || !loaded || !Number(data.indexed))
       ? 'Database'
       : `Database · ${Number(data.indexed || 0).toLocaleString()} indexed`,
     onClose },
@@ -519,7 +520,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        read "0 results · page 1 / 1" sitting above the error panel, which
        looks like a contradictory healthy-but-empty result. */
     // role=status so a filter, search or page change reads the new count out.
-    !loadErr && loaded && h('div', { className: 'db-meta', role: 'status', 'aria-atomic': 'true', ref: metaRef },
+    !loadErr && loaded && (Number(data.total) > 0 || Number(data.indexed) > 0) && h('div', { className: 'db-meta', role: 'status', 'aria-atomic': 'true', ref: metaRef },
       h('strong', null, Number(data.total).toLocaleString()), Number(data.total) === 1 ? ' result · page ' : ' results · page ',
       h('strong', null, page + 1), ' / ', totalPages
     ),
@@ -601,7 +602,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
               )
             ),
             h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2 },
-              hasFilters ? 'No items match your filters' : 'Catalogue is empty'),
+              hasFilters ? 'No items match your filters' : 'The database starts with the first listing'),
             h('div', { className: 'empty-state-sub' },
               hasFilters
                 ? (dbQ && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice
@@ -613,7 +614,9 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         const named = on.length > 1 ? on.slice(0, -1).join(', ') + ' or ' + on[on.length - 1] : on[0];
                         return `Try clearing the ${named} to broaden the view.`;
                       })())
-                : 'The item list is still loading. Check back in a minute.'),
+                : 'Every skin listed on SkinBox gets its own page here, with its price and sales history.'),
+            !hasFilters && h('div', { className: 'empty-state-actions' },
+              h('a', { className: 'btn btn-accent', href: '/sell' }, 'Sell Items')),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
                 className: 'btn btn-ghost btn-sm',
@@ -3555,56 +3558,6 @@ function kindFallbackPath(kind, refId) {
   return paths.profile();
 }
 
-function kindIcon(kind) {
-  // Batch 1068 — notification icons editorial. Emoji glyphs (🛒, 🏆, 💬,
-  // ⚡, 🤝, 📨, 🚫, 📭, 💰, ⏰, 🛎, 🛡, 🚨, 👥, 👋, 📢, 🎮, 👑, 🎧, ⏳,
-  // 🔐, 🆕, 🚩, 👀, 📉, 🗑) out; neutral text markers in. Each category
-  // of notification keeps a distinct shape so the icon is still a scan-
-  // guide, but nothing reads as "fun emoji icon soup" on the list.
-  const map = {
-    // Trades ⇄
-    ITEM_PURCHASED: '⇄', TRADE_VERIFIED: '✓', TRADE_OPENED: '⇄',
-    TRADE_ACCEPTED: '✓', TRADE_SENT: '→', TRADE_CANCELLED: '✕',
-    TRADE_DISPUTED: '⚠', TRADE_REQUESTED: '⇄',
-    TRADE_MESSAGE: '✉', TRADE_SELLER_NUDGE: '!', TRADE_SLOW_SELLER: '…',
-    // Auctions ◆
-    AUCTION_WON: '✓', AUCTION_SOLD: '$', AUCTION_LOST: '✕',
-    AUCTION_OUTBID: '↑', AUCTION_ENDING: '◐', AUCTION_CANCELLED: '✕',
-    AUCTION_EXPIRED_NO_BIDS: '—',
-    // Offers ⇆
-    OFFER_RECEIVED: '⇆', OFFER_ACCEPTED: '✓', OFFER_REJECTED: '✕', OFFER_COUNTERED: '⇄',
-    // Buy orders ↗
-    BUY_ORDER_FILLED: '↗', BUY_ORDER_EXPIRED: '—', LISTING_MATCH: '↗',
-    // Wallet $
-    DEPOSIT_COMPLETE: '$', DEPOSIT_EXPIRED: '—',
-    WITHDRAWAL_COMPLETE: '$', WITHDRAWAL_REJECTED: '✕',
-    CHARGEBACK_OPENED: '⚠', DISPUTE_CLEARED: '✓', REFUND_ISSUED: '↩',
-    CARD_TESTING_DETECTED: '⚠',
-    OPS_BOT_OFFLINE: '⚠', OPS_BOT_ONLINE: '✓', OPS_STRIPE_WEBHOOK: '⚠', OPS_STUCK_ESCROW: '⚠',
-    ADMIN_CREDIT: '+', ADMIN_DEBIT: '−', CSR_CREDIT: '+',
-    // Catalogue + misc
-    CART_ITEM_SOLD: '$', FRAUD_SIGNAL_HIGH: '⚠',
-    SELLER_FOLLOWED: '+',
-    BUY_ORDER_ON_YOUR_ITEM: '↗', LISTING_UNDERCUT: '↓',
-    WELCOME: '★', ADMIN_BROADCAST: '!', ADMIN_MESSAGE: '✉',
-    LOADOUT_DELETED: '✕',
-    ACCOUNT_BANNED: '⚠', ACCOUNT_UNBANNED: '↩',
-    STEAM_INVENTORY: '⇄',
-    SUPPORT_REPLY: '✉', TICKET_AUTO_RESOLVED: '—',
-    LISTING_REMOVED: '⚠',
-    REPORT_ACTIONED: '⚠', REPORT_REVIEWED: '◦',
-    WATCHLIST_PRICE_DROP: '↓', NEW_LISTING_FROM_SELLER: '+', PRICE_DROPPED: '↓',
-    // Reviews ★
-    REVIEW_RECEIVED: '★', REVIEW_REMINDER: '★', REVIEW_REPLIED: '✉',
-    REVIEW_UPDATED: '★', REVIEW_DELETED: '✕',
-    // Staff
-    ADMIN_GRANTED: '+', ADMIN_REVOKED: '↓',
-    CSR_GRANTED: '+',   CSR_REVOKED: '↓',
-    TWOFA_RESET: '!'
-  };
-  return map[kind] || '•';
-}
-
 const fmtTime = (ms) => {
   if (ms <= 0) return 'Ended';
   const s = Math.floor(ms / 1000);
@@ -3695,6 +3648,8 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   // bid, dropping events in the hottest window (audit P2). Same pattern as
   // busyRef above.
   const liveRef = useRef(live); liveRef.current = live;
+  // The closing event beat the final bid list: keep asking until it is read.
+  const unsettledRef = useRef(false);
   // Audit fix — `live` was seeded from `listing` only on first mount, so
   // if the parent swapped the prop to a different auction (e.g. user
   // navigated /item/A → /item/B without remounting the panel) the panel
@@ -3834,7 +3789,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
       const view = liveRef.current || listing;
       const terminal = view && view.status && view.status !== 'ACTIVE';
       const wellPastEnd = view?.expiresAt && (serverNow() > view.expiresAt + 15_000);
-      return terminal && wellPastEnd;
+      return terminal && wellPastEnd && !unsettledRef.current;
     };
 
     // --- SSE stream ---------------------------------------------------
@@ -4103,7 +4058,21 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   // sweep settles (status still ACTIVE) nothing is won yet, and a settle
   // that fails (winner can't pay, frozen, banned) leaves no WON row.
   const wonRow = history.find(b => b.status === 'WON') || null;
-  const settling = remaining <= 0 && view.status === 'ACTIVE';
+  // Closed, but the bids read so far are from before that (the read failed or
+  // is still under way): claiming "no sale" from them told a winner they lost.
+  const auctionClosed = !!view.status && view.status !== 'ACTIVE';
+  const bidsStale = auctionClosed && auctionHadBids && !wonRow &&
+    (histSeq.current.shown === 0 || history.some(b => b.status === 'WINNING' || b.status === 'OUTBID'));
+  unsettledRef.current = bidsStale && view.status !== 'CANCELLED';
+  const settling = unsettledRef.current || (remaining <= 0 && view.status === 'ACTIVE');
+  // Taken down by the seller or staff: its bids read CANCELLED, never LOST.
+  const cancelled = view.status === 'CANCELLED' ||
+    (auctionClosed && auctionHadBids && !wonRow && history.length > 0 && history.every(b => b.status === 'CANCELLED'));
+  const isSeller = !!me && view.sellerUserId != null && me.id === view.sellerUserId;
+  // The viewer led but could not be charged, so a lower bid won, or nobody.
+  const ownLost = Math.max(0, ...history.filter(b => me && b.bidderUserId === me.id && b.status === 'LOST').map(b => parseFloat(b.amount) || 0));
+  const ownBidFailed = auctionClosed && !cancelled && ownLost > 0 &&
+    (wonRow ? ownLost > parseFloat(wonRow.amount) : ownLost >= floor);
   const viewerWon = !!me && !!wonRow && wonRow.bidderUserId === me.id;
   const viewerIsLosing = viewerHasBid && !viewerIsTop && !ended;
   const extensionActive = extendedUntil > now;
@@ -4249,20 +4218,27 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         settling
           ? h('span', null,
               h('strong', null, 'Auction ended — settling. '),
-              'The result shows here in a few seconds.')
+              'The result shows here within a minute.')
+          : cancelled
+          ? h('span', null, h('strong', null, 'This auction was cancelled. '), auctionHadBids ? 'Nobody was charged.' : '')
           : !auctionHadBids
           ? h('span', null,
               h('strong', null, 'Auction ended with no bids'),
-              house ? '.' : ' — the item is back in the seller\'s inventory.')
+              house ? '.' : isSeller ? ' — the item is back in your inventory.' : ' — the item is back in the seller\'s inventory.')
           : !wonRow
             ? h('span', null,
                 h('strong', null, 'Auction closed without a sale'),
-                ' — the top bid couldn\'t be completed, so ' + (house ? 'nobody was charged.' : 'the item went back to the seller.'))
+                ownBidFailed ? ` — your ${fmt(ownLost)} bid couldn't be charged to your wallet.`
+                  : ' — the top bid couldn\'t be completed, so ' + (house ? 'nobody was charged.' : isSeller ? 'the item is back in your inventory.' : 'the item went back to the seller.'))
           : viewerWon
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),
                 'Paid ', fmt(wonRow.amount), house ? '. The item is in your Platform Inventory.' : ' — open Profile → Trades to confirm.')
-          : me && me.id === view.sellerUserId
+          : ownBidFailed
+            ? h('span', null,
+                h('strong', null, 'You didn\'t win. '),
+                `Your ${fmt(ownLost)} bid couldn't be charged to your wallet, so the next bidder won at ${fmt(wonRow.amount)}.`)
+          : isSeller
             ? h('span', null,
                 h('strong', null, 'Your auction sold for ', fmt(wonRow.amount), '. '),
                 'Open Profile → Trades to send the item.')
@@ -4283,7 +4259,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         // exactly; the $0.05 increment applies to subsequent bids only —
         // see the minNext fix dated 2026-05-20).
         h('div', { className: 'auction-label' },
-          (view.bidCount > 0 || view.currentBid != null) ? (ended && !settling ? 'Final bid' : 'Current bid') : 'Starting bid'),
+          (view.bidCount > 0 || view.currentBid != null) ? (cancelled ? 'Last bid' : ended && !settling ? 'Final bid' : 'Current bid') : 'Starting bid'),
         h('div', { className: 'auction-bid' }, fmt(view.currentBid || view.price)),
         // The leader is never named: only the viewer's own lead is theirs to see.
         viewerIsTop && h('div', { className: 'auction-bidder' }, 'by you'),
@@ -4385,7 +4361,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
                   // Not a hand-over: a seller's item still has to be sent.
                   ? 'Ends the auction now and opens an escrow trade. Your money is held until the item reaches you.'
                   : 'Ends the auction now and adds the item to your Platform Inventory.',
-                amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice) },
+                amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice), note: approxNote(view.buyNowPrice) },
                 confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
               })) return;
               // Synchronous re-entrancy latch — mirror the bid submit (line ~2805).
@@ -4443,7 +4419,11 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
       }, 'Open Profile')
     ),
     // No bid form on your own auction — the server refuses seller bids.
-    !ended && onlyBuyNow && h('div', { className: 'item-note', 'data-testid': 'only-buy-now' },
+    !ended && isSeller && h('div', { className: 'item-note', 'data-testid': 'own-auction' },
+      h('span', null, h('strong', null, 'This is your auction. '),
+        'You can\'t bid on it. If it sells, the winner is charged when it ends and you send the item from Profile → Trades.'),
+      h('a', { href: '/me/stall', className: 'btn btn-sm' }, 'Manage in My Stall')),
+    !ended && onlyBuyNow && !isSeller && h('div', { className: 'item-note', 'data-testid': 'only-buy-now' },
       h('span', null, 'The next bid would reach the Buy Now price, so bidding stops here. Use Buy Now for ',
         h('strong', null, fmt(buyNowAt)), ', or wait for the auction to end.')),
     // It lives in this panel, so it always quotes the copy the page is on, and

@@ -1880,6 +1880,20 @@ class AdminServiceSpec extends Specification {
         0 * steamUserRepository.findAll(_ as org.springframework.data.domain.Pageable)
     }
 
+    def "a bare number finds the user with that id, above the Steam IDs that contain it"() {
+        given:
+        def wanted = new SteamUser(id: 42L, displayName: 'wanted')
+        def other = new SteamUser(id: 7L, displayName: 'other', steamId64: '76561198000000042')
+
+        when:
+        def found = service.listUsers('42', null, null)
+
+        then:
+        1 * steamUserRepository.searchByNameOrSteamId('42', _) >> [other]
+        1 * steamUserRepository.findById(42L) >> Optional.of(wanted)
+        found*.id == [42L, 7L]
+    }
+
     def "listUsers with no filters hits findAll (fast path) (batch 765)"() {
         given:
         // Use a concrete PageImpl so the service can read `.content`
