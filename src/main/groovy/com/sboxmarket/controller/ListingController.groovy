@@ -58,6 +58,7 @@ class ListingController {
     /** Anonymous shop masking for public listing payloads; absent in unit
      *  specs that build the controller by hand, where nothing is masked. */
     @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
+    @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
 
     // Batch 659 — canonical enum lists + normaliser live in
     // `com.sboxmarket.util.ListingEnums` (shared with ItemController
@@ -174,9 +175,13 @@ class ListingController {
             budget: affordableOnly ? spendableBalance(viewer) : null,
             hideSellerId: hideMine ? viewer : null,
             // The front page's picks: one copy per item, those priced out of line last.
-            showcase: 'true' == req?.getParameter('showcase'))
+            showcase: 'true' == req?.getParameter('showcase'),
+            // The market grid's one card per item: with price_desc, each item's cheapest copy only.
+            byItem: 'item' == req?.getParameter('group'))
+        // Without paging parameters the answer is the bare rows, so no total is counted.
+        boolean bareArray = limit == 100 && offset == 0
         def result = listingService.getActiveListingsPage(sort, category, rarity, min, max,
-            searchEscaped, typeParam, blockedIds, safeOffset, safeLimit, quick)
+            searchEscaped, typeParam, blockedIds, safeOffset, safeLimit, quick, !bareArray)
         // A first-page search that finds nothing is a buyer wanting an item
         // nobody sells. Tallied in memory for the staff dashboard. Only a
         // bare search counts: with a category, rarity, price, type or quick filter
@@ -196,6 +201,10 @@ class ListingController {
             } catch (Exception ignored) { }
         }
         def page = result.items
+        // Nobody's block list, no filter: these are the front page's own picks.
+        if (quick.showcase && safeOffset == 0 && blockedIds.isEmpty() && !narrowed && !search) {
+            frontPagePictures?.remember(page)
+        }
         decorateWithSellerRating(page)
         anonymize(page, viewer)
         // Batch 807 — Cache-Control on the main marketplace list. The
@@ -213,7 +222,7 @@ class ListingController {
         def cache = affordableOnly ? 'private, no-store' : 'private, max-age=10'
         // Return the array directly when no pagination params were used (back-compat with
         // existing frontend); when limit/offset are present, return a PageResponse.
-        if (limit == 100 && offset == 0) {
+        if (bareArray) {
             return ResponseEntity.ok().header('Cache-Control', cache).body(page)
         }
         ResponseEntity.ok()
@@ -637,8 +646,10 @@ class ListingController {
         // controlled input, so defence-in-depth matters.
         def esc = com.sboxmarket.util.CsvUtil.&safeCell
         def sb = new StringBuilder()
-        sb.append("listing_id,item_id,item_name,category,rarity,listing_type,price,sold_at,buyer_hint\n")
+        sb.append("listing_id,item_id,item_name,category,rarity,listing_type,price,sold_at,buyer_hint,fee,you_receive\n")
         rows.each { l ->
+            def sold = ItemController.salePrice(l)
+            def fee  = sold == null ? null : (sold * com.sboxmarket.service.TradeService.FEE_RATE).setScale(2, java.math.RoundingMode.HALF_UP)
             sb.append(l.id).append(',')
               .append(l.item?.id ?: '').append(',')
               .append(esc(l.item?.name ?: '')).append(',')
@@ -648,6 +659,8 @@ class ListingController {
               .append(ItemController.salePrice(l)?.toPlainString() ?: '').append(',')
               .append(csvDate(l.soldAt)).append(',')
               .append(l.buyerUserId != null ? ("user_" + l.buyerUserId) : '')
+              .append(',').append(fee?.toPlainString() ?: '')
+              .append(',').append(fee == null ? '' : (sold - fee).toPlainString())
               .append('\n')
         }
         // Cache-Control: applied by CorrelationIdFilter via the

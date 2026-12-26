@@ -1,0 +1,141 @@
+package com.sboxmarket
+
+import com.sboxmarket.controller.ListingController
+import com.sboxmarket.controller.OpenGraphController
+import com.sboxmarket.model.Item
+import com.sboxmarket.model.Listing
+import com.sboxmarket.service.FrontPagePictures
+import com.sboxmarket.service.ListingService
+import com.sboxmarket.service.MarketListingPager
+import org.springframework.mock.web.MockHttpServletRequest
+import spock.lang.Specification
+import spock.lang.Unroll
+
+/**
+ * The front page's three pictures waited for all of the app's code and then
+ * for its answer from the listings API. The page now carries its headline and
+ * the pictures last picked: never a name, a price or a link that could be old.
+ */
+class FrontPageOpeningSpec extends Specification {
+
+    static final String CDN = 'https://steamcommunity-a.akamaihd.net/economy/image/'
+
+    FrontPagePictures pictures = new FrontPagePictures()
+    OpenGraphController controller = new OpenGraphController(
+        publicUrl: 'https://skinbox.test', frontPagePictures: pictures)
+
+    private static Listing pick(String name, String type = 'BUY_NOW', String url = CDN + name) {
+        new Listing(listingType: type, price: 77.31G, item: new Item(name: name, imageUrl: url))
+    }
+
+    private static MockHttpServletRequest req(String path) {
+        def r = new MockHttpServletRequest('GET', '/index.html')
+        r.setAttribute('jakarta.servlet.forward.request_uri', path)
+        r
+    }
+
+    private String page(String path) { controller.homePage(req(path)).body }
+
+    def "the three pictures are the ones app.js will pick: Buy Now copies before auctions"() {
+        when:
+        pictures.remember([pick('auc', 'AUCTION'), pick('a'), pick('b'), pick('c'), pick('d')])
+
+        then:
+        pictures.addresses() == [CDN + 'a', CDN + 'b', CDN + 'c']
+
+        when: 'one of them has no usable picture'
+        pictures.remember([pick('a'), pick('b', 'BUY_NOW', null), pick('c')])
+
+        then: 'none, rather than the wrong picture on a plate'
+        pictures.addresses() == []
+    }
+
+    def "the front page carries its headline and pictures, and nothing that can go out of date"() {
+        given:
+        pictures.remember([pick('Red-Hat'), pick('Blue-Hat'), pick('Boots')])
+
+        when:
+        def html = page('/')
+        def root = html.substring(html.indexOf('<div id="root"'), html.indexOf('<noscript>', html.indexOf('<div id="root"')))
+
+        then:
+        root.contains('>Buy &amp; Sell s&amp;box Skins</h1>')
+        root.count('<img class="item-img"') == 3
+        root.contains(CDN + 'Red-Hat/512x512 512w')
+        !root.contains('boot-skel-main')
+        !root.contains('77.31')
+        !root.contains('href="/item/')
+
+        and: 'the markup still closes what it opens'
+        root.count('<div') == root.count('</div>')
+        root.count('<section') == root.count('</section>')
+    }
+
+    def "a picture address cannot break out of the page"() {
+        given:
+        pictures.remember([pick('x', 'BUY_NOW', 'https://cdn.test/a"onerror="alert(1)')])
+
+        expect:
+        !page('/').contains('"onerror="')
+    }
+
+    def "nothing picked yet: the headline and three empty plates"() {
+        expect:
+        page('/').contains('<h1 class="csfloat-home-hero-title">')
+        page('/').count('<div class="plate"></div>') == 3
+    }
+
+    def "a page forwarded to the same file keeps its own loading frame"() {
+        given:
+        pictures.remember([pick('a'), pick('b'), pick('c')])
+
+        expect:
+        page('/cart').contains('boot-skel-main')
+        !page('/cart').contains(CDN)
+    }
+
+    def "the page and app.js write the same thing, or it jumps and loads twice"() {
+        given:
+        def app = new File('src/main/resources/static/js/app.js').text
+        def utils = new File('src/main/resources/static/js/utils.js').text
+        def neutral = (utils =~ /known: {4}false,[\s\S]*?heroSub: {3}'([^']+)'/)[0][1]
+
+        expect:
+        app.contains("}, '${OpenGraphController.FRONT_TITLE}')")
+        app.contains("custody.heroSub + ' Sellers pay a flat 2% fee when an item sells.'")
+        OpenGraphController.FRONT_SUB == neutral + ' Sellers pay a flat 2% fee when an item sells.'
+        app.contains('const HERO_SIZES = [' + OpenGraphController.HERO_SIZES.collect { "'${it}'" }.join(', ') + '];')
+    }
+
+    def "stylesheets are named before the app's scripts: nothing is drawn until they are in"() {
+        given:
+        def html = new File('src/main/resources/static/index.html').text
+
+        expect:
+        html.lastIndexOf('<link rel="stylesheet"') < html.indexOf('<link rel="modulepreload"')
+    }
+
+    @Unroll
+    def "the listings read notes the pictures only for the front page's own request: #params"() {
+        given:
+        def service = Mock(ListingService)
+        service.getActiveListingsPage(*_) >> new MarketListingPager.Page(items: [pick('a'), pick('b'), pick('c')], total: 3)
+        def listings = new ListingController(listingService: service, frontPagePictures: pictures)
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(listings).build()
+
+        when:
+        def get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get('/api/listings')
+        params.each { k, v -> get.param(k, v) }
+        mvc.perform(get)
+
+        then:
+        pictures.addresses().size() == noted
+
+        where:
+        params                                                        || noted
+        [sort: 'price_desc', limit: '8', showcase: 'true']            || 3
+        [sort: 'price_desc', limit: '8']                              || 0
+        [limit: '8', showcase: 'true', category: 'Hats']              || 0
+        [limit: '8', showcase: 'true', q: 'hat']                      || 0
+    }
+}

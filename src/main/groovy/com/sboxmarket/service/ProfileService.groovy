@@ -31,6 +31,7 @@ class ProfileService {
     @Autowired BuyOrderRepository buyOrderRepository
     @Autowired BidRepository bidRepository
     @Autowired(required = false) ReviewRepository reviewRepository
+    @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
 
     /**
      * Collapse the user's history into a CSFloat-style 5-node standing
@@ -95,6 +96,10 @@ class ProfileService {
         def refundedPurchases = transactionRepository.sumRefundedPurchases(walletId) ?: BigDecimal.ZERO
         def totalPurchased = (grossPurchased - refundedPurchases).max(BigDecimal.ZERO)
         def totalSold      = transactionRepository.sumByWalletAndType(walletId, 'SALE',     false) ?: BigDecimal.ZERO
+        // Sold and paid for, but not in the wallet yet: totalSold counts a sale
+        // only once its money arrives, so this one read as no sale at all.
+        def salesInEscrow = (tradeRepository?.summarizeSellerEscrow(userId) ?: [])
+            .inject(BigDecimal.ZERO) { BigDecimal sum, Object[] row -> sum + ((row[1] as BigDecimal) ?: BigDecimal.ZERO) }
         def totalDeposited = transactionRepository.sumByWalletAndType(walletId, 'DEPOSIT',  true)  ?: BigDecimal.ZERO
         def purchaseCount  = transactionRepository.countByWalletAndType(walletId, 'PURCHASE')
         def saleCount      = transactionRepository.countByWalletAndType(walletId, 'SALE')
@@ -142,6 +147,7 @@ class ProfileService {
             stats: [
                 totalPurchased:  totalPurchased,
                 totalSold:       totalSold,
+                salesInEscrow:   salesInEscrow,
                 totalDeposited:  totalDeposited,
                 net:             net,
                 purchaseCount:   purchaseCount,

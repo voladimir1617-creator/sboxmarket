@@ -117,7 +117,7 @@ test.describe('defect pass 49', () => {
       return new Promise((res) => setTimeout(res, 300)).then(() => r.fulfill(json({ id: 4900 + clones, name: 'Their Fit (copy)' })));
     });
     await page.goto('/loadout/49');
-    await page.getByRole('button', { name: '⎘ Clone' }).dblclick({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Clone' }).dblclick({ timeout: 20_000 });
     await page.waitForTimeout(800);
     expect(clones).toBe(1);
   });

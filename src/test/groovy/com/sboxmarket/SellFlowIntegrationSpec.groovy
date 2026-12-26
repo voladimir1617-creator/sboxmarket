@@ -532,6 +532,70 @@ class SellFlowIntegrationSpec extends Specification {
         sale.amount == new BigDecimal("98.00")
     }
 
+    // ── One Steam copy, two ways back on sale ────────────────────────────
+
+    private int post(String url, String body = null) {
+        def r = MockMvcRequestBuilders.post(url).session(sellerSession).contentType("application/json")
+        if (body) r = r.content(body)
+        lastBody = mockMvc.perform(r).andReturn().response.with { [it.status, it.contentAsString] }
+        lastBody[0] as int
+    }
+    List lastBody
+
+    /** Lists the Steam copy and takes it down: it is back with him. */
+    private Listing handedBack() {
+        inventoryHasTheItem()
+        assert post("/api/steam/list", """{"assetId":"${assetId}","price":"25.00"}""") == 200
+        def l = listingRepository.findAll().find { it.assetId == assetId }
+        assert mockMvc.perform(MockMvcRequestBuilders.delete("/api/listings/${l.id}").session(sellerSession)).andReturn().response.status == 200
+        l
+    }
+
+    private int liveCopies() {
+        listingRepository.findAll().count { it.item?.name == itemName && it.status == 'ACTIVE' } as int
+    }
+
+    def "a taken-down Steam copy relisted from Platform Inventory cannot be listed again from Steam"() {
+        given:
+        def old = handedBack()
+
+        expect:
+        post("/api/listings/sell", """{"listingId":${old.id},"price":"30.00"}""") == 200
+        listingRepository.findAll().find { it.item?.name == itemName && it.status == 'ACTIVE' }.assetId == assetId
+
+        and:
+        post("/api/steam/list", """{"assetId":"${assetId}","price":"31.00"}""") == 400
+        lastBody[1].contains('"code":"ALREADY_LISTED"')
+        liveCopies() == 1
+    }
+
+    def "a taken-down Steam copy listed again from Steam leaves Platform Inventory"() {
+        given:
+        def old = handedBack()
+
+        expect:
+        post("/api/steam/list", """{"assetId":"${assetId}","price":"31.00"}""") == 200
+        listingRepository.findById(old.id).get().status == 'RELISTED'
+        post("/api/listings/sell", """{"listingId":${old.id},"price":"30.00"}""") >= 400
+        liveCopies() == 1
+    }
+
+    def "the sold CSV names the fee and what he was paid"() {
+        given: "a sale at a price whose fee rounds"
+        inventoryHasTheItem()
+        post("/api/steam/list", """{"assetId":"${assetId}","price":"10.25"}""")
+        def l = listingRepository.findAll().find { it.assetId == assetId }
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/listings/${l.id}/buy").session(buyerSession)).andReturn()
+
+        when:
+        def csv = mockMvc.perform(MockMvcRequestBuilders.get("/api/listings/my-stall/sold.csv").session(sellerSession))
+            .andReturn().response.contentAsString.readLines()
+
+        then:
+        csv[0].endsWith(',fee,you_receive')
+        csv.find { it.startsWith("${l.id},") }.endsWith(',0.21,10.04')
+    }
+
     /** He must not be able to buy his own listing to wash-trade it. */
     def "POST /api/listings/{id}/buy — the seller cannot buy his own listing"() {
         given:

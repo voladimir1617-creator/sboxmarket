@@ -150,6 +150,7 @@ class TradeService {
     @Autowired(required = false) NotificationService notificationService
     @Autowired(required = false) com.sboxmarket.repository.NotificationRepository notificationRepository
     @Autowired(required = false) AuditService auditService
+    @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
     @Autowired(required = false) EmailService emailService
     /** Platform's own ledger account — the counterparty for the fee taken
      *  on release. `required = false` so the ~200 existing unit specs that
@@ -493,6 +494,7 @@ class TradeService {
         // state is read only for the few bot trades still in flight.
         Set<Long> botListings = steamEscrowService == null ? ([] as Set<Long>)
             : steamEscrowService.botDeliveredListingIds(trades*.listingId.findAll { it != null })
+        def openers = disputeOpeners(auditLogRepository, trades)
         trades.collect { t ->
             def cpId = t.buyerUserId == userId ? t.sellerUserId : t.buyerUserId
             def cp = cpId == null ? null : byId[cpId]
@@ -506,8 +508,27 @@ class TradeService {
                 row.botDeliveryState = t.state in ['PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM']
                     ? latestBotOfferState(t) : null
             }
+            if (t.state == 'DISPUTED') {
+                row.disputedBy = openers[t.id]
+                row.protectionStatus = tradeProtectionService?.findForTrade(t.id)?.status
+            }
             row
         }
+    }
+
+    /** Trade id to BUYER or SELLER for the disputed trades one of them opened.
+     *  The trade row does not say who did, its audit row does; a hold placed by
+     *  staff or a sweep has another summary and no entry here. */
+    static Map<Long, String> disputeOpeners(com.sboxmarket.repository.AuditLogRepository audit, List<Trade> trades) {
+        def disputed = trades.findAll { it.state == 'DISPUTED' }.collectEntries { [(it.id): it] }
+        if (disputed.isEmpty() || audit == null) return [:]
+        Map<Long, String> by = [:]
+        (audit.byEventAndResources(AuditService.TRADE_DISPUTED, disputed.keySet()) ?: [])
+            .findAll { it.summary?.startsWith('Disputed: ') }.each {
+                def t = disputed[it.resourceId]
+                by[it.resourceId] = it.actorUserId == t.buyerUserId ? 'BUYER' : it.actorUserId == t.sellerUserId ? 'SELLER' : null
+            }
+        by
     }
 
     /** Latest Steam offer state the bot recorded for this trade (sent,
@@ -739,6 +760,7 @@ class TradeService {
         def buyerName  = buyer?.displayName  ?: 'a buyer'
         def sellerName = seller?.displayName ?: 'the seller'
         def priceStr   = "${MoneyText.usd(price)}"
+        def netStr     = "${MoneyText.usd(price - trade.feeAmount)}"
         // Batch 631: safePush — a bell failure must not roll back the
         // escrow + money-held step. Both sides get the bell via safePush.
         // A caller (offer accept, buy-order fill, auction close) may hand in
@@ -758,8 +780,8 @@ class TradeService {
             notificationService?.safePush(sellerUserId, 'TRADE_REQUESTED',
                 (sellerBell?.title ?: "New sale · ${itemName}") as String,
                 NotificationService.joinActionBody(sellerBell, (botHeld
-                    ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid when the buyer accepts."
-                    : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
+                    ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid ${netStr} after the fee when the buyer accepts."
+                    : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid ${netStr} after the fee when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
                 trade.id, '/profile?tab=trades')
             // New-sale email (batch 564). The in-app bell push is great for
             // users actively on the site, but most sellers aren't in-app
@@ -1050,7 +1072,7 @@ class TradeService {
         notificationService?.safePush(t.buyerUserId, 'TRADE_VERIFIED',
             forced ? "Trade closed by staff · ${t.itemName}" : "Trade verified · ${t.itemName}",
             // Nobody pressed Confirm on these two, so say why the money moved.
-            forced ? (staffNote ? "Staff note: ${staffNote}" : 'Staff reviewed this trade and closed it.')
+            forced ? "Staff released ${MoneyText.usd(t.price)} from escrow to the seller.${staffNote ? " Staff note: ${staffNote}" : ''}".toString()
                 : autoRelease ? "You didn't confirm or open a dispute within ${autoReleaseDays} days, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
                 : botVerified ? "Steam shows you accepted the offer, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
                 : null,
@@ -1233,8 +1255,9 @@ class TradeService {
             try {
                 notificationService?.push(disputeSubject, 'TRADE_DISPUTED',
                     "Trade disputed · ${itemName}",
-                    bodySnippet.isEmpty() ? 'A staff review is now in progress.' : bodySnippet,
-                    t.id, '/profile?tab=trades')
+                    // Opens the chat: it is what support reads and the only place to answer.
+                    ((bodySnippet.isEmpty() ? '' : "\"${bodySnippet}\" ") + 'Answer in the trade chat, where support can read it.').toString(),
+                    t.id, "/profile?tab=trades&openChat=${t.id}".toString())
             } catch (Exception e) {
                 log.warn("TRADE_DISPUTED push to counterparty ${disputeSubject} failed: ${e.message}")
             }
@@ -1534,7 +1557,10 @@ class TradeService {
             t.id, '/profile?tab=trades')
         if (t.sellerUserId != null) {
             notificationService?.safePush(t.sellerUserId, 'TRADE_CANCELLED',
-                "Trade cancelled · ${cancelledItem}".toString(), cleanReason, t.id, '/profile?tab=trades')
+                "Trade cancelled · ${cancelledItem}".toString(),
+                // A staff ruling must say what it meant for the seller's money.
+                [isAdmin ? 'The buyer was refunded, so you are not paid.' : null, cleanReason].findAll().join(' ') ?: null,
+                t.id, '/profile?tab=trades')
         }
         // Log the counterparty as the audit subject
         def cancelSubject = (actorUserId == t.buyerUserId) ? t.sellerUserId :

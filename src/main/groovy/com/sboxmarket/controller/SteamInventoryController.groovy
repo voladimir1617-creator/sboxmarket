@@ -229,6 +229,8 @@ class SteamInventoryController {
                 // listed" instead of offering all 50 and refusing 49 of them.
                 listedCount:      listedIds.size(),
                 listableQuantity: listableIds.size(),
+                // The copies one bulk list can take (list-bulk is capped at 20).
+                listableAssetIds: listableIds.take(20),
                 // Why this row cannot be listed, when it cannot be — named
                 // here rather than discovered by the seller on submit.
                 // null when at least one copy is listable.

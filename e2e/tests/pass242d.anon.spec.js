@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 
 // Defect pass 242 (D): the Loadout Lab's single loadout view.
 // - A loadout by a blank (U+3164-only) Steam name read "By ㅤ", naming no one.
-// - ✎ Rename pressed again while its box was open put the old name back over
+// - Rename pressed again while its box was open put the old name back over
 //   what had been typed.
 // - Back from a slot's item kept its place in the loadout's history entry: a
 //   later Back to the loadout (or a reload) jumped down to that slot again and
@@ -58,7 +58,7 @@ test.describe('pass242d · single loadout view (real jar, writes stubbed)', () =
     await expect(row).toContainText('By anon');
   });
 
-  test('✎ Rename pressed again while its box is open keeps the typed name and goes to the box', async ({ page }) => {
+  test('Rename pressed again while its box is open keeps the typed name and goes to the box', async ({ page }) => {
     await useJar(page, { read: (p) => (p === '/api/loadouts/92421' ? json(OWNED) : null) });
     await signIn(page, 3);
     await page.goto(`${JAR}/loadout/92421`);

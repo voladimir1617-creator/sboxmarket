@@ -243,4 +243,10 @@ class Listing {
      *  neutral label and `sellerUserId` is 0. Null otherwise. Not persisted. */
     @Transient
     Boolean sellerAnonymous
+
+    /** How many copies of the item match, on a market page of one row per
+     *  item (MarketListingPager.byItem). Left out everywhere else. Not persisted. */
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    Integer copies
 }

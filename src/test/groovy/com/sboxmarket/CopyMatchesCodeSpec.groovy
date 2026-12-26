@@ -80,9 +80,9 @@ class CopyMatchesCodeSpec extends Specification {
 
         expect:
         !text.contains('the instant an ACTIVE listing dips')
-        text.contains('within about 5 minutes of when an ACTIVE listing dips')
+        text.contains('within about 5 minutes of when a listing drops to your target or below')
         !text.contains('fires the moment any listing appears')
-        text.contains('fires within a few minutes of a listing appearing')
+        text.contains('We tell you within a few minutes of a listing appearing')
         !text.contains('Price-drop emails for items you are watching')
         text.contains('Emails when a price alert you set is hit')
     }

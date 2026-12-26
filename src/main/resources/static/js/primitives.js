@@ -53,12 +53,20 @@ const LINE_ICON_PATHS = {
   shield: ['M12 3 5 6v5c0 4.6 3.1 7.7 7 9 3.9-1.3 7-4.4 7-9V6l-7-3Z'],
   external: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
   star:   ['m12 3 2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 18l-5.9 3.1 1.2-6.6L2.5 9.9l6.6-.9L12 3Z'],
+  heart:  ['M12 20.5S3.5 15.6 3.5 9.4A4.6 4.6 0 0 1 12 6.9a4.6 4.6 0 0 1 8.5 2.5c0 6.2-8.5 11.1-8.5 11.1Z'],
+  pencil: ['M4 20l1-4.5L16.5 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19 4 20Z', 'm14.5 6 3.5 3.5'],
+  pause:  ['M8.5 5v14', 'M15.5 5v14'],
+  play:   ['M7.5 4.5v15l12-7.5-12-7.5Z'],
+  close:  ['M6 6l12 12', 'M18 6 6 18'],
+  download: ['M12 4v11', 'm7 10.5 5 5 5-5', 'M5 20h14'],
 };
-export function LineIcon({ name, size, title }) {
+/** What every CSV download button reads. */
+export const csvLabel = () => [h(LineIcon, { key: 'i', name: 'download', size: 15 }), 'CSV'];
+export function LineIcon({ name, size, title, fill }) {
   const s = size || 14;
   const d = LINE_ICON_PATHS[name] || [];
   return h('svg', {
-    width: s, height: s, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    width: s, height: s, viewBox: '0 0 24 24', fill: fill ? 'currentColor' : 'none', stroke: 'currentColor',
     strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
     'aria-hidden': title ? undefined : true, role: title ? 'img' : undefined,
     'aria-label': title || undefined,
@@ -217,6 +225,15 @@ export function Money({ value, className }) {
 // (the item page taking over from its loading frame) shows at once instead of
 // fading in from nothing a second time.
 const drawnPictures = new Set();
+// The front page arrives with its opening pictures (OpenGraphController): the
+// ones already on screen stay on screen when the app takes over.
+export const bootPictures = [...document.querySelectorAll('.boot-skel .item-img')].map(img => {
+  const url = img.getAttribute('src');
+  const note = () => { if (img.naturalWidth >= 10) drawnPictures.add(url); };
+  if (img.complete) note(); else img.addEventListener('load', note);
+  // Without its size again, so ItemImage offers the same choice of sizes.
+  return { imageUrl: url.replace(/(\/economy\/image\/[^?]+)\/\d+x\d+/, '$1') };
+});
 
 /**
  * Lazy-loading image with a proper skeleton and category-based fallback.
@@ -226,7 +243,7 @@ const drawnPictures = new Set();
  *   'card'   — 512x384   (grid cards, hero tabs)
  *   'hero'   — 1024x768  (modal hero)
  */
-export function ItemImage({ item, alt, variant = 'card' }) {
+export function ItemImage({ item, alt, variant = 'card', sizes = null }) {
   // Which picture failed or arrived, not a bare flag: a React-recycled
   // ItemImage (same DOM slot, new `item` after a sort or refresh) must not
   // keep the last picture's answer. An effect that cleared flags ran after a
@@ -277,12 +294,13 @@ export function ItemImage({ item, alt, variant = 'card' }) {
     // A card is 170 to 320 px wide, and Steam's 512 px PNG weighs about four
     // times its 256 px one. Let the browser take the size it will draw.
     ...(variant === 'card' && url !== item.imageUrl ? {
-      sizes: 'auto, (max-width: 760px) 50vw, 260px',
+      sizes: sizes || 'auto, (max-width: 760px) 50vw, 260px',
       srcSet: [192, 256, 384, 512].map(w => `${upscaleSteamImage(item.imageUrl, `${w}x${w}`)} ${w}w`).join(', ')
     } : null),
     alt: alt != null ? alt : (item.name || ''),
     // The item page's one big picture is what the visitor came for.
-    loading: variant === 'hero' ? 'eager' : 'lazy',
+    // So are the front page's three, whose size is known up front (`sizes`).
+    loading: variant === 'hero' || sizes ? 'eager' : 'lazy',
     decoding: 'async',
     // Steam's CDN (steamcommunity-a.akamaihd.net) returns 403 for hotlinked
     // requests that carry a cross-origin `Referer` header — the dominant
@@ -868,6 +886,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
     h('textarea', {
       ref: textareaRef,
       value: text,
+      readOnly: busy,
       maxLength: maxLen,
       rows: 3,
       onChange: (e) => setText(e.target.value),
@@ -1039,7 +1058,7 @@ export function PriceFreshnessChip({ compact = false }) {
   // 300s is genuinely off the rails.
   const stale = ageMs > 5 * 60_000;
   const text       = 'Prices updated ' + timeAgo(status.lastUpdatedAt).replace(/^Just now$/, 'just now');
-  const titleAttr  = 'Last sweep: ' + new Date(status.lastUpdatedAt).toLocaleString()
+  const titleAttr  = 'Last checked: ' + new Date(status.lastUpdatedAt).toLocaleString()
                    + '\nMarket floor prices are checked every minute. Each item\'s Steam price shows its own age.';
   if (compact) {
     return h('span', {

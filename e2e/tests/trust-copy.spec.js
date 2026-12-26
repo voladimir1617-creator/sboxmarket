@@ -40,10 +40,16 @@ test('the Trade Protection offer says unprotected trades are refunded too', asyn
     body: JSON.stringify({ price: 4, fee: 0.25, ratePercent: 2, minFee: 0.25, coverageAmount: 4 }),
   }));
   await page.goto('/profile/trades');
+  // The line itself says what it adds and what it costs; the full terms are one press away.
+  await expect(page.getByText(/a dispute refunds \$4\.00 at once, not after staff review/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Enable Protection · $0.25' })).toBeVisible();
+  await page.getByRole('button', { name: 'Terms and exceptions' }).click();
   const copy = page.locator('.trade-protection-copy').first();
   await expect(copy).toBeVisible({ timeout: 15_000 });
   await expect(copy).toContainText('refunded automatically either way');
   await expect(copy).toContainText('dispute');
+  await expect(copy).toContainText('unless Steam shows the trade offer was accepted');
+  await expect(copy).toContainText('One-time fee, $0.25 minimum');
 });
 
 test('the buy confirm prices only what the click charges', async ({ page }) => {

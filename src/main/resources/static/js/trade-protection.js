@@ -17,9 +17,9 @@
 //          → { tradeId, protected, protection }
 //   POST /api/trades/{id}/protection
 //          → TradeProtection | { error, code }
-import { h, useState, useEffect, useRef, fmt, toast, serverNow } from './utils.js';
+import { h, useState, useEffect, useRef, fmt, toast, serverNow, walletChanged, afterLostReply, LOST_TEXT } from './utils.js';
 import { MaterialIcon } from './primitives.js';
-import { fetchTradeProtectionQuote, fetchTradeProtection, enableTradeProtection } from './api.js';
+import { fetchTradeProtectionQuote, fetchTradeProtection, enableTradeProtection, noAnswer } from './api.js';
 
 // States in which a buyer can still opt into protection: before the
 // seller has sent the item. Mirrors TradeProtectionService.PROTECTABLE_STATES;
@@ -117,49 +117,24 @@ function ProtectedBadge({ protection, isBuyer, disputed }) {
   );
 }
 
-// ── Opt-in panel ───────────────────────────────────────────────
+// ── Opt-in line ────────────────────────────────────────────────
 // Shown only to the BUYER while the trade is unprotected and still in
-// escrow. Explains the add-on, shows the fee, and offers a one-click
-// enable button.
+// escrow. One quiet line under the trade: what it adds, its price on a
+// secondary button, and the full terms one press away.
 function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
+  const [open, setOpen] = useState(false);
   const coverage = fmt(parseFloat(trade.price) || 0);
-  return h('div', {
-    className: 'trade-protection-panel acct-note',
-    style: { gridColumn: '1 / -1' }
-  },
-    h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 10 } },
-      h('span', {
-        'aria-hidden': true,
-        style: { width: 30, height: 30, flex: '0 0 30px', borderRadius: 'var(--r-sm)', background: 'var(--bg-2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
-      }, h(MaterialIcon, { name: 'shield', size: 18, color: 'var(--ink-2)' })),
-      h('div', { style: { flex: 1, minWidth: 0 } },
-        h('div', {
-          style: { fontSize: 13, fontWeight: 650, color: 'var(--text-primary)', marginBottom: 2 }
-        }, 'Add Trade Protection'),
-        // What protection actually changes, and what it does not. The old line
-        // ("if this trade fails through no fault of yours, get $X refunded
-        // automatically") implied an unprotected buyer is NOT refunded when a
-        // trade fails, which is false: TradeService refunds every cancelled
-        // and seller-timeout trade on its own, and the site says so on the
-        // item page and at checkout. Protection only pays out on a DISPUTE
-        // (TradeProtectionService.autoClaim), immediately instead of after
-        // staff review. Selling it by implying the escrow does not protect
-        // you undermines the thing every trade relies on.
-        h('div', {
-          className: 'trade-protection-copy',
-          style: { fontSize: 13, color: 'var(--text-secondary)' }
-        }, `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open.`)
-      )
-    ),
-    // Inline error — friendly mapped copy from a failed enable POST.
-    error && h('div', {
-      className: 'acct-note bad'
-    }, error),
-    h('div', {
-      className: 'trade-protection-act'
-    },
+  const termsId = `trade-protection-terms-${trade.id}`;
+  return h('div', { className: 'trade-protection-panel' },
+    h('div', { className: 'trade-protection-act' },
+      h('span', null, `Trade Protection, optional: a dispute refunds ${coverage} at once, not after staff review. `,
+        h('button', {
+          type: 'button', className: 'is-quiet-link',
+          'aria-expanded': open, 'aria-controls': termsId,
+          onClick: () => setOpen(v => !v)
+        }, 'Terms and exceptions')),
       h('button', {
-        className: 'buy-btn',
+        className: 'btn btn-ghost btn-sm',
         disabled: busy || loadingFee,
         onClick: onEnable,
         title: loadingFee
@@ -169,20 +144,21 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
         ? 'Enabling…'
         : loadingFee
           ? 'Enable Protection'
-          : `Enable Protection · ${fmt(fee)}`),
-      h('span', {
-        style: { fontSize: 12, color: 'var(--text-muted)' }
-      },
-        // On cheap trades the 2% cut rounds below the $0.25 floor, so the
-        // floor is what's actually billed — labelling that "2% of trade
-        // price" misstated the fee (e.g. $0.25 shown next to a $0.60 item,
-        // which is 42%, not 2%). Surface the real basis: the minimum when
-        // the floor applies, the percentage otherwise. fee === MIN_FEE
-        // means max(MIN_FEE, pct) picked the floor (pct <= MIN_FEE).
-        parseFloat(fee) <= MIN_FEE
-          ? `${fmt(MIN_FEE)} minimum · one-time fee`
-          : `${RATE_PERCENT}% of trade price · one-time fee`)
-    )
+          : `Enable Protection · ${fmt(fee)}`)
+    ),
+    // What protection actually changes, and what it does not. It must never
+    // read as if an unprotected buyer is NOT refunded when a trade fails:
+    // TradeService refunds every cancelled and seller-timeout trade on its
+    // own. Protection only pays out on a DISPUTE
+    // (TradeProtectionService.autoClaim), at once instead of after staff review.
+    h('div', { id: termsId, className: 'trade-protection-copy', hidden: !open },
+      `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open. `,
+      // On cheap trades the floor is what is billed, not 2%: name the real basis.
+      parseFloat(fee) <= MIN_FEE
+        ? `One-time fee, ${fmt(MIN_FEE)} minimum.`
+        : `One-time fee, ${RATE_PERCENT}% of the trade price.`),
+    // Friendly copy from a failed enable POST.
+    error && h('div', { className: 'acct-note bad', role: 'alert' }, error)
   );
 }
 
@@ -290,7 +266,14 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
     setBusy(true);
     setError('');
     try {
-      const res = await enableTradeProtection(trade.id);
+      let res = await enableTradeProtection(trade.id);
+      // No answer, but the fee may have been taken: see whether it is on.
+      if (noAnswer(res)) {
+        const { now, done } = await afterLostReply(() => fetchTradeProtection(trade.id), p => !!(p.protected && p.protection));
+        walletChanged();
+        if (done) res = now.protection;
+        else if (!now) res = { code: 'NETWORK_ERROR', error: LOST_TEXT };
+      }
       if (res && (res.error || res.code)) {
         const msg = friendlyError(res);
         setError(msg);

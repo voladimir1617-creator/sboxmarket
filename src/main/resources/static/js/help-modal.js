@@ -32,7 +32,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'How does depositing money work?',
-    a: "Open Wallet → Deposit, enter any amount between $1 and $10,000, and you'll be handed off to Stripe Checkout. Once the payment clears, your balance is credited automatically. There's a rolling $5,000 cap on how much you can deposit in any 24-hour window — the Deposit form shows how much you have left for the day before you submit. Test mode: no real money moves yet."
+    a: "Open Wallet → Deposit, enter an amount from $1 up, and you'll be handed off to Stripe Checkout. Once the payment clears, your balance is credited automatically. You can deposit up to $5,000 in any 24 hours. The Deposit form shows how much of that is left. Test mode: no real money moves yet."
   },
   {
     s: 'money',
@@ -92,7 +92,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'Can I cancel a pending withdrawal?',
-    a: "Withdrawals are sent as soon as you confirm, so there is normally nothing to cancel. If an older withdrawal still shows as PENDING in Wallet → Transactions, its 'Cancel' button credits the full amount back at once."
+    a: "Withdrawals are sent as soon as you confirm, so there is normally nothing to cancel. If an older withdrawal still shows as Pending in Wallet → Transactions, its 'Cancel' button credits the full amount back at once."
   },
   {
     s: 'trade',

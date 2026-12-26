@@ -490,7 +490,7 @@ class TradeServiceSpec extends Specification {
         then:
         t.state == 'DISPUTED'
         // Filer does NOT get a self-notification; only the counterparty.
-        1 * notificationService.push(20L, 'TRADE_DISPUTED', _, _, 1L, '/profile?tab=trades')
+        1 * notificationService.push(20L, 'TRADE_DISPUTED', _, _, 1L, '/profile?tab=trades&openChat=1')
         0 * notificationService.push(10L, 'TRADE_DISPUTED', _, _, _, _)
     }
 

@@ -76,7 +76,7 @@ test.describe('pass242b · status page', () => {
       rows: [...document.querySelectorAll('.status-row')].map((r) => r.getBoundingClientRect().right),
     }));
     for (const right of edges.rows) expect(right).toBeLessThanOrEqual(edges.hero + 1);
-    // The long endpoint is still all there.
-    await expect(page.locator('.status-row-sub').last()).toContainText('/api/items/price-refresh-status');
+    // The row's own words are still all there.
+    await expect(page.locator('.status-row-sub').last()).toContainText(/(Prices checked|Lowest prices, checked every minute).* · answered in \d+ ms/);
   });
 });

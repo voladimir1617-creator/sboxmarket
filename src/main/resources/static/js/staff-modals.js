@@ -3,7 +3,7 @@
 // InfoModal as the shell, and call into api.js for I/O.
 import { BRAND } from './brand.js';
 import { askConfirm, askForm, askText, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError } from './utils.js';
+import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError, unsentText, useLiveRead, useLiveThread } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
 import { ReasonDrawer, MaterialIcon, Avatar } from './primitives.js';
@@ -119,9 +119,10 @@ export function AdminModal({ onClose, me }) {
         setBadgeCounts({
           disputes:    Number(s.activeChargebacks || 0),
           withdrawals: Number(s.pendingWithdrawals || 0),
-          tickets:     Number(s.openTickets || 0),
-          trades:      Number(s.disputedTrades || 0),
-          reported:    Number(s.reportedListings || 0)
+          tickets:     Number(s.ticketsWaiting ?? s.openTickets ?? 0),
+          trades:      Number(s.disputedTrades || 0) + Number(s.stuckTrades || 0),
+          reported:    Number(s.reportedListings || 0),
+          deletions:   Number(s.deletionRequests || 0)
         });
       } catch (_) {}
     };
@@ -151,7 +152,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'fraud',       label: 'Fraud' },
     { id: 'disputes',    label: 'Chargebacks', badge: badgeCounts.disputes },
     { id: 'reported',    label: 'Reports',     badge: badgeCounts.reported },
-    { id: 'deletions',   label: 'Deletions' },
+    { id: 'deletions',   label: 'Deletions',   badge: badgeCounts.deletions },
     { id: 'announce',    label: 'Announce' },
     { id: 'health',      label: 'Health' },
     { id: 'audit',       label: 'Audit Log' },
@@ -328,6 +329,11 @@ function AdminHealthTab() {
             h('div', { className: 'health-card-value is-bad' }, 'FAILING'),
             h('div', { className: 'health-card-hint is-bad' }, `${parts.join(' · ')} in the last ${mins} min`));
         }
+        const late = paymentFailures(fails);
+        if (late) return h('div', { className: 'health-card' },
+          h('div', { className: 'health-card-label' }, 'Stripe webhook'),
+          h('div', { className: 'health-card-value is-bad' }, `${late.count} failed`),
+          h('div', { className: 'health-card-hint is-bad' }, `Since the last restart, latest ${timeAgo(late.lastAt)}. Check the failed deliveries in the Stripe dashboard.`));
         if (!at) return card('Stripe webhook', 'No events yet',
           'Awaiting first event since boot');
         const ageMin = Math.round((Date.now() - at) / 60000);
@@ -336,6 +342,27 @@ function AdminHealthTab() {
           : ageMin < 1440 ? Math.round(ageMin / 60) + 'h ago'
           : Math.round(ageMin / 1440) + 'd ago';
         return card('Stripe webhook', wh.lastEventType || '(unknown)', 'Last event: ' + ageLabel);
+      })(),
+      // The "Steam bot offline" and "Stuck deposits" bells open this tab.
+      (() => {
+        const bot = data.opsAlerts?.steamBot;
+        if (!bot?.configured) return card('Steam bot', bot ? 'Not set up' : '—', bot ? 'Sellers send items by hand' : 'Not reporting');
+        const bad = bot.online === false;
+        return h('div', { className: 'health-card' },
+          h('div', { className: 'health-card-label' }, 'Steam bot'),
+          h('div', { className: `health-card-value ${bad ? 'is-bad' : ''}` }, bad ? 'OFFLINE' : bot.online ? 'Online' : 'Not checked yet'),
+          h('div', { className: `health-card-hint ${bad ? 'is-bad' : ''}` }, bad
+            ? `${bot.lastError || 'No answer'} · last healthy ${timeAgo(bot.lastHealthyAt) || 'never since restart'}`
+            : bot.lastCheckedAt ? `Checked ${timeAgo(bot.lastCheckedAt)}` : ''));
+      })(),
+      (() => {
+        const s = data.opsAlerts?.stuckEscrow;
+        const n = stuckDeposits(s);
+        return h('div', { className: 'health-card' },
+          h('div', { className: 'health-card-label' }, 'Stuck deposits'),
+          h('div', { className: `health-card-value ${n ? 'is-bad' : ''}` }, s ? n : '—'),
+          h('div', { className: 'health-card-hint' }, s
+            ? `${s.overdueEscrowHolds || 0} past their Steam hold · ${s.missingFromBotInventory || 0} missing from the bot inventory` : 'Not reporting'));
       })(),
       // H2 backup freshness. The status file written by deploy/h2-backup.ps1
       // used to be read by nothing at all — the same shape as the Postgres
@@ -399,6 +426,13 @@ function AdminHealthTab() {
   );
 }
 
+/** Payment messages from Stripe lost in the last day: { count, lastAt }, or null. */
+function paymentFailures(f) {
+  const lastAt = Math.max(f?.lastBadSignatureAt || 0, f?.lastPermanentAckAt || 0);
+  return Date.now() - lastAt < 86_400_000 ? { count: (f.badSignatureTotal || 0) + (f.permanentAckTotal || 0), lastAt } : null;
+}
+const stuckDeposits = (s) => (s?.overdueEscrowHolds || 0) + (s?.missingFromBotInventory || 0);
+
 function ForcePriceSyncRow({ priceSync }) {
   const [busy, setBusy]  = useState(false);
   const [result, setRes] = useState(null);
@@ -425,6 +459,11 @@ function ForcePriceSyncRow({ priceSync }) {
       'Steam prices'),
     h('div', { className: 'staff-note' },
       "Prices follow the Steam Community Market one item at a time, most overdue first: busy items come round every 30 to 60 minutes, quiet ones a few times a day. A price Steam has not confirmed for 12 hours counts as out of date. Run this to move every listed item to the front of the queue, for example after a catalogue import. It keeps the normal pace of one item every 10 to 14 seconds."),
+    priceSync && priceSync.enabled === false && h('div', { className: 'staff-result is-bad' }, 'Price updates are switched off on this server (STEAM_PRICE_SYNC_ENABLED).'),
+    priceSync && priceSync.enabled && !priceSync.finishedAt && h('div', { className: 'staff-result' + (priceSync.failed > 0 || priceSync.aborted ? ' is-bad' : '') },
+      priceSync.aborted ? 'Steam asked us to slow down. No price has come in since the restart.'
+        : priceSync.failed > 0 ? `No price has come in since the restart: ${priceSync.failed} request${priceSync.failed === 1 ? '' : 's'} to Steam failed.`
+        : 'No answer from Steam yet since the restart.'),
     // Last-run telemetry (batch 396). Shows freshness + outcome + next
     // scheduled run so ops don't have to tail logs. Silent until the
     // first sync completes (finishedAt stays 0 until then).
@@ -625,6 +664,19 @@ function AdminDeletionsTab() {
 
 // Ticket threads: what the staff member had on screen, and what they typed.
 const newestId = (messages) => Math.max(0, ...(messages || []).map(m => m.id)) || undefined;
+// The newest message staff have had on screen for 3 s: one that landed as they
+// pressed Send counts as unread, so the server still refuses to answer over it.
+const seenId = (view) => view.landed && Date.now() - view.landed.at < 3000 ? view.landed.after : newestId(view.messages);
+// An open staff thread shows what the user (or another staff member) adds.
+function useLiveTicket(viewing, setView, read, headRef, reload) {
+  useLiveThread(viewing, setView, read, (now, was) => {
+    if (now.ticket.status === 'RESOLVED' && document.activeElement?.closest('.staff-bar, .ticket-templates')) headRef.current?.focus();
+    reload();
+    const news = newestId(now.messages) !== newestId(was.messages);
+    if (news) toast(`New message on ticket #${was.ticket.id}.`, 'ok');
+    return news ? { ...now, landed: { at: Date.now(), after: seenId(was) } } : now;
+  });
+}
 const mayDropDraft = async (draft, title, confirmLabel) => !draft.trim() || askConfirm({
   title, body: 'The reply you typed has not been sent. The user will not see it.', confirmLabel, cancelLabel: 'Back to my reply', danger: true
 });
@@ -951,6 +1003,7 @@ function AdminAnnouncementsTab() {
       h('textarea', {
         ref: messageRef,
         value: message,
+        readOnly: busy,
         onChange: e => setMessage(e.target.value),
         maxLength: 500,
         'aria-label': 'Banner message',
@@ -1687,7 +1740,7 @@ function AdminTradesTab() {
   const [filter, setFilter] = useState(() => {
     try {
       const s = new URLSearchParams(window.location.search).get('state');
-      return ['ALL','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].includes(s) ? s : 'DISPUTED';
+      return ['ALL','STUCK','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].includes(s) ? s : 'DISPUTED';
     } catch { return 'DISPUTED'; }
   });
   // An audit row links to one trade; it may be older than any list here.
@@ -1717,6 +1770,11 @@ function AdminTradesTab() {
     const msgs = await fetchTradeMessagesOrNull(tradeId);
     setChatThreads(prev => ({ ...prev, [tradeId]: msgs }));
   };
+  // A dispute is decided on this chat: show what is written while it is open.
+  useLiveRead(async () => {
+    const msgs = await fetchTradeMessagesOrNull(openChat);
+    if (msgs) setChatThreads(prev => ({ ...prev, [openChat]: msgs }));
+  }, openChat);
   const toggleChat = async (tradeId) => {
     if (openChat === tradeId) { setOpenChat(null); return; }
     setOpenChat(tradeId);
@@ -1775,7 +1833,7 @@ function AdminTradesTab() {
     } finally { setBusy(false); }
   };
 
-  const STATES = ['ALL','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'];
+  const STATES = ['ALL','STUCK','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'];
 
   // Effective rows — optionally reverse newest-first ordering. The
   // backend returns rows sorted by updatedAt DESC; flipping here gives
@@ -2255,7 +2313,7 @@ function AdminDashboardTab({ onNavTab }) {
     const pct = Math.round(((c - p) / p) * 100) || 0;
     return { pct, direction: pct >= 0 ? 'up' : 'down' };
   };
-  const Stat = (label, val, cls, dlt, navTarget) =>
+  const Stat = (label, val, cls, dlt, navTarget, note) =>
     h('div', {
       className: `admin-stat${navTarget ? ' clickable' : ''}`,
       onClick: navTarget && onNavTab ? () => onNavTab(navTarget) : null,
@@ -2275,11 +2333,19 @@ function AdminDashboardTab({ onNavTab }) {
         dlt.direction === 'up' ? '▲ ' : '▼ ',
         dlt.pct == null ? dlt.label : `${dlt.pct >= 0 ? '+' : ''}${dlt.pct.toFixed(0)}%`,
         dlt.pct == null ? '' : ' vs yesterday'
-      )
+      ),
+      note && h('div', { className: 'admin-stat-delta' }, note)
     );
   const depositDelta = delta(stats.deposits24h, stats.depositsPrior24h);
   const zeroSearches = Array.isArray(stats.zeroResultSearches) ? stats.zeroResultSearches : [];
   const salesDelta   = delta(stats.sales24h,    stats.salesPrior24h);
+  const waiting = Number(stats.ticketsWaiting || 0);
+  const alerts = stats.opsAlerts || {};
+  const payments = paymentFailures(alerts.stripeWebhook);
+  const deposits = stuckDeposits(alerts.stuckEscrow);
+  const prices = stats.steamPrices;
+  // Nothing from Steam for two hours is broken: some listed item is always due sooner.
+  const pricesDown = prices && prices.outOfDate > 0 && (!prices.lastAnswerAt || Date.now() - prices.lastAnswerAt > 7_200_000);
   const group = (title, ...cells) => h('section', { className: 'staff-group' },
     h('h2', { className: 'staff-h' }, title),
     h('div', { className: 'admin-stats-grid' }, ...cells));
@@ -2288,14 +2354,37 @@ function AdminDashboardTab({ onNavTab }) {
     group('Needs attention',
       Stat('Pending Withdrawals',  `${stats.pendingWithdrawals || 0} · ${fmt(stats.pendingWithdrawalsAmount || 0)}`,
            stats.pendingWithdrawals > 0 ? 'yellow' : '', null, 'withdrawals'),
-      Stat('Open Tickets',         Number(stats.openTickets || 0), null, null, 'tickets'),
+      Stat('Open Tickets',         Number(stats.openTickets || 0), waiting > 0 ? 'yellow' : '', null, 'tickets',
+           waiting > 0 ? `${waiting} waiting for a reply` : null),
       Stat('Open Disputes',        Number(stats.disputedTrades || 0),
            stats.disputedTrades > 0 ? 'red' : '', null, 'trades:DISPUTED'),
+      Stat('Stuck Trades',         Number(stats.stuckTrades || 0),
+           stats.stuckTrades > 0 ? 'red' : '', null, 'trades:STUCK', 'Past their deadline'),
+      Stat('Payment Problems',     payments ? payments.count : 0,
+           payments ? 'red' : '', null, 'health', payments ? `Stripe messages lost, latest ${timeAgo(payments.lastAt)}` : 'Last 24 hours'),
+      prices && Stat('Steam prices out of date', `${prices.outOfDate} of ${prices.listed}`,
+           pricesDown ? 'red' : prices.outOfDate > 0 ? 'yellow' : '', null, 'health',
+           prices.enabled === false ? 'Updates are switched off'
+             : prices.blockedUntil > Date.now() ? 'Steam asked us to slow down'
+             : prices.lastAnswerAt ? `Last answer ${timeAgo(prices.lastAnswerAt)}` : 'No answer yet'),
+      deposits > 0 && Stat('Stuck Deposits', deposits, 'red', null, 'health'),
+      alerts.steamBot?.configured && alerts.steamBot.online === false && Stat('Steam bot', 'Offline', 'red', null, 'health'),
+      stats.deletionRequests > 0 && Stat('Deletion Requests', Number(stats.deletionRequests), 'yellow', null, 'deletions'),
       Stat('Reported Listings',    Number(stats.reportedListings || 0),
            stats.reportedListings > 0 ? 'yellow' : '', null, 'reported'),
       // Money at risk: each one holds a user's withdrawals.
       Stat('Active Chargebacks',   Number(stats.activeChargebacks || 0),
            stats.activeChargebacks > 0 ? 'red' : '', null, 'disputes')),
+    group('Money',
+      // Every fee charged, card processing not yet taken off.
+      Stat('Fee income 24h',       fmt(stats.fees24h || 0)),
+      Stat('Fee income 7d',        fmt(stats.fees7d || 0)),
+      Stat('Fee income 30d',       fmt(stats.fees30d || 0)),
+      Stat('Left after costs 30d', fmt(stats.netMargin30d || 0), stats.netMargin30d < 0 ? 'red' : ''),
+      // The SALE rows: what sellers were credited, our fee already off.
+      Stat('Paid to sellers 24h',  fmt(stats.sales24h || 0), null, salesDelta, 'trades:VERIFIED'),
+      Stat('Deposits 24h',         fmt(stats.deposits24h || 0), null, depositDelta),
+      Stat('Total wallet balances', fmt(stats.totalEscrow || 0))),
     group('Trades in escrow',
       Stat('Escrow · awaiting seller accept', Number(stats.pendingSellerAccept || 0),
            null, null, 'trades:PENDING_SELLER_ACCEPT'),
@@ -2303,13 +2392,6 @@ function AdminDashboardTab({ onNavTab }) {
            null, null, 'trades:PENDING_SELLER_SEND'),
       Stat('Escrow · awaiting buyer confirm', Number(stats.pendingBuyerConfirm || 0),
            stats.pendingBuyerConfirm > 0 ? 'yellow' : '', null, 'trades:PENDING_BUYER_CONFIRM')),
-    group('Money',
-      Stat('Sales 24h',            fmt(stats.sales24h || 0), null, salesDelta, 'trades:ALL'),
-      Stat('Deposits 24h',         fmt(stats.deposits24h || 0), null, depositDelta),
-      Stat('Platform fees 24h',    fmt(stats.fees24h || 0)),
-      Stat('Platform fees 7d',     fmt(stats.fees7d || 0)),
-      Stat('Platform fees 30d',    fmt(stats.fees30d || 0)),
-      Stat('Total wallet balances', fmt(stats.totalEscrow || 0))),
     group('Marketplace',
       Stat('Registered Users',     Number(stats.users || 0).toLocaleString(),
            null, stats.newUsers24h > 0 ? { pct: null, direction: 'up', label: `+${stats.newUsers24h} in 24h` } : null,
@@ -3697,6 +3779,7 @@ function AdminTicketsTab() {
   const threadHeadRef = React.useRef(null);
   const viewingId = viewing?.ticket?.id ?? null;
   useEffect(() => { if (viewingId != null) threadHeadRef.current?.focus(); }, [viewingId]);
+  useLiveTicket(viewing, setView, adminTicket, threadHeadRef, load);
   useEffect(() => {
     if (viewing || backFocusRef.current == null) return;
     const id = backFocusRef.current;
@@ -3712,7 +3795,7 @@ function AdminTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-      const res = await adminTicketReply(t.id, reply, newestId(viewing.messages));
+      const res = await adminTicketReply(t.id, reply, seenId(viewing));
       if (res && res.error) {
         // The user wrote while this reply was typed: show it, keep the reply.
         const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await adminTicket(t.id);
@@ -3720,7 +3803,8 @@ function AdminTicketsTab() {
         toast(now ? res.error + ' Your reply is still in the box.' : res.error, 'err');
         return;
       }
-      setReply('');
+      // Text typed while this one posted is the next reply: keep it.
+      setReply(now => unsentText(now, reply));
       // The reply already landed — guard the refetch so a transient 5xx
       // doesn't `setView(null)` and eject the admin from the ticket they
       // just replied to. Keep the current thread on screen if it fails.
@@ -3742,7 +3826,7 @@ function AdminTicketsTab() {
     if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
     setBusy(true);
     try {
-    const res = await adminCloseTicket(t.id, newestId(viewing.messages));
+    const res = await adminCloseTicket(t.id, seenId(viewing));
     if (res && res.error) {
       // The user wrote while this thread was open: show it before asking again.
       const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await adminTicket(t.id);
@@ -3777,6 +3861,8 @@ function AdminTicketsTab() {
         ),
         viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close Ticket')
       ),
+      viewing.ticket.status === 'RESOLVED' && h('div', { className: 'staff-note' },
+        'This ticket is closed. The user can read it and reopen it from their Support page; it then comes back to this queue.'),
       // A log: a reply that lands is read out, and the list is named.
       h('div', { className: 'support-thread', role: 'log', 'aria-label': 'Messages in ticket #' + viewing.ticket.id },
         viewing.messages.map(m => h('div', { key: m.id, className: `support-msg ${m.author === 'STAFF' ? 'staff' : 'user'}` },
@@ -4078,7 +4164,11 @@ export function CsrModal({ onClose, me }) {
       }, t.label))
     ),
     h('div', { className: 'staff-panel', role: 'tabpanel', id: 'csr-tabpanel', 'aria-labelledby': `csr-tab-${tab}` },
-      tab === 'dashboard' && h(CsrDashboardTab, null),
+      tab === 'dashboard' && h(CsrDashboardTab, { onOpenTickets: () => {
+        setTab('tickets');
+        requestAnimationFrame(() => document.getElementById('csr-tab-tickets')?.focus());
+        try { window.history.replaceState({}, '', '/csr?tab=tickets'); } catch (_) {}
+      } }),
       tab === 'lookup'    && h(CsrLookupTab, null),
       tab === 'tickets'   && h(CsrTicketsTab, null),
       tab === 'flag'      && h(CsrFlagTab, null),
@@ -4169,7 +4259,7 @@ function CsrFlagTab() {
   );
 }
 
-function CsrDashboardTab() {
+function CsrDashboardTab({ onOpenTickets }) {
   const [stats, setStats] = useState(null);
   const [err, setErr]     = useState('');
   const [retry, setRetry] = useState(0);
@@ -4178,12 +4268,15 @@ function CsrDashboardTab() {
   // spinner up forever). Guard with an `alive` flag + surface the error.
   useEffect(() => {
     let alive = true;
-    csrStats()
-      .then(s => { if (alive) setStats(s); })
+    const load = () => csrStats()
+      .then(s => { if (alive) { setStats(s); setErr(''); } })
       .catch(e => { if (alive) setErr(e?.message || 'Failed to load queue stats'); });
-    return () => { alive = false; };
+    load();
+    // A new ticket must show without a reload; a failed poll keeps the last figures.
+    const id = setInterval(() => { if (!document.hidden) load(); }, 30_000);
+    return () => { alive = false; clearInterval(id); };
   }, [retry]);
-  if (err) return h('div', { className: 'profile-panel' }, h('div', { className: 'wallet-error', role: 'alert' }, err, '. ',
+  if (err && !stats) return h('div', { className: 'profile-panel' }, h('div', { className: 'wallet-error', role: 'alert' }, err, '. ',
     h('button', { className: 'btn btn-sm', onClick: () => { setErr(''); setRetry(n => n + 1); } }, 'Retry')));
   if (!stats) return h('div', { className: 'spinner' });
   const waitMs = stats.oldestWaitingAgeMs || 0;
@@ -4208,7 +4301,10 @@ function CsrDashboardTab() {
       // USD, like the credit prompt and its confirm: fmt() converts to the
       // viewer's display currency and quoted a €46 cap against a $50 limit.
       Stat('Goodwill credit cap',  usdAmount(stats.creditCap || 0), 'accent')
-    )
+    ),
+    stats.waitingStaff > 0
+      ? h('button', { type: 'button', className: 'btn btn-accent staff-block', onClick: onOpenTickets }, 'Answer waiting tickets')
+      : h('div', { className: 'empty-inline' }, h('div', null, 'No tickets waiting'))
   );
 }
 
@@ -4390,6 +4486,7 @@ function CsrTicketsTab() {
   const threadHeadRef = React.useRef(null);
   const viewingId = viewing?.ticket?.id ?? null;
   useEffect(() => { if (viewingId != null) threadHeadRef.current?.focus(); }, [viewingId]);
+  useLiveTicket(viewing, setView, csrTicket, threadHeadRef, load);
   useEffect(() => {
     if (viewing || backFocusRef.current == null) return;
     const id = backFocusRef.current;
@@ -4407,7 +4504,7 @@ function CsrTicketsTab() {
     sendingRef.current = true;
     setBusy(true);
     try {
-      const res = await csrTicketReply(t.id, reply, newestId(viewing.messages));
+      const res = await csrTicketReply(t.id, reply, seenId(viewing));
       if (res && res.error) {
         // The user wrote while this reply was typed: show it, keep the reply.
         const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await csrTicket(t.id);
@@ -4415,7 +4512,8 @@ function CsrTicketsTab() {
         toast(now ? res.error + ' Your reply is still in the box.' : res.error, 'err');
         return;
       }
-      setReply('');
+      // Text typed while this one posted is the next reply: keep it.
+      setReply(now => unsentText(now, reply));
       // Guard the refetch so a transient failure doesn't eject the CSR
       // from the ticket they just replied to — the reply already landed.
       const fresh = await csrTicket(t.id);
@@ -4436,7 +4534,7 @@ function CsrTicketsTab() {
     if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
     setBusy(true);
     try {
-    const res = await csrCloseTicket(t.id, newestId(viewing.messages));
+    const res = await csrCloseTicket(t.id, seenId(viewing));
     if (res && res.error) {
       // The user wrote while this thread was open: show it before asking again.
       const now = res.code === 'TICKET_HAS_NEW_MESSAGE' && await csrTicket(t.id);
@@ -4469,6 +4567,8 @@ function CsrTicketsTab() {
         ),
         viewing.ticket.status !== 'RESOLVED' && h('button', { className: 'btn btn-ghost', disabled: busy, onClick: closeTicket }, 'Close')
       ),
+      viewing.ticket.status === 'RESOLVED' && h('div', { className: 'staff-note' },
+        'This ticket is closed. The user can read it and reopen it from their Support page; it then comes back to this queue.'),
       // A log: a reply that lands is read out, and the list is named.
       h('div', { className: 'support-thread', role: 'log', 'aria-label': 'Messages in ticket #' + viewing.ticket.id },
         viewing.messages.map(m => h('div', { key: m.id, className: `support-msg ${m.author === 'STAFF' ? 'staff' : 'user'}` },

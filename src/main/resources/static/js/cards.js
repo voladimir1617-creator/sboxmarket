@@ -1,5 +1,5 @@
 // Item card components: grid, table row, trending carousel.
-import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote, serverNow } from './utils.js';
+import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote, serverNow, bidTag, itemBidTag } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
 import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
@@ -347,7 +347,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         !(listing.currentBid != null && parseFloat(listing.currentBid) >= parseFloat(listing.buyNowPrice)) &&
         h('div', { className: 'grid-bin' },
         h('span', {
-          title: 'This auction has a Buy Now ceiling — skip the timer and settle instantly.'
+          title: 'This auction also has a Buy Now price. Pay it to get the item at once.'
         }, 'Buy now ' + fmt(listing.buyNowPrice))
       ),
       // (2026-05-20) Removed the dead `h(FloatBar, …)` call. s&box items
@@ -360,7 +360,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         h('div', null,
           h('div', { className: 'grid-price' },
             hasPrice
-              ? h(Money, { value: isAuction && listing.currentBid ? listing.currentBid : listing.price })
+              ? h('span', null, bidTag(listing) || itemBidTag(listing.__noListing && item),
+                  h(Money, { value: isAuction && listing.currentBid ? listing.currentBid : listing.price }))
               : h('span', { className: 'grid-price-unlisted', title: 'No active listings right now — this item isn\'t for sale at the moment' }, 'Not listed'),
             // Without a Steam price there is nothing to compare: no link, no lone icon.
             steamKnown && h(SteamMarketLink, { item, compact: true }),
@@ -560,7 +561,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
           isAuction && h('span', {
             className: 'price-kind',
             title: hasBids ? 'Current top bid in this auction' : "Seller's starting bid — be the first to bid"
-          }, hasBids ? 'Bid' : 'Start'),
+          }, hasBids ? 'Bid ' : 'Starting bid '),
           fmt(effectivePrice)
         ),
         // Auctions: bid count instead of supply (supply is meaningless
@@ -571,7 +572,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
           ? h('div', { className: 'price-supply' },
               `${listing.bidCount || 0} bid${(listing.bidCount || 0) === 1 ? '' : 's'}`)
           : h('div', { className: 'price-supply' },
-              `${(Number.isFinite(Number(item.supply)) ? Number(item.supply) : 0).toLocaleString()} supply`)
+              (n => `${n.toLocaleString()} listing${n === 1 ? '' : 's'}`)(Math.max(1, Number(item.supply) || 0)))
       )
     ),
     h('td', { className: 'center' },

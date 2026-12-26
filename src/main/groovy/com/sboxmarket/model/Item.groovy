@@ -3,6 +3,7 @@ package com.sboxmarket.model
 import jakarta.persistence.*
 import jakarta.validation.constraints.*
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.sboxmarket.service.SteamPriceRules
 
@@ -59,6 +60,13 @@ class Item {
     // surface. Pinned by ItemBigDecimalPrecisionSpec.
     @Column(nullable = false, precision = 19, scale = 2)
     BigDecimal lowestPrice = BigDecimal.ZERO
+
+    /** True when {@code lowestPrice} is an auction's bid, because no copy is for
+     *  sale at a fixed price. Worked out per response, never stored; absent
+     *  otherwise. Pages label such a price "Bid". */
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    Boolean priceIsBid
 
     // ── Steam Community Market ──────────────────────────────────────
     // Written by SteamMarketPriceService only (see SteamPriceRules for how

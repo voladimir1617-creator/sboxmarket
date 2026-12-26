@@ -3,6 +3,7 @@ package com.sboxmarket.model
 import jakarta.persistence.*
 import jakarta.validation.constraints.*
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonInclude
 
 /**
  * A standing buy order — "I want any listing matching these criteria, up to $X, and
@@ -67,4 +68,14 @@ class BuyOrder {
 
     @Column(name = "updated_at", nullable = false)
     Long updatedAt = System.currentTimeMillis()
+
+    /** What the request that just placed, raised or resumed this order bought
+     *  at once, and what it was charged. Not stored; absent everywhere else. */
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    Integer boughtNow
+
+    @Transient
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    BigDecimal paidNow
 }

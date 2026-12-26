@@ -5,13 +5,13 @@
 // uses InfoModal as the shell, calls into ./api.js for I/O.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
-import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow } from './utils.js';
-import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer } from './primitives.js';
+import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, walletChanged, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, itemBidTag, ReactDOM } from './utils.js';
+import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer, LineIcon } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
 import { navigate, paths, followInternalLink } from './router.js';
 import {
-  fetchDatabase, fetchBuyOrders, fetchBuyOrdersWithTotal, createBuyOrder, deleteBuyOrder, pauseBuyOrder, resumeBuyOrder, fetchBuyOrderProjectedPosition,
+  fetchDatabase, createBuyOrder, fetchBuyOrderProjectedPosition,
   fetchPublicLoadouts, fetchMyLoadouts, fetchLoadout, createLoadout,
   setLoadoutSlot, lockLoadoutSlot, generateLoadout, deleteLoadout, favoriteLoadout, cloneLoadout, updateLoadout,
   fetchListingsForItem,
@@ -613,7 +613,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                         const named = on.length > 1 ? on.slice(0, -1).join(', ') + ' or ' + on[on.length - 1] : on[0];
                         return `Try clearing the ${named} to broaden the view.`;
                       })())
-                : 'The item catalogue is still syncing. Check back in a minute.'),
+                : 'The item list is still loading. Check back in a minute.'),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
                 className: 'btn btn-ghost btn-sm',
@@ -685,7 +685,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                       href: '/item/' + item.id,
                       // A phone cuts a long name with an ellipsis.
                       title: item.name,
-                      'aria-label': `Open ${item.name} detail · ${item.category} · ${(parseFloat(item.lowestPrice) || 0) > 0 ? 'floor ' + fmt(item.lowestPrice) : 'no listings yet'}`,
+                      'aria-label': `Open ${item.name} detail · ${item.category} · ${(parseFloat(item.lowestPrice) || 0) > 0 ? (item.priceIsBid ? 'bid ' : 'floor ') + fmt(item.lowestPrice) : 'no listings yet'}`,
                       onClick: (e) => {
                         // Ctrl/Cmd/Shift-click opens the item in a new tab; leave it to the browser.
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { e.stopPropagation(); return; }
@@ -709,7 +709,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                  item. Show an em dash for "no floor yet" instead. */
               h('td', { className: 'right db-mono accent' },
                 (parseFloat(item.lowestPrice) || 0) > 0
-                  ? fmt(item.lowestPrice)
+                  ? [itemBidTag(item), fmt(item.lowestPrice)]
                   : h('span', { className: 'dk-sub', title: 'No listings right now' },
                       h('span', { 'aria-hidden': true }, '—'),
                       h('span', { className: 'visually-hidden' }, 'No listings right now'))),
@@ -804,21 +804,35 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
 //
 // Both paths hit POST /api/buy-orders with an explicit itemId. The buyer
 // then sees every active buy order grouped by item, with live status.
-/** Buy-order ids with a pause/resume request in flight (double-click latch). */
-const pauseInFlight = new Set();
-/** Buy-order ids with a cancel in flight (double-click latch), module-level
- *  for the same reason: the hooks sit below the signed-out early return. */
-const cancelInFlight = new Set();
+//
+// What an order at `max` would buy at once: `floor`, the cheapest Buy Now copy
+// that is not the buyer's own, and `prices`, every copy at or under `max`,
+// cheapest first. Null when it can't be read. Creating, editing and resuming
+// all ask this, so none of them spends money the buyer was not told about.
+// Not `lowestPrice`: that also counts auctions, which an order never buys.
+export async function buyableNow(itemId, meId, max) {
+  if (itemId == null) return null;
+  try {
+    const asks = (await fetchListingsForItem(itemId))
+      .filter(l => l && l.listingType !== 'AUCTION' && l.sellerUserId !== meId)
+      .map(l => parseFloat(l.price))
+      .filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    return { floor: asks.length ? asks[0] : NaN, prices: asks.filter(n => n <= max) };
+  } catch (_) { return null; }
+}
+/** Why a max at or over the cheapest copy is refused, or null when it is under it. */
+export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0 && max >= floor
+  ? `Your max (${fmtUsd(max)}) is at or above the current floor (${fmtUsd(floor)}) — just buy now instead.` : null);
+
 // Loadout slot lock toggles and loadout deletes in flight.
 const lockInFlight = new Set();
 const deleteInFlight = new Set();
 
-export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
-  const [orders, setOrders]   = useState(null);
-  // True row count via X-Total-Count header — feeds the "Showing most
-  // recent 300 of N" overflow banner when BUY_ORDER_LIST_CAP (300,
-  // batch 1009) trims the payload. Null until the first fetch lands.
-  const [ordersTotal, setOrdersTotal] = useState(null);
+// `OrderList` is Profile > Buy Orders (modals.js passes it in), so both pages
+// show the same orders with the same buttons.
+export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList }) {
+  const [shownCount, setShownCount] = useState(null);  // null until the orders load
+  const [placed, setPlaced]   = useState(0);           // re-reads the list after each new order
   const [creating, setCreating] = useState(!!preselectedItem);
   const [picked, setPicked]   = useState(preselectedItem || null);
   const [search, setSearch]   = useState('');
@@ -839,20 +853,8 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   // per-render busyRef sync after setBusy(false).
   const busyRef = useRef(busy); busyRef.current = busy;
   const [err, setErr]         = useState('');
-  // Audit fix — `load()` awaited fetchBuyOrdersWithTotal() with no
-  // catch, so a rejected fetch left `orders` at `null` forever and the
-  // skeleton shimmered indefinitely with no way out. `ordersErr` flips
-  // on a throw so the render shows an error + Retry instead of the
-  // infinite skeleton. `poolErr` does the same for the autocomplete
-  // catalogue pool, whose .then() had no .catch().
-  const [ordersErr, setOrdersErr] = useState(false);
+  // The item list for the picker could not be loaded.
   const [poolErr, setPoolErr]     = useState(false);
-  // Status filter chip (batch 735). The order list returns every status
-  // (ACTIVE / FILLED / CANCELLED / EXPIRED). Buyers with a deep history
-  // want to see "did order #12 ever fill?" without scrolling past 30
-  // ACTIVE rows. ACTIVE is the default so fresh users see the familiar
-  // "my live orders" view unchanged.
-  const [orderStatusFilter, setOrderStatusFilter] = useState('ACTIVE');
   // Projected queue position for the current (picked.id, maxPrice)
   // pair. Refreshed with a 400ms debounce whenever the user edits the
   // max price so the chip updates as they tune the number.
@@ -868,24 +870,6 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     return () => { alive = false; clearTimeout(t); };
   }, [picked?.id, maxPrice]);
 
-  const load = useCallback(async () => {
-    setOrdersErr(false);
-    try {
-      const { items, total, error } = await fetchBuyOrdersWithTotal();
-      // fetchBuyOrdersWithTotal swallows non-2xx/network into an empty list +
-      // error:true (it never throws), so branch on the sentinel — otherwise the
-      // catch below never fires and a backend failure renders a false "No buy
-      // orders" instead of the Retry panel. (frontend-audit fix)
-      if (error) { setOrdersErr(true); return; }
-      setOrders(items);
-      setOrdersTotal(total);
-    } catch (_) {
-      // Network / 5xx — flag so the render swaps the infinite skeleton
-      // for an error panel whose Retry button re-runs this load().
-      setOrdersErr(true);
-    }
-  }, []);
-  useEffect(() => { if (me) load(); }, [me, load]);
 
   // Catalogue pool for the autocomplete search
   useEffect(() => {
@@ -932,30 +916,11 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
     if (moneyInputError(maxPrice)) { setErr(moneyInputError(maxPrice)); return; }
     const max = parseMoneyInput(maxPrice);
     if (!max || max <= 0) { setErr('Enter a max price above zero'); return; }
-    // Parse the floor BEFORE truthiness-testing it. lowestPrice can come
-    // back as the string "0" for an item with no live listings — a
-    // truthy string — so the old `picked.lowestPrice && …` let a 0-floor
-    // through into `max >= 0`, which is always true and wrongly blocked
-    // every buy order with a bogus "at or above floor ($0.00)" error.
-    // A standing buy order on a not-yet-listed item is perfectly valid.
-    // Buy orders only ever fill Buy Now listings, but `lowestPrice` also
-    // counts auction start prices and bids, so an auction-only item could
-    // not get an order above its auction price ("just buy now" with
-    // nothing to buy now). Read the item's live Buy Now floor instead,
-    // falling back to the catalogue floor when that lookup fails.
-    let floor = parseFloat(picked.lowestPrice);
-    try {
-      const rows = await fetchListingsForItem(picked.id);
-      const asks = rows
-        .filter(l => l && l.listingType !== 'AUCTION' && l.sellerUserId !== me.id)
-        .map(l => parseFloat(l.price))
-        .filter(n => Number.isFinite(n) && n > 0);
-      floor = asks.length ? Math.min(...asks) : NaN;
-    } catch (_) { /* keep the catalogue floor */ }
-    if (Number.isFinite(floor) && floor > 0 && max >= floor) {
-      setErr(`Your max (${fmtUsd(max)}) is at or above the current floor (${fmtUsd(floor)}) — just buy now instead.`);
-      return;
-    }
+    // An item nobody is selling has no floor, and a standing order on it is
+    // fine. The catalogue's floor stands in when the listings can't be read.
+    const now = await buyableNow(picked.id, me.id, max);
+    const over = maxOverFloor(max, now ? now.floor : parseFloat(picked.lowestPrice));
+    if (over) { setErr(over); return; }
     // Quantity guard. The backend enforces @Positive + @Max(100) on
     // CreateBuyOrderRequest.quantity, so a typed `-3` / `0` / `250` / a
     // bare `2.5` would bounce back as a generic HTTP 400. Validate here
@@ -983,9 +948,10 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
         quantity: qtyN
       });
       if (res.code || res.error) { setErr(res.message || res.error); return; }
+      walletChanged();
       setPicked(null); setMaxPrice(''); setQty('1'); setSearch('');
       setCreating(false);
-      load();
+      setPlaced(n => n + 1);
       // Pre-fix: create was silent on success — the new row appeared at
       // the top of the list but the form-collapse felt the same as the
       // error path's no-op. The ProfileBuyOrdersTab cancel pair already
@@ -996,78 +962,21 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
       // spend it and the order would then silently fail to fill. An
       // order that matched an existing listing on create is already done.
       const qtyStr = qtyN > 1 ? ` × ${qtyN}` : '';
+      const paid = res?.paidNow > 0 ? ` You paid ${fmtUsd(res.paidNow)}.` : '';
       if (res && res.status === 'FILLED') {
-        toast(`Buy order for "${itemName}" filled right away from an existing listing. Check Profile → Trades.`, 'ok');
+        toast(`Buy order for "${itemName}" filled right away from an existing listing.${paid} Check Profile → Trades.`, 'ok');
       } else if (res && Number.isFinite(Number(res.quantity)) && Number(res.quantity) < qtyN) {
         // Some units matched live listings on create (and were charged);
         // the rest stay open. Saying "charged only when a listing
         // matches" here would hide the charge that already happened.
         const left = Number(res.quantity);
         const got = qtyN - left;
-        toast(`Buy order for "${itemName}": ${got} filled right away from existing listings, ${left} still open at max ${fmt(max)}. Check Profile → Trades.`, 'ok');
+        toast(`Buy order for "${itemName}": ${got} filled right away from existing listings, ${left} still open at max ${fmt(max)}.${paid} Check Profile → Trades.`, 'ok');
       } else {
         toast(`Buy order placed for "${itemName}" at max ${fmt(max)}${qtyStr}. Your wallet is charged only when a listing matches — keep enough balance for it.`,
           'ok');
       }
     } finally { setBusy(false); }
-  };
-
-  const cancel = async (id) => {
-    // Pre-fix: confirm + toast were both generic ("Cancel this buy order?"
-    // / "Buy order cancelled."). The ProfileBuyOrdersTab equivalent already
-    // names the item + remaining qty + reminds the user that wallet funds
-    // are freed. This modal is the more public entry point (toolbar →
-    // /buyorders), so keeping it generic was the inconsistent outlier.
-    const o = (orders || []).find(x => x.id === id);
-    const itemLabel = o?.itemName || 'item';
-    if (cancelInFlight.has(id)) return;
-    if (!await askConfirm({
-      title: `Cancel buy order for "${itemLabel}"?`, body: 'Any remaining quantity is freed.',
-      amount: o?.maxPrice != null ? { label: 'Your max price', value: fmt(o.maxPrice) } : null,
-      confirmLabel: 'Cancel buy order', cancelLabel: 'Keep buy order', danger: true
-    })) return;
-    if (cancelInFlight.has(id)) return;
-    cancelInFlight.add(id);
-    try {
-      const res = await deleteBuyOrder(id);
-      if (res && res.error) { toast(res.error, 'err'); load(); return; }
-      load();
-      const priceStr = o?.maxPrice != null ? fmt(parseFloat(o.maxPrice)) : '';
-      // BuyOrder.quantity is ALREADY the remaining (un-filled) count — it's
-      // decremented per auto-fill. There is no `filledQuantity` field on
-      // the model, so the old `- (filledQuantity||0)` was a dead no-op.
-      const remaining = o?.quantity || 0;
-      const qtyStr = remaining > 1 ? ` (${remaining} units)` : '';
-      toast(`Buy order cancelled for "${itemLabel}"${priceStr ? ' at ' + priceStr : ''}${qtyStr}.`,
-        'ok');
-    } finally { cancelInFlight.delete(id); }
-  };
-
-  // Pause keeps the order on file but stops it buying; resume can fill
-  // on the spot from a listing already at or under the max.
-  // Plain module-level latch, not a hook: this sits below the signed-out
-  // early return, where a hook would change the hook order.
-  const togglePause = async (o) => {
-    if (pauseInFlight.has(o.id)) return;
-    pauseInFlight.add(o.id);
-    const resuming = o.status === 'PAUSED';
-    const name = o.itemName || 'item';
-    try {
-      const res = resuming ? await resumeBuyOrder(o.id) : await pauseBuyOrder(o.id);
-      if (res && (res.error || res.code)) {
-        toast(res.message || res.error || (resuming ? 'Could not resume buy order' : 'Could not pause buy order'), 'err');
-        load();
-        return;
-      }
-      load();
-      if (!resuming) { toast(`Buy order for "${name}" paused. It won't buy anything until you resume it.`, 'ok'); return; }
-      const before = Number.isFinite(o.quantity) ? o.quantity : 0;
-      const bought = res?.status === 'FILLED' ? before
-        : (Number.isFinite(res?.quantity) ? Math.max(0, before - res.quantity) : 0);
-      toast(bought > 0
-        ? `Buy order resumed: bought ${bought} × "${name}" right away. Check your trades.`
-        : `Buy order for "${name}" resumed. 30-day clock restarted.`, 'ok');
-    } finally { pauseInFlight.delete(o.id); }
   };
 
   // Trade-URL nag (batch 388). A buy order that matches a listing fires
@@ -1076,14 +985,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
   // upfront so the buyer fixes Profile before committing to a standing
   // order. Only renders when the viewer actually has no URL set.
   const tradeUrlMissing = me && !(me.tradeUrl && String(me.tradeUrl).trim());
-  // Title count must mirror the list shown below, which is filtered by
-  // orderStatusFilter (default ACTIVE). Counting raw orders.length would
-  // include FILLED/CANCELLED/EXPIRED rows the user can't see — header
-  // and list would disagree. Apply the same filter used at render time.
-  const visibleOrderCount = orderStatusFilter === 'ALL'
-    ? ((orders && orders.length) || 0)
-    : ((orders || []).filter(o => (o.status || '').toUpperCase() === orderStatusFilter).length);
-  return h(AccountPage, { title: (orders === null || ordersErr) ? 'Buy Orders' : `Buy Orders · ${visibleOrderCount}`, onClose, active: 'buyorders' },
+  return h(AccountPage, { title: shownCount === null ? 'Buy Orders' : `Buy Orders · ${shownCount}`, onClose, active: 'buyorders', me },
     tradeUrlMissing && h('div', {
       className: 'acct-note warn', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
     },
@@ -1130,7 +1032,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                 onClick: () => { setPicked(it); setMaxPrice(suggestedMax(it)); },
                 role: 'button',
                 tabIndex: 0,
-                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · floor ${fmt(it.lowestPrice)}`,
+                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · ${it.priceIsBid ? 'bid' : 'floor'} ${fmt(it.lowestPrice)}`,
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -1145,7 +1047,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
                   h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, it.category + ' · ' + (it.rarity === 'Off-Market' ? 'Scarce' : it.rarity))
                 ),
                 h('div', { style: { fontSize: 13, fontWeight: 650, color: parseFloat(it.lowestPrice) > 0 ? 'var(--ink)' : 'var(--text-muted)' } },
-                  parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
+                  itemBidTag(it), parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
               ))
         )
       ),
@@ -1156,20 +1058,20 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           h('div', { className: 'db-thumb plate', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, 'Floor · ', parseFloat(picked.lowestPrice) > 0
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, picked.priceIsBid ? 'Auction only, bid · ' : 'Floor · ', parseFloat(picked.lowestPrice) > 0
               ? h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
           !preselectedItem && h('button', {
             className: 'btn btn-ghost btn-sm',
-            onClick: () => { setPicked(null); setMaxPrice(''); }
+            onClick: () => { setPicked(null); setMaxPrice(''); setErr(''); }
           }, 'Change')
         ),
         h('div', { className: 'wallet-input-label' }, 'Maximum Price per Item (USD)'),
         h('input', { className: 'wallet-amount-input', type: 'text', step: '0.01', min: '0.01',
           inputMode: 'decimal', enterKeyHint: 'done',
           'aria-label': 'Maximum price per item',
-          value: maxPrice, onChange: e => setMaxPrice(e.target.value),
+          value: maxPrice, onChange: e => { setMaxPrice(e.target.value); setErr(''); },
           placeholder: picked.lowestPrice ? (parseFloat(picked.lowestPrice) * 0.9).toFixed(2) : '0.00' }),
         h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4 } },
           'When a listing for this item drops to or below your max, it is auto-purchased from your wallet.'),
@@ -1205,7 +1107,7 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
           inputMode: 'numeric', enterKeyHint: 'done',
           'aria-label': 'Quantity to buy (1–100)',
           title: 'How many of this item to auto-buy — up to 100 per order.',
-          value: qty, onChange: e => setQty(e.target.value) }),
+          value: qty, onChange: e => { setQty(e.target.value); setErr(''); } }),
         // Wallet-balance check (batch 417). When the user types a
         // maxPrice × qty that exceeds their current wallet balance,
         // surface an amber warning — the match engine silently skips
@@ -1233,150 +1135,38 @@ export function BuyOrdersModal({ onClose, me, wallet, preselectedItem }) {
             }, `Deposit ${fmt(need - bal)} →`)
           );
         })(),
-        err && h('div', { className: 'wallet-error' }, err),
+        err && h('div', { className: 'wallet-error', role: 'alert' }, err),
         h('button', { className: 'btn btn-accent wallet-submit', disabled: busy, onClick: submit },
           busy ? 'Creating…' : 'Place Buy Order')
       )
     ),
 
-    ordersErr
-      /* Audit fix — fetchBuyOrdersWithTotal() rejected. Without this
-         branch `orders` stayed null and the skeleton below shimmered
-         forever. Surface a real error with a Retry that re-runs load(). */
-      ? h('div', { className: 'empty-inline acct-empty', style: { padding: '32px 16px' }, role: 'alert' },
-          h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-          h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
-            "Couldn't load buy orders"),
-          h('div', { className: 'empty-state-sub' },
-            'Your buy orders failed to load. Check your connection and try again.'),
-          // The error goes away once the orders load; move on past it.
-          h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget); load(); } }, 'Retry')
-        )
-      : orders === null
-      /* Boss QA cycle 11 micro-polish — was a centered .spinner pulse,
-         leaving the modal as a single dot for the entire wait. Replaced
-         with a 4-row .buyorder-row shimmer skeleton that mirrors the
-         post-load row layout (title, sub, cap+status, cancel button) so
-         the modal stays composed during the round-trip. */
-      ? h('div', { className: 'buyorder-list', 'aria-label': 'Loading buy orders', role: 'status' },
-          Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'buyorder-row' },
-            h('div', { style: { flex: 1, minWidth: 0 } },
-              h('div', { className: 'skeleton-line', style: { width: '55%', height: 14, marginBottom: 6 } }),
-              h('div', { className: 'skeleton-line', style: { width: '40%', height: 11 } })
-            ),
-            h('div', { style: { textAlign: 'right', marginRight: 14 } },
-              h('div', { className: 'skeleton-line', style: { width: 70, height: 14, marginBottom: 6, marginLeft: 'auto' } }),
-              h('div', { className: 'skeleton-line', style: { width: 50, height: 11, marginLeft: 'auto' } })
-            ),
-            h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 'var(--r-sm)' } })
-          ))
-        )
-      : orders.length === 0
-        // The open form is the page's one job; "No buy orders yet" under it was noise.
-        ? !creating && h('div', { className: 'empty-inline acct-empty' },
-            h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
-            h('div', { className: 'empty-state-title' },
-              'No buy orders yet'),
-            h('div', { className: 'empty-state-sub' },
-              'Set a standing "pay up to $X for this item" order and we buy the next listing at or under your max for you. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
-            // "+ Create Buy Order" is right above. A second create button here
-            // stayed live when that one was off for a missing trade URL.
-            h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse items →'))
-        : h('div', null,
-          // Batch 1019 — overflow banner when the server's 300-row
-          // buy-order cap (BUY_ORDER_LIST_CAP, batch 1009) trims the
-          // payload. Silent for ordinary users (ordersTotal ==
-          // orders.length); only surfaces for power-buyers with 300+
-          // historical orders so they know older rows still exist
-          // server-side (queryable via CSV export).
-          ordersTotal != null && orders.length > 0 && ordersTotal > orders.length && h('div', {
-            className: 'acct-note', style: { display: 'flex', alignItems: 'center', gap: 10 },
-            title: 'Server caps the list at 300 rows. Older orders stay on file — use ⇣ CSV for the full history.'
-          },
-            h('span', null,
-              'Showing most recent ',
-              h('strong', { style: { color: 'var(--text-primary)' } }, orders.length),
-              ' of ',
-              h('strong', { style: { color: 'var(--ink)' } }, ordersTotal),
-              ' buy orders.')
+    h(OrderList, {
+      me, reload: placed, onCount: setShownCount, errTitle: "Couldn't load buy orders",
+      loading: h('div', { className: 'buyorder-list', 'aria-label': 'Loading buy orders', role: 'status' },
+        Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'buyorder-row' },
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { className: 'skeleton-line', style: { width: '55%', height: 14, marginBottom: 6 } }),
+            h('div', { className: 'skeleton-line', style: { width: '40%', height: 11 } })
           ),
-          // Status filter chips — only shown when there's something
-          // other than pure ACTIVE to look at. Fresh users with only
-          // live orders never see the chips, keeping the UX clean.
-          orders.length > 0 && orders.some(o => o.status !== 'ACTIVE') && h('div', { role: 'group', 'aria-label': 'Order status',
-            style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }
-          },
-            ['ACTIVE','PAUSED','FILLED','CANCELLED','EXPIRED','ALL'].map(opt => {
-              const count = opt === 'ALL'
-                ? orders.length
-                : orders.filter(o => (o.status || '').toUpperCase() === opt).length;
-              return h('button', {
-                key: opt,
-                className: `wallet-tx-filter-chip ${orderStatusFilter === opt ? 'active' : ''}`,
-                'aria-pressed': orderStatusFilter === opt,
-                onClick: () => setOrderStatusFilter(opt),
-                disabled: count === 0 && opt !== 'ALL'
-              }, `${opt === 'ALL' ? 'All' : opt.charAt(0) + opt.slice(1).toLowerCase()} · ${count}`);
-            })
+          h('div', { style: { textAlign: 'right', marginRight: 14 } },
+            h('div', { className: 'skeleton-line', style: { width: 70, height: 14, marginBottom: 6, marginLeft: 'auto' } }),
+            h('div', { className: 'skeleton-line', style: { width: 50, height: 11, marginLeft: 'auto' } })
           ),
-          (() => {
-            const filtered = orderStatusFilter === 'ALL'
-              ? orders
-              : orders.filter(o => (o.status || '').toUpperCase() === orderStatusFilter);
-            if (filtered.length === 0) {
-              return h('div', { className: 'empty-inline acct-empty' },
-                h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'filter_list', size: 26 })),
-                h('div', { style: { fontSize: 14, color: 'var(--text-secondary)', marginBottom: 10 } },
-                  `No ${orderStatusFilter.toLowerCase()} orders`),
-                h('button', {
-                  className: 'btn btn-accent',
-                  onClick: () => setOrderStatusFilter('ALL')
-                }, 'Show all orders')
-              );
-            }
-            return h('div', { className: 'buyorder-list' },
-              filtered.map(o => h('div', { key: o.id, className: `buyorder-row ${(o.status || '').toLowerCase()}` },
-              h('div', { className: 'acct-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: { name: o.itemName || o.category || 'Item', category: o.category, imageUrl: o.itemImageUrl }, alt: '', variant: 'mini' })),
-              h('div', { className: 'buyorder-main' },
-                h('div', { className: 'buyorder-title' },
-                  o.itemName || ('Any ' + (o.category || 'item'))
-                ),
-                h('div', { className: 'buyorder-sub' },
-                  'Created ', timeAgo(o.createdAt).replace(/^Just now$/, 'just now'),
-                  ' · Qty ', h('strong', null, o.quantity), ' / ', o.originalQuantity
-                )
-              ),
-              h('div', { className: 'buyorder-price' },
-                h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
-                h('div', { className: `buyorder-status ${o.status}` },
-                  o.status === 'ACTIVE'    ? 'Active'
-                  : o.status === 'PAUSED'    ? 'Paused'
-                  : o.status === 'FILLED'    ? 'Filled'
-                  : o.status === 'CANCELLED' ? 'Cancelled'
-                  : o.status === 'EXPIRED'   ? 'Expired'
-                  // Title-case any unknown status rather than leaking
-                  // the raw all-caps token next to its title-cased
-                  // siblings — EXPIRED was the visible offender (it has
-                  // its own .buyorder-status.EXPIRED CSS + filter chip).
-                  : ((o.status || '').charAt(0) + (o.status || '').slice(1).toLowerCase()))
-              ),
-              (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-ghost btn-sm',
-                onClick: () => togglePause(o),
-                // Every row's buttons otherwise read the same to a screen reader.
-                'aria-label': `${o.status === 'PAUSED' ? 'Resume' : 'Pause'} buy order for ${o.itemName || 'item'}`,
-                title: o.status === 'PAUSED'
-                  ? 'Turn this order back on. It can buy right away if a listing is already at or under your max.'
-                  : 'Stop this order from buying without deleting it. Resume it any time.'
-              }, o.status === 'PAUSED' ? 'Resume' : 'Pause'),
-              (o.status === 'ACTIVE' || o.status === 'PAUSED') && h('button', {
-                className: 'btn btn-danger btn-sm',
-                'aria-label': `Cancel buy order for ${o.itemName || 'item'}`,
-                onClick: () => cancel(o.id)
-              }, 'Cancel')
-            )));
-          })()
-        )
+          h('div', { className: 'skeleton-line', style: { width: 70, height: 30, borderRadius: 'var(--r-sm)' } })
+        ))
+      ),
+      // The open form is the page's one job; "No buy orders yet" under it was noise.
+      empty: creating ? null : h('div', { className: 'empty-inline acct-empty' },
+        h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
+        h('div', { className: 'empty-state-title' },
+          'No buy orders yet'),
+        h('div', { className: 'empty-state-sub' },
+          'Set a standing "pay up to $X for this item" order and we buy the next listing at or under your max for you. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
+        // "+ Create Buy Order" is right above. A second create button here
+        // stayed live when that one was off for a missing trade URL.
+        h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse items →'))
+    })
   );
 }
 
@@ -2181,7 +1971,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
 
     return h(InfoModal, { title: viewing.loadout.name, onClose },
       h('div', { className: 'loadout-action-row' },
-        h('button', { className: 'btn btn-ghost', onClick: () => {
+        h('button', { className: 'btn btn-ghost btn-sm', onClick: () => {
           // Back to the tab the loadout was opened from, focused on its card.
           const backTab = (me && loadoutListTab) || (isOwner ? 'mine' : 'discover');
           loadoutReturn = { tab: backTab, id: viewing.loadout.id };
@@ -2194,17 +1984,17 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
           // A blank (U+3164-only) Steam name read "By ㅤ"; name no one then.
           'By ', h('strong', null, looksBlank(viewing.loadout.ownerName) ? 'anon' : viewing.loadout.ownerName),
           // "6 favorites", not "red heart 6".
-          ' · ', h('span', { 'aria-hidden': 'true' }, '❤ '), Number(viewing.loadout.favorites || 0).toLocaleString(),
+          ' · ', h(LineIcon, { name: 'heart', size: 13, fill: true }), ' ', Number(viewing.loadout.favorites || 0).toLocaleString(),
           h('span', { className: 'visually-hidden' }, Number(viewing.loadout.favorites || 0) === 1 ? ' favorite' : ' favorites')
         ),
         // Hidden while private: the link opens for the owner only.
         viewing.loadout.visibility !== 'PRIVATE' && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           title: 'Copy a link to this loadout',
           onClick: (e) => { if (e.detail <= 1) shareLoadout(viewing.loadout, viewing.currentTotal); }
         }, 'Copy link'),
         !isOwner && me && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           title: 'Copy this loadout to your own stable — starts as PRIVATE + unlocked so you can retune before publishing',
           onClick: async () => {
             // A double click used to make two copies.
@@ -2223,7 +2013,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
             if (res?.id) { loadoutCreatedFocus = String(res.id); goLoadout(res.id); }
             else load();
           }
-        }, '⎘ Clone'),
+        }, h(MaterialIcon, { name: 'content_copy', size: 15 }), 'Clone'),
         !isOwner && !me && h('button', {
           className: 'btn btn-ghost btn-sm',
           // Boss QA cycle 3 C3-6 — shorter label so the loadout-header
@@ -2231,7 +2021,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
           title: 'Sign in with Steam to clone this loadout',
           onClick: () => signInWithSteam()}, 'Sign in to clone'),
         !isOwner && me && h('button', {
-          className: `btn ${viewing.favorited ? 'btn-accent' : 'btn-ghost'}`,
+          className: 'btn btn-ghost btn-sm',
           'aria-pressed': !!viewing.favorited,
           // aria-disabled keeps keyboard focus here while it saves; the latch ignores clicks.
           'aria-disabled': favBusy || undefined,
@@ -2265,14 +2055,14 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
               : `Removed "${name}" from Favorites.`,
               'ok');
           }
-        }, viewing.favorited ? '♥ Favorited' : '♡ Favorite'),
+        }, h(LineIcon, { name: 'heart', size: 15, fill: viewing.favorited }), viewing.favorited ? 'Favorited' : 'Favorite'),
         // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
           className: 'btn btn-ghost btn-sm',
           title: 'Sign in with Steam to favorite this loadout',
           onClick: () => signInWithSteam()}, 'Sign in to favorite'),
         isOwner && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           ref: renameBtnRef,
           title: 'Rename this loadout',
           // Batch 833 — open the inline rename drawer instead of
@@ -2285,9 +2075,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
             setRenameDraft(viewing.loadout.name || '');
             setRenaming(true);
           }
-        }, '✎ Rename'),
+        }, h(LineIcon, { name: 'pencil' }), 'Rename'),
         isOwner && h('button', {
-          className: 'btn btn-ghost',
+          className: 'btn btn-ghost btn-sm',
           title: viewing.loadout.visibility === 'PUBLIC'
             ? 'Make PRIVATE — hide from Discover. Only you can view it; its link stops working for everyone else.'
             : 'Make PUBLIC — show in Discover so others can favorite + clone.',
@@ -2319,7 +2109,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
             } finally { dropBusy('vis:' + id); }
           }
         }, viewing.loadout.visibility === 'PUBLIC' ? 'Public' : 'Private'),
-        isOwner && h('button', { className: 'btn btn-ghost btn-danger', onClick: handleDelete }, 'Delete'),
+        isOwner && h('button', { className: 'btn btn-ghost btn-danger btn-sm', onClick: handleDelete }, 'Delete'),
         // Admin takedown — wires /api/admin/loadouts/{id} DELETE for TOS
         // violations (PII in descriptions, harassment in names, etc). The
         // owner is notified + the action is audited server-side. Hidden
@@ -2927,7 +2717,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
         role: 'button',
         tabIndex: 0,
         // Same no-listing rule as the visible price cell, which shows a dash.
-        'aria-label': `Add ${it.name} to the ${slot} slot (${parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : 'no listings'})`,
+        'aria-label': `Add ${it.name} to the ${slot} slot (${parseFloat(it.lowestPrice) > 0 ? (it.priceIsBid ? 'bid ' : '') + fmt(it.lowestPrice) : 'no listings'})`,
         onKeyDown: (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -2938,7 +2728,7 @@ function SlotPicker({ slot, allItems, poolErr, poolLoaded = true, onPick }) {
         h('span', { className: 'loadout-picker-thumb plate', 'aria-hidden': 'true' }, h(ItemImage, { item: it, alt: '', variant: 'mini' })),
         h('span', { className: 'loadout-picker-name' }, it.name),
         h('span', null,
-          parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
+          itemBidTag(it), parseFloat(it.lowestPrice) > 0 ? fmt(it.lowestPrice) : '—')
       ))
     ),
     // Every open picker has one; name the slot so they don't all read "Cancel".
@@ -3355,7 +3145,7 @@ export function NotificationsModal({ onClose, me }) {
   if (!me) return h(InfoModal, { title: 'Notifications', onClose },
     h(SignInNeededEmptyState, { what: 'your notifications' }));
 
-  return h(AccountPage, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose, active: 'notifications' },
+  return h(AccountPage, { title: (loading || loadErr) ? 'Notifications' : `Notifications · ${shownUnread} unread`, onClose, active: 'notifications', me },
     // Batch 769 — muted-kinds banner. When the user has muted specific
     // notification categories via Settings, surface a concise "X types
     // muted · manage" line so they're not confused about a quiet bell
@@ -3371,8 +3161,8 @@ export function NotificationsModal({ onClose, me }) {
         style: { marginLeft: 'auto', color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'none', fontSize: 13 }
       }, 'Manage', h('span', { 'aria-hidden': 'true' }, ' →'))
     ),
-    // Named groups: both rows start with an "All" toggle.
-    h('div', { role: 'group', 'aria-label': 'Read status', style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' } },
+    // Read or not is the page's tabs; the kinds are chips under them.
+    h('div', { role: 'group', 'aria-label': 'Read status', className: 'offer-tabs notif-tabs' },
       h('button', { className: `offer-tab ${filter === 'ALL' ? 'active' : ''}`, 'aria-pressed': filter === 'ALL', ref: allBtnRef, onClick: () => setFilter('ALL') },
         'All ', !(loading || loadErr) && h('span', { className: 'filter-count', style: { marginLeft: 6 } }, shownItems.length + (data.items.length >= 100 ? '+' : ''))),
       h('button', { className: `offer-tab ${filter === 'UNREAD' ? 'active' : ''}`, 'aria-pressed': filter === 'UNREAD', onClick: () => setFilter('UNREAD') },
@@ -3429,7 +3219,7 @@ export function NotificationsModal({ onClose, me }) {
     ),
     (data.items.length > 3 || typeFilter !== 'ALL' || chipsKept) && h('div', { role: 'group', 'aria-label': 'Notification type', className: 'wallet-tx-filter-row', onFocus: () => setChipsKept(true), style: { marginBottom: 14 } },
       [
-        { id: 'ALL',      label: 'All' },
+        { id: 'ALL',      label: 'All types' },
         { id: 'TRADES',   label: 'Trades' },
         { id: 'AUCTIONS', label: 'Auctions' },
         { id: 'OFFERS',   label: 'Offers' },
@@ -3866,7 +3656,7 @@ export function AuctionCopies({ auctions, shownId, me, onPick }) {
         onClick: () => onPick(l.id)
       },
         h('span', { className: 'price-suggest-chip-label' }, `#${l.id}`),
-        h('span', { className: 'price-suggest-chip-amt' }, fmt(l.currentBid || l.price)),
+        h('span', { className: 'price-suggest-chip-amt' }, bidTag(l), fmt(l.currentBid || l.price)),
         h('span', { className: 'price-suggest-chip-label' }, fmtTime((l.expiresAt || 0) - now)),
         bid && h('span', { className: 'price-suggest-chip-amt' }, bid.status === 'WINNING' ? "You're winning" : 'Outbid'));
     })),
@@ -3874,11 +3664,16 @@ export function AuctionCopies({ auctions, shownId, me, onPick }) {
       `${rows.length - shown.length} more in Active listings below.`));
 }
 
+// One-tap raises that fit the price: +$5 on a $0.75 item was no quick step.
+export const bidSteps = (p) =>
+  p < 5 ? [0.10, 0.25] : p < 10 ? [0.50, 1] : p < 50 ? [1, 2.50] : p < 100 ? [2.50, 5] :
+  p < 250 ? [5, 10] : p < 1000 ? [10, 25] : p < 5000 ? [50, 100] : [100, 500];
+
 // ── Auction bid panel — embeds inside ItemModal for AUCTION listings ──
 // `copyName` ("#42") is given when the item has several auctions: what the
 // panel says about the viewer's bid then names the copy it is about.
 // `buyNow` is the cheapest other copy the viewer could buy outright.
-export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow }) {
+export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow, phoneBar }) {
   const [history, setHistory] = useState([]);
   const [amount, setAmount]   = useState('');
   const [maxAmount, setMax]   = useState('');
@@ -3926,6 +3721,18 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   // auction render ran it, tripping React's "rendered fewer hooks than
   // expected" crash (Rules of Hooks).
   const [cancellingCap, setCancellingCap] = useState(false);
+  // Phones: the bid form starts more than a screen down. A slim bar keeps the
+  // bid, the clock and a way to the form in reach until the form shows.
+  const [formEl, setFormEl] = useState(null);
+  const [formOut, setFormOut] = useState(false);
+  useEffect(() => {
+    if (!phoneBar || !formEl || typeof IntersectionObserver === 'undefined') { setFormOut(false); return; }
+    const io = new IntersectionObserver(([e]) => setFormOut(!e.isIntersecting),
+      // The header above; the tab bar, this bar and one field below.
+      { rootMargin: '-58px 0px -190px 0px' });
+    io.observe(formEl);
+    return () => io.disconnect();
+  }, [formEl, phoneBar]);
 
   // Mounted guard for the two-await load() chain below. The SSE handler
   // + 8-60s polling fallback call load() throughout the panel's life,
@@ -4222,7 +4029,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
       if (moneyInputError(maxAmount)) { setErr(moneyInputError(maxAmount)); return; }
       const cap = capNum;
       if (!(cap > 0)) { setErr('Auto-bid cap must be a positive amount, or leave it blank.'); return; }
-      if (cap <= a) { setErr(`Your auto-bid cap (${fmt(cap)}) must be above your bid (${fmt(a)}) — that's the ceiling the proxy-bidder raises toward.`); return; }
+      if (cap <= a) { setErr(`Your auto-bid cap (${fmtUsd(cap)}) must be above your bid (${fmtUsd(a)}). It is the most we will bid for you.`); return; }
     }
     if (busyRef.current) return;
     // $30 on a copy whose twin sells for $0.46 is a slip more often than a plan.
@@ -4230,11 +4037,11 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     if (buyNow && top > buyNow.price) {
       if (!await askConfirm({
         title: 'Bid more than the Buy Now price?',
-        body: `Another copy${listing.item?.name ? ` of "${listing.item.name}"` : ''} can be bought right now for ${fmt(buyNow.price)}. ` +
-          (a > buyNow.price ? `Your bid is ${fmt(a)}${top > a ? `, and your auto-bid can go up to ${fmt(top)}` : ''}.`
-            : `Your auto-bid can go up to ${fmt(top)}.`),
-        amount: { label: 'Buy Now price of the other copy', value: fmt(buyNow.price) },
-        confirmLabel: `Bid ${fmt(a)} anyway`, cancelLabel: 'Go back'
+        body: `Another copy${listing.item?.name ? ` of "${listing.item.name}"` : ''} can be bought right now for ${fmtUsd(buyNow.price)}. ` +
+          (a > buyNow.price ? `Your bid is ${fmtUsd(a)}${top > a ? `, and your auto-bid can go up to ${fmtUsd(top)}` : ''}.`
+            : `Your auto-bid can go up to ${fmtUsd(top)}.`),
+        amount: { label: 'Buy Now price of the other copy', value: fmtUsd(buyNow.price) },
+        confirmLabel: `Bid ${fmtUsd(a)} anyway`, cancelLabel: 'Go back'
       })) return;
       if (busyRef.current || !mountedRef.current) return;
     }
@@ -4268,13 +4075,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
       // now (BidService.placeBid), so name the cap that really stands.
       const cap = Math.max(capNum || 0, viewerIsTop ? yourAutoCap || 0 : 0);
       const name = listing?.item?.name;
-      const parts = [`Bid ${fmt(a)}`];
+      const parts = [`Bid ${fmtUsd(a)}`];
       if (name) parts.push(`on "${name}"${copyName ? ` ${copyName}` : ''}`);
-      if (cap && cap > a) parts.push(`(auto-raise cap ${fmt(cap)})`);
+      if (cap && cap > a) parts.push(`(auto-bid cap ${fmtUsd(cap)})`);
       // Your own auto-bid can out-raise the previous leader's cap on the
       // spot; the server answers with that higher row. Say where you stand.
       const standing = parseFloat(res.amount);
-      const raised = standing > a ? ` Your auto-bid raised you to ${fmt(standing)} to stay on top.` : '';
+      const raised = standing > a ? ` Your auto-bid raised you to ${fmtUsd(standing)} to stay on top.` : '';
       toast(parts.join(' ') + ' placed.' + raised, 'ok');
       load();
       onPlaced && onPlaced();
@@ -4520,7 +4327,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     // current bid moves, so the displayed value won't match their cap).
     yourAutoCap != null && !ended && h('div', {
       className: 'auction-status-banner',
-      title: 'The proxy-bidder will auto-raise your bid up to this cap whenever someone outbids you.'
+      title: 'When someone outbids you, we raise your bid for you, up to this cap.'
     },
             h('span', null,
         h('strong', null, 'Your auto-bid cap · '),
@@ -4535,7 +4342,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
             href: '#',
             className: 'is-quiet-link',
             onClick: (e) => { e.preventDefault(); if (!cancellingCap) stopAutoBid(); },
-            title: 'Stop the proxy-bidder from auto-raising this bid. Your current bid amount stays.'
+            title: 'Stop raising this bid for you. Your current bid stays.'
           }, cancellingCap ? 'stopping…' : 'cancel')
         )
       )
@@ -4639,7 +4446,25 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     !ended && onlyBuyNow && h('div', { className: 'item-note', 'data-testid': 'only-buy-now' },
       h('span', null, 'The next bid would reach the Buy Now price, so bidding stops here. Use Buy Now for ',
         h('strong', null, fmt(buyNowAt)), ', or wait for the auction to end.')),
-    !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form' },
+    // It lives in this panel, so it always quotes the copy the page is on, and
+    // it goes with the form: none once ended, none on your own auction.
+    formOut && !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && ReactDOM.createPortal(h('div', {
+      className: 'item-buy-bar', role: 'region', 'aria-label': `Bid on this item${onCopy}`
+    },
+      h('div', { className: 'item-buy-bar-info' },
+        h('span', { className: 'item-buy-bar-name' },
+          `${copyName ? `${copyName}: ` : ''}${hasBid ? 'Current bid' : 'Starting bid'} · ${fmtTime(remaining)} left`),
+        h('span', { className: 'item-buy-bar-price' }, fmt(view.currentBid || view.price))),
+      h('button', {
+        className: 'item-buy-bar-buy',
+        onClick: () => {
+          // No 'smooth' here: the CSS one honours reduced motion.
+          formEl.scrollIntoView({ block: 'center' });
+          formEl.querySelector(me ? 'input' : '.btn-accent')?.focus({ preventScroll: true });
+        }
+      }, 'Go to bid')
+    ), document.body),
+    !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form', ref: setFormEl },
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05', min: minNext,
         inputMode: 'decimal', enterKeyHint: 'send',
         'aria-label': 'Bid amount in US dollars',
@@ -4651,10 +4476,9 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         'aria-label': 'Auto-bid maximum cap in US dollars',
         placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); } }),
       // Quick-bid chips — one-click increments from the minimum next
-      // bid. Min button just echoes the minimum, +$0.50 / +$5 add to
-      // it, +10% is percentage-based for higher-value auctions where
-      // flat increments feel stingy. All pre-fill the amount input so
-      // the user can still tweak before hitting Place Bid.
+      // bid: the minimum itself, two steps that fit the price (bidSteps) and
+      // +10%, smallest first. All pre-fill the amount input so the user can
+      // still tweak before hitting Place Bid.
       h('div', { className: 'price-suggest-row' },
         (() => {
           const base = parseFloat(minNext) || 0;
@@ -4668,10 +4492,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
           // put a different number on the chip than in the field.
           const chips = [
             { label: 'Min',           v: base },
-            { label: '+$0.50',        v: +(base + 0.50).toFixed(2) },
-            { label: '+$5',           v: +(base + 5.00).toFixed(2) },
+            ...bidSteps(base).map(s => ({ label: '+$' + (s % 1 ? s.toFixed(2) : s), v: +(base + s).toFixed(2) })),
             { label: '+10%',          v: +(base * 1.10).toFixed(2) }
-          ].filter(c => !(buyNowOpen > 0 && c.v >= buyNowOpen));
+          ].filter(c => !(buyNowOpen > 0 && c.v >= buyNowOpen))
+            .sort((a, b) => a.v - b.v).filter((c, i, all) => !i || c.v > all[i - 1].v);
           return chips.map((c, i) => h('button', {
             key: i,
             type: 'button',
@@ -4699,7 +4523,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         if (!(commit > 0) || bal >= commit) return null;
         return h('div', {
           className: 'item-note is-bad',
-          title: 'The server requires your wallet to cover the higher of bid / auto-bid cap at placeBid time.'
+          title: 'Your wallet must cover your bid, or your auto-bid cap if you set one.'
         },
           h('span', null, h('strong', null, 'Wallet short. '),
           `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}.`),

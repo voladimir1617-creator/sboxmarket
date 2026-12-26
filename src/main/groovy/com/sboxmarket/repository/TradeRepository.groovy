@@ -181,6 +181,25 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     /** Every trade ever opened on this listing row, any state. */
     List<Trade> findAllByListingId(Long listingId)
 
+    /** Trades past the deadline at which a sweep cancels or releases them,
+     *  so the sweep is failing or refusing them: somebody has to look. */
+    @Query("""
+        SELECT COUNT(t) FROM Trade t
+        WHERE (t.state IN ('PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND') AND t.createdAt <= :sellerCutoff)
+           OR (t.state = 'PENDING_BUYER_CONFIRM' AND t.updatedAt <= :buyerCutoff)
+    """)
+    long countStuck(@Param("sellerCutoff") Long sellerCutoff, @Param("buyerCutoff") Long buyerCutoff)
+
+    /** The rows countStuck counted, longest untouched first. */
+    @Query("""
+        SELECT t FROM Trade t
+        WHERE (t.state IN ('PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND') AND t.createdAt <= :sellerCutoff)
+           OR (t.state = 'PENDING_BUYER_CONFIRM' AND t.updatedAt <= :buyerCutoff)
+        ORDER BY t.updatedAt ASC
+    """)
+    List<Trade> findStuck(@Param("sellerCutoff") Long sellerCutoff, @Param("buyerCutoff") Long buyerCutoff,
+                          org.springframework.data.domain.Pageable pageable)
+
     /** Admin trade queue — newest-updated-first, optional state filter.
      *  Empty-string sentinel for "no filter" per the Postgres type
      *  inference rule; see ItemRepository.searchCatalogue. */

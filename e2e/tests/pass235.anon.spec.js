@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 // Defect pass 235: the public loadout view's Clone, Favorite and Copy link.
 // - A Clone that landed on the new copy left keyboard focus on <body> (the
 //   Clone button is gone on the copy, which the viewer owns).
-// - Signed out, the button read "♡ Favorite" but went to Steam's sign-in
+// - Signed out, the button read "Favorite" but went to Steam's sign-in
 //   page; Clone beside it says "Sign in to clone".
 // - A double click on a Discover card's Copy link copied twice and stacked
 //   two "Loadout link copied." toasts.
@@ -63,7 +63,7 @@ test.describe('pass235 · public loadout view (real jar, writes stubbed)', () =>
     await page.goto(`${JAR}/loadout/3`);
     await expect(page.getByRole('button', { name: /^Sign in to clone$/ })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /^Sign in to favorite$/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^♡ Favorite$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Favorite$/ })).toHaveCount(0);
   });
 
   test('Discover card: a double click on Copy link copies once, with one toast', async ({ page }) => {

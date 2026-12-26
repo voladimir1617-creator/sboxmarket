@@ -39,14 +39,14 @@ test.describe('pass226 · status page with a probe that never answers (real jar)
     await expect(rows).toHaveCount(7, { timeout: 8000 });
     const auctions = rows.filter({ has: page.getByRole('heading', { level: 3, name: 'Auctions' }) });
     await expect(auctions).toContainText('DOWN');
-    await expect(auctions).toContainText(/no answer in 10s/);
+    await expect(auctions).toContainText(/no answer in 10 seconds/i);
     await expect(rows.filter({ has: page.getByRole('heading', { level: 3, name: 'API' }) })).toContainText('OPERATIONAL');
     await expect(page.locator('#headline')).toContainText('Partial outage');
   });
 });
 
 test.describe('pass226 · 404 page recovery rail (real jar)', () => {
-  test('the "Try one of these instead" heading is named without its decorative arrow', async ({ page }) => {
+  test('the "Try one of these instead" heading is named without its decorative icon', async ({ page }) => {
     await page.addInitScript(() => {
       try {
         localStorage.setItem('sb_recently_viewed', JSON.stringify([1, 2, 3, 4].map((id) => ({ id, name: 'Item ' + id, viewedAt: Date.now() - id }))));
@@ -57,7 +57,7 @@ test.describe('pass226 · 404 page recovery rail (real jar)', () => {
     const main = page.getByRole('main');
     await expect(main.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible({ timeout: 20_000 });
     await expect(main.getByRole('heading', { level: 2, name: 'Try one of these instead', exact: true })).toBeVisible({ timeout: 10_000 });
-    // Still drawn with the arrow.
-    await expect(main.getByText('⟲', { exact: true })).toBeVisible();
+    // Still drawn with its icon.
+    await expect(main.getByRole('heading', { level: 2, name: 'Try one of these instead', exact: true }).locator('svg')).toBeVisible();
   });
 });

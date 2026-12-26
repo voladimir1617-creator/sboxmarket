@@ -44,21 +44,23 @@ test.describe('pass229b · Status page probes, Settings switches (real jar, writ
     await page.goto(`${JAR}/status.html`);
     const row = (name) => page.locator('.status-row').filter({ has: page.getByRole('heading', { name, exact: true }) });
     await expect(row('Database')).toContainText('DOWN', { timeout: 15_000 });
-    await expect(row('Database').locator('.status-row-sub')).toContainText('HTTP 503');
-    await expect(row('Auctions').locator('.status-row-sub')).toContainText('HTTP 429');
-    await expect(row('Sign-in').locator('.status-row-sub')).toContainText(/unreachable/i);
+    await expect(row('Database').locator('.status-row-sub')).toContainText('error 503');
+    await expect(row('Auctions').locator('.status-row-sub')).toContainText('error 429');
+    await expect(row('Sign-in').locator('.status-row-sub')).toContainText(/could not be reached/i);
     // A healthy row keeps its usual description.
     await expect(row('API').locator('.status-row-sub')).toContainText('The service behind every page');
   });
 
-  test('Status: the Price refresh row names its endpoint once', async ({ page }) => {
+  test('Status: the Price refresh row describes itself once, without its endpoint', async ({ page }) => {
     await useJar(page, {
       read: (p) => (p === '/api/items/price-refresh-status' ? json({ floor: { finishedAt: 0 }, serverNow: Date.now() }) : null),
     });
     await page.goto(`${JAR}/status.html`);
     const sub = page.locator('.status-row').filter({ has: page.getByRole('heading', { name: 'Price refresh' }) }).locator('.status-row-sub');
-    await expect(sub).toContainText('/api/items/price-refresh-status', { timeout: 15_000 });
-    expect(((await sub.innerText()).match(/\/api\/items\/price-refresh-status/g) || []).length).toBe(1);
+    await expect(sub).toContainText('answered in', { timeout: 15_000 });
+    const text = await sub.innerText();
+    expect((text.match(/Lowest prices, checked every minute/g) || []).length).toBe(1);
+    expect(text).not.toContain('/api/');
   });
 
   test('Settings: un-muting a notification type does not play the new-notification ding', async ({ page }) => {

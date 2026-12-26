@@ -50,6 +50,21 @@ export const currencySymbol = () => FX_SYMBOL[currentCurrency()] || '$';
 
 export const currencyCode = () => currentCurrency();
 
+// The word in front of an amount that is a bid, not a price anyone can pay.
+// Null for a Buy Now price. `itemBidTag` is for an item's own lowest price,
+// which is a bid when every copy for sale is an auction (priceIsBid).
+const kindTag = (word) => h('span', { className: 'price-kind' }, word + ' ');
+export const bidWord = (l) => (!l || l.listingType !== 'AUCTION' ? null
+  : l.currentBid != null || l.bidCount > 0 ? 'Bid' : 'Starting bid');
+export const bidTag = (l) => { const w = bidWord(l); return w ? kindTag(w) : null; };
+export const itemBidTag = (item) => (item && item.priceIsBid ? kindTag('Bid') : null);
+
+// Money the server holds back for auctions the viewer leads: the auto-bid
+// limit when it is above the bid (AuctionFundsService.committed). Counting
+// only the bids showed less here than on the Wallet page.
+export const heldOnBids = (bids) => (bids || []).filter(b => b.status === 'WINNING')
+  .reduce((sum, b) => sum + Math.max(parseFloat(b.listingCurrentBid ?? b.amount) || 0, parseFloat(b.maxAmount) || 0), 0);
+
 // "approx." line for a price the viewer is about to pay, naming the dollars
 // that are really charged. Null when prices already show in dollars.
 export const approxNote = (usd) => (currentCurrency() === 'USD' ? null
@@ -112,24 +127,31 @@ export const fxToUsd = (local) => {
 // money boxes are text boxes read here instead:
 //   "1.70" / "1,70" / " 12 " / ".5"  -> 1.7 / 1.7 / 12 / 0.5
 //   ""                               -> NaN (blank; callers keep their own "enter an amount" copy)
-//   "1,700" / "1.700" / "1.234,56" / "1,2,3" / "1 700" / "12abc" -> NaN, and
-//   moneyInputError() names the problem so the form can say it.
-// A single "," or "." is the decimal point when 1-2 digits follow it;
-// exactly 3 digits after one separator reads as a thousands group in half
-// the world, so it is refused rather than guessed. Limits, minimums and
-// rounding stay with each caller.
+//   "$1.30" / "-$5" / "US$ 12"       -> 1.3 / -5 / 12 (a pasted price; the boxes are in dollars)
+//   "$1,000.50" / "1,000,000"        -> 1000.5 / 1000000 (commas that can only be thousands)
+//   "1,700" / "1.700" / "1,5" / "1.234,56" / "1,2,3" / "1 700" / "12abc" -> NaN,
+//   and moneyInputError() names the problem so the form can say it.
+// A "." is the decimal point, and so is a "," with two digits after it: with
+// three it is a thousands group in half the world, with one it may be a slip
+// for either, so both are refused rather than guessed. Another currency's sign
+// is refused: "€5" is not $5. Limits, minimums and rounding stay with each caller.
 const MONEY_RE = /^([+-]?)(\d*)(?:([.,])(\d*))?$/;
-export const MONEY_INPUT_ERROR = 'Type the number with one dot or comma for decimals, e.g. 1.70 or 1,70 (no thousands separators).';
+const GROUPED_RE = /^[+-]?[1-9]\d{0,2}(?:(?:,\d{3})+\.\d{1,2}|(?:,\d{3}){2,})$/;
+export const MONEY_INPUT_ERROR = 'Type the amount with one dot or comma for decimals and two digits for cents, e.g. $1.70, 1,70 or $1,000.50.';
+const NOT_DOLLARS_ERROR = 'This amount is in US dollars. Type it in dollars, e.g. $1.70.';
 const moneyParts = (raw) => {
-  const t = String(raw ?? '').trim();
+  let t = String(raw ?? '').trim();
   if (t === '') return { blank: true };
+  t = t.replace(/^([+-]?)\s*(?:US)?\$\s*(?=[\d.,])/i, '$1');
+  if (/^[+-]?\s*(?:[A-Z]{1,2}\$|[€£¥₽₹₩])/i.test(t)) return { bad: true, foreign: true };
+  if (GROUPED_RE.test(t)) return { value: Number(t.replace(/,/g, '')) };
   const m = MONEY_RE.exec(t);
   if (!m || (m[2] === '' && !m[4])) return { bad: true };
   const [, sign, whole, sep, frac = ''] = m;
   // "1,700" / "1.700": thousands group or decimals? Refuse, don't guess.
   if (sep && frac.length === 3) return { bad: true };
-  // A comma is only ever a decimal comma (1-2 digits, or a trailing "5,").
-  if (sep === ',' && frac.length > 2) return { bad: true };
+  // A comma is only ever a decimal comma (2 digits, or a trailing "5,").
+  if (sep === ',' && frac.length !== 2 && frac !== '') return { bad: true };
   return { value: Number(sign + (whole || '0') + (sep ? '.' + (frac || '0') : '')) };
 };
 export const parseMoneyInput = (raw) => {
@@ -138,7 +160,10 @@ export const parseMoneyInput = (raw) => {
 };
 // The refusal message for unreadable money text, or null when the text is
 // blank or readable (blank is each form's own "enter an amount" case).
-export const moneyInputError = (raw) => (moneyParts(raw).bad ? MONEY_INPUT_ERROR : null);
+export const moneyInputError = (raw) => {
+  const p = moneyParts(raw);
+  return !p.bad ? null : p.foreign ? NOT_DOLLARS_ERROR : MONEY_INPUT_ERROR;
+};
 
 export const fmt = (n) => {
   const code = currentCurrency();
@@ -291,10 +316,19 @@ let _testMode = null;
 let _testModePromise = null;
 const _testModeListeners = new Set();
 
+// One read for the test-mode line and the footer's version number.
+let _versionPromise = null;
+export function fetchVersion() {
+  if (!_versionPromise) {
+    _versionPromise = fetch('/api/version', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null));
+    _versionPromise.catch(() => { _versionPromise = null; });
+  }
+  return _versionPromise;
+}
+
 export function loadTestMode() {
   if (_testModePromise) return _testModePromise;
-  _testModePromise = fetch('/api/version', { credentials: 'same-origin' })
-    .then(r => (r.ok ? r.json() : null))
+  _testModePromise = fetchVersion()
     .then(j => {
       if (j && typeof j.testMode === 'boolean') {
         _testMode = j.testMode;
@@ -619,13 +653,68 @@ export function toast(text, kind = 'ok') {
   }
 }
 
+export const LOST_TEXT = 'We got no answer, so this may have gone through. Check here once you are back online, before you try again.';
+/** Tells the header to read the balance again. */
+export const walletChanged = () => { try { window.dispatchEvent(new Event('sb:wallet-changed')); } catch (_) {} };
+
+/** A change was sent and no answer came: reads until `done(what was read)`.
+ *  Gives { now, done }; `now` is null when nothing could be read either. */
+export async function afterLostReply(read, done) {
+  let now = null;
+  for (const wait of [0, 1500, 3000]) {
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    const got = await Promise.resolve().then(read).catch(() => null);
+    if (got) now = got;
+    if (got && done(got)) return { now, done: true };
+  }
+  return { now, done: false };
+}
+
 // A failed follow, block or loadout save: say what did not happen and to
 // whom, then the server's reason. The page may have been left and reopened
 // since, and a bare "Something went wrong" did not say what had failed.
 // The reason is writeJson's `error`: it names the field a validation failure
 // is about and carries a server error's ref; `message` is the generic text.
 export function failedWrite(what, res) {
+  // May have gone through: "Could not…" would send them back to do it twice.
+  if (res && (/^(REQUEST_UNKNOWN|ALREADY_SENDING)$/.test(res.code || '') || /may have gone through/.test(res.error || ''))) return res.error;
   return `Could not ${what}. ${(res && (res.error || res.message)) || 'Try again.'}`;
+}
+
+// What stays in a reply box once `sent` has posted. Text typed meanwhile is the
+// next message: only the part that went out is taken away.
+export function unsentText(now, sent) {
+  if (now === sent) return '';
+  const rest = now.startsWith(sent) ? now.slice(sent.length) : '';
+  return /^\s/.test(rest) ? rest.trimStart() : now;
+}
+
+// Runs `read` every 15 s while the page is in view, and at once on coming back
+// to it. Off while `on` is null; a new `on` starts the wait again.
+export function useLiveRead(read, on) {
+  const readRef = useRef(read); readRef.current = read;
+  useEffect(() => {
+    if (on == null) return;
+    const tick = () => { if (!document.hidden) readRef.current(); };
+    const id = setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, [on]);
+}
+
+// Keeps an open support thread ({ ticket, messages }) up to date. A read that
+// answers after the thread changed here (a reply, a close, another ticket) is
+// dropped. `onNews(now, was)` runs just before new content is shown.
+export function useLiveThread(view, setView, read, onNews) {
+  const viewRef = useRef(view); viewRef.current = view;
+  useLiveRead(async () => {
+    const was = viewRef.current;
+    const now = await read(was.ticket.id);
+    if (!now || !now.ticket || !Array.isArray(now.messages) || viewRef.current !== was) return;
+    const same = now.ticket.status === was.ticket.status && now.messages.length === was.messages.length;
+    if (same) return;
+    setView((onNews && onNews(now, was)) || now);
+  }, view?.ticket?.id);
 }
 
 // A block about to unmount (a dismissed banner, a list emptied by its last

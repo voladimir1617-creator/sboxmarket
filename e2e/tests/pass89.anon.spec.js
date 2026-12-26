@@ -103,7 +103,7 @@ test.describe('defect pass 89 · pages', () => {
     await clear.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByText('Trade note 2')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'All · 4' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'All types · 4' })).toBeFocused();
   });
 
   test('notifications: Clear read keeps keyboard focus in the toolbar', async ({ page }) => {

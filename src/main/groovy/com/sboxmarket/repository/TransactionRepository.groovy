@@ -17,6 +17,15 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
      *  entire wallet history. Used by WalletController. */
     List<Transaction> findByWalletIdOrderByCreatedAtDesc(Long walletId, Pageable pageable)
 
+    /** Of these wallets (by username), the ones with a deposit that is or once
+     *  was disputed. Same test as the lifetimeDisputes counts in AdminService. */
+    @Query("""
+        SELECT DISTINCT w.username FROM Transaction t, Wallet w
+        WHERE w.id = t.walletId AND w.username IN :usernames
+          AND t.type = 'DEPOSIT' AND (t.status = 'DISPUTED' OR t.description LIKE '%DISPUTE!_CLEARED%' ESCAPE '!')
+    """)
+    List<String> walletsWithDisputedDeposits(@Param('usernames') Collection<String> usernames)
+
     /**
      * The USER-side row carrying this Stripe id (deposit, withdrawal, refund).
      * Treasury rows are excluded: PlatformLedgerService books the processor
@@ -135,6 +144,34 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
      *  stat must reflect that too. */
     @Query("SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t WHERE t.walletId = :walletId AND t.type = 'REFUND' AND t.status = 'COMPLETED' AND t.listingId IS NOT NULL")
     BigDecimal sumRefundedPurchases(@Param('walletId') Long walletId)
+
+    /** [reference, purchases, amount] for a buyer's buy-order fills. */
+    @Query("""
+        SELECT t.stripeReference, COUNT(t), SUM(t.amount) FROM Transaction t
+        WHERE t.walletId = :walletId AND t.type = 'PURCHASE' AND t.stripeReference IN :refs
+        GROUP BY t.stripeReference
+    """)
+    List<Object[]> sumPurchasesByReference(@Param('walletId') Long walletId, @Param('refs') Collection<String> refs)
+
+    /** [reference, amount] given back on those purchases. A listing put back on
+     *  sale can be bought again, so a refund belongs to the last purchase before
+     *  it. Trade Protection writes PURCHASE rows on the same listing too: its fee
+     *  is not a purchase of the item, and a reversed claim takes back from the
+     *  buyer (all or part of) what the claim had refunded. */
+    @Query("""
+        SELECT t.stripeReference, SUM(CASE WHEN r.type = 'REFUND' THEN r.amount ELSE -r.amount END)
+          FROM Transaction t, Transaction r
+        WHERE t.walletId = :walletId AND t.type = 'PURCHASE' AND t.stripeReference IN :refs
+          AND r.walletId = t.walletId AND r.status = 'COMPLETED'
+          AND (r.type = 'REFUND' OR (r.type = 'PURCHASE' AND r.stripeReference = 'trade_protection_reversal'))
+          AND r.listingId = t.listingId AND r.id > t.id
+          AND NOT EXISTS (SELECT n.id FROM Transaction n
+                          WHERE n.walletId = t.walletId AND n.type = 'PURCHASE'
+                            AND COALESCE(n.stripeReference, '') NOT IN ('trade_protection', 'trade_protection_reversal')
+                            AND n.listingId = t.listingId AND n.id > t.id AND n.id < r.id)
+        GROUP BY t.stripeReference
+    """)
+    List<Object[]> sumRefundsByPurchaseReference(@Param('walletId') Long walletId, @Param('refs') Collection<String> refs)
 
     @Query("SELECT COUNT(t) FROM Transaction t WHERE t.walletId = :walletId AND t.type = :type")
     long countByWalletAndType(@Param('walletId') Long walletId, @Param('type') String type)

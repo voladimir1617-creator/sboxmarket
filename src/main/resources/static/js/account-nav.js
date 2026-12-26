@@ -1,7 +1,7 @@
 // The one frame every signed-in account screen sits in: section list at the
 // side on a wide window, a scrolling strip of the same sections on a phone.
 // The CSS that places it beside the title is in css/account.css (.acct-nav).
-import { h, useRef, useEffect } from './utils.js';
+import { h, useRef, useState, useEffect } from './utils.js';
 import { InfoModal } from './info-modal.js';
 
 // Sections that live under /profile. ProfileModal renders these as its tabs.
@@ -23,10 +23,66 @@ const PAGES = [
   { id: 'settings',      label: 'Settings',      href: '/settings' }
 ];
 
+// What waits on this user, per section: the numbers beside Trades, Offers and
+// Support. The last answer is kept, so moving between account pages does not
+// blink them away. `refresh`: any value whose change asks again.
+let lastBadges = { uid: null, counts: {} };
+const getJson = async (url) => {
+  try {
+    const r = await fetch(url, { credentials: 'same-origin' });
+    return r.ok ? await r.json() : null;
+  } catch (_) { return null; }
+};
+export function useAccountBadges(me, refresh) {
+  const uid = me?.id;
+  const [counts, setCounts] = useState(() => (uid && lastBadges.uid === uid ? lastBadges.counts : {}));
+  useEffect(() => {
+    if (!uid) { setCounts({}); return; }
+    let alive = true;
+    const put = (part) => {
+      if (!alive) return;
+      lastBadges = { uid, counts: { ...(lastBadges.uid === uid ? lastBadges.counts : {}), ...part } };
+      setCounts(lastBadges.counts);
+    };
+    const load = async () => {
+      // null = load failed: the counts already shown stay.
+      const [tr, oc, ti] = await Promise.all([
+        getJson('/api/trades'), getJson('/api/offers/counts'), getJson('/api/support/tickets')]);
+      const part = {};
+      if (Array.isArray(tr)) part.trades = tr.filter(t =>
+        // A bot-delivered sale has nothing for the seller to send: the
+        // row itself says "no action needed", so it is not their to-do.
+        (t.sellerUserId === uid && (t.state === 'PENDING_SELLER_ACCEPT' ||
+          (t.state === 'PENDING_SELLER_SEND' && !(t.botManaged === true || !!t.botDeliveryState)))) ||
+        (t.buyerUserId === uid && t.state === 'PENDING_BUYER_CONFIRM' &&
+          !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()))
+      ).length;
+      if (oc) part.offers = Number(oc.incomingPending || 0);
+      if (Array.isArray(ti)) part.support = ti.filter(t => t.status === 'WAITING_USER').length;
+      put(part);
+    };
+    load();
+    const onWaiting = (e) => put({ support: Number(e.detail) || 0 });
+    // A trade step or offer reply on this page changes these numbers.
+    window.addEventListener('sb:trades-changed', load);
+    window.addEventListener('sb:offers-changed', load);
+    window.addEventListener('sb:support-waiting', onWaiting);
+    return () => {
+      alive = false;
+      window.removeEventListener('sb:trades-changed', load);
+      window.removeEventListener('sb:offers-changed', load);
+      window.removeEventListener('sb:support-waiting', onWaiting);
+    };
+  }, [uid, refresh]);
+  return counts;
+}
+export const accountBadge = (n) => n > 0 && h('span', { className: 'profile-tab-badge' }, n > 99 ? '99+' : n);
+
 // `active`: a section or page id. `children`: ProfileModal's own tablist,
-// which takes the place of the links to its sections.
-export function AccountNav({ active, children }) {
+// which takes the place of the links to its sections (and counts for itself).
+export function AccountNav({ active, me, children }) {
   const ref = useRef(null);
+  const badges = useAccountBadges(children ? null : me, active);
   // Keep the current section in view on the phone strip (sideways only).
   useEffect(() => {
     const strip = ref.current;
@@ -38,7 +94,7 @@ export function AccountNav({ active, children }) {
   const link = (id, label, href) => h('a', {
     key: id, href, className: `acct-link ${active === id ? 'active' : ''}`,
     'aria-current': active === id ? 'page' : undefined
-  }, label);
+  }, label, accountBadge(badges[id]));
   return h('div', { ref, className: 'acct-nav' },
     children,
     h('nav', { className: 'acct-links', 'aria-label': 'Account' },
@@ -47,8 +103,8 @@ export function AccountNav({ active, children }) {
       PAGES.map(p => link(p.id, p.label, p.href))));
 }
 
-export function AccountPage({ title, onClose, active, children }) {
+export function AccountPage({ title, onClose, active, me, children }) {
   return h(InfoModal, { title, onClose },
-    h(AccountNav, { active }),
+    h(AccountNav, { active, me }),
     h('div', { className: 'acct-main' }, children));
 }

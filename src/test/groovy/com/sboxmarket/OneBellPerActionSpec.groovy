@@ -132,5 +132,6 @@ class OneBellPerActionSpec extends Specification {
         sold[0].kind == 'TRADE_REQUESTED'
         sold[0].title.startsWith('Auction sold · ')
         sold[0].body.startsWith('Bob bought it for $10.00')
+        sold[0].body.contains("You're paid \$9.80 after the fee")
     }
 }

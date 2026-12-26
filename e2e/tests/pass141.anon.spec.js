@@ -106,8 +106,8 @@ test.describe('pass141 · Status page price-refresh age (stubbed)', () => {
       r.fulfill(json({ floor: { finishedAt: Date.now() - (2 * 3600 + 5 * 60 + 20) * 1000 } })));
     await page.goto('/status.html');
     const row = page.locator('.status-row').filter({ has: page.getByRole('heading', { level: 3, name: 'Price refresh' }) });
-    await expect(row).toContainText(/data is 2h 5m old/, { timeout: 15_000 });
-    await expect(row).not.toContainText(/\d{4,}s old/);
+    await expect(row).toContainText(/Prices checked 2h 5m ago/, { timeout: 15_000 });
+    await expect(row).not.toContainText(/\d{4,}s ago/);
     await expect(row).toContainText('DOWN');
   });
 
@@ -117,9 +117,9 @@ test.describe('pass141 · Status page price-refresh age (stubbed)', () => {
     await page.route('**/api/items/price-refresh-status', (r) => r.fulfill(json({ floor: { finishedAt: Date.now() - age * 1000 } })));
     await page.goto('/status.html');
     const row = page.locator('.status-row').filter({ has: page.getByRole('heading', { level: 3, name: 'Price refresh' }) });
-    await expect(row).toContainText(/data is 1[2-4]s old/, { timeout: 15_000 });
+    await expect(row).toContainText(/Prices checked 1[2-4]s ago/, { timeout: 15_000 });
     age = 4 * 60 + 30;
     await page.evaluate(() => window.runChecks());
-    await expect(row).toContainText(/data is 4m old/);
+    await expect(row).toContainText(/Prices checked 4m ago/);
   });
 });

@@ -163,7 +163,7 @@ class DatabaseController {
         ResponseEntity.ok()
             .header('Cache-Control', 'public, max-age=60')
             .body([
-                items:   result.content,
+                items:   com.sboxmarket.service.BidPrices.mark(listingRepository, result.content),
                 total:   result.totalElements,
                 limit:   safeLimit,
                 // Echo the offset actually applied (snapped down to a

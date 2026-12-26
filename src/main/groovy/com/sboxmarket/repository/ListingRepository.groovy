@@ -74,6 +74,11 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     List<String> findLiveAssetIdsBySeller(@Param("uid") Long uid,
                                           @Param("statuses") Collection<String> statuses)
 
+    /** This seller's own unsold rows for one Steam copy: a cancelled listing or
+     *  a failed trade handed back to them. */
+    @Query("SELECT l FROM Listing l WHERE l.sellerUserId = :uid AND l.buyerUserId = :uid AND l.assetId = :assetId AND l.status = 'SOLD'")
+    List<Listing> findHandedBack(@Param("uid") Long uid, @Param("assetId") String assetId)
+
     /** Public marketplace "cheapest first" query — excludes hidden rows
      *  so vacation-mode / per-listing Hide doesn't leak into the grid. */
     @Query("""
@@ -270,6 +275,23 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     BigDecimal maxPriceForItem(@Param("itemId") Long itemId)
 
+    /** What the item page tells search engines, read at that moment, as one
+     *  [cheapest fixed price, dearest fixed price, fixed-price copies, cheapest
+     *  bid or opening price, all copies] row. The figures stored on the item
+     *  can trail a sale by up to a minute. */
+    @Query("""
+        SELECT MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+               MAX(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+               SUM(CASE WHEN l.listingType = 'AUCTION' THEN 0 ELSE 1 END),
+               MIN(COALESCE(l.currentBid, l.price)),
+               COUNT(l)
+        FROM Listing l
+        WHERE l.item.id = :itemId
+          AND l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+    """)
+    List<Object[]> liveStockForItem(@Param("itemId") Long itemId)
+
     /** Latest listedAt and soldAt per item, as [itemId, maxListedAt,
      *  maxSoldAt] rows, over every non-hidden listing. One grouped scan so
      *  the sitemap can date an item by its last real market change. */
@@ -294,6 +316,18 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         GROUP BY l.item.id
     """)
     List<Object[]> buyNowFloorsForItems(@Param("itemIds") Collection<Long> itemIds)
+
+    /** Which of these items are for sale only by auction. Their floor (see
+     *  minPriceForItem) is a bid, so pages must not show it as a price. */
+    @Query("""
+        SELECT l.item.id FROM Listing l
+        WHERE l.item.id IN :itemIds
+          AND l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+        GROUP BY l.item.id
+        HAVING SUM(CASE WHEN l.listingType = 'AUCTION' THEN 0 ELSE 1 END) = 0
+    """)
+    List<Long> auctionOnlyItemIds(@Param("itemIds") Collection<Long> itemIds)
 
     /** Same floor, split by seller: the price alert check needs to know
      *  whether the floor that reached a target is the alert owner's own
@@ -942,6 +976,21 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         ORDER BY l.sellerUserId ASC
     """)
     List<Long> findSellerIdsWithAnyListing(org.springframework.data.domain.Pageable page)
+
+    /** The ones of these a buyer can see and buy right now. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.id IN :ids AND l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)
+    """)
+    List<Listing> findVisibleByIds(@Param("ids") Collection<Long> ids)
+
+    /** The ones of these that are still a sale, by findRecentlySold's rule. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.id IN :ids AND l.status IN ('SOLD','RELISTED') AND l.soldAt IS NOT NULL
+          AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+    """)
+    List<Listing> findSalesByIds(@Param("ids") Collection<Long> ids)
 
     /** Platform-wide "Just Sold" feed. Most-recent completed sales across
      *  every seller. Fuels the homepage social-proof ticker so anonymous

@@ -506,7 +506,8 @@ class EmailServiceSpec extends Specification {
             f.to ==['bob@example.com'] &&
             f.subject.contains('Wizard Hat') &&
             f.text.contains('Alice') &&
-            f.text.contains('50.00')
+            f.text.contains('50.00') &&
+            f.text.contains('You receive $49.00 (USD) after the 2% fee')
         })
     }
 

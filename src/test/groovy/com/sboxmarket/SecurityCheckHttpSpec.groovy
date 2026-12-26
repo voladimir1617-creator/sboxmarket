@@ -155,6 +155,7 @@ class SecurityCheckHttpSpec extends Specification {
         then:
         res.status == 200
         res.contentAsString.contains('"active":false')
-        !res.contentAsString.contains('42')
+        // The row's own id may contain the digits.
+        !res.contentAsString.replace("\"id\":${hidden.id}", '').contains('42')
     }
 }

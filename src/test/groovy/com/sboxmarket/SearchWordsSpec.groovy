@@ -38,6 +38,15 @@ class SearchWordsSpec extends Specification {
         'boots'          | 'Mob Boss Shoes'        | 'Boots'       | true
         'pants'          | 'Denim Jeans'           | 'Pants'       | true
         'brn-101'        | 'Brainy BRN-101'        | 'Accessories' | true
+        'wizard, hat'    | 'Wizard Hat'            | 'Hats'        | true
+        '"wizard hat"'   | 'Wizard Hat'            | 'Hats'        | true
+        '\u201Cwizard hat\u201D' | 'Wizard Hat'   | 'Hats'        | true
+        'wizard hat!'    | 'Wizard Hat'            | 'Hats'        | true
+        'wizard & (hats)' | 'Wizard Hat'           | 'Hats'        | true
+        'santa\u2019s'  | "Santa's Hat"           | 'Hats'        | true
+        '"'              | 'Wizard Hat'            | 'Hats'        | false
+        '&'              | 'Wizard Hat'            | 'Hats'        | false
+        '100%'           | 'Wizard Hat'            | 'Hats'        | false
         'hat'            | 'Faux hawk Hair'        | 'Hats'        | false
         'wizard hats'    | 'Wizard Gown'           | 'Jackets'     | false
         'wizard hats'    | 'Chef Hat'              | 'Workshop'    | false

@@ -115,7 +115,7 @@ test.describe('pass160k · status page (real jar)', () => {
     await page.clock.setFixedTime(new Date(Date.now() + 30 * 60_000));
     await page.goto(`${base}/status.html`);
     const row = page.locator('.status-row').filter({ has: page.getByRole('heading', { level: 3, name: 'Price refresh' }) });
-    await expect(row).toContainText(/data is \d+[smh]/, { timeout: 15_000 });
+    await expect(row).toContainText(/Prices checked \d+[smh]/, { timeout: 15_000 });
     await expect(row).toContainText('OPERATIONAL');
     await expect(row).not.toContainText('DOWN');
   });

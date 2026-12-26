@@ -444,7 +444,10 @@ class SpaNotFoundController {
         ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.TEXT_HTML)
                 .header('X-Robots-Tag', 'noindex')
-                .body(spaShellHtml())
+                // The page itself said "index me, I am the front page".
+                .body(spaShellHtml()
+                    .replaceFirst(/<meta name="robots"[^>]*>/, '<meta name="robots" content="noindex, nofollow">')
+                    .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, ''))
     }
 
     /**

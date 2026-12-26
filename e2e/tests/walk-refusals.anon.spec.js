@@ -58,7 +58,7 @@ test.describe('refusals and next steps', () => {
     const all = await (await page.request.get('/api/listings?limit=100')).json();
     const base = all.find((l) => l.listingType === 'AUCTION' && l.status === 'ACTIVE');
     test.skip(!base, 'no live auction in this data');
-    const a = { ...base, price: 2.5, currentBid: null, bidCount: 0, buyNowPrice: 5, sellerUserId: 99 };
+    const a = { ...base, price: 4.8, currentBid: null, bidCount: 0, buyNowPrice: 5, sellerUserId: 99 };
     await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ ...ME, tradeUrl: 'x' })));
     await page.route(`**/api/listings/${base.id}`, (r) => r.fulfill(json(a)));
     await page.route(`**/api/listings/item/${base.item.id}*`, (r) => r.fulfill(json([a])));
@@ -66,7 +66,7 @@ test.describe('refusals and next steps', () => {
     await page.goto(`/item/${base.item.id}`);
     const chips = page.locator('button.price-suggest-chip');
     await expect(chips.first()).toBeVisible({ timeout: 20_000 });
-    await expect(chips.filter({ hasText: '+$0.50' })).toHaveCount(1);
-    await expect(chips.filter({ hasText: '+$5' })).toHaveCount(0);
+    // The steps follow the price: +$0.25 and +10% would pass $5 here.
+    await expect(chips.locator('.price-suggest-chip-label')).toHaveText(['Min', '+$0.10']);
   });
 });

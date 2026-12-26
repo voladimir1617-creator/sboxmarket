@@ -69,6 +69,7 @@ class BuyOrderController {
         // they fit the item and rank higher, exactly as findMatching orders
         // them, so they count toward each item order's position too.
         def basketRows = !itemIds.isEmpty() ? (buyOrderService.activeBasketQueueRows() ?: []) : []
+        def spent = buyOrderService.spentByOrder(uid, rows) ?: [:]
         def out = rows.collect { o ->
             // A zero floor means nothing is listed, not a $0.00 price;
             // reporting it made every such order read "= floor" against a
@@ -113,7 +114,9 @@ class BuyOrderController {
                 createdAt: o.createdAt, updatedAt: o.updatedAt,
                 currentFloor:  floor,
                 floorGap:      gap,
-                queuePosition: queuePosition
+                queuePosition: queuePosition,
+                // Really paid for this order's fills; null when not known.
+                spent:         spent[o.id]
             ]
         }
         long total = buyOrderService.countForBuyer(uid)

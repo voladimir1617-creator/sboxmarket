@@ -44,24 +44,56 @@ for (const [name, figures] of Object.entries(CASES)) {
   });
 }
 
-test('My Stall keeps the room of the payout history it showed last time', async ({ page }) => {
+test('My Stall keeps the payout history behind Payout details, and it moves nothing on arrival', async ({ page }) => {
   const row = (id) => ({ id, status: 'COMPLETED', amount: 10, createdAt: Date.now() - id * DAY });
-  let wait = 0;
+  let release = () => {};
+  const held = new Promise((r) => { release = () => r(undefined); });
   await page.route(/\/api\/wallet\/payouts/, async (route) => {
-    await new Promise((r) => setTimeout(r, wait));
+    await held;
     await route.fulfill({ json: { ...PAYOUTS, paidOut: { amount: 50, count: 5 }, history: [1, 2, 3, 4, 5].map(row) } });
   });
   await page.goto('/me/stall');
-  await expect(page.getByRole('button', { name: 'Show all 5' })).toBeVisible({ timeout: 15_000 });
-  wait = 2000;
-  await page.reload();
   const toolbar = page.locator('.stall-toolbar');
+  const card = page.getByTestId('seller-payouts');
   await expect(toolbar).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId('seller-payouts')).toHaveAttribute('aria-busy', 'true');
   await page.evaluate(() => document.fonts.ready);
   const before = await top(toolbar);
-  await expect(page.getByRole('button', { name: 'Show all 5' })).toBeVisible({ timeout: 10_000 });
+  release();
+  await expect(card).not.toHaveAttribute('aria-busy', 'true');
   expect(await top(toolbar)).toBe(before);
+  await expect(page.getByRole('button', { name: 'Show all 5' })).toBeHidden();
+  await page.getByRole('button', { name: 'Payout details' }).click();
+  await page.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(card.getByRole('listitem')).toHaveCount(5);
+});
+
+for (const [name, figures, line] of [
+  ['a sale the buyer has not confirmed', { pending: { amount: 0.66, count: 1 }, autoReleaseDays: 8 }, '$0.66 on hold Released when the buyer confirms delivery, or 8 days after you mark it sent.'],
+  ['every kind of held money adds up to the cent', { held: 0.1, pending: { amount: 0.2, count: 1 }, onHold: { amount: 1, count: 1 }, heldNextFreeAt: Date.now() + DAY }, /^\$1\.30 on hold The next part is released by /],
+  ['nothing', {}, 'Nothing on hold Money from your next sale waits here until it is released.'],
+]) {
+  test(`My Stall's money line says what is on hold and when it is released: ${name}`, async ({ page }) => {
+    await page.route(/\/api\/wallet\/payouts/, (route) => route.fulfill({ json: { ...PAYOUTS, ...figures } }));
+    await page.goto('/me/stall');
+    await expect(page.getByTestId('seller-payouts').locator('p')).toHaveText(line, { timeout: 15_000 });
+  });
+}
+
+test('My Stall: listings come before the rare tools, and an edit has visible labels with Save beside Cancel', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/me/stall');
+  const first = page.locator('.stall-row').first();
+  await expect(first).toBeInViewport({ timeout: 15_000 });
+  const cancelAll = page.getByRole('button', { name: '✕ Cancel all', exact: true });
+  expect(await top(cancelAll)).toBeGreaterThan(await top(page.locator('.stall-row').last()));
+  await page.getByRole('button', { name: /^Edit price of/ }).first().click();
+  const edit = page.locator('.stall-edit');
+  for (const label of ['Price in US dollars', 'Listing description', 'Auto-accept offers']) await expect(edit.locator('label', { hasText: label })).toBeVisible();
+  const save = edit.getByRole('button', { name: 'Save', exact: true });
+  const cancel = edit.getByRole('button', { name: 'Cancel price edit' });
+  expect(await top(save)).toBe(await top(cancel));
+  await cancel.click();
+  await expect(edit).toHaveCount(0);
 });
 
 test('My Stall with two listings gives each row the full width', async ({ page }) => {

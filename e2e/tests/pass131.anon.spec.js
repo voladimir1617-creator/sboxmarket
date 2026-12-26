@@ -104,7 +104,7 @@ test.describe('pass131 · filter chips in named groups (real jar)', () => {
     await expect(group.getByRole('button', { name: /^Auctions · \d+$/ })).toBeVisible();
   });
 
-  test('Profile > Trades: the state "All" and the role "All" are told apart by their groups', async ({ page }) => {
+  test('Profile > Trades: the state and the role are told apart by their groups', async ({ page }) => {
     await consent(page);
     await noWrites(page);
     await page.route(`${base}/api/trades`, (r) => r.fulfill(json(TRADES.map((t) => ({ ...t, buyerUserId: t.buyerUserId === ME.id ? 4 : 9, sellerUserId: t.sellerUserId === ME.id ? 4 : 9 })))));
@@ -114,7 +114,7 @@ test.describe('pass131 · filter chips in named groups (real jar)', () => {
     const role = page.getByRole('group', { name: 'Role' });
     await expect(state.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
     await expect(state.getByRole('button', { name: 'Cancelled', exact: true })).toBeVisible();
-    await expect(role.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(role.getByRole('button', { name: 'Both', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await role.getByRole('button', { name: 'Selling', exact: true }).click();
     await expect(role.getByRole('button', { name: 'Selling', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(state.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');

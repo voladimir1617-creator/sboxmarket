@@ -24,7 +24,7 @@ test.describe('defect pass 73', () => {
     await page.goto('/profile/offers');
     await page.getByRole('tab', { name: /Outgoing/ }).click({ timeout: 20000 });
     await expect(page.getByRole('button', { name: '✕ Cancel all pending' })).toBeInViewport();
-    await expect(page.getByRole('link', { name: '⇣ CSV' })).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'CSV' })).toBeInViewport();
     await expect(page.getByLabel('Sort offers')).toBeInViewport();
   });
 
@@ -118,7 +118,7 @@ test.describe('defect pass 73', () => {
     await page.route('**/api/loadouts/9', (r) => r.fulfill(json(lo(9, 'Bob Fit (copy)', 3, 'carol'))));
     await page.route('**/api/loadouts/4/clone', (r) => r.fulfill(json({ id: 9, name: 'Bob Fit (copy)' })));
     await page.goto('/loadout/4');
-    await page.getByRole('button', { name: '⎘ Clone' }).click({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Clone' }).click({ timeout: 20000 });
     await expect(page.getByText('Bob Fit (copy)').first()).toBeVisible();
     await expect(page).toHaveURL(/\/loadout\/9$/);
   });

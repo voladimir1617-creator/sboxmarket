@@ -107,9 +107,10 @@ class ListingService {
                                                   String search, String listingType,
                                                   Collection<Long> blockedSellerIds,
                                                   int offset, int limit,
-                                                  MarketListingPager.QuickFilters quick = null) {
+                                                  MarketListingPager.QuickFilters quick = null,
+                                                  boolean wantTotal = true) {
         marketListingPager.page(sort, category, rarity, minPrice, maxPrice, search, listingType,
-            blockedSellerIds, offset, limit, quick)
+            blockedSellerIds, offset, limit, quick, wantTotal)
     }
 
     /** The whole filtered market, sorted in memory. The definition of the
@@ -381,6 +382,10 @@ class ListingService {
     List<Listing> findMostWatched(int limit) {
         if (watchlistItemRepository == null) return []
         int lim = Math.min(Math.max(1, limit), 30)
+        rail("watched $lim", lim) { chooseMostWatched(lim) }
+    }
+
+    private List<Listing> chooseMostWatched(int lim) {
         def rows = watchlistItemRepository.findTopWatchedItemIds(
             org.springframework.data.domain.PageRequest.of(0, lim * 2))
         if (rows == null || rows.isEmpty()) return []
@@ -433,6 +438,10 @@ class ListingService {
     List<Listing> findMostViewed(int limit) {
         if (itemRepository == null) return []
         int lim = Math.min(Math.max(1, limit), 30)
+        rail("viewed $lim", lim) { chooseMostViewed(lim) }
+    }
+
+    private List<Listing> chooseMostViewed(int lim) {
         def rows = itemRepository.findTopViewedItemIds(
             org.springframework.data.domain.PageRequest.of(0, lim * 2))
         if (rows == null || rows.isEmpty()) return []
@@ -469,6 +478,10 @@ class ListingService {
     List<Listing> findHottest(int limit, int days = 7) {
         int lim = Math.min(Math.max(1, limit), 30)
         int win = Math.min(Math.max(1, days), 30)
+        rail("hottest $lim $win", lim) { chooseHottest(lim, win) }
+    }
+
+    private List<Listing> chooseHottest(int lim, int win) {
         long since = System.currentTimeMillis() - (win * 24L * 60L * 60L * 1000L)
         def rows = listingRepository.findTopSoldItemIds(
             since, org.springframework.data.domain.PageRequest.of(0, lim * 2))
@@ -696,6 +709,12 @@ class ListingService {
                 throw new BadRequestException("ALREADY_SOLD",
                     "You already sold this item and still have to send it. Finish or cancel that sale in Profile → Trades first.")
             }
+            // An earlier listing of this copy that was handed back must leave
+            // the Platform Inventory, or it could be put on sale beside this one.
+            (listingRepository.findHandedBack(listing.sellerUserId, listing.assetId) ?: []).each {
+                it.status = 'RELISTED'
+                listingRepository.save(it)
+            }
         }
         hideIfSellerAway(listing)
         def saved = listingRepository.save(listing)
@@ -855,8 +874,45 @@ class ListingService {
     /** Top deals — active BUY_NOW listings sorted by deepest %
      *  discount vs catalogue steamPrice. Caller gets a cap'd page. */
     List<Listing> findTopDeals(int limit) {
-        listingRepository.findTopDeals(System.currentTimeMillis() - SteamPriceRules.STALE_AFTER_MS,
-            org.springframework.data.domain.PageRequest.of(0, limit))
+        rail("deals $limit", limit, { Listing l -> l.price < l.item?.steamPrice }) {
+            listingRepository.findTopDeals(System.currentTimeMillis() - SteamPriceRules.STALE_AFTER_MS,
+                org.springframework.data.domain.PageRequest.of(0, limit))
+        }
+    }
+
+    // A few seconds inside the minute a browser keeps these answers anyway.
+    private final com.sboxmarket.util.RankCache<List<Long>> railPicks = new com.sboxmarket.util.RankCache<>(15_000L)
+
+    /** A home page rail. Choosing its few rows reads every listing or a week of
+     *  sales, so a full rail's choice is remembered for some seconds. The rows,
+     *  with their prices, are always read now, and chosen again when one has
+     *  sold, been hidden or fails `stillFits`. */
+    private List<Listing> rail(String key, int size, Closure<Boolean> stillFits = null, Closure<List<Listing>> choose) {
+        def known = railPicks.get(key)
+        if (known != null) {
+            Map<Long, Listing> live = (listingRepository.findVisibleByIds(known) ?: []).collectEntries { [it.id, it] }
+            def rows = known.findResults { live[it] } as List<Listing>
+            if (rows.size() == known.size() && (stillFits == null || rows.every(stillFits))) return rows
+        }
+        def rows = choose()
+        if (rows != null && rows.size() >= size) railPicks.put(key, rows*.id)
+        rows
+    }
+
+    private final com.sboxmarket.util.RankCache<List<Long>> latestSales = new com.sboxmarket.util.RankCache<>(10_000L)
+
+    /** The newest sales. Finding them sorts every sale ever made, so which ones
+     *  they are is remembered for some seconds; a sale undone since is left out. */
+    private List<Listing> recentlySold(int count) {
+        String key = "sales $count"
+        def known = latestSales.get(key)
+        if (known != null) {
+            Map<Long, Listing> live = (listingRepository.findSalesByIds(known) ?: []).collectEntries { [it.id, it] }
+            return known.findResults { live[it] } as List<Listing>
+        }
+        def rows = listingRepository.findRecentlySold(org.springframework.data.domain.PageRequest.of(0, count))
+        if (rows?.size() == count) latestSales.put(key, rows*.id)
+        rows
     }
 
     /** Platform-wide "Just sold" feed — most-recent SOLD listings across
@@ -879,8 +935,7 @@ class ListingService {
         // Over-fetch by 2x so banned-seller eviction doesn't undershoot.
         // With a 30-row cap and typical <5% ban rate, 60 raw rows almost
         // always yields at least `lim` visible rows.
-        def raw = listingRepository.findRecentlySold(
-            org.springframework.data.domain.PageRequest.of(0, Math.min(lim * 2, 60)))
+        def raw = recentlySold(Math.min(lim * 2, 60))
         def bannedIds = new HashSet<Long>()
         if (steamUserRepository != null && !raw.isEmpty()) {
             // One batched probe — existence of a banned flag on the
@@ -1090,6 +1145,18 @@ class ListingService {
         if (cached != null && (now - cachedAt) < MARKET_STATS_TTL_MS) {
             return cached
         }
+        // One reader counts; the others wait for its answer instead of all
+        // running the same nine aggregates at once.
+        synchronized (marketStatsLock) {
+            if (marketStatsCache == null || System.currentTimeMillis() - marketStatsCacheAt >= MARKET_STATS_TTL_MS) countMarketStats()
+            return marketStatsCache
+        }
+    }
+
+    private final Object marketStatsLock = new Object()
+
+    private Map<String, Object> countMarketStats() {
+        long now = System.currentTimeMillis()
         long since24h = now - 86_400_000L
         long since7d  = now - 7L * 86_400_000L
         def volume = listingRepository.sumVolumeAfter(since24h) ?: BigDecimal.ZERO

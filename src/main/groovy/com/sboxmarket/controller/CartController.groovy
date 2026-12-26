@@ -186,6 +186,13 @@ class CartController {
             }
         }
 
+        // Nothing was bought: the answer needs no lasting place in LostReplyFilter.
+        // An INTERNAL_ERROR row may still have gone through (the connection can
+        // be lost while the purchase commits), so it doesn't count as nothing.
+        if (successCount == 0 && !results.any { it.code == 'INTERNAL_ERROR' }) {
+            req.setAttribute(com.sboxmarket.config.LostReplyFilter.NOTHING_DONE, true)
+        }
+
         // Scrub successful rows from the server-side cart so the next
         // /api/cart GET (and any other device) doesn't show ghosts that
         // are already owned. Failed rows stay so the user can retry.

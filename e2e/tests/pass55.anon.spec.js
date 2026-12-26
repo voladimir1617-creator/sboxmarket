@@ -61,7 +61,7 @@ test.describe('defect pass 55', () => {
     expect(reopens).toBe(1);
   });
 
-  test('double-clicking Clear fired sends one request', async ({ page }) => {
+  test('double-clicking Clear reached sends one request', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/watchlist/alerts', (r) => r.fulfill(json([
       { id: 1, itemId: 5, itemName: 'Red Hat', targetPrice: '8.00', status: 'FIRED' },
@@ -70,7 +70,7 @@ test.describe('defect pass 55', () => {
     let clears = 0;
     await page.route('**/api/watchlist/alerts/clear-fired', (r) => { clears += 1; return slow({ cleared: 1 })(r); });
     await page.goto('/watchlist');
-    const btn = page.getByRole('button', { name: 'Clear fired' });
+    const btn = page.getByRole('button', { name: 'Clear reached' });
     await btn.waitFor({ timeout: 20_000 });
     await btn.evaluate((b) => { b.click(); b.click(); });
     await page.waitForTimeout(800);
@@ -133,12 +133,12 @@ test.describe('defect pass 55', () => {
     let favs = 0;
     await page.route('**/api/loadouts/5/favorite', (r) => { favs += 1; return slow({ favorited: true, favorites: 1 })(r); });
     await page.goto('/loadout/5');
-    const btn = page.getByRole('button', { name: '♡ Favorite' });
+    const btn = page.getByRole('button', { name: 'Favorite' });
     await btn.waitFor({ timeout: 20_000 });
     await btn.evaluate((b) => { b.click(); b.click(); });
     await page.waitForTimeout(800);
     expect(favs).toBe(1);
-    await expect(page.getByRole('button', { name: '♥ Favorited' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Favorited' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('the Copy Steam ID button is named', async ({ page }) => {

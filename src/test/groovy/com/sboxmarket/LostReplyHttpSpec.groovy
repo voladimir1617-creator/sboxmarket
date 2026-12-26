@@ -119,6 +119,54 @@ class LostReplyHttpSpec extends Specification {
         orderRepo.findAll().count { it.buyerUserId == buyer.id } == 2
     }
 
+    def "a ticket, a reply and a chat message sent again under one key are each kept once"() {
+        given:
+        def buyer = user()
+        def seller = user()
+        def t = tradeRepo.save(new Trade(listingId: 1L, itemId: item().id, itemName: 'Talk Hat', buyerUserId: buyer.id,
+            sellerUserId: seller.id, price: 5G, feeAmount: 0.1G, state: 'PENDING_SELLER_SEND'))
+        def twice = { String path, Map body ->
+            def k = key()
+            def a = post(buyer, path, body, k)
+            def b = post(buyer, path, body, k)
+            def c = post(buyer, path, body, k, 1000L)
+            assert a.status == 200 && b.text == a.text && c.text == a.text && c.settled
+            a.json
+        }
+
+        when:
+        def ticket = twice('/api/support/tickets', [subject: 'Lost', category: 'OTHER', body: 'one'])
+        twice("/api/support/tickets/${ticket.id}/reply", [body: 'two'])
+        twice("/api/trades/${t.id}/messages", [body: 'three'])
+        def thread = new JsonSlurper().parseText(get(buyer, "/api/support/tickets/${ticket.id}"))
+        def chat = new JsonSlurper().parseText(get(buyer, "/api/trades/${t.id}/messages"))
+
+        then:
+        new JsonSlurper().parseText(get(buyer, '/api/support/tickets')).size() == 1
+        thread.messages.findAll { it.author == 'USER' }*.body == ['one', 'two']
+        chat.findAll { it.body == 'three' }.size() == 1
+    }
+
+    def "an order that buys at once says how many and what was charged"() {
+        given:
+        def buyer = user()
+        def l = listing(user(), 4.25G)
+
+        when:
+        def r = post(buyer, '/api/buy-orders', [itemId: l.item.id, maxPrice: 5, quantity: 2], key())
+
+        then:
+        r.json.boughtNow == 1
+        r.json.paidNow == 4.25G
+        balance(buyer) == 95.75G
+
+        when: 'nothing is bought: neither figure is there'
+        def none = post(buyer, '/api/buy-orders', [itemId: item().id, maxPrice: 5, quantity: 1], key())
+
+        then:
+        !none.json.containsKey('boughtNow') && !none.json.containsKey('paidNow')
+    }
+
     def "a check never buys, and a copy that lands after it is refused"() {
         given:
         def buyer = user()
@@ -185,7 +233,7 @@ class LostReplyHttpSpec extends Specification {
     }
 
     /** One request straight into a filter of its own; `ran` counts those carried out. */
-    private Map direct(LostReplyFilter f, long uid, String key, Long check = null) {
+    private Map direct(LostReplyFilter f, long uid, String key, Long check = null, int answer = 200) {
         def session = new MockHttpSession()
         session.setAttribute(SteamAuthController.SESSION_USER_ID, uid)
         def req = new org.springframework.mock.web.MockHttpServletRequest('POST', '/api/buy-orders')
@@ -194,7 +242,12 @@ class LostReplyHttpSpec extends Specification {
         if (check != null) req.addHeader('X-Request-Check', String.valueOf(check))
         def resp = new org.springframework.mock.web.MockHttpServletResponse()
         boolean ran = false
-        f.doFilter(req, resp, { q, r -> ran = true; r.writer.write('{"id":7}') } as jakarta.servlet.FilterChain)
+        f.doFilter(req, resp, { q, r ->
+            ran = true
+            if (answer < 0) throw new IllegalStateException('broke off')
+            r.status = answer
+            r.writer.write('{"id":7}')
+        } as jakarta.servlet.FilterChain)
         [ran: ran, status: resp.status, json: new JsonSlurper().parseText(resp.contentAsString),
          settled: resp.getHeader('X-Request-Answer') == '1']
     }
@@ -215,31 +268,195 @@ class LostReplyHttpSpec extends Specification {
     }
 
     @Unroll
-    def "with no room left #whose, an order that ran is not called lost"() {
+    def "with no room left #whose, a request is refused instead of run unrecorded"() {
         given:
         def f = new LostReplyFilter(startedAt: 0L, maxKept: all, maxPerUser: each)
         def k = key()
-        2.times { direct(f, filler, key()) }
+        2.times { assert direct(f, filler, key()).ran }
 
-        when:
-        def sent = direct(f, 3L, k)
+        when: 'four copies of one buy order land while nothing more can be remembered'
+        def copies = (1..4).collect { direct(f, 3L, k) }
         def check = direct(f, 3L, k, 1000L)
 
-        then:
-        sent.ran
+        then: 'none runs, and the buyer is told so in plain words'
+        !copies*.ran.any()
+        copies.every { it.status == 429 && it.json.code == 'SLOW_DOWN' && it.json.message.contains('not carried out') }
         !check.ran && check.settled && check.json.code == 'REQUEST_UNKNOWN'
 
-        when: 'room comes free before the page asks'
+        when: 'room comes free'
         f.maxKept = 100
         f.maxPerUser = 100
+        def later = (1..4).collect { direct(f, 3L, k) }
 
-        then:
-        direct(f, 3L, k, 1000L).json.code == 'REQUEST_UNKNOWN'
+        then: 'it runs once'
+        later*.ran == [true, false, false, false]
+        later*.status.unique() == [200]
 
         where:
         whose             | all | each | filler
         'for anybody'     | 2   | 100  | 5L
         'for this buyer'  | 100 | 2    | 3L
+    }
+
+    def "refused requests and questions do not use up a buyer's room"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L, maxPerUser: 200, maxRefusals: 50)
+        def done = key()
+        assert direct(f, 3L, done).ran
+
+        when: 'far more refusals and checks than there is room for'
+        def refusedKeys = (1..400).collect { key() }
+        refusedKeys.each { assert direct(f, 3L, it, null, 400).ran }
+        400.times { direct(f, 3L, key(), 1000L) }
+
+        then: 'an order still goes through, once for its copies, and the old one is still known'
+        def k = key()
+        (1..4).collect { direct(f, 3L, k).ran } == [true, false, false, false]
+        !direct(f, 3L, done).ran
+
+        and: 'the newest refusal is still told, a forgotten one is truthfully "did not go through"'
+        direct(f, 3L, refusedKeys.last(), 1000L).status == 400
+        direct(f, 3L, refusedKeys.first(), 1000L).json.code in ['REQUEST_NOT_RECEIVED', 'REQUEST_UNKNOWN']
+    }
+
+    def "an honest seller listing hundreds of items is never slowed down"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L)
+
+        expect:
+        (1..900).every { direct(f, 3L, key()).ran }
+    }
+
+    def "a group of accounts can't take all the room"() {
+        given: '30 accounts that each send all they may, at no cost'
+        def f = new LostReplyFilter(startedAt: 0L)
+        int ran = 0
+        (1L..30L).each { uid -> 1_000.times { if (direct(f, uid, key()).ran) ran++ } }
+
+        expect: 'the rest is theirs in small shares only, and another buyer still gets through, once'
+        ran < 17_000
+        def k = key()
+        (1..3).collect { direct(f, 99L, k).ran } == [true, false, false]
+        (1..200).count { direct(f, 98L, key()).ran } == f.maxPerUserWhenBusy
+
+        and: 'full is still full: nothing runs unrecorded'
+        (100L..250L).each { uid -> 100.times { direct(f, uid, key()) } }
+        def last = direct(f, 500L, key())
+        !last.ran && last.status == 429
+        f.kept.size() == f.maxKept
+    }
+
+    private int keptFor(SteamUser u) { filter.kept.keySet().count { it.startsWith("${u.id} ") } }
+
+    def "checkouts that buy nothing are kept only as long as refusals"() {
+        given:
+        def buyer = user()
+        def l = listing(user())
+        def paid = key()
+        def usual = filter.maxRefusals
+        filter.maxRefusals = 5
+        assert post(buyer, '/api/cart/checkout', [listingIds: [l.id]], paid).json.successful == 1
+
+        when: 'the same sold copy over and over'
+        def keys = (1..12).collect { key() }
+        keys.each { assert post(buyer, '/api/cart/checkout', [listingIds: [l.id]], it).json.successful == 0 }
+
+        then: 'they take the room of refusals, no more'
+        keptFor(buyer) == 5 + 1
+
+        and: 'a recent one is answered the same, the one that paid is still known'
+        def again = post(buyer, '/api/cart/checkout', [listingIds: [l.id]], keys.last())
+        again.settled && again.json.successful == 0
+        def check = post(buyer, '/api/cart/checkout', [listingIds: [l.id]], paid, 1000L)
+        check.settled && check.json.successful == 1
+        balance(buyer) == 95G
+
+        cleanup:
+        filter.maxRefusals = usual
+    }
+
+    def "a checkout that broke inside may have bought something, so it keeps its place"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L, maxRefusals: 0)
+        def purchases = Stub(com.sboxmarket.service.PurchaseService) { buy(*_) >> { throw new IllegalStateException('connection lost') } }
+        def buyer = user()
+        def controller = new com.sboxmarket.controller.CartController(purchaseService: purchases, walletRepository: walletRepo,
+            steamUserRepository: userRepo, listingRepository: listingRepo)
+        def session = new MockHttpSession()
+        session.setAttribute(SteamAuthController.SESSION_USER_ID, buyer.id)
+        def req = new org.springframework.mock.web.MockHttpServletRequest('POST', '/api/cart/checkout')
+        req.session = session
+        req.addHeader('X-Request-Key', key())
+
+        when:
+        def body = null
+        f.doFilter(req, new org.springframework.mock.web.MockHttpServletResponse(), { q, r ->
+            body = controller.checkout([listingIds: [1]], q).body
+        } as jakarta.servlet.FilterChain)
+
+        then:
+        body.results*.code == ['INTERNAL_ERROR']
+        f.kept.size() == 1
+    }
+
+    @Unroll
+    def "a request that ended in #how is not run again for the same key"() {
+        given:
+        def f = new LostReplyFilter(startedAt: 0L)
+        def k = key()
+        try { direct(f, 3L, k, null, status) } catch (IllegalStateException ignored) { }
+
+        when:
+        def again = direct(f, 3L, k)
+
+        then:
+        !again.ran
+
+        where:
+        how               | status
+        'a server error'  | 500
+        'a broken reply'  | -1
+    }
+
+    @Unroll
+    def "#method #path from a page showing another account is refused, and runs without the header"() {
+        given:
+        def shown = user()
+        def now = user()
+        def send = { String header, String as = method ->
+            def session = new MockHttpSession()
+            session.setAttribute(SteamAuthController.SESSION_USER_ID, now.id)
+            def req = Req.request(org.springframework.http.HttpMethod.valueOf(as), path).session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(body)
+            if (header != null) req.header('X-Request-User', header)
+            def r = mvc.perform(req).andReturn().response
+            r.contentAsString.contains('ACCOUNT_SWITCHED')
+        }
+
+        expect:
+        send(String.valueOf(shown.id))
+        !send(String.valueOf(now.id))
+        !send(null)
+        !send(String.valueOf(shown.id), 'GET')
+
+        where:
+        method   | path                          | body
+        'POST'   | '/api/wallet/deposit'         | '{"amount":0}'
+        'POST'   | '/api/auth/steam/logout-all' | '{}'
+        'POST'   | '/api/buy-orders/cancel-all'  | '{}'
+        'DELETE' | '/api/buy-orders/999999'      | '{}'
+        'PUT'    | '/api/listings/999999/stall'  | '{"price":0}'
+        'PUT'    | '/api/listings/my-stall/bulk-adjust' | '{"percent":0}'
+    }
+
+    def "signing out still works from a page that shows another account"() {
+        given:
+        def session = new MockHttpSession()
+        session.setAttribute(SteamAuthController.SESSION_USER_ID, user().id)
+
+        expect:
+        mvc.perform(Req.post('/api/auth/steam/logout').session(session).header('X-Request-User', '1'))
+            .andReturn().response.status == 204
     }
 
     def "a refusal is repeated to a check, and pressing again tries again"() {

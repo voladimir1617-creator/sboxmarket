@@ -145,9 +145,9 @@ test.describe('pass 103 · item page Recent sales', () => {
     await expect(more).toBeInViewport();
     await more.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByText(/Showing 20 most-recent sales/)).toBeVisible();
+    await expect(page.getByText(/Showing 20 most recent sales/)).toBeVisible();
     await expect.poll(() => focusedIsBody(page)).toBe(false);
-    await expect(page.getByText(/Showing 20 most-recent sales/)).toBeFocused();
+    await expect(page.getByText(/Showing 20 most recent sales/)).toBeFocused();
   });
 
   test('a failed Show more sales leaves the button to try again', async ({ page }) => {

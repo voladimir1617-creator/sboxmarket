@@ -123,7 +123,7 @@ class ItemController {
         if (q == null || q.isBlank()) {
             builder = builder.header('Cache-Control', 'public, max-age=60')
         }
-        builder.body(items)
+        builder.body(com.sboxmarket.service.BidPrices.mark(listingRepository, items))
     }
 
     /** Bulk item lookup — `GET /api/items/batch?ids=1,2,3`. Resolves a
@@ -165,7 +165,7 @@ class ItemController {
         List<Item> items = wanted.isEmpty() ? [] : itemRepository.findAllById(wanted).toList()
         ResponseEntity.ok()
             .header('Cache-Control', 'public, max-age=30')
-            .body(items)
+            .body(com.sboxmarket.service.BidPrices.mark(listingRepository, items))
     }
 
     @GetMapping("/{id}")
@@ -209,7 +209,7 @@ class ItemController {
         // side dedupe already suppresses inflation from the same IP.
         ResponseEntity.ok()
             .header('Cache-Control', 'public, max-age=30')
-            .body(item)
+            .body(com.sboxmarket.service.BidPrices.mark(listingRepository, [item])[0])
     }
 
     /** Returns true when the (client IP, item) pair hasn't been bumped
@@ -418,7 +418,7 @@ class ItemController {
         // no session state in the response, so shared caches can share.
         ResponseEntity.ok()
             .header('Cache-Control', 'public, max-age=300')
-            .body(similar)
+            .body(com.sboxmarket.service.BidPrices.mark(listingRepository, similar))
     }
 
     @GetMapping("/stats")

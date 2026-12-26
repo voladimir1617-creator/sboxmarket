@@ -1328,6 +1328,10 @@ class AdminController {
         if (steamMarketPriceService == null) {
             return ResponseEntity.status(503).body([error: 'Price sync service not available'])
         }
+        // Asking a follower that is off to hurry up changed nothing and said it worked.
+        if (steamMarketPriceService.lastRunSummary?.enabled == false) {
+            return ResponseEntity.status(409).body([code: 'PRICE_SYNC_OFF', error: 'Steam price updates are switched off on this server (STEAM_PRICE_SYNC_ENABLED).'])
+        }
         try {
             steamMarketPriceService.requestRefresh()
             auditService?.log('ADMIN_SYNC_PRICES', adminUid, null, null,
