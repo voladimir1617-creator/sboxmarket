@@ -34,13 +34,13 @@ a.dk-tag:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dk-dialog .wallet-input-label { margin: 18px 0 8px; }
 
 /* underline tabs and quiet chips */
-.sell-source-tabs, .mystall-tabs, .loadout-tabs, .wl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+.sell-source-tabs, .mystall-bar, .loadout-tabs, .wl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
 .loadout-tabset { display: flex; gap: 26px; }
-.sell-source-tabs .offer-tab, .mystall-tabs .offer-tab, .loadout-tabset .offer-tab, .wl-bar .offer-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--ink-3); font-size: 15px; font-weight: 600; white-space: nowrap; transition: color .15s; }
-.sell-source-tabs .offer-tab:hover, .mystall-tabs .offer-tab:hover, .loadout-tabset .offer-tab:hover, .wl-bar .offer-tab:hover { color: var(--ink); }
-.sell-source-tabs .active, .mystall-tabs .active, .loadout-tabset .active, .wl-bar .active { border-color: var(--ink); color: var(--ink); }
-.dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .dk-chips .price-suggest-chip, .price-suggest-row .price-suggest-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: none; color: var(--ink-2); font-size: 13px; font-weight: 550; white-space: nowrap; transition: background .15s, border-color .15s; }
-.dk-chips .wallet-tx-filter-chip:hover, .stall-filter-chips .wallet-tx-filter-chip:hover, .dk-chips .price-suggest-chip:hover, .price-suggest-row .price-suggest-chip:hover { background: var(--bg-2); }
+:is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar) .offer-tab { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--ink-3); font-size: 15px; font-weight: 600; white-space: nowrap; transition: color .15s; }
+:is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar) .offer-tab:hover { color: var(--ink); }
+:is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar) .active { border-color: var(--ink); color: var(--ink); }
+:is(.dk-chips, .stall-filter-chips) .wallet-tx-filter-chip, :is(.dk-chips, .price-suggest-row) .price-suggest-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: none; color: var(--ink-2); font-size: 13px; font-weight: 550; white-space: nowrap; transition: background .15s, border-color .15s; }
+:is(.dk-chips, .stall-filter-chips) .wallet-tx-filter-chip:hover, :is(.dk-chips, .price-suggest-row) .price-suggest-chip:hover { background: var(--bg-2); }
 .dk-chips .active, .stall-filter-chips .active { border-color: var(--ink); color: var(--ink); }
 
 /* loading bars */
@@ -129,30 +129,24 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .sell-form-actions { display: grid; grid-template-columns: auto 1fr; gap: 12px; margin-top: 26px; }
 
 /* ── My Stall ───────────────────────────────────────────────────────── */
-.seller-payouts { margin: 0 0 20px; padding: 0 0 24px; border-top: 0; }
-.seller-payouts .wallet-activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-.seller-payouts .wallet-activity-title { font-size: 20px; font-weight: 680; letter-spacing: -.015em; }
-.seller-payouts-cta { min-height: 42px; padding: 0 20px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-weight: 650; }
-.seller-payouts-cta:hover:enabled { background: var(--blue-d); }
-.seller-payouts-cta:disabled { background: var(--bg-3); color: var(--ink-3); }
-.seller-payouts .wallet-activity-grid { flex-wrap: nowrap; }
-.seller-payouts-next { margin-top: 18px; color: var(--ink-3); }
-.seller-payouts-next strong { color: var(--ink-2); }
-.seller-payouts-history { margin-top: 20px; }
+.mystall-tabs { display: flex; gap: 26px; }
+.seller-payouts { margin-bottom: 20px; }
+.seller-payouts-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.seller-payouts-line p { flex: 1; color: var(--ink-3); }
+.seller-payouts-line strong { margin-right: 6px; color: var(--ink); font-size: 18px; font-weight: 680; }
+.seller-payouts-details { padding: 20px 0 8px; }
+.seller-payouts-next, .seller-payouts-history { margin-top: 18px; color: var(--ink-3); }
 .seller-payouts-row { display: grid; grid-template-columns: 110px 1fr auto; padding: 6px 0; color: var(--ink-3); }
 .stall-fact { display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 9px 0; color: var(--ink-3); }
 .stall-fact strong { color: var(--ink); }
 .stall-fact .dk-warn { color: var(--warn); }
 .stall-fact .dk-good { color: var(--up); }
 .stall-fact-name { min-width: 130px; color: var(--ink-2); font-weight: 600; }
-.stall-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 14px 0 26px; }
-.stall-toolbar .toggle-switch { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: var(--up); transition: background .2s; }
-.stall-toolbar .toggle-switch::after { content: ''; position: absolute; top: 3px; left: 21px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .2s var(--ease); }
-.stall-toolbar .toggle-switch::before { content: ''; position: absolute; inset: -8px; }
-.stall-toolbar .toggle-switch.off { background: var(--ink-5); }
-.stall-toolbar .toggle-switch.off::after { left: 3px; }
+.stall-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; padding: 6px 0; }
 .stall-away-text { margin-right: 10px; color: var(--ink-2); }
-.stall-book { color: var(--ink-3); }
+.stall-toolbar input { width: 150px; }
+.stall-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 24px; }
+.stall-book { margin-right: auto; color: var(--ink-3); }
 
 /* items on their way in or out through the bot */
 .stall-held, .stall-returning { margin-bottom: 32px; padding: 20px 22px; border-radius: var(--r-lg); background: var(--bg-1); }
@@ -161,35 +155,35 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .stall-held .bot-offer-count, .stall-returning .bot-offer-count { margin-left: 8px; color: var(--ink-3); font-weight: 500; }
 .stall-held .bot-offer-tip, .stall-returning .bot-offer-tip { margin-top: 4px; color: var(--ink-3); }
 .stall-held-row, .stall-returning-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-2); }
-.stall-held-row .bot-offer-name, .stall-returning-row .bot-offer-name { font-weight: 600; }
+:is(.stall-held-row, .stall-returning-row) .bot-offer-name { font-weight: 600; }
 .stall-held-row .bot-offer-price { margin-left: 10px; color: var(--ink-2); }
-.stall-held-row .bot-offer-msg, .stall-returning-row .bot-offer-msg { color: var(--ink-3); font-size: 13px; }
+:is(.stall-held-row, .stall-returning-row) .bot-offer-msg { color: var(--ink-3); font-size: 13px; }
 
 .stall-list { display: grid; }
 .stall-list .empty-state-title { color: var(--ink); }
 .dk-chips + .stall-list { margin-top: 12px; }
-.stall-export { float: right; }
-/* no type chips to sit beside: beside the rows it squeezed them */
-.stall-export:not(:has(+ .dk-chips)) { display: flex; float: none; justify-content: flex-end; }
 .item-thumb { width: 56px; flex: none; border-radius: var(--r-md); }
 .stall-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .stall-row .item-thumb { width: 76px; }
 .stall-row.hidden-listing .item-thumb { opacity: .45; }
 .stall-row .item-name { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.stall-row .item-sub { margin-top: 3px; color: var(--ink-3); font-size: 13px; }
+.stall-row .item-sub { margin-top: 3px; }
 .stall-row-note { margin-left: 8px; color: var(--ink-2); overflow-wrap: anywhere; }
 .stall-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .stall-row-actions .btn { padding: 0 10px; border-color: transparent; }
 .stall-row-actions .btn-accent { padding: 0 16px; }
 .stall-row-actions .is-match { color: var(--warn); }
 .stall-row .price-val { min-width: 90px; margin-right: 10px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; text-align: right; }
-.stall-edit-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.stall-edit-fields .price-input { width: auto; min-height: 40px; }
-.stall-edit-fields .is-price { width: 110px; }
-.stall-edit-fields .is-pct { width: 84px; }
+.stall-row:has(.stall-edit) { align-items: start; }
+.stall-edit { display: grid; justify-items: start; gap: 12px; margin-top: 12px; }
+.stall-edit > * { margin-top: 0; }
+.stall-edit-fields { display: grid; grid-template-columns: 150px minmax(0, 1fr) 190px; gap: 14px 16px; width: 100%; color: var(--ink-3); font-size: 13px; }
+.stall-edit-fields label { display: grid; gap: 6px; min-width: 0; }
+.stall-edit-fields .price-input { width: 100%; min-width: 0; min-height: 40px; }
+.stall-edit-fields .dk-field { white-space: nowrap; }
 
 /* sold and analytics */
-.stall-rollup { margin-bottom: 26px; }
+.stall-rollup { margin: 14px 0 26px; }
 .stall-rollup .is-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 26px; letter-spacing: -.01em; }
 .stall-rollup .green { color: var(--up); }
 .mystall-sold-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
@@ -297,6 +291,7 @@ a.recent-sales-name:hover { text-decoration: underline; text-underline-offset: 3
 .db-prices { display: flex; gap: 10px; }
 .db-controls .db-price { width: 88px; }
 .db-listed { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 6px; color: var(--ink-2); cursor: pointer; }
+.db-listed input { width: 24px; height: 24px; }
 .db-meta { margin-bottom: 8px; color: var(--ink-3); }
 .db-meta strong { color: var(--ink); }
 .db-row > * { padding: 9px 12px; border-bottom: 1px solid var(--line); }
@@ -429,6 +424,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .sell-form { gap: 36px; }
   .stall-hero { grid-template-columns: 96px minmax(0, 1fr); }
   .stall-actions { grid-column: 1 / -1; justify-content: flex-start; max-width: none; }
+  .seller-payouts-line p { min-height: 2lh; }
 }
 @media (max-width: 760px) {
   .sell-form { grid-template-columns: minmax(0, 1fr); gap: 28px; }
@@ -453,15 +449,16 @@ tbody .db-row:hover { background: var(--bg-1); }
   .seller-payouts .wallet-activity-label { color: var(--ink-2); font-size: 15px; font-weight: 600; }
   .seller-payouts .wallet-activity-amt { margin-top: 0; font-size: 19px; }
   .seller-payouts .wallet-activity-sub { grid-column: 1 / -1; margin-top: 1px; }
-  .seller-payouts-next { min-height: 2lh; }
+  .seller-payouts-line p { flex-basis: 100%; min-height: calc(3lh + 8px); }
+  .seller-payouts-line strong { display: block; }
   .stall-fact-name { width: 100%; }
   .stall-row { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
   .stall-row .item-thumb { width: 64px; }
   .stall-row-actions { grid-column: 1 / -1; justify-content: flex-start; gap: 2px; }
   .stall-row .price-val { min-width: 0; margin: 0 auto 0 0; text-align: left; }
-  .stall-row .item-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
   .stall-row-note { margin-left: 0; }
-  .stall-edit-fields .dk-grow { flex-basis: 100%; }
+  .stall-edit-fields { grid-template-columns: 118px minmax(0, 1fr); gap: 14px 12px; }
+  .stall-edit-fields .is-wide { grid-row: 2; grid-column: 1 / -1; }
   .sell-bulk-prices { max-height: 108px; }
   .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 76px; gap: 12px; }
   .stall-recent-sales .recent-sales-row { grid-template-columns: minmax(0, 1fr) auto 70px; }
@@ -497,7 +494,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 }
 
 @media (max-width: 760px) {
-  .btn-sm, .dk-chips .wallet-tx-filter-chip, .stall-filter-chips .wallet-tx-filter-chip, .price-suggest-row .price-suggest-chip, .dk-chips .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful, .stall-share-btn, .loadout-tabs .btn, .seller-payouts-cta, .dk-seg .offer-tab, .db-controls .price-input, .stall-edit-fields .price-input, .stall-filter-row .stall-search { min-height: 44px; }
+  .btn-sm, :is(.dk-chips, .stall-filter-chips) .wallet-tx-filter-chip, :is(.dk-chips, .price-suggest-row) .price-suggest-chip, .watchlist-alert-btn, .cf-rarity-legend-item, .stall-review-helpful, .stall-share-btn, .loadout-tabs .btn, .dk-seg .offer-tab, .db-controls .price-input, .stall-edit-fields .price-input, .stall-filter-row .stall-search { min-height: 44px; }
   .stall-filter-row .sort-select, .stall-reviews-filter .sort-select, .wl-bar .sort-select, .db-controls .sort-select { min-height: 44px; }
   .stall-steam { margin-block: -12px; }
   .stall-steam, .db-listed { display: inline-flex; align-items: center; min-height: 44px; }
@@ -507,15 +504,13 @@ tbody .db-row:hover { background: var(--bg-1); }
   /* chips on one line that scrolls, name and sort side by side under it */
   .stall-filter-chips { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .stall-filter-chips > *, .dk-chips > * { flex: none; }
-  .stall-filter-chips, .stall-export + .dk-chips { padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .stall-filter-chips, .stall-types { padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .stall-filter-row .stall-search { flex: 1 1 120px; width: auto; min-width: 0; }
   .stall-filter-row .sort-select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
-  .stall-export + .dk-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .stall-export { margin-left: 10px; }
-  /* My Stall tools: the switch, what the shelf is worth, then the actions */
-  .stall-toolbar .toggle-switch::before { inset: -9px; }
+  .stall-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .stall-away-text { flex: 1 1 165px; margin: 0; }
-  .stall-toolbar > .dk-grow ~ .btn { flex: 1; }
+  .mystall-sold-hint { flex: 1 0 100%; order: 1; }
+  .stall-toolbar > .btn { flex: 1 0 auto; }
   .stall-toolbar > .dk-tag { margin-left: 0; }
   .stall-filter-chips + .sort-select { max-width: none; }
   .dk-dialog .price-suggest-chip { justify-content: center; }
@@ -540,7 +535,12 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-row .item-sub { display: flex; flex-wrap: wrap; gap: 0 8px; }
   .stall-row .dk-tag { margin-left: 0; }
 }
-/* the shelf's own buttons move down together, never one alone */
-@media (max-width: 860px) { .stall-toolbar > .dk-grow { flex-basis: 100%; } }
+/* My Stall tools on their own line */
+@media (max-width: 1000px) {
+  .mystall-bar { border: 0; }
+  .mystall-tabs { flex: 1 0 100%; border-bottom: 1px solid var(--line); }
+  .stall-toolbar { width: 100%; }
+  .stall-away-text { margin-right: auto; }
+}
 /* a visitor who is signed out has one button: it stays beside the name */
 @media (min-width: 761px) { .stall-hero:has(.stall-share-btn:only-child) { grid-template-columns: 96px minmax(0, 1fr) auto; } .stall-actions:has(> :only-child) { grid-column: auto; } }

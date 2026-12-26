@@ -164,6 +164,8 @@ interface SteamUserRepository extends JpaRepository<SteamUser, Long> {
     """)
     List<SteamUser> findStaleForSync(@Param("cutoff") Long cutoff, Pageable page)
 
+    long countByDeletionRequestedAtIsNotNull()
+
     /** Users who have self-service-requested deletion and are awaiting
      *  staff review. Oldest-first so the admin queue triages the tail.
      *  Uses the partial index landed in V21. */

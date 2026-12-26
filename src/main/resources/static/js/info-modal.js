@@ -202,6 +202,7 @@ export function InfoModal({ title, onClose, children, wide }) {
 // keeps its place but stays invisible.
 let authKnown = false;
 export function markAuthKnown() { authKnown = true; }
+export function isAuthKnown() { return authKnown; }
 
 export function SignInNeededEmptyState({ what, mailto }) {
   const mailHref = mailto && mailto.to

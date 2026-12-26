@@ -1163,8 +1163,8 @@ Hi ${displayName ?: 'there'},
 The ${(filerRole ?: 'counterparty').toLowerCase()} on ${itemName ?: 'your trade'} just filed a dispute. The escrow is frozen pending staff review.
 
 ${snippet ? 'Reason given:\n\n> ' + snippet.readLines().join('\n> ') + '\n' : ''}
-Open the trade and reply in-app to help staff resolve this quickly. Silence delays the review:
-${publicUrl}/profile?tab=trades
+Answer in the trade chat, with a link to the Steam trade offer or a screenshot. Staff can read it there:
+${publicUrl}/profile?tab=trades${tradeId ? '&openChat=' + tradeId : ''}
 
 If you believe the dispute is fraudulent or retaliatory, flag that directly in the trade chat — staff reads both sides.
 
@@ -1251,10 +1251,13 @@ If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDa
         if (!toEmail) return
         def tradeRef = tradeId ? " (trade #${tradeId})" : ''
         def subject = "New sale · ${itemName ?: 'your listing'}"
+        def gross = price ?: BigDecimal.ZERO
+        def net = gross - (gross * TradeService.FEE_RATE).setScale(2, java.math.RoundingMode.HALF_UP)
         def body = """\
 Hi ${displayName ?: 'there'},
 
 ${buyerName ?: 'A buyer'} just bought ${itemName ?: 'your item'} for ${usd(price)}${tradeRef}.
+You receive ${usd(net)} after the 2% fee.
 
 The funds are held in escrow until you:
   1. Accept the trade

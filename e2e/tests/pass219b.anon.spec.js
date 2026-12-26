@@ -92,10 +92,10 @@ test.describe('pass219b · a slow save on one loadout leaves another one usable 
     });
     await signIn(page, 2);
     await page.goto(`${JAR}/loadout/1`);
-    await page.getByRole('button', { name: /^♡ Favorite$|^♥ Favorited$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Favorite$|^Favorited$/ }).click({ timeout: 20_000 });
     await go(page, '/loadout/2');
     await expect(page.getByText('Cybernetic Drifter').first()).toBeVisible({ timeout: 8000 });
-    const fav = page.getByRole('button', { name: /^♡ Favorite$|^♥ Favorited$/ });
+    const fav = page.getByRole('button', { name: /^Favorite$|^Favorited$/ });
     await expect(fav).not.toHaveAttribute('aria-disabled', 'true', { timeout: 2000 });
     await fav.click();
     await expect.poll(() => sent.includes('/api/loadouts/2/favorite'), { timeout: 2000 }).toBe(true);

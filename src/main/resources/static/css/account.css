@@ -47,25 +47,22 @@
 
 /* section switches and filters */
 .acct-main .offer-tabs, .wallet-tabs { display: flex; align-items: center; gap: 26px; margin-bottom: 22px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.acct-main .offer-tab { display: inline-flex; align-items: center; flex: none; min-height: 34px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--ink-3); font-weight: 550; white-space: nowrap; }
-.acct-main .offer-tab:hover { color: var(--ink); }
-.acct-main .offer-tab.active { background: var(--bg-3); color: var(--ink); }
+.acct-main .offer-tab, .acct-main .wallet-tx-filter-chip { display: inline-flex; align-items: center; flex: none; min-height: 34px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--ink-3); font-size: 13px; font-weight: 550; white-space: nowrap; transition: color .15s, background .15s; }
+.acct-main .offer-tab:hover, .acct-main .wallet-tx-filter-chip:hover { color: var(--ink); background: var(--bg-1); }
+.acct-main .offer-tab.active, .acct-main .wallet-tx-filter-chip.active { background: var(--bg-3); color: var(--ink); }
 .offer-tabs > .offer-tab, .wallet-tab { flex: none; min-height: 44px; padding: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--ink-3); font-size: 15px; font-weight: 600; }
 .wallet-tab:hover { color: var(--ink); }
-.acct-main .offer-tabs > .offer-tab { padding: 0; border-radius: 0; background: none; }
+.acct-main .offer-tabs > .offer-tab { background: none; }
 .offer-tabs > .offer-tab.active, .wallet-tab.active { border-color: var(--ink); color: var(--ink); }
 .wallet-tx-filter-row, .profile-reviews-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.acct-main .wallet-tx-filter-chip { flex: none; min-height: 34px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--ink-3); font-size: 13px; font-weight: 550; white-space: nowrap; transition: color .15s, background .15s; }
-.acct-main .wallet-tx-filter-chip:hover { color: var(--ink); background: var(--bg-1); }
-.acct-main .wallet-tx-filter-chip.active { background: var(--bg-3); color: var(--ink); }
 .acct-main .price-input, .acct-main .sell-filter-search { min-height: 38px; font-size: 14px; }
 .acct-main .sort-select { min-height: 38px; }
 .acct-main .date-range-filter input { min-height: 38px; width: auto; }
 
-.acct-tabset { display: flex; flex: 1 0 100%; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.acct-tabset { flex: 1 0 100%; min-width: 0; }
 
 /* one primary action per row */
-.acct-main .buy-btn, .trade-protection-panel .buy-btn, .buyorder-form .buy-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s; }
+.acct-main .buy-btn, .buyorder-form .buy-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s; }
 .acct-main .buy-btn:hover { background: var(--blue-d); }
 
 /* tables */
@@ -76,9 +73,7 @@
 .acct-main .db-table .center { text-align: center; }
 .acct-main .db-table th:last-child, .acct-main .db-table td:last-child { padding-right: 0; }
 .acct-main .db-row:hover td { background: var(--bg-1); }
-.acct-main .db-rank { color: var(--ink-4); font-size: 13px; }
 .acct-main .db-mono { font-weight: 600; white-space: nowrap; }
-.acct-main .db-cat { color: var(--ink-3); }
 
 /* figures in a row, split by hairlines */
 .profile-stats, .wallet-activity-grid, .stall-rollup { display: flex; flex-wrap: wrap; gap: 20px 0; }
@@ -89,6 +84,7 @@
 .profile-stat-label, .wallet-activity-label, .admin-stat-label { color: var(--ink-3); font-size: 13px; }
 .profile-stat-val, .wallet-activity-amt, .admin-stat-val { margin-top: 4px; font-size: 22px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; }
 .wallet-activity-sub { margin-top: 3px; color: var(--ink-3); font-size: 13px; }
+.profile-stat .wallet-activity-sub { position: absolute; white-space: nowrap; }
 .is-zero .wallet-activity-amt { color: var(--ink-4); }
 .admin-stat-val.green, .profile-stat-val.green { color: var(--up); }
 
@@ -108,6 +104,7 @@
 .standing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: baseline; margin-top: 24px; }
 .standing-title { font-size: 15px; font-weight: 650; }
 .standing-note { color: var(--ink-3); }
+.standing-how { grid-column: 1 / -1; }
 .standing-scale { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
 .standing-step { padding-top: 9px; border-top: 4px solid var(--bg-3); color: var(--ink-4); font-size: 13px; }
 .standing-step.on { border-color: var(--up); color: var(--ink); font-weight: 600; }
@@ -226,9 +223,9 @@
 .trade-summary-num { color: var(--ink); font-size: 18px; font-weight: 680; }
 .trade-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .trade-filter-bar .price-input { flex: 1 1 160px; }
-/* who you were is a second question: a boxed switch, so its "All" is not read as the state row's */
 .trade-role-seg { gap: 2px; padding: 3px; border-radius: 11px; background: var(--bg-2); }
 .trade-role-seg .wallet-tx-filter-chip.active { background: var(--line-2); }
+.trade-filter-bar .offer-tabs { margin-bottom: 4px; }
 .trade-filter-bar .date-range-filter { margin-left: auto; }
 .trade-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; padding: 26px 0; border-bottom: 1px solid var(--line); scroll-margin-top: calc(var(--nav-h) + 16px); }
 .trade-main { position: relative; min-height: 72px; padding-left: 92px; }
@@ -236,13 +233,11 @@
 .trade-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .trade-name { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .trade-protection-none { padding-left: 92px; }
-.trade-row > .trade-protection-panel { margin-bottom: 0; }
-.trade-protection-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
-@media (min-width: 761px) {
-  .trade-protection-panel, .trade-protection-badge { margin-left: 92px; }
-  .trade-protection-act { padding-left: 40px; }
-  .trade-protection-copy { max-width: 90ch; }
-}
+.trade-protection-panel { grid-column: 1 / -1; color: var(--ink-3); font-size: 13px; }
+.trade-protection-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.trade-protection-act > span { flex: 1 1 260px; }
+.trade-protection-copy { max-width: 90ch; margin-top: 8px; }
+@media (min-width: 761px) { .trade-protection-panel, .trade-protection-badge { margin-left: 92px; } }
 a.trade-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .trade-role, .trade-party { display: inline-flex; align-items: center; color: var(--ink-3); }
 a.trade-party:hover { color: var(--ink); }
@@ -305,9 +300,11 @@ a.trade-party:hover { color: var(--ink); }
 .acct-thumb { flex: none; width: 48px; border-radius: var(--r-md); }
 .acct-item-cell > * { display: inline-block; vertical-align: middle; }
 .acct-item-cell > .acct-thumb { width: 40px; margin-right: 12px; }
-.buyorder-price { text-align: right; }
-.buyorder-status { color: var(--ink-3); font-size: 13px; }
-.buyorder-status.ACTIVE { color: var(--up); }
+/* the price ends every row */
+.buyorder-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.buyorder-price { order: 1; min-width: 96px; text-align: right; }
+.buyorder-actions, .buyorder-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.buyorder-edit { flex: 1 0 100%; order: 2; padding-left: 66px; }
 .buyorder-form { max-width: 620px; margin-bottom: 32px; padding: 24px; border-radius: var(--r-lg); background: var(--bg-1); }
 .buyorder-form .price-input, .buyorder-form .wallet-amount-input { background: var(--bg); }
 .wallet-input-label { display: block; margin: 14px 0 6px; color: var(--ink-2); font-size: 13px; font-weight: 550; }
@@ -321,6 +318,8 @@ a.trade-party:hover { color: var(--ink); }
 .price-suggest-chip:hover { background: var(--bg-2); color: var(--ink); }
 
 /* ── Notifications ──────────────────────────────────────────────────── */
+.acct-main .notif-tabs { flex-wrap: wrap; gap: 0 18px; }
+.notif-tabs > .btn { margin: 4px 0 6px -10px; }
 .notif-standin { height: 36px; }
 .notif-feed-day { padding: 24px 0 8px; font-size: 16px; font-weight: 650; }
 .notif-feed-row { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -336,14 +335,7 @@ a.trade-party:hover { color: var(--ink); }
 /* ── Reviews ────────────────────────────────────────────────────────── */
 .profile-reviews-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .profile-reviews-avg { font-size: 24px; font-weight: 680; letter-spacing: -.018em; }
-.acct-main .stall-review { padding: 20px 0; border-bottom: 1px solid var(--line); }
-.acct-main .stall-review-head { display: flex; align-items: center; gap: 4px 12px; }
-.acct-main .stall-review-stars { color: var(--warn); letter-spacing: 1px; }
-.acct-main .stall-review-from { font-weight: 600; }
-.acct-main .stall-review-time, .acct-main .stall-review-item { color: var(--ink-3); font-size: 13px; }
-.acct-main .stall-review-body { max-width: 70ch; margin-top: 8px; font-size: 15px; overflow-wrap: anywhere; }
 .acct-main .stall-review-reply { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--bg-1); }
-.acct-main .stall-review-reply-label { color: var(--ink-3); font-size: 13px; font-weight: 600; }
 .star-btn { min-width: 40px; min-height: 40px; }
 
 /* ── Support ────────────────────────────────────────────────────────── */
@@ -352,7 +344,7 @@ a.trade-party:hover { color: var(--ink); }
 .support-msg.user { justify-self: end; background: var(--bg-3); }
 .support-msg-head { color: var(--ink-3); font-size: 13px; }
 .support-msg-head > .acct-tag { margin-left: 6px; }
-.support-msg-body { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.support-msg-body { margin-top: 2px; white-space: pre-wrap; }
 
 /* ── Affiliate programme ────────────────────────────────────────────── */
 
@@ -381,7 +373,9 @@ a.trade-party:hover { color: var(--ink); }
 .trade-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
 @media (max-width: 860px) {
+  .acct-nav { padding-right: 44px; mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 44px), transparent); }
   .trade-filter-bar .date-range-filter { flex: 1 1 100%; order: 1; }
+  .acct-tabset { margin-right: calc(var(--gutter) * -1); padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
   .wallet-form { grid-template-columns: minmax(0, 1fr); }
   .settings-row { flex-wrap: wrap; }
   .profile-row { grid-template-columns: minmax(0, 1fr); padding: 14px 0; }
@@ -404,8 +398,12 @@ a.trade-party:hover { color: var(--ink); }
   .acct-main .db-table--list td[data-label]::before { content: attr(data-label) ' · '; color: var(--ink-3); font-weight: 400; }
   .wallet-activity.is-loading { min-height: 290px; }
   .buyorder-row { gap: 12px 8px; }
-  .buyorder-price:has(.btn) { flex: 1 1 100%; }
-  .buyorder-main { flex-basis: calc(100% - 170px); }
+  .buyorder-row { align-items: flex-start; }
+  .buyorder-price { order: 0; min-width: 0; }
+  .buyorder-actions { flex: 1 0 100%; }
+  .buyorder-actions > .btn { flex: 1; }
+  .buyorder-edit { padding-left: 0; }
+  .profile-stat .wallet-activity-sub { position: static; }
   .wallet-preset-row { gap: 6px; }
   .wallet-preset-btn { font-size: 13px; }
   .offer-row { gap: 12px 14px; }
@@ -421,14 +419,9 @@ a.trade-party:hover { color: var(--ink); }
   .trade-row { grid-template-columns: minmax(0, 1fr); }
   .trade-actions, .trade-protection-none { padding-left: 0; }
   .trade-side { display: flex; align-items: baseline; gap: 14px; text-align: left; }
-}
 
-@media (max-width: 860px) {
-  .acct-nav { padding-right: 44px; mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 44px), transparent); }
-}
-@media (max-width: 760px) {
   .acct-main .price-input, .acct-main .sell-filter-search { font-size: 16px; }
-  .acct-main .btn-sm, .acct-main .buy-btn, .trade-protection-panel .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip { min-height: 44px; }
+  .acct-main .btn-sm, .acct-main .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip { min-height: 44px; }
   .acct-link, .profile-tab { justify-content: center; min-width: 44px; }
   .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }
   .trade-copy-id { min-height: 44px; }
@@ -463,7 +456,9 @@ a.trade-party:hover { color: var(--ink); }
   /* the step that is yours fills the row, the rest share the next one */
   .trade-actions > .buy-btn { flex: 1 0 100%; min-height: 48px; }
   .trade-actions > .btn { flex: 1 1 auto; }
-  .acct-tabset { margin-right: calc(var(--gutter) * -1); padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+  .trade-filter-bar { gap: 12px 6px; }
+  .trade-filter-bar > .btn { padding: 0 8px; gap: 4px; }
+  .trade-role-seg > .wallet-tx-filter-chip { padding: 0 9px; }
 }
 
 /* ── Two-step sign-in setup ─────────────────────────────────────────── */

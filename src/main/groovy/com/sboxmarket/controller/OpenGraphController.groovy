@@ -45,6 +45,7 @@ class OpenGraphController {
     @Autowired(required = false) ListingService listingService
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
     @Autowired(required = false) com.sboxmarket.service.LoadoutService loadoutService
+    @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
 
     @Value('${app.public-url:http://localhost:8080}')
     String publicUrl
@@ -131,23 +132,23 @@ class OpenGraphController {
             // Non-numeric id → noindex shell. Crawlers honour the meta
             // tag and drop the URL; users see the SPA's branded "Item
             // not found" panel without a console-level document 404.
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Item not found')
         }
         def item = itemRepository.findById(itemId).orElse(null)
         if (item == null) {
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Item not found')
         }
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
         def url = base + '/item/' + itemId
         def name = escape(item.name ?: 'Item')
-        def priceStr = (item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO)
-            ? '$' + item.lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
-            : 'Out of stock'
+        def stock = liveStock(item)
+        BigDecimal lowest = stock.lowest as BigDecimal
+        boolean inStock = lowest != null && lowest > BigDecimal.ZERO
+        boolean auctionOnly = inStock && stock.auctionOnly
+        def priceStr = inStock ? '$' + lowest.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString() : 'Out of stock'
         // "floor price Out of stock" read as broken copy in search results.
         // With nothing but auctions the price is a bid, not one to buy at.
-        boolean inStock = item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO
-        boolean auctionOnly = inStock && isAuctionOnly(itemId)
         def stockLine = !inStock ? 'out of stock on SkinBox right now.'
             : auctionOnly ? "s&box skin up for auction on SkinBox, bidding at ${priceStr}."
             : "s&box skin from ${priceStr} on SkinBox."
@@ -155,7 +156,7 @@ class OpenGraphController {
                    (inStock ? ' Your payment is held until the item is yours.'
                             : ' Set an alert for this s&box skin and hear when it is listed again.')
         def image = item.imageUrl ?: (base + '/img/favicon-512.png')
-        def title = "${name} · ${priceStr} · SkinBox"
+        def title = "${name} · ${auctionOnly ? 'Auction at ' : ''}${priceStr} · SkinBox"
 
         // String-replace the static OG + Twitter tags + <title>. Cheap
         // text substitution — avoids pulling in a full templating engine
@@ -206,20 +207,8 @@ class OpenGraphController {
         // SKUs). Out-of-stock items drop the price block and mark
         // availability=OutOfStock so Google doesn't show stale pricing.
         // Many sellers, one item: an AggregateOffer with the price range and
-        // the live seller count when the listing queries answer.
-        Long offerCount = null
-        BigDecimal highPrice = null
-        if (listingRepository != null && item.id != null) {
-            try {
-                offerCount = listingRepository.countActiveForItem(item.id)
-                highPrice = listingRepository.maxPriceForItem(item.id)
-            } catch (Exception e) {
-                log.debug("OG offer lookup failed for item ${item.id}: ${e.message}")
-                offerCount = null
-                highPrice = null
-            }
-        }
-        def jsonLd = itemJsonLd(item, url, image, name, offerCount, highPrice)
+        // the live copy count when the listing queries answer.
+        def jsonLd = itemJsonLd(item, url, image, lowest, auctionOnly, stock.offers as Long, stock.highest as BigDecimal)
 
         // og:price:amount + og:price:currency — Facebook's Open Graph
         // Product object spec recommends both for rich shopping
@@ -231,8 +220,12 @@ class OpenGraphController {
         // gives the screen-reader story for the social-card image.
         def ogProductTags = new StringBuilder()
         ogProductTags.append('  <meta property="og:image:alt" content="').append(escape(name)).append(' on SkinBox">\n')
-        if (item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO) {
-            def priceAmt = item.lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
+        // A bid is not a price anyone can buy at: an item with nothing but
+        // auctions gets no shopping tags at all.
+        if (auctionOnly) {
+            // nothing to claim
+        } else if (inStock) {
+            def priceAmt = lowest.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
             ogProductTags.append('  <meta property="og:price:amount" content="').append(priceAmt).append('">\n')
             ogProductTags.append('  <meta property="og:price:currency" content="USD">\n')
             ogProductTags.append('  <meta property="product:price:amount" content="').append(priceAmt).append('">\n')
@@ -244,7 +237,7 @@ class OpenGraphController {
         out = out.replace('</head>',
             "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
         out = injectPicturePreload(out, itemId, item.imageUrl)
-        out = injectItemSummary(out, itemSummaryHtml(name, item.lowestPrice, offerCount, url))
+        out = injectItemSummary(out, itemSummaryHtml(name, lowest, stock.copies as Long, url, auctionOnly))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -252,6 +245,39 @@ class OpenGraphController {
             // see CorrelationIdFilter.HTML_CACHE_CONTROL.
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
             .body(out)
+    }
+
+    /** What is for sale right now: lowest, highest, offers (copies at a fixed
+     *  price), copies (auctions too) and auctionOnly. The item's stored price
+     *  is refreshed once a minute, so a skin that had just sold was still
+     *  announced as in stock; it is only used when the listings can't answer. */
+    private Map liveStock(com.sboxmarket.model.Item item) {
+        if (listingRepository != null && item.id != null) {
+            try {
+                def rows = listingRepository.liveStockForItem(item.id)
+                Object[] r = rows ? rows.get(0) : null
+                if (r != null) {
+                    boolean auctionOnly = r[0] == null && r[3] != null
+                    return [lowest: (r[0] ?: r[3]) as BigDecimal, highest: r[1] as BigDecimal,
+                            offers: (r[2] ?: 0L) as Long, copies: r[4] as Long, auctionOnly: auctionOnly]
+                }
+            } catch (Exception e) {
+                log.debug("OG live stock lookup failed for item ${item.id}: ${e.message}")
+            }
+        }
+        Long count = null
+        BigDecimal highest = null
+        if (listingRepository != null && item.id != null) {
+            try {
+                count = listingRepository.countActiveForItem(item.id)
+                highest = listingRepository.maxPriceForItem(item.id)
+            } catch (Exception e) {
+                log.debug("OG offer lookup failed for item ${item.id}: ${e.message}")
+                count = null
+            }
+        }
+        [lowest: item.lowestPrice, highest: highest, offers: count, copies: count,
+         auctionOnly: item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO && isAuctionOnly(item.id)]
     }
 
     /** True when copies are for sale but none at a Buy Now price. False when
@@ -271,11 +297,15 @@ class OpenGraphController {
      *  big picture. The two must agree, or the browser fetches it twice. */
     static String heroImageUrl(String url) {
         if (!url || !(url ==~ /(?i)https:\/\/.+/)) return null
+        steamSize(url, '1024x768')
+    }
+
+    private static String steamSize(String url, String size) {
         if (!url.contains('steamcommunity-a.akamaihd.net/economy/image/')) return url
         int q = url.indexOf('?')
         String path = q < 0 ? url : url.substring(0, q)
         String query = q < 0 ? '' : url.substring(q)
-        path.replaceFirst(/\/\d+x\d+$/, '').replaceFirst(/\/$/, '') + '/1024x768' + query
+        path.replaceFirst(/\/\d+x\d+$/, '').replaceFirst(/\/$/, '') + '/' + size + query
     }
 
     /**
@@ -308,8 +338,74 @@ class OpenGraphController {
     static final String FRONT_PAGE_LINK =
         '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8&amp;showcase=true">'
 
+    /** What ads and shared links add to an address. The app reads none of it,
+     *  so a visit from an ad opens the same page as the plain address. */
+    private static final java.util.regex.Pattern CAMPAIGN_PARAM =
+        ~/(?i)(utm_[a-z_]+|gclid|gclsrc|gbraid|wbraid|dclid|gad_[a-z]+|srsltid|fbclid|msclkid|ttclid|twclid|rdt_cid|igshid|mc_[ce]id|_gl)/
+
+    /** True when the address asks for nothing beyond the page itself. */
+    static boolean plainVisit(HttpServletRequest req) {
+        (req.queryString ?: '').split('&').every { !it || CAMPAIGN_PARAM.matcher(it.split('=', 2)[0]).matches() }
+    }
+
+
+    /** The front page's headline, as app.js writes it before /api/custody has
+     *  answered (custodyCopy's neutral wording in utils.js). */
+    static final String FRONT_TITLE = 'Buy & Sell s&box Skins'
+    static final String FRONT_SUB = 'The s&box marketplace built on protected trades: your payment is held until the item is yours, ' +
+        'and the seller is paid only after delivery. Sellers pay a flat 2% fee when an item sells.'
+    /** Same as HERO_SIZES in app.js, or the browser fetches each picture twice. */
+    static final List<String> HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'].asImmutable()
+
+    /**
+     * Put the front page's real opening where the grey lines were: headline,
+     * two links and the pictures last picked for it. They used to wait for all
+     * of the app's code, then for its answer from the listings API. Pictures
+     * only, no name and no price: a price shown here could be out of date, so
+     * those come with the listings. app.js draws the same markup over it.
+     */
+    static String injectFrontPageOpening(String html, List<String> pictures) {
+        if (html == null) return html
+        String open = '<div class="boot-skel-main">'
+        int from = html.indexOf(open)
+        int to = from < 0 ? -1 : html.indexOf('</div>\n    </div>\n  </div>', from)
+        if (to < 0) return html
+        def tiles = (0..2).collect { i ->
+            String img = i < pictures.size() ? heroTileImage(pictures[i], HERO_SIZES[i]) : ''
+            // On a phone the two small ones sit below the first screen. Fetched
+            // this early they held the app's own code back by over a second.
+            if (img && i > 0) img = '<picture><source media="(max-width: 860px)" srcset="' + BLANK_PICTURE + '">' + img + '</picture>'
+            "<div class=\"csfloat-home-hero-feature\" aria-hidden=\"true\"><div class=\"plate\">${img}</div></div>"
+        }.join('')
+        // Icons are left to the app; an empty box keeps their place.
+        String icon = '<span style="flex:none;width:18px;height:18px" aria-hidden="true"></span> '
+        String opening = '<section id="main" role="main" class="csfloat-home-hero"><div class="csfloat-home-hero-inner">' +
+            '<div class="csfloat-home-hero-copy">' +
+            "<h1 class=\"csfloat-home-hero-title\">${escape(FRONT_TITLE)}</h1>" +
+            "<p class=\"csfloat-home-hero-sub\">${escape(FRONT_SUB)}</p>" +
+            '<div class="csfloat-home-hero-actions">' +
+            "<a class=\"csfloat-home-hero-cta primary\" href=\"/market\">${icon}Marketplace</a>" +
+            "<a class=\"csfloat-home-hero-cta secondary\" href=\"/sell\">${icon}Sell skins</a>" +
+            "</div></div><div class=\"csfloat-home-hero-art\"><div class=\"hero-window\">${tiles}</div></div></div></section>"
+        (html.substring(0, from) + opening + html.substring(to + '</div>'.length()))
+            .replace('<div id="root">', '<div id="root" class="boot-front">')
+            .replace('<div class="boot-skel" aria-hidden="true">', '<div class="boot-skel">')
+            .replace('<div class="nav"><div class="nav-inner">', '<div class="nav" aria-hidden="true"><div class="nav-inner">')
+    }
+
+    private static final String BLANK_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+    /** One picture exactly as ItemImage in primitives.js asks for it. */
+    private static String heroTileImage(String url, String sizes) {
+        def sized = { String size -> escape(steamSize(url, size)) }
+        String src = sized('512x384')
+        String set = steamSize(url, '512x384') == url ? '' :
+            " sizes=\"${sizes}\" srcset=\"${[192, 256, 384, 512].collect { sized("${it}x${it}") + " ${it}w" }.join(', ')}\""
+        "<img class=\"item-img\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\"${set} src=\"${src}\">"
+    }
+
     private static String injectFirstListings(String html, HttpServletRequest req) {
-        int at = req.queryString || html == null ? -1 : html.indexOf('</head>')
+        int at = !plainVisit(req) || html == null ? -1 : html.indexOf('</head>')
         at < 0 ? html : html.substring(0, at) + '  ' + FIRST_LISTINGS_LINK + '\n' + html.substring(at)
     }
 
@@ -325,14 +421,15 @@ class OpenGraphController {
      * {@link #escape}. The listing-count line is left out when the count query
      * could not answer, rather than printing a made-up zero.
      */
-    static String itemSummaryHtml(String escapedName, BigDecimal lowestPrice, Long activeListings, String url) {
+    static String itemSummaryHtml(String escapedName, BigDecimal lowestPrice, Long activeListings, String url,
+                                  boolean auctionOnly = false) {
         boolean inStock = lowestPrice != null && lowestPrice > BigDecimal.ZERO
         def sb = new StringBuilder()
         sb.append('<noscript data-item-summary>\n')
         sb.append('    <section style="max-width:560px;margin:24px auto 0;padding:20px 32px;font-family:system-ui,-apple-system,\'Segoe UI\',sans-serif;color:#e2e7f5;">\n')
         sb.append('      <h1 style="margin:0 0 8px;font-size:20px;">').append(escapedName).append('</h1>\n')
         if (inStock) {
-            sb.append('      <p style="margin:0 0 4px;">Lowest price: $')
+            sb.append('      <p style="margin:0 0 4px;">').append(auctionOnly ? 'Auction, bidding at $' : 'Lowest price: $')
               .append(lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()).append(' USD</p>\n')
         } else {
             sb.append('      <p style="margin:0 0 4px;">Lowest price: out of stock</p>\n')
@@ -346,6 +443,27 @@ class OpenGraphController {
         sb.append('  </noscript>\n  ')
         sb.toString()
     }
+
+    /** The same for the other public pages: what the page is, and plain links
+     *  onward. A reader without scripts (many crawlers, link checkers, AI
+     *  readers) found only "JavaScript required" there. Takes raw text;
+     *  {@code links} are [address, words, optional note] rows. */
+    static String pageSummaryHtml(String heading, String text, List<List<String>> links) {
+        def sb = new StringBuilder('<noscript data-page-summary>\n')
+        sb.append('    <section style="max-width:560px;margin:24px auto 0;padding:20px 32px;font-family:system-ui,-apple-system,\'Segoe UI\',sans-serif;color:#e2e7f5;">\n')
+        sb.append('      <h1 style="margin:0 0 8px;font-size:20px;">').append(escape(heading)).append('</h1>\n')
+        sb.append('      <p style="margin:0 0 8px;">').append(escape(text)).append('</p>\n      <ul>\n')
+        links.each { l ->
+            sb.append('        <li><a href="').append(escape(l[0])).append('" style="color:#1ea5ff;">')
+              .append(escape(l[1])).append('</a>').append(l.size() > 2 && l[2] ? ' ' + escape(l[2]) : '').append('</li>\n')
+        }
+        sb.append('      </ul>\n    </section>\n  </noscript>\n  ')
+        sb.toString()
+    }
+
+    private static final List<List<String>> SITE_LINKS = [
+        ['/market', 'Marketplace'], ['/db', 'Item database'], ['/help', 'Help Center'], ['/faq', 'FAQ'],
+        ['/legal/trade-safety.html', 'Trade safety'], ['/legal/refunds.html', 'Refund policy']]
 
     /** Place the summary right after {@code #root}: in front of the first
      *  {@code <noscript>} that follows the root div (the shell's "JavaScript
@@ -373,9 +491,9 @@ class OpenGraphController {
      * Lives as a private method so the test suite can exercise the
      * edge cases without needing the full itemPage round-trip.
      */
-    private static String itemJsonLd(com.sboxmarket.model.Item item, String url, String image, String escapedName,
-                                     Long offerCount = null, BigDecimal highPrice = null) {
-        def inStock = item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO
+    private static String itemJsonLd(com.sboxmarket.model.Item item, String url, String image,
+                                     BigDecimal lowest, boolean auctionOnly, Long offerCount, BigDecimal highPrice) {
+        def inStock = lowest != null && lowest > BigDecimal.ZERO
         def sb = new StringBuilder()
         sb.append('{"@context":"https://schema.org","@type":"Product"')
         sb.append(',"name":"').append(jsonEscape(item.name ?: 'Item')).append('"')
@@ -394,10 +512,12 @@ class OpenGraphController {
         }
         // The item belongs to the game; SkinBox is only where it is sold.
         sb.append(',"brand":{"@type":"Brand","name":"s&box"}')
+        // Bids are not an offer to sell at that price.
+        if (auctionOnly) return sb.append('}').toString()
         // AggregateOffer needs lowPrice, so an out-of-stock item (or one the
         // count query could not answer for) keeps the single Offer.
         if (inStock && offerCount != null && offerCount > 0L) {
-            def low = item.lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP)
+            def low = lowest.setScale(2, BigDecimal.ROUND_HALF_UP)
             def high = (highPrice != null && highPrice > low ? highPrice : low).setScale(2, BigDecimal.ROUND_HALF_UP)
             sb.append(',"offers":{"@type":"AggregateOffer"')
             sb.append(',"url":"').append(jsonEscape(url)).append('"')
@@ -414,7 +534,7 @@ class OpenGraphController {
         sb.append(',"url":"').append(jsonEscape(url)).append('"')
         sb.append(',"priceCurrency":"USD"')
         if (inStock) {
-            sb.append(',"price":"').append(item.lowestPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()).append('"')
+            sb.append(',"price":"').append(lowest.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()).append('"')
             sb.append(',"availability":"https://schema.org/InStock"')
         } else {
             sb.append(',"availability":"https://schema.org/OutOfStock"')
@@ -465,11 +585,11 @@ class OpenGraphController {
         Long userId
         try { userId = Long.parseLong(id) }
         catch (NumberFormatException ignored) {
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Stall not found')
         }
         def user = steamUserRepository.findById(userId).orElse(null)
         if (user == null) {
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Stall not found')
         }
         // A banned seller's stall renders only a "suspended" banner — no
         // listings, no real content. SitemapController already excludes
@@ -479,14 +599,25 @@ class OpenGraphController {
         // Store rich-result + canonical to it). Same shell as an unknown
         // id, so a banned-vs-missing distinction can't be probed by status.
         if (Boolean.TRUE.equals(user.banned)) {
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Stall not found')
         }
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
         def url = base + '/stall/' + userId
         def name = escape(user.displayName ?: 'Seller')
         def title = "${name}'s Stall · SkinBox"
-        def desc = "See the s&box skins ${name} is selling on SkinBox. Your payment is held until the item is yours."
+        List<com.sboxmarket.model.Listing> forSale = null
+        if (listingRepository != null) {
+            try {
+                forSale = listingRepository.findActiveVisibleBySellerPaged(userId,
+                    org.springframework.data.domain.PageRequest.of(0, 24))
+            } catch (Exception e) {
+                log.debug("OG stall listings lookup failed for ${userId}: ${e.message}")
+            }
+        }
+        def desc = forSale != null && forSale.isEmpty()
+            ? "${name} has nothing for sale on SkinBox right now."
+            : "See the s&box skins ${name} is selling on SkinBox. Your payment is held until the item is yours."
         def image = user.avatarUrl ?: (base + '/img/favicon-512.png')
 
         def Q = java.util.regex.Matcher.&quoteReplacement
@@ -531,6 +662,11 @@ class OpenGraphController {
         sb.append(',"brand":{"@type":"Brand","name":"SkinBox"}')
         sb.append('}')
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
+        out = injectItemSummary(out, pageSummaryHtml("${name}'s Stall", desc, (forSale ?: []).findAll { it.item }.collect { l ->
+            boolean auction = l.listingType == 'AUCTION'
+            def price = (auction ? (l.currentBid ?: l.price) : l.price)?.setScale(2, BigDecimal.ROUND_HALF_UP)?.toPlainString()
+            ['/item/' + l.item.id, l.item.name ?: 'Item', price ? (auction ? 'auction at $' : '$') + price : '']
+        } + [['/market', 'Marketplace']]))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -611,6 +747,7 @@ class OpenGraphController {
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
+        out = injectItemSummary(out, pageSummaryHtml(title.replace(' · SkinBox', ''), desc, SITE_LINKS))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -631,7 +768,13 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
-        if (!req.queryString) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
+        out = injectItemSummary(out, pageSummaryHtml('Buy & Sell s&box Skins',
+            'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery. Sellers pay a flat 2% fee when an item sells.',
+            SITE_LINKS))
+        if (plainVisit(req)) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
+        // Only for the front page itself: other routes are forwarded here too.
+        String asked = req.getAttribute('jakarta.servlet.forward.request_uri') ?: req.requestURI
+        if (asked == '/') out = injectFrontPageOpening(out, frontPagePictures?.addresses() ?: [])
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             // Weak, so the server may still gzip it; a repeat visit is a 304.
@@ -705,6 +848,15 @@ class OpenGraphController {
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
 
         out = injectFirstListings(out, req)
+        // Names only: a price here could be out of date by the time it is read.
+        List<List<String>> links = []
+        try {
+            links = (itemRepository.findListedForCrawlers(org.springframework.data.domain.PageRequest.of(0, 60)) ?: [])
+                .collect { ['/item/' + it.id, it.name ?: 'Item'] }
+        } catch (Exception e) {
+            log.debug("Market link list failed: ${e.message}")
+        }
+        out = injectItemSummary(out, pageSummaryHtml('Marketplace', desc, links + SITE_LINKS.drop(1)))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -749,6 +901,7 @@ class OpenGraphController {
         }
         sb.append(']}')
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
+        out = injectItemSummary(out, pageSummaryHtml('FAQ', desc, SITE_LINKS))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -774,7 +927,7 @@ class OpenGraphController {
         Long loadoutId
         try { loadoutId = Long.parseLong(id) }
         catch (NumberFormatException ignored) {
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Loadout not found')
         }
         def loadout = loadoutRepository.findById(loadoutId).orElse(null)
         if (loadout == null || loadout.visibility != 'PUBLIC') {
@@ -782,7 +935,7 @@ class OpenGraphController {
             // PRIVATE loadouts intentionally get the same shell as unknown
             // ones so an attacker can't enumerate private loadout ids by
             // HTTP status difference.
-            return notFoundSpaShell(req)
+            return notFoundSpaShell(req, 'Loadout not found')
         }
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
@@ -934,15 +1087,20 @@ class OpenGraphController {
      * later sync that resurrects the entity isn't masked by a stale 404
      * preview in the CDN.
      */
-    private ResponseEntity<String> notFoundSpaShell(HttpServletRequest req) {
+    private ResponseEntity<String> notFoundSpaShell(HttpServletRequest req, String what) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
+        def gone = 'It was removed or the link is wrong. See what is for sale on SkinBox.'
         def Q = java.util.regex.Matcher.&quoteReplacement
         def out = PublicBaseUrl.rebase(template, resolveBaseUrl(req))
             .replaceFirst(/<meta name="robots"[^>]*>/,
                           Q('<meta name="robots" content="noindex, nofollow">'))
             // A page kept out of search must not also call itself the home page.
             .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, '')
+            // Nor be named, described or addressed as it.
+            .replaceFirst(/\s*<meta property="og:url"[^>]*>/, '')
+            .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${what} · SkinBox</title>"))
+            .replaceFirst(/<meta name="description"[^>]*>/, Q("<meta name=\"description\" content=\"${gone}\">"))
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
                 .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)

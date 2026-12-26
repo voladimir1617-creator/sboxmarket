@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, parseMoneyInput, serverNow, missingFor, depositsClosedText } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -11,8 +11,8 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=35';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=36';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=522'), import('./csfloat-modals.js'),
+      import('./modals.js?v=523'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -63,6 +63,8 @@ const helpMods = {
 // needs them now.
 const ROUTE_MODS_WAIT_MS = 3500;
 function firstPicturesIn() {
+  // The pictures the front page came with are not the app's screen yet.
+  if (document.querySelector('.boot-skel')) return false;
   const shown = [...document.querySelectorAll('img.item-img')].filter(img => {
     const r = img.getBoundingClientRect();
     return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
@@ -303,9 +305,9 @@ function cleanSearchText(raw) {
 // SearchWords.groovy in the page, for the Buy orders board: every word in the
 // name in any order, a plural finds the singular, a category's name finds it.
 function nameMatchesSearch(raw, name, category) {
-  const text = cleanSearchText(raw).toLowerCase();
+  const text = cleanSearchText(raw).toLowerCase().replace(/\u2019/g, "'");
   if (!text) return true;
-  const words = text.split(/[\s-]+/).filter(Boolean).slice(0, 8);
+  const words = text.split(/[\s\-\u2013\u2014,&]+/).map(w => w.replace(/^["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+$/g, '')).filter(Boolean).slice(0, 8);
   const low = String(name || '').toLowerCase();
   return (words.length ? words : [text]).every(w => {
     const one = w.length < 4 ? w : /(ch|sh|ss|x)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w;
@@ -694,7 +696,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
       ),
       adminRemoveDraft !== null && h(ReasonDrawer, {
         title: 'Remove this review',
-        hint: 'Reason sent to the buyer and logged as REVIEW_DELETED_STAFF.',
+        hint: 'Reason sent to the buyer and kept in the staff log.',
         initial: adminRemoveDraft,
         cta: 'Remove review',
         busy,
@@ -742,7 +744,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
       reportDraft !== null && h('div', { id: `review-report-drawer-${review.id}` },
        h(ReasonDrawer, {
         title: 'Report this review',
-        hint: 'What\'s wrong with this review? (harassment, off-topic, PII, etc.) Staff will triage.',
+        hint: 'What\'s wrong with this review? (harassment, off-topic, private details, etc.) Our staff will read it.',
         initial: reportDraft,
         cta: 'File report',
         busy,
@@ -788,6 +790,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     isOwner && editing && h('div', { className: 'stall-review-reply-edit', onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (!busy) { dropUnsent('sb_review_reply_unsent'); setEditing(false); setDraft(''); setErr(''); } } } },
       h('textarea', {
         value: draft,
+        // The box closes with the save: text typed meanwhile was lost.
+        readOnly: busy,
         // The error was about the reply before this edit.
         onChange: e => { setDraft(e.target.value); setErr(''); },
         maxLength: 300,
@@ -2100,6 +2104,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
       className: 'stall-bio is-edit' },
       h('textarea', {
         value: draft,
+        readOnly: busy,
         maxLength: CAP,
         // The error was about the text before this edit.
         onChange: e => { setDraft(e.target.value); setErr(''); },
@@ -2808,6 +2813,7 @@ const contactInFlight = new Set();
 function ContactSellerButton({ seller }) {
   const [open, setOpen]       = useState(false);
   const [body, setBody]       = useState('');
+  const bodyRef = useRef(body); bodyRef.current = body;
   const [busy, setBusy]       = useState(false);
   const textareaRef           = useRef(null);
   const drawerRef             = useRef(null);
@@ -2876,9 +2882,9 @@ function ContactSellerButton({ seller }) {
           kind: 'ok'
         }}));
       } catch (_) {}
-      if (seq === openSeqRef.current) { close(); setBody(''); }
-      // Reopened meanwhile: the sent text goes, anything typed since stays.
-      else setBody(b => (b.trim() === trimmed ? '' : b));
+      // Anything typed since stays, and keeps the drawer open.
+      if (seq === openSeqRef.current && bodyRef.current === body) { close(); setBody(''); }
+      else setBody(b => (b.trim() === trimmed ? '' : unsentText(b, body)));
     } finally { contactInFlight.delete(seller.id); setBusy(false); }
   };
   return h(React.Fragment, null,
@@ -3063,7 +3069,7 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice,
+          lowestPrice: item.lowestPrice, priceIsBid: item.priceIsBid,
           viewedAt: c.viewedAt || Date.now()   // preserve original viewedAt for sort stability
         };
       }).filter(Boolean);
@@ -3107,7 +3113,7 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
         h('div', { className: 'recently-viewed-price' },
           // Unlisted/sold-out items come back lowestPrice 0.00 (not null), so a
           // `!= null` guard still rendered "$0.00" (reads as free). Require > 0.
-          (it.lowestPrice != null && parseFloat(it.lowestPrice) > 0) ? fmt(it.lowestPrice) : '—')
+          (it.lowestPrice != null && parseFloat(it.lowestPrice) > 0) ? [itemBidTag(it), fmt(it.lowestPrice)] : '—')
       ))
     )
   );
@@ -3160,7 +3166,7 @@ function RecentlyViewedPills({ kind, privacy }) {
           id: item.id, name: item.name, category: item.category,
           rarity: item.rarity, imageUrl: item.imageUrl,
           iconEmoji: item.iconEmoji, accentColor: item.accentColor,
-          lowestPrice: item.lowestPrice,
+          lowestPrice: item.lowestPrice, priceIsBid: item.priceIsBid,
           viewedAt: c.viewedAt || Date.now()
         };
       }).filter(Boolean);
@@ -3171,10 +3177,10 @@ function RecentlyViewedPills({ kind, privacy }) {
     return () => { cancelled = true; };
   }, []);
   if (!rows || rows.length === 0) return null;
-  // The ⟲ is decoration: the recovery heading's name is "Try one of these instead",
-  // not "anticlockwise gapped circle arrow Try one of these instead".
+  // The clock is decoration: the recovery heading's name is "Try one of these instead",
+  // so the icon stays hidden from it.
   const heading = kind === 'recovery'
-    ? [h('span', { key: 'g', 'aria-hidden': 'true' }, '⟲ '), 'Try one of these instead']
+    ? [h(LineIcon, { key: 'g', name: 'clock', size: 16 }), ' Try one of these instead']
     : 'Recently viewed';
   return h('div', { className: 'recent-pills' },
     h('h2', null, heading),
@@ -3188,7 +3194,7 @@ function RecentlyViewedPills({ kind, privacy }) {
           href: '/item/' + it.id,
           'data-nf-return': kind === 'recovery' ? 'item-' + String(it.id).replace(/[^0-9]/g, '') : undefined,
           className: 'recent-pill',
-          title: it.name + (priceVal != null ? ' · ' + (privacy ? '$•••••' : fmt(priceVal)) : '')
+          title: it.name + (priceVal != null ? ' · ' + (it.priceIsBid ? 'Bid ' : '') + (privacy ? '$•••••' : fmt(priceVal)) : '')
         },
           it.imageUrl && h('img', {
             src: it.imageUrl, alt: '',
@@ -3197,7 +3203,7 @@ function RecentlyViewedPills({ kind, privacy }) {
             onError: (e) => { e.currentTarget.style.display = 'none'; }
           }),
           h('span', { className: 'recent-pill-name' }, it.name),
-          priceVal != null && h('span', { className: 'recent-pill-price' }, privacy ? '$•••••' : fmt(priceVal))
+          priceVal != null && h('span', { className: 'recent-pill-price' }, itemBidTag(it), privacy ? '$•••••' : fmt(priceVal))
         );
       })
     )
@@ -3496,8 +3502,7 @@ export function SiteFooter() {
     };
     load();
     // Version is a one-shot fetch — it doesn't change without a deploy.
-    fetch('/api/version', { credentials: 'same-origin' })
-      .then(r => r.ok ? r.json() : null)
+    fetchVersion()
       .then(d => { if (alive && d?.version) setVersion(d.version); })
       .catch(() => {});
     // Batch 806 — visibility-aware poll.
@@ -3628,15 +3633,12 @@ export function SiteFooter() {
             : h('span', { title: 'Converted from US dollars at a fixed rate, so the figure is a guide. You pay in US dollars.' },
                 `Prices in ${code} are approx. You pay in USD`);
         })(),
-        h('span', { className: 'dot' }, '·'),
         // No processor is wired until go-live: deposits, purchases and
         // payouts are test-mode simulations, so the footer says so instead
         // of naming a payment processor that is not connected. The line
         // goes away by itself once the server reports a live Stripe key.
         testMode && h('span', null, 'Test mode: no real money moves'),
-        testMode && h('span', { className: 'dot' }, '·'),
         h('span', null, 'Steam sign-in'),
-        lastSync > 0 && h('span', { className: 'dot' }, '·'),
         lastSync > 0 && h('span', { className: 'footer-sync-badge', title: `Last catalogue sync: ${new Date(lastSync).toLocaleString()}` },
           h('span', { className: 'footer-sync-dot' }),
           'Catalog updated ', timeAgo(lastSync).replace(/^Just now$/, 'just now'))
@@ -3876,6 +3878,12 @@ function sensiblyPricedFirst(rows) {
   return [...real.filter(l => !odd.has(l)), ...odd];
 }
 
+// How wide the front page draws its three pictures. OpenGraphController writes
+// the same into the page itself: the two must agree, or they load twice.
+// 34vw for a phone's half-width pair: twice as sharp as it is drawn is plenty,
+// and three times weighed about 300 KB a picture.
+const HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'];
+
 export function App() {
   // Router — every feature is reachable by its own URL. Modal state has been
   // replaced with route-driven rendering. `routeName` is what we switch on.
@@ -4002,6 +4010,16 @@ export function App() {
   // no filters, so the hero remains stable across the session.
   const [homeFeatured, setHomeFeatured] = useState([]);
   const [homeTotalListings, setHomeTotalListings] = useState(null);
+  // The Top Deals link shows once the market is known to have one: with none
+  // it opened "0 items found".
+  const [homeHasDeals, setHomeHasDeals] = useState(false);
+  useEffect(() => {
+    if (routeName !== 'home') return;
+    let alive = true;
+    fetchListings({ discount: 10, limit: 1 })
+      .then(rows => { if (alive) setHomeHasDeals(Array.isArray(rows) && rows.length > 0); }).catch(() => {});
+    return () => { alive = false; };
+  }, [routeName]);
   // Home FAQ questions left open, and the hero/FAQ link the visitor
   // followed, are kept on this history entry: Back from that link reopened
   // the page with every question shut and focus on <body>.
@@ -4287,7 +4305,7 @@ export function App() {
       minDiscountPct > 0 ? `≥${minDiscountPct}% off` : (dealsOnly ? 'Deals' : null),
       newOnly ? 'New' : null,
       affordableOnly ? 'Affordable' : null,
-      (minPrice || maxPrice) ? `${currencySymbol()}${usdBoundToLocal(minPrice) || 0}–${usdBoundToLocal(maxPrice) || '∞'}` : null
+      (minPrice || maxPrice) ? `${currencySymbol()}${usdBoundToLocal(loPrice) || 0}–${usdBoundToLocal(hiPrice) || '∞'}` : null
     ].filter(Boolean).join(' · ') || 'Untitled';
     setSaveSearchDraft(defaultName);
   };
@@ -5188,6 +5206,8 @@ export function App() {
   useEffect(() => { reviewFormSeqRef.current++; }, [reviewTradeId]);
   // Double-click latch: the busy state lags a re-render, so a quick second click posted the review twice.
   const reviewBusyRef = useRef(false);
+  // The trade whose review is being saved; a form opened meanwhile stays free.
+  const reviewPostingRef = useRef(null);
   const submitStallReview = async () => {
     if (reviewBusyRef.current) return;
     reviewBusyRef.current = true;
@@ -5195,6 +5215,7 @@ export function App() {
   };
   const submitStallReviewOnce = async () => {
     if (!reviewTradeId) return;
+    reviewPostingRef.current = reviewTradeId;
     setReviewBusy(true);
     try {
       const sid = route.params?.id;
@@ -6592,6 +6613,11 @@ export function App() {
   // filter let the page-2 response of the OLD filter set get appended
   // onto the freshly-loaded NEW filter set, corrupting the grid.
   const loadSeqRef = useRef(0);
+  // Dearest first over more than one page: the 100 dearest listings can hold an
+  // item's $50 copy and not its $5 one, and its card asked $50. Such a market is
+  // read as one row per item, its cheapest copy with `copies`.
+  const bigMarketRef = useRef(false);
+  const byItemRef = useRef(false); // the rows on screen came that way
   const load = useCallback(async (silent = false) => {
     // 2026-05-20 — only a fresh (non-silent) load bumps the generation:
     // that's a filter change / explicit refresh, the only event that can
@@ -6602,7 +6628,12 @@ export function App() {
     if (!silent) { setLoading(true); setLoadingMore(false); loadSeqRef.current++; }
     const seqAtStart = loadSeqRef.current;
     try {
-      let data = await fetchListings(marketQuery);
+      let byItem = marketQuery.sort === 'price_desc' && bigMarketRef.current;
+      let data = await fetchListings(byItem ? { ...marketQuery, group: 'item' } : marketQuery);
+      if (!byItem && marketQuery.sort === 'price_desc' && data.length >= 100 && seqAtStart === loadSeqRef.current) {
+        data = await fetchListings({ ...marketQuery, group: 'item' });
+        byItem = bigMarketRef.current = true;
+      }
       // A newer load (filter change / explicit refresh) superseded this
       // one while the request was in flight — drop the stale response so
       // the grid keeps the newer filter set's data.
@@ -6615,6 +6646,8 @@ export function App() {
       // a second page. Only the "Load more" click can confirm by trying
       // to fetch offset=100 and checking the response.
       setHasMore(data.length >= 100);
+      const wasByItem = byItemRef.current;
+      byItemRef.current = byItem;
       if (silent) {
         setListings(prev => {
           if (prev.length > 100) return prev;
@@ -6626,7 +6659,8 @@ export function App() {
           // Nor do the quick filters: a listing leaves New by turning a day old
           // and Deals when Steam's price moves.
           const quickOn = marketQuery.deals || marketQuery.discount || marketQuery.new || marketQuery.aff || marketQuery.hideMine;
-          const soldCount = data.length >= 100 || quickOn ? 0 : [...prevIds].filter(id => !nextIds.has(id)).length;
+          // One row per item: another copy taking the row over is no sale.
+          const soldCount = data.length >= 100 || quickOn || byItem || wasByItem ? 0 : [...prevIds].filter(id => !nextIds.has(id)).length;
           // Gated by the Settings > "Sale notifications" toggle. Default
           // is ON (sb_notifs absent or not 'false'); a user who muted
           // the toggle sees the grid update silently. Without this
@@ -6678,6 +6712,7 @@ export function App() {
     try {
       const next = await fetchListings({
         ...marketQuery,
+        group:    byItemRef.current ? 'item' : null,
         limit:    100,
         // Overlap the last page by 25 rows: rows shown earlier may have sold
         // since (the poll stops past 100 rows), which shifts everything
@@ -6828,7 +6863,7 @@ export function App() {
             const prev = JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]');
             const minimal = { id: item.id, name: item.name, category: item.category,
               rarity: item.rarity, imageUrl: item.imageUrl, iconEmoji: item.iconEmoji,
-              accentColor: item.accentColor, lowestPrice: item.lowestPrice,
+              accentColor: item.accentColor, lowestPrice: item.lowestPrice, priceIsBid: item.priceIsBid,
               viewedAt: Date.now() };
             const deduped = [minimal, ...prev.filter(x => x.id !== item.id)].slice(0, 12);
             localStorage.setItem('sb_recently_viewed', JSON.stringify(deduped));
@@ -7171,6 +7206,11 @@ export function App() {
   // Anything the button above would reset. With nothing set, the sidebar's
   // Clear Filters greys out (White.market's "Reset all" does the same), so
   // it reads as a state rather than an action that does nothing.
+  // Typed the wrong way round, the server reads the two bounds swapped; the
+  // chips say what the grid shows, and removing one keeps the other as shown.
+  const swapped = cleanPriceParam(minPrice) != null && cleanPriceParam(maxPrice) != null
+    && Number(cleanPriceParam(minPrice)) > Number(cleanPriceParam(maxPrice));
+  const [loPrice, hiPrice] = swapped ? [maxPrice, minPrice] : [minPrice, maxPrice];
   const filtersActive = !!(search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice ||
     minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine);
 
@@ -7190,12 +7230,12 @@ export function App() {
   }, [listings, listingTypeFilter]);
   const catCounts = useMemo(() => {
     const counts = {};
-    filteredPool.forEach(l => { if (l?.item?.category) counts[l.item.category] = (counts[l.item.category] || 0) + 1; });
+    filteredPool.forEach(l => { if (l?.item?.category) counts[l.item.category] = (counts[l.item.category] || 0) + (l.copies || 1); });
     return counts;
   }, [filteredPool]);
   const rarityCounts = useMemo(() => {
     const counts = {};
-    filteredPool.forEach(l => { if (l?.item?.rarity) counts[l.item.rarity] = (counts[l.item.rarity] || 0) + 1; });
+    filteredPool.forEach(l => { if (l?.item?.rarity) counts[l.item.rarity] = (counts[l.item.rarity] || 0) + (l.copies || 1); });
     return counts;
   }, [filteredPool]);
   // A picked rarity loads only its own rows, so the other rarities lost
@@ -7247,7 +7287,9 @@ export function App() {
   // marketplace refresh so a user who just completed a purchase sees
   // their row appear in the ticker.
   const [recentSales, setRecentSales] = useState([]);
+  const tickerPage = routeName !== 'home';  // the front page does not show it
   useEffect(() => {
+    if (!tickerPage) return;
     let alive = true;
     // Also re-read every 30s while the tab is visible: the grid's own poll
     // rarely changes `listings.length`, so "LIVE SALES" never moved.
@@ -7272,7 +7314,7 @@ export function App() {
     load();
     const id = setInterval(() => { if (!document.hidden) load(); }, 30_000);
     return () => { alive = false; clearInterval(id); };
-  }, [listings.length]);
+  }, [listings.length, tickerPage]);
 
   // One-card-per-item view of the marketplace. We show the cheapest listing
   // per item with the total listing count as a "3 listings from $X" badge.
@@ -7314,9 +7356,13 @@ export function App() {
     // listing's slot, so an auction ending in 2 minutes with a cheaper Buy
     // Now copy sank to the bottom with no countdown on its card.
     const firstWins = sort === 'ending_soon' || sort === 'newest';
+    // Under "Biggest discount" a copy with a discount keeps the card: a
+    // cheaper auction bid counts as no discount and sank the deal to the end.
+    const isDeal = (l) => sort === 'discount' && l.listingType !== 'AUCTION' && !l.item.steamStale &&
+      parseFloat(l.price) < parseFloat(l.item.steamPrice);
     withItem.forEach((l, idx) => {
       const current = byItem.get(l.item.id);
-      if (!current || (!firstWins && effPrice(l) < effPrice(current.listing))) {
+      if (!current || (!firstWins && !isDeal(current.listing) && effPrice(l) < effPrice(current.listing))) {
         // Representative = the CHEAPEST listing of the item (its price / date /
         // discount is exactly what the card renders). Capture ITS index in the
         // API-sorted pool too — see the re-sort below.
@@ -7324,7 +7370,7 @@ export function App() {
       }
     });
     const counts = new Map();
-    pool.forEach(l => { if (l?.item) counts.set(l.item.id, (counts.get(l.item.id) || 0) + 1); });
+    pool.forEach(l => { if (l?.item) counts.set(l.item.id, (counts.get(l.item.id) || 0) + (l.copies || 1)); });
     // Order the deduped rows so the visible sequence matches what each card
     // actually SHOWS. The backend sorts per-LISTING; dedup then keeps an
     // item's cheapest listing as the representative, but Map insertion froze
@@ -7799,10 +7845,10 @@ export function App() {
                 className: 'user-menu-backdrop',
                 onClick: (e) => { e.stopPropagation(); setMenuOpen(false); }
               }),
-              // A laptop screen under ~900px tall cut Settings and Logout off below
-              // the fixed bar; the menu scrolls inside the window instead (phones
-              // keep their own, tab-bar-aware height).
-              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', style: { maxHeight: 'calc(100dvh - var(--nav-h, 56px) - 10px)' }, onClick: e => {
+              // The menu scrolls inside the window, down to the phone tab bar
+              // (--menu-foot); on a short screen or under a phone's tab bar Logout
+              // was cut off. A site banner pushes the header, and the menu, down.
+              menuOpen && h('div', { id: 'user-menu-panel', className: 'user-menu', role: 'menu', 'aria-label': 'Account menu', style: { maxHeight: `calc(100dvh - ${Math.max(56, Math.round(userChipRef.current?.closest('nav')?.getBoundingClientRect().bottom || 0))}px - var(--menu-foot))` }, onClick: e => {
                 e.stopPropagation();
                 // An item for the page already open goes nowhere, and the
                 // menu takes the focused item with it: focus fell to <body>.
@@ -7961,23 +8007,27 @@ export function App() {
             const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : sensiblyPricedFirst(listings)) || []).filter(l => l && l.item);
             const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
             return h('div', { className: 'hero-window' },
-              ...picks.map(l => h('a', {
+              ...picks.map((l, i) => h('a', {
                 key: 'hero-' + l.id,
                 className: 'csfloat-home-hero-feature',
                 href: '/item/' + l.item.id,
                 onClick: followInternalLink,
                 'aria-label': `Open ${l.item.name} detail page`
               },
-                h('div', { className: 'plate' }, h(ItemImage, { item: l.item, variant: 'card' })),
+                h('div', { className: 'plate' }, h(ItemImage, { item: l.item, variant: 'card', sizes: HERO_SIZES[i] })),
                 h('div', { className: 'hero-tag' },
                   h('span', { className: 'csfloat-home-hero-feature-name', title: l.item.name }, l.item.name),
                   // The server applies the stall's verified rule.
                   l.sellerVerified === true && h('span', { className: 'csfloat-home-hero-feature-verified', role: 'img', 'aria-label': 'Verified seller', title: VERIFIED_SELLER_RULE },
                     h(MaterialIcon, { name: 'verified', size: 16 })),
-                  h('span', { className: 'csfloat-home-hero-feature-price' }, fmt((l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0))
+                  h('span', { className: 'csfloat-home-hero-feature-price' }, bidTag(l), fmt((l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0))
                 )
               )),
-              ...Array.from({ length: 3 - picks.length }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' }, h('div', { className: 'plate' })))
+              // Until the listings are in, the pictures the page came with stay
+              // up, without a name, a price or a link.
+              ...Array.from({ length: 3 - picks.length }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' },
+                h('div', { className: 'plate' }, loading && picks.length === 0 && bootPictures[i] &&
+                  h(ItemImage, { item: bootPictures[i], alt: '', sizes: HERO_SIZES[i] }))))
             );
           })()
         )
@@ -8035,10 +8085,11 @@ export function App() {
         h('h2', { className: 'csfloat-home-rail-title' }, 'On the market now'),
         h('nav', { className: 'csfloat-home-rail-tabs', 'aria-label': 'Featured marketplace views' },
           [
-            { key: 'deals',   label: 'Top Deals',    href: '/market?sort=discount&discount=10' },
             { key: 'newest',  label: 'Newest Items', href: '/market?sort=newest' },
-            { key: 'rare',    label: 'Unique Items', href: '/market?rarity=Off-Market' }
-          ].map((tab) => h('a', {
+            { key: 'rare',    label: 'Scarce Items', href: '/market?rarity=Off-Market' },
+            // Last: it arrives after the others and must not push them along.
+            homeHasDeals && { key: 'deals', label: 'Top Deals', href: '/market?sort=discount&discount=10' }
+          ].filter(Boolean).map((tab) => h('a', {
             key: tab.key,
             // Plain anchors — the tabs JUST navigate to /market with
             // different querystrings (the preview strip below always
@@ -8204,7 +8255,7 @@ export function App() {
                 h(AuctionCountdown, { expiresAt: l.expiresAt })),
               h('div', { className: 'home-auction-line' },
                 h('span', { className: 'home-auction-name' }, l.item.name),
-                h('span', { className: 'home-auction-price' }, fmt((bids > 0 && l.currentBid != null ? l.currentBid : l.price) || 0)),
+                h('span', { className: 'home-auction-price' }, bidTag(l), fmt((bids > 0 && l.currentBid != null ? l.currentBid : l.price) || 0)),
                 h('span', { className: 'home-auction-bids' }, bids > 0 ? `${bids} bid${bids === 1 ? '' : 's'}` : 'No bids yet')));
           })(),
           h('div', { className: 'csfloat-home-tile-copy' },
@@ -8595,7 +8646,7 @@ export function App() {
                   // not null — render "Not listed" instead of CA$0.00
                   // which read as a free item.
                   (item.lowestPrice != null && parseFloat(item.lowestPrice) > 0)
-                    ? fmt(item.lowestPrice)
+                    ? [itemBidTag(item), fmt(item.lowestPrice)]
                     : h('span', { className: 'cell-quiet' }, 'Not listed')
                 )
               ))
@@ -9035,10 +9086,10 @@ export function App() {
               h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
             rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
               h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(minPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMinPrice(''), 'aria-label': `Remove minimum price filter ${currencySymbol()}${usdBoundToLocal(minPrice)}` },
-              '≥ ' + currencySymbol(), h('strong', null, usdBoundToLocal(minPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
-            cleanPriceParam(maxPrice) != null && h('button', { className: 'filter-chip', onClick: () => setMaxPrice(''), 'aria-label': `Remove maximum price filter ${currencySymbol()}${usdBoundToLocal(maxPrice)}` },
-              '≤ ' + currencySymbol(), h('strong', null, usdBoundToLocal(maxPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(loPrice) != null && h('button', { className: 'filter-chip', onClick: () => { setMinPrice(''); setMaxPrice(hiPrice); }, 'aria-label': `Remove minimum price filter ${currencySymbol()}${usdBoundToLocal(loPrice)}` },
+              '≥ ' + currencySymbol(), h('strong', null, usdBoundToLocal(loPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
+            cleanPriceParam(hiPrice) != null && h('button', { className: 'filter-chip', onClick: () => { setMinPrice(loPrice); setMaxPrice(''); }, 'aria-label': `Remove maximum price filter ${currencySymbol()}${usdBoundToLocal(hiPrice)}` },
+              '≤ ' + currencySymbol(), h('strong', null, usdBoundToLocal(hiPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
             // Batch 651 — removable min-discount chip.
             minDiscountPct > 0 && h('button', { className: 'filter-chip', onClick: () => setMinDiscountPct(0), 'aria-label': `Remove minimum discount filter: ${minDiscountPct}% off` },
               '≥ ', h('strong', null, minDiscountPct + '%'), ' off', h('span', { 'aria-hidden': true }, ' ✕')),
@@ -9192,7 +9243,7 @@ export function App() {
                       onClick: () => { setLoadError(null); load(false); document.querySelector('.csfloat-subnav-tab')?.focus(); }
                     }, 'Retry'),
                     showClear && h('button', {
-                      className: 'btn btn-ghost',
+                      className: 'btn btn-accent',
                       onClick: () => {
                         clearFilters();
                         setListingTypeFilter('ALL');
@@ -9209,7 +9260,7 @@ export function App() {
                       href: paths.buyorders(),
                       'data-testid': 'market-empty-buy-order'
                     }, '+ Create buy order'),
-                    !isError && me && h('a', { className: 'btn btn-accent', href: paths.sell() }, 'Sell Items')
+                    !isError && me && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
                   )
                 );
                 // A search or filter that found nothing gets a row of
@@ -9316,8 +9367,8 @@ export function App() {
                     // aria-disabled keeps focus on the button while the page loads; loadMore ignores repeat clicks.
                     'aria-disabled': loadingMore || undefined,
                     onClick: loadMore,
-                    title: `Load the next 100 listings after the current ${listings.length}`
-                  }, loadingMore ? 'Loading…' : [h('span', { key: 'a', 'aria-hidden': 'true' }, '↓ '), `Load more (${listings.length} listings loaded)`])
+                    title: `Load the next 100 ${byItemRef.current ? 'items' : 'listings'} after the current ${listings.length}`
+                  }, loadingMore ? 'Loading…' : [h('span', { key: 'a', 'aria-hidden': 'true' }, '↓ '), `Load more (${listings.reduce((n, l) => n + (l?.copies || 1), 0)} listings loaded)`])
                 )
               )
           )
@@ -10146,6 +10197,7 @@ export function App() {
                 h('textarea', {
                   className: 'stall-review-text',
                   value: reviewText,
+                  readOnly: reviewBusy && reviewPostingRef.current === reviewTradeId,
                   maxLength: 500,
                   placeholder: 'Tell buyers what the transaction was like (optional, 500 chars max)',
                   // a11y: placeholder is NOT a label — SRs skip it once
@@ -10769,7 +10821,7 @@ export function App() {
         h('textarea', {
           className: 'price-input',
           'aria-label': 'Describe the incident — context for the staff review',
-          placeholder: 'Include timestamps, chat snippets, screenshot links — anything that helps staff triage.',
+          placeholder: 'Include timestamps, chat snippets, screenshot links — anything that helps our staff.',
           value: reportSellerContext,
           maxLength: 1000,
           onChange: e => setReportSellerContext(e.target.value),

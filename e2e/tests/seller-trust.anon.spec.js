@@ -79,11 +79,10 @@ test.describe('The seller card beside Buy now', () => {
     await expect(card).toContainText('New seller');
     await expect(card).not.toContainText('100%');
     await expect(card).toContainText('Offline');
-    // The same row of figures as an established seller, with the ones we
-    // cannot know yet shown as a dash, never a made-up value.
+    // The one figure we know, and no row of dashes for the ones we do not.
     await expect(card.locator('[data-stat="completed"]')).toContainText('0');
-    await expect(card.locator('[data-stat="ship"]')).toContainText('–');
-    await expect(card.locator('[data-stat="delivery"]')).toContainText('–');
+    await expect(card.locator('[data-stat="ship"]')).toHaveCount(0);
+    await expect(card.locator('[data-stat="delivery"]')).toHaveCount(0);
     await expect(card.locator('[data-stat="rate"]')).toHaveCount(0);
   });
 

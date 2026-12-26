@@ -73,7 +73,7 @@ async function expectHeaderBalance(u, c) {
 async function depositViaUi(u, preset) {
   await u.page.goto('/wallet');
   await u.page.getByRole('button', { name: preset, exact: true }).click();
-  const go = u.page.getByRole('button', { name: /^Deposit/ }).filter({ hasText: /Deposit \(dev mode\)|Deposit \$/ }).first();
+  const go = u.page.getByRole('button', { name: /^Deposit/ }).filter({ hasText: /Deposit \$/ }).first();
   await go.click();
   await expect(u.page.getByText(/Deposited \$[\d,.]+/)).toBeVisible({ timeout: 10_000 });
 }

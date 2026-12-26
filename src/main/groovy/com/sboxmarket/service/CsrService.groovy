@@ -245,10 +245,11 @@ class CsrService {
             steamUserRepository.findAllById(userIds).collectEntries { [(it.id): it] }
         // Wallet signals once per user, not once per ticket (see
         // AdminService.listAllTickets).
+        def worthReading = WalletSignals.worthReading(userById.values(), walletRepository, transactionRepository)
         Map<Long, List> walletSignalsByUser = [:]
         rows.collect { t ->
             def user = userById[t.userId]
-            def signals = user == null ? [0L, false] : walletSignalsByUser.computeIfAbsent(user.id) { Long uid ->
+            def signals = user == null || !(user.id in worthReading) ? [0L, false] : walletSignalsByUser.computeIfAbsent(user.id) { Long uid ->
                 long lifetimeDisputes = 0L
                 boolean walletFrozen = false
                 try {

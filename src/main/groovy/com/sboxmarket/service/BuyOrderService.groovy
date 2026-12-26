@@ -74,7 +74,7 @@ class BuyOrderService {
         def crossed = buyOrderRepository.findCrossed(org.springframework.data.domain.PageRequest.of(0, 100)) ?: []
         crossed.each { order ->
             try {
-                runInIsolatedTx { tryFillFromExisting(order) }
+                tryFillFromExisting(order)
             } catch (Exception e) {
                 log.warn("Crossed buy-order sweep failed on order ${order.id}: ${e.message}")
             }
@@ -107,33 +107,12 @@ class BuyOrderService {
      * inline (Spock unit tests that build BuyOrderService without a
      * Spring context).
      *
-     * Why this matters for the auto-fill loop: `purchaseService.buy` is
-     * itself {@code @Transactional}. When the matcher's outer caller is
-     * also transactional (create / update / tryFillFromExisting itself
-     * carries {@code @Transactional}), Spring's PROPAGATION_REQUIRED
-     * makes the inner buy join the SHARED outer transaction. A buy that
-     * throws ({@code ListingNotAvailableException} from a sniped listing,
-     * {@code InsufficientBalanceException} from a concurrent withdraw,
-     * an OptimisticLockingFailureException from a versioned Wallet
-     * collision) triggers Spring's inner-proxy
-     * {@code setRollbackOnly()} on the SHARED outer tx BEFORE the
-     * exception escapes back to our try/catch. The catch then swallows
-     * the throw and the loop tries the next listing — but the outer tx
-     * is already poisoned. At commit time the outer commit blows up
-     * with {@code UnexpectedRollbackException} and EVERY "successful"
-     * fill the loop landed (debit, listing→SOLD, Trade row, BuyOrder
-     * decrement) is rolled back along with the freshly-INSERTed BuyOrder
-     * from {@link #create}. The buyer's API returned 201 Created but
-     * their order doesn't exist in the DB, listings the loop "bought"
-     * are still ACTIVE, and no notification ever fires.
-     *
-     * Running each buy in its own REQUIRES_NEW sub-tx means a failed
-     * fill rolls back ONLY that sub-tx — the outer tx is never
-     * poisoned, the next listing iteration proceeds cleanly, and
-     * successful fills durably commit. The outer pessimistic lock on
-     * the BuyOrder row (acquired via findByIdForUpdate) is still held
-     * by the outer tx throughout the loop, so concurrent fills against
-     * the same order remain serialised.
+     * Each fill is one of these: order lock, purchase and order count commit
+     * together (see {@link #fillOne}). A failed purchase rolls back only
+     * itself; joined to a caller's transaction it would mark that one
+     * rollback-only and undo the listing or the order around it.
+     * Never call it while holding the lock on an order's row: the work takes
+     * that lock itself, on another connection, and would wait for ever.
      */
     private void runInIsolatedTx(Closure work) {
         if (transactionManager == null) {
@@ -155,10 +134,57 @@ class BuyOrderService {
     // don't count, so the cap is pressure to manage the active set.
     static final long MAX_ACTIVE_ORDERS_PER_BUYER = 200L
 
-    @Transactional
+    /** Places the order, then tries to fill it. The order is committed before
+     *  anything is bought, so a purchase always has an order to show for it. */
     BuyOrder create(Long buyerUserId, String buyerName, Long itemId, String category,
                     String rarity, BigDecimal maxPrice, Integer quantity) {
+        BuyOrder saved = null
+        runInIsolatedTx { saved = place(buyerUserId, buyerName, itemId, category, rarity, maxPrice, quantity) }
+        // Best-effort: a failed fill leaves the order standing.
+        try {
+            tryFillFromExisting(saved)
+        } catch (Exception e) {
+            log.warn("Buy order ${saved.id} initial fill attempt failed: ${e.message}")
+        }
+        def current = readBack(saved)
+        // Whatever is still open on an item order is news to the sellers
+        // priced above it.
+        try {
+            sellerMarketPingService?.notifyBuyOrderPlaced(current)
+        } catch (Exception e) {
+            log.warn("Buy order ${saved.id} seller ping failed: ${e.message}")
+        }
+        current
+    }
+
+    /** The order as it is after a fill attempt; the copy in hand when it can't be read. */
+    private BuyOrder readBack(BuyOrder saved) {
+        if (saved?.id == null) return saved
+        try {
+            def now = buyOrderRepository.findById(saved.id)?.orElse(saved) ?: saved
+            // Not stored, so a copy read again doesn't have them.
+            now.boughtNow = saved.boughtNow
+            now.paidNow = saved.paidNow
+            return now
+        } catch (Exception e) {
+            log.warn("Buy order ${saved.id} could not be read back: ${e.message}")
+            return saved
+        }
+    }
+
+    /** Requests of one buyer that open an order wait for each other here, so
+     *  the count of open orders is right when it is compared with the cap.
+     *  The wallet and not the user row: a fill holds the order and then takes
+     *  the wallet, and resume() takes them in the same order. */
+    private void lockOpenOrders(Long buyerUserId) {
+        def buyer = buyerUserId == null ? null : steamUserRepository?.findById(buyerUserId)?.orElse(null)
+        if (buyer != null) walletRepository.findByUsernameForUpdate("steam_${buyer.steamId64}".toString())
+    }
+
+    private BuyOrder place(Long buyerUserId, String buyerName, Long itemId, String category,
+                           String rarity, BigDecimal maxPrice, Integer quantity) {
         banGuard.assertNotBanned(buyerUserId)
+        lockOpenOrders(buyerUserId)
         if (buyerUserId != null
                 && buyOrderRepository.countActiveByBuyer(buyerUserId) >= MAX_ACTIVE_ORDERS_PER_BUYER) {
             throw new BadRequestException("BUY_ORDER_CAP",
@@ -251,28 +277,7 @@ class BuyOrderService {
             quantity:         q,
             originalQuantity: q
         )
-        def saved = buyOrderRepository.save(order)
-        // Auto-fill against EXISTING active listings — closes a real
-        // user-visible bug where a buy order at $30 sat un-fired even
-        // when a $25 listing was already on the market. The original
-        // matching engine only fired on the listing-creation side, so
-        // a freshly-placed buy order had to wait for a future relist
-        // before it would clear. Best-effort: failure here doesn't
-        // un-save the order; the standing order keeps its place.
-        try {
-            tryFillFromExisting(saved)
-        } catch (Exception e) {
-            log.warn("Buy order ${saved.id} initial fill attempt failed: ${e.message}")
-        }
-        // Whatever is still open on an item order is news to the sellers
-        // priced above it. The fill above reloads the row, so read it back.
-        try {
-            def current = saved.id != null ? (buyOrderRepository.findById(saved.id).orElse(saved) ?: saved) : saved
-            sellerMarketPingService?.notifyBuyOrderPlaced(current)
-        } catch (Exception e) {
-            log.warn("Buy order ${saved.id} seller ping failed: ${e.message}")
-        }
-        saved
+        buyOrderRepository.save(order)
     }
 
     /**
@@ -285,42 +290,18 @@ class BuyOrderService {
      * candidates remain. Capped at 50 listing probes to bound cost on
      * a hot category.
      */
-    @Transactional
     void tryFillFromExisting(BuyOrder order) {
         if (order == null || listingRepository == null) return
-        // Re-load under a pessimistic row lock so concurrent fills of the
-        // SAME order serialise (see findByIdForUpdate) — without it two
-        // matching listings can both decrement a quantity-1 order and
-        // over-charge the buyer. Falls back to the in-hand order when the
-        // lock query is unconfigured (a Mock repo in a unit test) or the
-        // order has no id yet.
-        if (order.id != null) {
-            order = findFreshForUpdate(order.id) ?: order
-        }
+        def asked = order
+        // Only a first look: every fill reads the order again under its lock.
+        if (order.id != null) order = readBack(order)
         if (order.status != 'ACTIVE' || order.quantity <= 0 || pastIdleLimit(order)) return
         def candidates = listingRepository.findMatchingForBuyOrder(
             order.itemId, order.category, order.rarity, order.maxPrice,
             org.springframework.data.domain.PageRequest.of(0, 50)
         )
-        // Remaining spendable balance for THIS fill loop, tracked locally.
-        // Within this parent @Transactional the persistence context hands back
-        // the SAME cached Wallet instance on every iteration, so its `balance`
-        // never reflects the prior iteration's REQUIRES_NEW buy() debit — a
-        // plain re-read would keep showing the stale pre-fill balance and let
-        // the affordability check pass over-optimistically (the buy then fails
-        // in its sub-tx, caught + logged, but the loop reads inconsistently and
-        // churns). Seed from the first (fresh) read, decrement on each fill.
-        // buy() remains the authoritative fresh-read + @Version money guard.
-        // (integrity-audit fix)
-        //
-        // Known, accepted corner (self-review): if a deposit lands DURING this
-        // ms-scale loop, `available` won't reflect it and a fill the buyer could
-        // now afford may be skipped. This is NOT a regression — the pre-fix code
-        // re-read the same persistence-context-cached wallet and also never saw a
-        // concurrent deposit. It self-heals: the order stays ACTIVE and re-matches
-        // on the next listing event / sweep with a fresh wallet read. A fresh
-        // entityManager.refresh() each iteration would close it but isn't unit-
-        // testable with mocked repos and adds a DB round-trip per candidate.
+        // What this loop may still spend: read once, then lowered by each fill.
+        // buy() checks the real balance; this only ends the loop early.
         def available = null
         for (Listing listing : candidates) {
             if (order.quantity <= 0 || order.status != 'ACTIVE') break
@@ -348,52 +329,72 @@ class BuyOrderService {
                 // loop's prior fills (the cached wallet.balance would not).
                 break
             }
-            // Cap guard — never auto-buy above the order's price ceiling.
-            // The candidate query already filters on maxPrice, but the
-            // pessimistic re-load above can surface a maxPrice the buyer
-            // lowered after the query; buy() charges whatever the listing
-            // says, with no knowledge of the order's cap.
-            if (listing.price == null || listing.price > order.maxPrice) continue
             try {
-                // REQUIRES_NEW sub-tx around the buy (see runInIsolatedTx).
-                // Without this, a single sniped/over-debited listing throws
-                // ListingNotAvailableException / InsufficientBalanceException
-                // out of PurchaseService.buy, Spring's inner @Transactional
-                // proxy marks the SHARED outer tx rollback-only BEFORE the
-                // throw escapes, the catch below swallows the exception, and
-                // the loop continues — but the outer tx is poisoned. Every
-                // later successful fill, the BuyOrder decrement, and the
-                // freshly-INSERTed BuyOrder from create() all roll back at
-                // outer commit while the buyer's API response said 201
-                // Created. Running each buy in its own sub-tx isolates the
-                // failure to that one listing.
-                // One bell for the fill: the purchase's own trade bell
-                // (trade id + amount) carries the buy-order wording.
-                Map fillBell = fillBellFor(listing, order.maxPrice)
-                runInIsolatedTx {
-                    NotificationService.withActionBells([(order.buyerUserId): fillBell]) {
-                        purchaseService.buy(wallet.id, order.buyerUserId, listing.id, order.maxPrice)
-                    }
-                }
-                available = available - listing.price   // only on a committed fill
-                order.quantity = Math.max(0, order.quantity - 1)
-                order.updatedAt = System.currentTimeMillis()
-                if (order.quantity == 0) order.status = 'FILLED'
-                buyOrderRepository.save(order)
-                if (!fillBell.used) notificationService.push(
-                    order.buyerUserId,
-                    'BUY_ORDER_FILLED',
-                    fillBell.title as String,
-                    fillBell.lead as String,
-                    listing.id,
-                    '/profile?tab=buyorders'
-                )
-                fireBuyOrderFilledEmail(order, listing)
+                def fill = fillOne(order, wallet.id, listing)
+                order = fill.order as BuyOrder
+                if (!fill.bought) continue
+                available = available - (fill.paid as BigDecimal)
+                asked.boughtNow = (asked.boughtNow ?: 0) + 1
+                asked.paidNow = (asked.paidNow ?: BigDecimal.ZERO) + (fill.paid as BigDecimal)
+                announceFill(order, listing, fill.bell as Map)
                 log.info("Buy order ${order.id} auto-filled by EXISTING listing ${listing.id}")
             } catch (Exception e) {
                 log.warn("Buy order ${order.id} initial-fill attempt against listing ${listing.id} failed: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Buy one listing for one order, in one transaction: the order's row
+     * lock, the purchase and the order's lower count commit together or not
+     * at all. The count used to be written by the caller afterwards, so a
+     * connection lost in between left a paid order open to buy again.
+     *
+     * Returns the order as read under the lock, whether it bought, and the
+     * wording of the buyer's bell. Must not be called with the order's row
+     * locked by the caller.
+     */
+    private Map fillOne(BuyOrder order, Long walletId, Listing listing) {
+        def result = [order: order, bought: false]
+        runInIsolatedTx {
+            // The order in hand when the lock query is unconfigured (a Mock
+            // repo in a unit test).
+            def locked = findFreshForUpdate(order.id) ?: order
+            result.order = locked
+            if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) return
+            // Never above the ceiling, which the buyer may just have lowered.
+            if (listing.price == null || listing.price > locked.maxPrice) return
+            // One bell for the fill: the purchase's own trade bell
+            // (trade id + amount) carries the buy-order wording.
+            Map bell = fillBellFor(listing, locked.maxPrice)
+            def bought = null
+            NotificationService.withActionBells([(locked.buyerUserId): bell]) {
+                bought = purchaseService.buy(walletId, locked.buyerUserId, listing.id, locked.maxPrice)
+                markFill(locked.id, bought)
+            }
+            // The price buy() read: the seller may have changed it since the
+            // candidates were listed.
+            result.paid = (bought instanceof Map ? bought.listing?.price as BigDecimal : null) ?: listing.price
+            locked.quantity = Math.max(0, locked.quantity - 1)
+            locked.updatedAt = System.currentTimeMillis()
+            if (locked.quantity == 0) locked.status = 'FILLED'
+            buyOrderRepository.save(locked)
+            result.bell = bell
+            result.bought = true
+        }
+        result
+    }
+
+    private void announceFill(BuyOrder order, Listing listing, Map bell) {
+        if (!bell.used) notificationService.push(
+            order.buyerUserId,
+            'BUY_ORDER_FILLED',
+            bell.title as String,
+            bell.lead as String,
+            listing.id,
+            '/profile?tab=buyorders'
+        )
+        fireBuyOrderFilledEmail(order, listing)
     }
 
     /** Display cap on the Profile → Buy Orders tab. 300 matches the
@@ -765,8 +766,26 @@ class BuyOrderService {
      * triggers tryMatch — the exact "standing order doesn't fire against
      * listings already present" bug that batch 268 fixed for create().
      */
-    @Transactional
     BuyOrder update(Long buyerUserId, Long orderId, BigDecimal newMaxPrice, Integer newQuantity) {
+        BuyOrder saved = null
+        boolean raised = false
+        runInIsolatedTx {
+            def done = edit(buyerUserId, orderId, newMaxPrice, newQuantity)
+            saved = done.order as BuyOrder
+            raised = done.raised
+        }
+        // Look at existing listings only when the cap was RAISED: a lower or
+        // unchanged one can't newly match. Best-effort, as in create().
+        if (!raised || saved.status != 'ACTIVE') return saved
+        try {
+            tryFillFromExisting(saved)
+        } catch (Exception e) {
+            log.warn("Buy order ${saved.id} re-fill after price raise failed: ${e.message}")
+        }
+        readBack(saved)
+    }
+
+    private Map edit(Long buyerUserId, Long orderId, BigDecimal newMaxPrice, Integer newQuantity) {
         banGuard.assertNotBanned(buyerUserId)
         def probe = buyOrderRepository.findById(orderId)
             .orElseThrow { new NotFoundException("BuyOrder", orderId) }
@@ -827,20 +846,7 @@ class BuyOrderService {
         }
         o.updatedAt = System.currentTimeMillis()
         def saved = buyOrderRepository.save(o)
-        // Re-probe existing listings only when the cap was RAISED — a
-        // lower (or unchanged) cap can never newly enable a match, so
-        // there's nothing to fill. Best-effort: a probe failure must not
-        // un-do the edit, exactly as in create().
-        if (priceBefore != null && saved.maxPrice != null
-                && saved.maxPrice > priceBefore
-                && saved.status == 'ACTIVE') {
-            try {
-                tryFillFromExisting(saved)
-            } catch (Exception e) {
-                log.warn("Buy order ${saved.id} re-fill after price raise failed: ${e.message}")
-            }
-        }
-        saved
+        [order: saved, raised: priceBefore != null && saved.maxPrice != null && saved.maxPrice > priceBefore]
     }
 
     /** Wallet-frozen + dispute-hold gate shared by update() and resume(). */
@@ -894,15 +900,32 @@ class BuyOrderService {
      * 30-day idle clock, then probes listings already on the market exactly
      * as create() does. Idempotent on an already-active order.
      */
-    @Transactional
     BuyOrder resume(Long buyerUserId, Long orderId) {
+        BuyOrder saved = null
+        boolean reopened = false
+        runInIsolatedTx {
+            def r = reopen(buyerUserId, orderId)
+            saved = r.order as BuyOrder
+            reopened = r.reopened
+        }
+        if (!reopened) return saved
+        try {
+            tryFillFromExisting(saved)
+        } catch (Exception e) {
+            log.warn("Buy order ${saved.id} fill probe after resume failed: ${e.message}")
+        }
+        readBack(saved)
+    }
+
+    private Map reopen(Long buyerUserId, Long orderId) {
         banGuard.assertNotBanned(buyerUserId)
         def o = lockOwned(buyerUserId, orderId)
-        if (o.status == 'ACTIVE') return o
+        if (o.status == 'ACTIVE') return [order: o, reopened: false]
         if (o.status != 'PAUSED') {
             throw new BadRequestException("NOT_PAUSED",
                 "Only paused buy orders can be resumed")
         }
+        lockOpenOrders(buyerUserId)
         if (buyOrderRepository.countActiveByBuyer(buyerUserId) >= MAX_ACTIVE_ORDERS_PER_BUYER) {
             throw new BadRequestException("BUY_ORDER_CAP",
                 "You've reached the ${MAX_ACTIVE_ORDERS_PER_BUYER}-active-order cap. " +
@@ -911,13 +934,7 @@ class BuyOrderService {
         assertWalletCanBuy(buyerUserId)
         o.status = 'ACTIVE'
         o.updatedAt = System.currentTimeMillis()
-        def saved = buyOrderRepository.save(o)
-        try {
-            tryFillFromExisting(saved)
-        } catch (Exception e) {
-            log.warn("Buy order ${saved.id} fill probe after resume failed: ${e.message}")
-        }
-        saved
+        [order: buyOrderRepository.save(o), reopened: true]
     }
 
     /** Ownership check on a plain read, then the same pessimistic row lock
@@ -940,7 +957,6 @@ class BuyOrderService {
      * active orders and tries to fill them. Any exception during a single match is
      * swallowed so one failed auto-purchase never blocks the listing from going live.
      */
-    @Transactional
     void tryMatch(Listing listing) {
         if (listing == null || listing.status != 'ACTIVE' || listing.listingType != 'BUY_NOW') return
         if (Boolean.TRUE.equals(listing.hidden)) return
@@ -1015,55 +1031,52 @@ class BuyOrderService {
             }
 
             try {
-                // Pessimistic re-load — serialise this order's fill against
-                // any concurrent matching event so a quantity-1 order can't
-                // be filled twice (see findByIdForUpdate). Re-verify on the
-                // locked copy: a concurrent fill may have just drained it.
-                // Falls back to the in-hand order when the lock query is
-                // unconfigured (a Mock repo in a unit test).
-                def locked = findFreshForUpdate(order.id) ?: order
-                if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) continue
-                // Cap guard — never auto-buy above the order's ceiling.
-                // buy() charges whatever the listing says with no cap
-                // knowledge; the locked re-load can also surface a
-                // maxPrice the buyer lowered after the match query.
-                if (listing.price == null || listing.price > locked.maxPrice) continue
-                // REQUIRES_NEW sub-tx around the buy — see runInIsolatedTx
-                // for the full rationale. tryMatch is called from
-                // ListingService when a fresh listing lands; the caller
-                // ALSO carries @Transactional, so without the sub-tx a
-                // buy() throw (sniped listing, concurrent wallet drain,
-                // versioned-Wallet collision) marks the shared outer tx
-                // rollback-only and torches the listing's own
-                // create/relist save. The catch below swallows the throw
-                // so the loop tries the next candidate, but the outer
-                // commit later blows up with UnexpectedRollbackException
-                // and the listing the seller just published vanishes.
-                Map fillBell = fillBellFor(listing, locked.maxPrice)
-                runInIsolatedTx {
-                    NotificationService.withActionBells([(locked.buyerUserId): fillBell]) {
-                        purchaseService.buy(wallet.id, locked.buyerUserId, listing.id, locked.maxPrice)
-                    }
-                }
-                locked.quantity = Math.max(0, locked.quantity - 1)
-                locked.updatedAt = System.currentTimeMillis()
-                if (locked.quantity == 0) locked.status = 'FILLED'
-                buyOrderRepository.save(locked)
-                if (!fillBell.used) notificationService.push(
-                    locked.buyerUserId,
-                    'BUY_ORDER_FILLED',
-                    fillBell.title as String,
-                    fillBell.lead as String,
-                    listing.id,
-                    '/profile?tab=buyorders'
-                )
-                fireBuyOrderFilledEmail(locked, listing)
-                log.info("Buy order ${locked.id} auto-filled by listing ${listing.id}")
+                // Reads the order again under its lock, so a quantity-1 order
+                // can't be filled twice.
+                def fill = fillOne(order, wallet.id, listing)
+                if (!fill.bought) continue
+                announceFill(fill.order as BuyOrder, listing, fill.bell as Map)
+                log.info("Buy order ${order.id} auto-filled by listing ${listing.id}")
                 return // listing is now sold; stop iterating
             } catch (Exception e) {
                 log.warn("Buy order ${order.id} match attempt failed: ${e.message}")
             }
         }
+    }
+
+    private static final String FILL_REF = 'buy-order:'
+
+    /** Notes on the wallet row which order bought it, in the purchase's own
+     *  transaction, so an order can say what it really spent. */
+    private void markFill(Long orderId, Object bought) {
+        def txId = bought instanceof Map ? bought.transactionId as Long : null
+        if (orderId == null || txId == null || transactionRepository == null) return
+        def tx = transactionRepository.findById(txId)?.orElse(null)
+        if (tx == null) return
+        tx.stripeReference = FILL_REF + orderId
+        transactionRepository.save(tx)
+    }
+
+    /** What each of these orders of one buyer spent, refunds taken off, by
+     *  order id. An order with a fill from before fills were noted is left
+     *  out: its true figure isn't known. */
+    Map<Long, BigDecimal> spentByOrder(Long buyerUserId, List<BuyOrder> orders) {
+        def filled = (orders ?: []).findAll { it.id != null && (it.originalQuantity ?: 0) > (it.quantity ?: 0) }
+        if (filled.isEmpty() || transactionRepository == null) return [:]
+        def user = steamUserRepository.findById(buyerUserId).orElse(null)
+        def wallet = user == null ? null : walletRepository.findByUsername("steam_${user.steamId64}")
+        if (wallet == null) return [:]
+        def refs = filled.collect { FILL_REF + it.id }
+        def rows = (transactionRepository.sumPurchasesByReference(wallet.id, refs) ?: []).collectEntries { [it[0], it] }
+        def back = (transactionRepository.sumRefundsByPurchaseReference(wallet.id, refs) ?: []).collectEntries { [it[0], it[1]] }
+        def out = [:]
+        filled.each { o ->
+            def row = rows[FILL_REF + o.id]
+            if (row != null && (row[1] as Long) >= o.originalQuantity - o.quantity) {
+                out[o.id] = (row[2] as BigDecimal) - ((back[FILL_REF + o.id] ?: BigDecimal.ZERO) as BigDecimal)
+            }
+        }
+        out
     }
 
     /** Wording for the buyer's one fill bell. PurchaseService / TradeService
@@ -1101,9 +1114,18 @@ class BuyOrderService {
      *  state they can fix, not because the market has nothing for them. */
     private void expireOrderWithHold(BuyOrder order, String kind, String title, String bodyText) {
         try {
-            order.status = 'EXPIRED'
-            order.updatedAt = System.currentTimeMillis()
-            buyOrderRepository.save(order)
+            // Under the row lock: the copy in hand may be older than a fill,
+            // a cancel or an edit, and saving it would undo that.
+            boolean expired = false
+            runInIsolatedTx {
+                def locked = findFreshForUpdate(order.id) ?: order
+                if (locked.status != 'ACTIVE') return
+                locked.status = 'EXPIRED'
+                locked.updatedAt = System.currentTimeMillis()
+                buyOrderRepository.save(locked)
+                expired = true
+            }
+            if (!expired) return
             notificationService?.push(order.buyerUserId, kind, title, bodyText,
                 order.id, '/profile?tab=buyorders')
             log.info("Buy order ${order.id} expired on wallet-hold: ${title}")

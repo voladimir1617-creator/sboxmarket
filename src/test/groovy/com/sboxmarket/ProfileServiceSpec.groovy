@@ -68,6 +68,24 @@ class ProfileServiceSpec extends Specification {
         bidRepository.countActiveAutoBidsForUser(_)       >> 0L
     }
 
+    def "a sale still in escrow is told apart from sales already paid"() {
+        given: 'one sale waiting for the buyer and one in dispute, none paid yet'
+        def user = new SteamUser(id: 12L, steamId64: '112', displayName: 'Seller')
+        stubBaseline(user)
+        def trades = Stub(com.sboxmarket.repository.TradeRepository) {
+            summarizeSellerEscrow(12L) >> [['PENDING_SELLER_SEND', 0.42G, 1L] as Object[], ['DISPUTED', 0.24G, 1L] as Object[]]
+        }
+        service.tradeRepository = trades
+
+        when:
+        def stats = service.buildProfile(12L).stats
+
+        then:
+        stats.totalSold == 0
+        stats.salesInEscrow == 0.66G
+        stats.net == 0
+    }
+
     def "buildProfile returns null for an unknown user id"() {
         given:
         steamUserRepository.findById(_) >> Optional.empty()

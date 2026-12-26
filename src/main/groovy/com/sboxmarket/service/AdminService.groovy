@@ -67,6 +67,9 @@ class AdminService {
      *  adjustments, or fifty $500 ones, so the common goodwill case that the
      *  per-call cap's own comment describes never meets it. */
     @Value('${admin.daily-credit-cap:25000.00}') String dailyCreditCapStr
+    // The same deadlines TradeService's sweeps use.
+    @Value('${trade.seller-response-days:3}') long sellerResponseDays = 3L
+    @Value('${trade.auto-release-days:8}') long autoReleaseDays = 8L
 
     @Autowired SteamUserRepository steamUserRepository
     @Autowired WalletRepository walletRepository
@@ -208,11 +211,19 @@ class AdminService {
         def pendingCount = transactionRepository.countByTypeStatus('WITHDRAW', 'PENDING')
         def pendingAmt   = transactionRepository.sumByTypeStatus('WITHDRAW', 'PENDING') ?: BigDecimal.ZERO
         def newUsers24h  = steamUserRepository.countCreatedSince(since24h)
-        def fees24h      = tradeRepository ? (tradeRepository.sumFeesSince(since24h) ?: BigDecimal.ZERO) : BigDecimal.ZERO
+        // Everything the platform charged: the cut of each verified trade plus
+        // the Trade Protection premiums. Trade fees alone hid the premiums, so
+        // the tiles showed less than the treasury ledger had taken in.
+        def feeIncome = { long since ->
+            BigDecimal tradeFees = tradeRepository?.sumFeesSince(since) ?: BigDecimal.ZERO
+            tradeFees + ((transactionRepository.sumByTypeSinceCompleted(
+                PlatformLedgerService.TYPE_PROTECTION_FEE, 'COMPLETED', since) ?: BigDecimal.ZERO) as BigDecimal)
+        }
+        def fees24h      = feeIncome(since24h)
         def since7d      = now - 7L * 86_400_000L
         def since30d     = now - 30L * 86_400_000L
-        def fees7d       = tradeRepository ? (tradeRepository.sumFeesSince(since7d) ?: BigDecimal.ZERO) : BigDecimal.ZERO
-        def fees30d      = tradeRepository ? (tradeRepository.sumFeesSince(since30d) ?: BigDecimal.ZERO) : BigDecimal.ZERO
+        def fees7d       = feeIncome(since7d)
+        def fees30d      = feeIncome(since30d)
         // Trade-state probes for the dashboard action cards. DISPUTED
         // is the one that most urgently wants admin attention; PENDING_*
         // counts are there so the dashboard can surface "N trades are
@@ -258,6 +269,10 @@ class AdminService {
                 com.sboxmarket.service.PlatformLedgerService.TYPE_PROTECTION_FEE, 'COMPLETED', since30d) ?: BigDecimal.ZERO
         def processingCost30d   = transactionRepository.sumByTypeSinceCompleted(
                 com.sboxmarket.service.PlatformLedgerService.TYPE_PROCESSING_COST, 'COMPLETED', since30d) ?: BigDecimal.ZERO
+        // The part of the processor's cut the user paid. Left out, every card
+        // deposit read as a loss although the two legs cancel.
+        def processingRecovery30d = transactionRepository.sumByTypeSinceCompleted(
+                com.sboxmarket.service.PlatformLedgerService.TYPE_PROCESSING_RECOVERY, 'COMPLETED', since30d) ?: BigDecimal.ZERO
         def protectionCost30d   = transactionRepository.sumByTypeSinceCompleted(
                 com.sboxmarket.service.PlatformLedgerService.TYPE_PROTECTION_PAYOUT, 'COMPLETED', since30d) ?: BigDecimal.ZERO
         def protectionReversal30d = transactionRepository.sumByTypeSinceCompleted(
@@ -288,7 +303,7 @@ class AdminService {
         def zeroResultSearches = zeroResultSearchTracker != null ? zeroResultSearchTracker.top(10) : []
 
         def netMargin30d = ((feeRevenue30d as BigDecimal) + (protectionRevenue30d as BigDecimal)
-                          + (protectionReversal30d as BigDecimal)
+                          + (protectionReversal30d as BigDecimal) + (processingRecovery30d as BigDecimal)
                           - (processingCost30d as BigDecimal) - (protectionCost30d as BigDecimal)
                           - (disputeCost30d as BigDecimal))
 
@@ -304,6 +319,11 @@ class AdminService {
             pendingWithdrawals:       pendingCount,
             pendingWithdrawalsAmount: (pendingAmt as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             openTickets:              supportTicketRepository.countOpen(),
+            ticketsWaiting:           supportTicketRepository.countByStatus('WAITING_STAFF'),
+            stuckTrades:              tradeRepository ? tradeRepository.countStuck(stuckCutoff(sellerResponseDays), stuckCutoff(autoReleaseDays)) : 0L,
+            deletionRequests:         steamUserRepository.countByDeletionRequestedAtIsNotNull(),
+            steamPrices:              steamPriceFreshness(now),
+            opsAlerts:                opsAlertsSnapshot(),
             bannedUsers:              steamUserRepository.countBanned(),
             newUsers24h:              newUsers24h,
             fees24h:                  (fees24h as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
@@ -325,6 +345,22 @@ class AdminService {
             netMargin30d:             (netMargin30d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             top5Share30d:             top5Share30d,
             zeroResultSearches:       zeroResultSearches
+        ]
+    }
+
+    /** A trade the hourly sweeps should have closed a day ago. */
+    private static long stuckCutoff(long days) { System.currentTimeMillis() - (days + 1L) * 86_400_000L }
+
+    /** How many listed items show no current Steam price, read from the rows
+     *  themselves: the follower's own counters start at zero on every restart. */
+    private Map steamPriceFreshness(long now) {
+        def sync = steamMarketPriceService?.lastRunSummary
+        [
+            outOfDate:    itemRepository.countListedWithoutFreshSteamPrice(now - SteamPriceRules.STALE_AFTER_MS),
+            listed:       itemRepository.countListedOnSteam(),
+            lastAnswerAt: itemRepository.newestSteamAnswerAt(),
+            enabled:      sync == null ? null : sync.enabled,
+            blockedUntil: sync?.blockedUntil ?: 0L
         ]
     }
 
@@ -2721,13 +2757,14 @@ class AdminService {
         // Wallet signals once per user, not once per ticket: a user with
         // several tickets re-ran the wallet lookup and a 500-transaction scan
         // for each of them.
+        def worthReading = WalletSignals.worthReading(userById.values(), walletRepository, transactionRepository)
         Map<Long, List> walletSignalsByUser = [:]
         rows.collect { t ->
             def user = userById[t.userId]
             // lifetimeDisputes — scan last 500 tx for DEPOSIT + DISPUTED
             // or DISPUTE_CLEARED marker. Null-safe for users without a
             // wallet yet (shouldn't happen post-signup but belt-and-braces).
-            def signals = user == null ? [0L, false] : walletSignalsByUser.computeIfAbsent(user.id) { Long uid ->
+            def signals = user == null || !(user.id in worthReading) ? [0L, false] : walletSignalsByUser.computeIfAbsent(user.id) { Long uid ->
                 long lifetimeDisputes = 0L
                 boolean walletFrozen = false
                 try {
@@ -2872,6 +2909,10 @@ class AdminService {
      */
     List<Map> listTrades(String stateFilter) {
         if (tradeRepository == null) return []
+        if (stateFilter == 'STUCK') {
+            return tradeRows(tradeRepository.findStuck(stuckCutoff(sellerResponseDays), stuckCutoff(autoReleaseDays),
+                org.springframework.data.domain.PageRequest.of(0, 500)) ?: [])
+        }
         def state = (stateFilter && stateFilter != 'ALL') ? stateFilter : ''
         // Hard-cap at 500 — matches the admin withdrawals queue cap. Past
         // that, ops should use the audit log / CSV for historical digging
@@ -2902,9 +2943,10 @@ class AdminService {
         // Lifetime chargeback cache per user id — computed once per
         // distinct id, reused for both sides of every trade where
         // they participate. Same pattern as batches 514 / 515 / 525.
+        def worthReading = WalletSignals.worthReading(userById.values(), walletRepository, transactionRepository)
         Map<Long, Long> lifetimeCache = [:]
         Closure<Long> computeLifetimeDisputes = { Long uid ->
-            if (uid == null) return 0L
+            if (!(uid in worthReading)) return 0L
             if (lifetimeCache.containsKey(uid)) return lifetimeCache[uid]
             long total = 0L
             try {
@@ -2936,10 +2978,7 @@ class AdminService {
             (tradeProtectionRepository.findByTradeIdIn(trades*.id) ?: [])).collectEntries { [(it.tradeId): it] }
         // Who opened each dispute: the trade row does not say, its audit row
         // does. A hold placed by staff or a sweep has another summary.
-        def disputed = trades.findAll { it.state == 'DISPUTED' }*.id
-        def openerByTradeId = (disputed.isEmpty() || auditLogRepository == null ? [] :
-            (auditLogRepository.byEventAndResources(AuditService.TRADE_DISPUTED, disputed) ?: []))
-            .findAll { it.summary?.startsWith('Disputed: ') }.collectEntries { [(it.resourceId): it.actorUserId] }
+        def openers = TradeService.disputeOpeners(auditLogRepository, trades)
         def botListings = steamEscrowService?.botDeliveredListingIds(trades*.listingId.findAll { it != null }) ?: ([] as Set)
         trades.collect { t ->
             def buyer = userById[t.buyerUserId]
@@ -2958,8 +2997,7 @@ class AdminService {
                 feeAmount:    t.feeAmount,
                 state:        t.state,
                 note:         t.note,
-                disputedBy:   openerByTradeId[t.id] == null ? null :
-                    openerByTradeId[t.id] == t.buyerUserId ? 'BUYER' : openerByTradeId[t.id] == t.sellerUserId ? 'SELLER' : null,
+                disputedBy:   openers[t.id],
                 createdAt:    t.createdAt,
                 updatedAt:    t.updatedAt,
                 settledAt:    t.settledAt,

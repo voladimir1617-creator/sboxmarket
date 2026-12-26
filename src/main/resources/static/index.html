@@ -139,18 +139,6 @@
        Fraunces CDN request (a dead leftover from the pre-Roboto redesign) was
        dropped entirely. Self-hosted = reliable, fast, private, identical
        everywhere. -->
-  <link rel="modulepreload" href="/js/main.js?v=545">
-  <link rel="modulepreload" href="/js/app.js?v=575">
-  <link rel="modulepreload" href="/js/utils.js">
-  <link rel="modulepreload" href="/js/api.js">
-  <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=35">
-  <link rel="modulepreload" href="/js/nav-widgets.js">
-  <link rel="modulepreload" href="/js/router.js">
-  <link rel="modulepreload" href="/js/info-modal.js">
-  <link rel="modulepreload" href="/js/dialog-a11y.js">
-  <link rel="modulepreload" href="/js/brand.js">
-  <link rel="modulepreload" href="/js/ask.js">
   <link rel="stylesheet" href="/css/fonts.css">
   <!-- Material Symbols Rounded (the ~80-icon subset, 36KB woff2) is now
        SELF-HOSTED in /css/fonts.css alongside Roboto — same reliability +
@@ -161,12 +149,26 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=416">
-  <link rel="stylesheet" href="/css/item.css?v=8">
-  <link rel="stylesheet" href="/css/account.css?v=6">
-  <link rel="stylesheet" href="/css/sell.css?v=8">
-  <link rel="stylesheet" href="/css/info.css?v=6">
-  <link rel="stylesheet" href="/css/staff.css?v=3">
+  <link rel="stylesheet" href="/css/design.css?v=417">
+  <link rel="stylesheet" href="/css/item.css?v=9">
+  <link rel="stylesheet" href="/css/account.css?v=7">
+  <link rel="stylesheet" href="/css/sell.css?v=9">
+  <link rel="stylesheet" href="/css/info.css?v=7">
+  <link rel="stylesheet" href="/css/staff.css?v=4">
+  <!-- After the stylesheets: nothing is drawn until those are in, and named
+       first the scripts took the connection from them. -->
+  <link rel="modulepreload" href="/js/main.js?v=546">
+  <link rel="modulepreload" href="/js/app.js?v=576">
+  <link rel="modulepreload" href="/js/utils.js">
+  <link rel="modulepreload" href="/js/api.js">
+  <link rel="modulepreload" href="/js/primitives.js">
+  <link rel="modulepreload" href="/js/cards.js?v=36">
+  <link rel="modulepreload" href="/js/nav-widgets.js">
+  <link rel="modulepreload" href="/js/router.js">
+  <link rel="modulepreload" href="/js/info-modal.js">
+  <link rel="modulepreload" href="/js/dialog-a11y.js">
+  <link rel="modulepreload" href="/js/brand.js">
+  <link rel="modulepreload" href="/js/ask.js">
   <!-- Boss QA cycle 12 — inline critical CSS so the first paint on slow 3G
        isn't a UA-default WHITE flash. design.css is ~2MB and on slow
        networks paints 1-3s after first byte; before this block, the
@@ -193,6 +195,9 @@
       animation: bootFadeIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     @keyframes bootFadeIn { from { opacity: 0.4; } to { opacity: 1; } }
+    /* The front page's skeleton is its real opening (OpenGraphController), so
+       the app takes over in place: fading it would dim what is already read. */
+    #root.boot-front > *:not(.boot-skel) { animation: none; }
     /* Boss QA cycle 30 — respect prefers-reduced-motion. Users with the OS
        "Reduce motion" toggle on (or assistive-tech equivalents) get the
        static dark skeleton + an instant React mount instead of the shimmer
@@ -266,6 +271,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=545"></script>
+  <script type="module" src="/js/main.js?v=546"></script>
 </body>
 </html>

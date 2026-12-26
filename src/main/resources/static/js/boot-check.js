@@ -18,4 +18,11 @@
   window.addEventListener('error', function (e) {
     if (e.target && e.target.tagName === 'SCRIPT') show();
   }, true);
+  // The front page's opening pictures come with the page itself. Like every
+  // other picture they show whole, not a strip at a time.
+  document.querySelectorAll('.boot-skel .item-img').forEach(function (img) {
+    if (img.complete) return;
+    img.classList.add('loading');
+    img.addEventListener('load', function () { img.classList.remove('loading'); });
+  });
 })();

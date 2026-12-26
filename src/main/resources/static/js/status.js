@@ -27,12 +27,11 @@ const CHECKS = [
   { id: 'session-sanitiser', name: 'Sign-in', endpoint: '/api/health/cookie-aware',
     sub: 'Keeps you signed in', ok: (r) => r.ok },
   // Surfaces ListingFloorRefreshService's 60s sweep + Steam Market price
-  // pull. Subtext is overridden in render() to show "data is Xs old"
+  // pull. Subtext is overridden in render() to show "Prices checked Xs ago"
   // derived from response.floor.finishedAt; status downgrades to WARN
   // past 5min and DOWN past 15min so a stuck refresher trips the page.
   { id: 'price-refresh', name: 'Price refresh', endpoint: '/api/items/price-refresh-status',
-    // The row prints its endpoint after this text, so it is not repeated here.
-    sub: 'Floor price sweep · every 60s',
+    sub: 'Lowest prices, checked every minute',
     ok: (r) => r.ok, parseBody: true }
 ];
 
@@ -50,7 +49,7 @@ async function runChecks() {
       const ms = Math.round(performance.now() - t0);
       let status = c.ok(r) ? 'up' : (r.status >= 500 ? 'down' : 'warn');
       // A failed probe said only DOWN or DEGRADED over its usual description.
-      let subOverride = status === 'up' ? null : 'HTTP ' + r.status;
+      let subOverride = status === 'up' ? null : 'Not answering properly (error ' + r.status + ')';
       // Price-refresh row: derive staleness from response.floor.finishedAt
       // and downgrade the status itself if the sweep has stalled. Anything
       // beyond 15min means the @Scheduled refresher isn't running.
@@ -66,9 +65,9 @@ async function runChecks() {
             const ageS  = Math.max(0, Math.round(ageMs / 1000));
             // Minutes and hours past a minute: "data is 7500s old" had to be worked out.
             const ageM = Math.floor(ageS / 60);
-            subOverride = 'data is ' + (ageS < 60 ? ageS + 's'
+            subOverride = 'Prices checked ' + (ageS < 60 ? ageS + 's'
               : ageM < 60 ? ageM + 'm'
-              : Math.floor(ageM / 60) + 'h ' + (ageM % 60) + 'm') + ' old';
+              : Math.floor(ageM / 60) + 'h ' + (ageM % 60) + 'm') + ' ago';
             if (ageMs > 15 * 60_000)      status = 'down';
             else if (ageMs > 5 * 60_000)  status = 'warn';
           }
@@ -81,10 +80,10 @@ async function runChecks() {
       // "Partial outage": nothing on SkinBox's side was actually checked.
       if (!timedOut && navigator.onLine === false) {
         return { ...c, status: 'offline', httpStatus: 0, ms: Math.round(performance.now() - t0),
-          subOverride: 'not checked: your device is offline' };
+          subOverride: 'Not checked: your device is offline' };
       }
       return { ...c, status: 'down', httpStatus: 0, ms: Math.round(performance.now() - t0),
-        subOverride: timedOut ? 'no answer in ' + (PROBE_TIMEOUT_MS / 1000) + 's' : 'unreachable' };
+        subOverride: timedOut ? 'No answer in ' + (PROBE_TIMEOUT_MS / 1000) + ' seconds' : 'Could not be reached' };
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -121,7 +120,7 @@ function render(results) {
     sub.textContent =
       overall === 'up'   ? 'Every service we check is responding normally.' :
       overall === 'offline' ? 'Your device has no network connection, so SkinBox could not be checked. The checks run again when you reconnect.' :
-      overall === 'warn' ? 'Some services are slower than expected — bids and buys may be queued.' :
+      overall === 'warn' ? 'Some services are not answering as they should. Bids and purchases may be slow.' :
                            'One or more services are unreachable. Trades in flight are safe — see below.';
   }
 
@@ -129,9 +128,7 @@ function render(results) {
   results.forEach(r => {
     const row = document.createElement('div');
     row.className = 'status-row';
-    const subText = r.subOverride
-      ? (r.subOverride + ' · ' + r.endpoint + ' · ' + r.ms + 'ms')
-      : (r.sub + ' · ' + r.endpoint + ' · ' + r.ms + 'ms');
+    const subText = (r.subOverride || r.sub) + (r.status === 'up' ? ' · answered in ' + r.ms + ' ms' : '');
     row.innerHTML =
       '<div>' +
         '<div class="status-row-name" role="heading" aria-level="3">' + r.name + '</div>' +

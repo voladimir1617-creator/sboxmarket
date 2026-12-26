@@ -87,12 +87,20 @@ function retryRefusedRead(r, signal, again) {
     if (isApi && isWrite) {
       req.credentials = req.credentials || 'same-origin';
       req.headers = Object.assign({}, req.headers || {}, { 'X-CSRF-Token': csrfToken() });
+      // Who this page shows as signed in. The server refuses the write when
+      // another tab has since switched this browser to another account.
+      if (moneyUser !== null) req.headers['X-Request-User'] ??= String(moneyUser);
     }
     // Cookies cleared while the page was open: the server refuses the write
     // before any of it runs, and its answer plants a new token. Send it once
     // more with that token.
     const sent = isApi && isWrite ? req.headers['X-CSRF-Token'] : null;
     const newToken = async (r) => {
+      if (r.status === 409) {
+        // Nothing was sent: everything on screen belongs to the other account.
+        if ((await r.clone().json().catch(() => null))?.code === 'ACCOUNT_SWITCHED') sbDispatch('sb:account-switched');
+        return r;
+      }
       if (r.status !== 403) return r;
       const body = await r.clone().json().catch(() => null);
       const token = csrfToken();
@@ -314,10 +322,20 @@ function writesLanded(group, id) {
 // stays open, for every tab of this browser and after a reload or a closed tab:
 // it is asked again when the connection returns, and before any other money
 // request is sent. The answer is told once, in the tab the buyer is looking at.
-const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw)$/;
+const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw|support\/(?:tickets(?:\/\d+\/reply)?|report-user\/\d+)|trades\/\d+\/(?:messages|dispute))$/;
+// Words sent, not money: sent twice they are a second ticket or message. They
+// use the same questions, but neither they nor a payment wait for each other.
+const TALK_WRITE = /\/(?:support\/.+|messages|dispute)$/;
+// Of those, the ones nobody files twice on purpose (a chat "ok" may be).
+const FILING = /\/(?:tickets|report-user\/\d+|dispute)$/;
 const ASK_AGAIN_MS = [1000, 3000, 8000];
 // What each is called, and the page that shows whether it happened.
 const MONEY_KINDS = [
+  [/tickets$/, 'support ticket', 'Support', '/support'],
+  [/reply$/, 'reply to support', 'the ticket', '/support'],
+  [/report-user/, 'report', 'Support', '/support'],
+  [/messages$/, 'trade message', 'the trade chat', '/profile/trades'],
+  [/dispute$/, 'dispute', 'Profile › Trades', '/profile/trades'],
   [/withdraw$/, 'withdrawal', 'Wallet › History', '/wallet/history'],
   [/sell$/, 'listing', 'My Stall', '/me/stall'],
   [/buy-orders$/, 'buy order', 'Buy Orders', '/buy-orders'],
@@ -403,6 +421,9 @@ const unsure = (q) => ({ code: 'NETWORK_ERROR',
 // No answer from our own server: nothing at all, a 5xx or 408 without one of
 // our codes (a proxy's page), or a 2xx that isn't ours (a Wi-Fi sign-in page).
 const unclear = (r) => !r || r.code === 'NETWORK_ERROR' || (r.code === 'SERVER_ERROR' && (r.httpStatus >= 500 || r.httpStatus === 408));
+/** The same for a change the page itself checks up on, where our server saying
+ *  in words that it failed is an answer. */
+export const noAnswer = (r) => unclear(r) && !r?.said;
 let lastAsked = 0;
 const answers = new Map();   // what this page has been told, by key
 /** The answer to an open question, or null while it is still not known. The
@@ -431,6 +452,7 @@ function moneyNews(q, res) {
   if (res.code === 'REQUEST_UNKNOWN') return { text: res.error, kind: 'err', href };
   if (res.code === 'REQUEST_NOT_RECEIVED') return { text: `Your ${name} did not go through. You can try again.`, kind: 'err' };
   if (res.error) return { text: `Your ${name} did not go through: ${res.message || res.error}`, kind: 'err' };
+  if (TALK_WRITE.test(q.url)) return { text: `Your ${name} was sent. No need to send it again.`, kind: 'ok', href };
   const price = parseFloat(res.price ?? q.amount);
   const what = res.results ? `${res.successful || 0} bought${res.failed ? `, ${res.failed} not bought` : ''}`
     : [res.itemName && `"${res.itemName}"`, price > 0 && `$${price.toFixed(2)}`].filter(Boolean).join(', ');
@@ -441,8 +463,10 @@ function tellMoney(news) {
   try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: news })); } catch (_) {}
 }
 const newsOf = (q, res) => ({ ...moneyNews(q, res),
+  // What was sent, for the form that still holds the same words.
+  what: TALK_WRITE.test(q.url) && !res.error ? q.what : undefined,
   // What the page needs to empty the cart of what was bought.
-  res: res.results ? { results: res.results.map(({ listingId, status }) => ({ listingId, status })) } : {} });
+  res: TALK_WRITE.test(q.url) ? { id: res.id } : res.results ? { results: res.results.map(({ listingId, status }) => ({ listingId, status })) } : {} });
 /** Tells answers nobody has been told yet, once: in the tab in front, or when one next is. */
 async function tellNews() {
   const mine = () => (moneyUser === null || document.visibilityState === 'hidden' ? [] : openMoney(moneyUser).filter(q => q.news));
@@ -453,6 +477,7 @@ async function tellNews() {
     const held = await heldMoney(mine());
     for (const { news, ...q } of mine().filter(x => !held.has(x.key))) {
       keepMoney({ ...q, told: Date.now() });
+      if (news.what && FILING.test(q.url)) filedLate.set(news.what, { at: Date.now(), res: news.res });
       tellMoney(news);
       setTimeout(() => openMoney(q.uid), TOLD_MS + 100);   // clears it away
     }
@@ -492,8 +517,23 @@ window.addEventListener('storage', (e) => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { recheckMs = 5000; recheckMoney(); } });
 /** Who this page shows as signed in: a question is only ever asked for the account that sent it. */
 export function setMoneyUser(id) {
+  if (moneyUser !== (id ?? null)) filedLate.clear();
   moneyUser = id ?? null;
   recheckMoney();
+}
+// Tickets, reports and disputes this page was told were filed after all: the
+// form may still be open, and the same words sent again are the same one.
+const filedLate = new Map();
+/** Names a write by what it sends. The words themselves are not kept in the browser. */
+export function writeMark(url, body) {
+  const text = JSON.stringify(body);
+  if (!TALK_WRITE.test(url)) return url + ' ' + text;
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+  }
+  return `${url} ${text.length} ${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
 }
 async function writeMoney(url, opts) {
   if ((opts?.method || '').toUpperCase() !== 'POST') return writeJsonOnce(url, opts);
@@ -501,7 +541,10 @@ async function writeMoney(url, opts) {
   try { body = JSON.parse(opts.body || '{}'); } catch (_) {}
   // The two-step code changes every 30 s; the withdrawal is the same one.
   delete body.totpCode;
-  const what = url + ' ' + JSON.stringify(body);
+  const what = writeMark(url, body);
+  const talk = TALK_WRITE.test(url);
+  const late = filedLate.get(what);
+  if (late && Date.now() - late.at < SERVER_KEEPS_MS) { filedLate.delete(what); return late.res; }
   // Pressed before the page knew who is signed in: find out, don't guess.
   let uid = moneyUser;
   try { uid ??= (await fetchMe({ throwOnFailure: true }))?.id ?? null; } catch (_) {
@@ -524,7 +567,7 @@ async function writeMoney(url, opts) {
   for (const old of before.filter(q => q.lost || q.news || q.told || !held.has(q.key))) {
     const same = old.what === what;
     // Listing another item can't repeat anything, so it need not wait.
-    if (!same && /sell$/.test(url)) continue;
+    if (!same && (/sell$/.test(url) || talk || TALK_WRITE.test(old.url))) continue;
     const res = await holdMoney(old.key, async () => {
       const got = await withLock(askLock(old), () => askMoney(old));
       if (got) dropMoney(old);
@@ -550,10 +593,9 @@ async function writeMoney(url, opts) {
 async function sendMoney(q, opts) {
   keepMoney(q);
   const first = await writeJsonOnce(q.url, { ...opts, headers: { ...(opts.headers || {}), 'X-Request-Key': q.key, 'X-Request-User': String(q.uid) } });
-  if (!unclear(first)) {
+  // Our server saying in words that it failed: for a message that is the answer.
+  if (!(TALK_WRITE.test(q.url) ? noAnswer : unclear)(first)) {
     dropMoney(q);
-    // The browser was signed in to another account elsewhere; nothing was sent.
-    if (first.code === 'ACCOUNT_SWITCHED') sbDispatch('sb:account-switched');
     return first;
   }
   keepMoney({ ...q, lost: true });
@@ -647,7 +689,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
       // 963 handleBuy) never had data to render.  `message` is also
       // passed through so callers that read `res.message` (pre-refactor
       // mixed-shape code in app.js + modals.js) keep working.
-      return { error: messageWithRef, code, httpStatus: r.status, correlationId: cid,
+      return { error: messageWithRef, code, httpStatus: r.status, correlationId: cid, said: !!(body?.error || body?.message),
                answered: r.headers.get('X-Request-Answer') === '1',
                message: body?.message, details: body?.details };
     }
@@ -1222,12 +1264,18 @@ function failedList() {
   out.error = true;
   return out;
 }
+// Test money used to be recorded with the server's own notes and a dev_
+// reference. Older rows still carry them: say it plainly, drop the reference.
+const plainTx = (t) => (!/^dev_/.test(t?.stripeReference || '') ? t : {
+  ...t, stripeReference: null,
+  description: t.type === 'DEPOSIT' ? 'Test deposit. No card was charged.' : 'Test withdrawal. No real money was sent.'
+});
 export async function fetchTransactions() {
   try {
     const r = await fetch(`${API}/wallet/transactions`, { credentials: 'same-origin' });
     if (!r.ok) return failedList();
     const data = await r.json();
-    return Array.isArray(data) ? data : failedList();
+    return Array.isArray(data) ? data.map(plainTx) : failedList();
   } catch (_) { return failedList(); }
 }
 

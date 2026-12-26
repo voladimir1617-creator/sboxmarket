@@ -13,6 +13,9 @@ interface WalletRepository extends JpaRepository<Wallet, Long> {
 
     Wallet findByUsername(String username)
 
+    @Query("SELECT w.username FROM Wallet w WHERE w.username IN :usernames AND w.frozen = true")
+    List<String> frozenAmong(@Param('usernames') Collection<String> usernames)
+
     /** Row-locked read, used for the platform treasury: all concurrent fee
      *  postings hit that single row, so they wait for each other instead of
      *  failing on its version. Null when the row does not exist. */

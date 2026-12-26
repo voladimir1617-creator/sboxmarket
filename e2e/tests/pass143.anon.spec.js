@@ -75,7 +75,7 @@ test.describe('Notifications filters (real app, feed stubbed)', () => {
     await page.keyboard.press('g');
     await page.keyboard.press('n');
     await expect.poll(() => new URL(page.url()).search).toBe('');
-    await expect(types.getByRole('button', { name: /^All · / })).toHaveAttribute('aria-pressed', 'true');
+    await expect(types.getByRole('button', { name: /^All types · / })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('group', { name: 'Read status' }).getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /Open notification: Welcome/ })).toBeVisible();
   });

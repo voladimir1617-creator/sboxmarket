@@ -402,7 +402,7 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   await ap.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(emailRow).toContainText('atlas.e2e@example.test', { timeout: 8_000 });
   const token = (await emailRow.getByText(/^[0-9a-f]{32}$/).first().innerText()).trim();
-  await emailRow.getByPlaceholder('Paste token').fill(token);
+  await emailRow.getByPlaceholder('Paste the code').fill(token);
   await emailRow.getByRole('button', { name: 'Verify' }).click();
   await expect.poll(async () => (await H.call(atlas, 'GET', '/api/auth/steam/me')).body.emailVerified).toBe(true);
 

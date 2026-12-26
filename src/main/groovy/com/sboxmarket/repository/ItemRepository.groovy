@@ -76,6 +76,11 @@ interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExec
     @Query("SELECT i FROM Item i ORDER BY i.supply ASC")
     List<Item> findAllOrderByRarity()
 
+    /** Items with a copy for sale: the links the market page gives a reader
+     *  without scripts. */
+    @Query("SELECT i FROM Item i WHERE i.isListed = true AND i.lowestPrice > 0 ORDER BY i.totalSold DESC, i.id ASC")
+    List<Item> findListedForCrawlers(org.springframework.data.domain.Pageable page)
+
     /** Sitemap feed — item rows for the /sitemap.xml generator. Paged
      *  so a growing catalogue doesn't force `findAll()` into a full-
      *  table hydration just to `.take(10_000)`. Sorted deterministically
@@ -189,6 +194,22 @@ interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExec
     @Query("UPDATE Item i SET i.lowestPrice = :price, i.isListed = :listed WHERE i.id = :itemId")
     int updateFloorPrice(@Param("itemId") Long itemId, @Param("price") BigDecimal price,
                          @Param("listed") Boolean listed)
+
+    /** Listed items with no Steam price, or one older than the cutoff. Items
+     *  Steam does not sell are left out: there is nothing to refresh. */
+    @Query("""
+        SELECT COUNT(i) FROM Item i
+        WHERE i.isListed = true AND (i.steamStatus IS NULL OR i.steamStatus <> 'NOT_LISTED')
+          AND (i.steamUpdatedAt IS NULL OR i.steamUpdatedAt < :cutoff)
+    """)
+    long countListedWithoutFreshSteamPrice(@Param("cutoff") Long cutoff)
+
+    @Query("SELECT COUNT(i) FROM Item i WHERE i.isListed = true AND (i.steamStatus IS NULL OR i.steamStatus <> 'NOT_LISTED')")
+    long countListedOnSteam()
+
+    /** When Steam last answered for any item. */
+    @Query("SELECT MAX(i.steamCheckedAt) FROM Item i")
+    Long newestSteamAnswerAt()
 
     /** Stores one Steam answer. Only the Steam columns: a whole-entity save
      *  would undo sales, views and floor changes that landed during the

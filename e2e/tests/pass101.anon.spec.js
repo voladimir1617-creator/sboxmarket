@@ -43,6 +43,15 @@ test.describe('Sign-in and sign-out', () => {
     await page.goto('/profile/reviews');
     await expect(page.getByRole('heading', { name: /Sign in required/ })).toBeVisible({ timeout: 20_000 });
   });
+
+  test('the signed-out Wallet page says what the wallet does and what keeps money safe', async ({ page }) => {
+    await anon(page);
+    await page.goto('/wallet');
+    await expect(page.getByRole('heading', { name: /Sign in required/ })).toBeVisible({ timeout: 20_000 });
+    for (const name of ['Add money by card', 'Your payment waits in escrow', 'Get paid for what you sell', 'Cash out through Stripe']) {
+      await expect(page.getByRole('heading', { name })).toBeVisible();
+    }
+  });
 });
 
 test.describe('Reviews', () => {

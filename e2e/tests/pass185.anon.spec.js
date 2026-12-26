@@ -86,7 +86,7 @@ test.describe('pass185 · Loadout saves stay with their loadout (real jar, favor
     const fav = page.getByRole('button', { name: /Favorite/ });
     // Loadout 2 keeps its own state: the answer was about loadout 1.
     await expect(fav).toHaveAttribute('aria-pressed', String(!!second.favorited));
-    await expect(fav).toHaveText(second.favorited ? /♥ Favorited/ : /♡ Favorite/);
+    await expect(fav).toHaveText(second.favorited ? /Favorited$/ : /Favorite$/);
     await expect(page.locator('.loadout-action-row')).toContainText(Number(second.loadout.favorites || 0).toLocaleString('en-US') + (Number(second.loadout.favorites) === 1 ? ' favorite' : ' favorites'));
     await context.close();
   });

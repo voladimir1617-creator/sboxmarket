@@ -7,7 +7,8 @@ package com.sboxmarket.util
  * Every word must appear in the skin's name, in any order, so "hat wizard"
  * and "wizard-hat" find Wizard Hat. A plural finds the singular ("hoodies"
  * finds Halloween Hoodie), and a category's own name ("boots", "pants") also
- * finds that category's skins. The search page's copy for the Buy orders
+ * finds that category's skins. Quotes, brackets and stops around a word are
+ * not part of it: "wizard, hat" and "(hat)". The search page's copy for the Buy orders
  * board is nameMatchesSearch in app.js.
  */
 final class SearchWords {
@@ -15,6 +16,9 @@ final class SearchWords {
     private SearchWords() { /* static-only */ }
 
     static final int MAX_WORDS = 8
+
+    /** Punctuation at either end of a word. Not % _ or the backslash, which carry the LIKE escaping. */
+    private static final String AROUND = /^["'\u2018\u201C\u201D\u00AB\u00BB()\[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()\[\]{}.:;!?]+$/
 
     static class Word {
         /** Looked for inside the name; keeps the caller's LIKE escaping. */
@@ -24,10 +28,11 @@ final class SearchWords {
     }
 
     static List<Word> parse(String raw) {
-        def text = (raw ?: '').trim()
+        // A phone types a curly apostrophe; skin names carry the straight one.
+        def text = (raw ?: '').trim().replace('\u2019', "'")
         if (text.isEmpty()) return []
-        def parts = text.split(/[\s\-]+/).findAll { !it.isEmpty() }
-        // Only dashes: look for them as typed rather than match everything.
+        def parts = text.split(/[\s\-\u2013\u2014,&]+/).collect { it.replaceAll(AROUND, '') }.findAll { !it.isEmpty() }
+        // Only punctuation: look for it as typed rather than match everything.
         if (parts.isEmpty()) parts = [text]
         parts.take(MAX_WORDS).collect { String part ->
             def category = ListingEnums.canonEnum(part, ListingEnums.CATEGORIES, null)

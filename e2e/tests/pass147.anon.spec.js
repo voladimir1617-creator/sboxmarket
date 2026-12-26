@@ -98,7 +98,7 @@ test.describe('switch descriptions (real app)', () => {
     await page.goto(`${base}/settings`);
     await expect(page.getByRole('switch', { name: 'Hide dollar amounts' })).toHaveAccessibleDescription(/Item prices stay visible/, { timeout: 20_000 });
     await expect(page.getByRole('switch', { name: 'Reduce motion' })).toHaveAccessibleDescription(/Disable animations/);
-    await expect(page.getByRole('switch', { name: 'Sale notifications' })).toHaveAccessibleDescription(/Toast when someone buys/);
+    await expect(page.getByRole('switch', { name: 'Sale notifications' })).toHaveAccessibleDescription(/Show a message when someone buys your item/);
     await expect(page.getByRole('combobox', { name: 'Display currency' })).toHaveAccessibleDescription(/Prices shown in your chosen currency/);
   });
 });

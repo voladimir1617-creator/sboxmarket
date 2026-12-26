@@ -3,7 +3,7 @@
 /* A page is a flex child of .site-root, so .modal-backdrop's z-index would lift it over the header and tab bar. */
 .modal-backdrop.page-mode { z-index: auto; }
 
-/* ── Shared bits ────────────────────────────────────────────────────── */
+/* ── Shared bits ── */
 .is-up { color: var(--up); }
 .is-down { color: var(--down); }
 .is-warn { color: var(--warn); }
@@ -30,19 +30,21 @@
 .price-suggest-chip.accept { border-color: var(--up); color: var(--up); }
 .price-suggest-chip-amt { color: var(--ink); }
 
-/* ── Item page: two columns, the buy panel follows the scroll ───────── */
+/* ── Item page: two columns, the buy panel follows the scroll ── */
 .modal-breadcrumb { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 20px; color: var(--ink-4); font-size: 13px; }
 .modal-breadcrumb-link:hover { color: var(--ink); }
 .modal-breadcrumb-cur { overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
-.item-layout { display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto 1fr; gap: 0 56px; align-items: start; }
-.modal-preview { aspect-ratio: 860 / 620; border-radius: var(--r-xl); cursor: zoom-in; }
+/* the pictures are square and most run off their own edges, so the plate is square too and
+   makes every cut itself; it grows with the window's height, so the whole item shows at once */
+.item-layout { display: grid; grid-template-columns: clamp(560px, 100dvh - 190px, 100% - 476px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 56px; align-items: start; }
+.modal-preview { border-radius: var(--r-xl); cursor: zoom-in; }
 .modal-preview:hover .item-img { transform: scale(1.02); transform-origin: 50% 100%; }
 .modal-preview-zoom { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--plate-hi); color: var(--plate-ink); }
 .modal-preview-zoom:focus-visible { outline-color: var(--plate-ink); }
 .item-panel { --panel-h: 0px; grid-column: 2; grid-row: 1 / 3; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; position: sticky; top: min(calc(var(--nav-h) + 24px), calc(100dvh - var(--panel-h) - 24px)); }
 .item-page .modal-body { min-width: 0; }
 
-.item-panel .modal-name-rarity { width: fit-content; font-size: 13px; }
+.item-panel .modal-name-rarity { width: fit-content; min-height: 24px; font-size: 13px; }
 .item-panel .modal-name-rarity:hover { color: var(--ink); }
 .modal-name { margin-top: -10px; font-size: clamp(28px, 2.7vw, 38px); font-weight: 720; font-stretch: 112%; line-height: 1.06; letter-spacing: -.028em; overflow-wrap: anywhere; }
 .modal-stats { display: grid; gap: 8px; }
@@ -83,10 +85,12 @@
 .seller-trust-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-5); }
 .seller-trust-presence.is-online .seller-trust-dot { background: var(--up); }
 .seller-trust-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; margin-top: 14px; }
-.seller-trust-stats:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.seller-trust-stats:has(> :nth-child(4):last-child:not(.seller-trust-note)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .seller-trust-stat { display: flex; flex-direction: column; }
 .seller-trust-val { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 650; }
 .seller-trust-label { color: var(--ink-3); font-size: 12px; }
+.seller-trust-stats > .seller-trust-note { grid-column: 1 / -1; margin-top: 0; }
+.seller-trust-stats > :first-child + .seller-trust-note { grid-column: 2 / -1; }
 .seller-trust-note { min-height: 42px; margin-top: 12px; color: var(--ink-3); font-size: 13px; line-height: 21px; }
 .seller-trust-note strong { color: var(--ink); }
 
@@ -104,7 +108,7 @@
 .money-field > span { position: absolute; left: 14px; top: 50%; color: var(--ink-3); transform: translateY(-50%); pointer-events: none; }
 .money-field .wallet-amount-input { padding-left: 27px; }
 
-/* ── Item page: everything under the plate ──────────────────────────── */
+/* ── Item page: everything under the plate ── */
 .item-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; color: var(--ink-3); font-size: 13px; }
 .item-facts:empty { display: none; }
 .item-facts-top { margin-top: 18px; }
@@ -221,7 +225,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .item-skel-button { height: 56px; }
 .item-skel-block { height: 96px; }
 
-/* ── Auction panel ──────────────────────────────────────────────────── */
+/* ── Auction panel ── */
 .auction-panel { display: grid; gap: 14px; }
 .modal-body .auction-panel { margin-top: 32px; padding: 24px; border-radius: var(--r-xl); background: var(--bg-1); }
 .auction-copy-head { margin-top: 32px; }
@@ -256,7 +260,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .auction-history-amt { font-weight: 650; }
 .auction-progress { margin: 8px 0; }
 
-/* ── Offer sheet: stays put while the page scrolls ──────────────────── */
+/* ── Offer sheet: stays put while the page scrolls ── */
 .item-offer-drawer { position: fixed; right: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter))); bottom: 24px; z-index: 90; display: grid; gap: 14px; width: 440px; max-height: calc(100dvh - var(--nav-h) - 40px); padding: 24px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); box-shadow: var(--shadow-3); animation: rise .2s var(--ease); }
 .offer-drawer-head h2 { padding-right: 40px; font-size: 20px; }
 .offer-drawer-label { color: var(--ink-3); font-size: 13px; }
@@ -272,7 +276,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .offer-drawer-math.is-up { color: var(--up); }
 .offer-drawer-math.is-down { color: var(--down); }
 
-/* ── Confirm and report dialogs ─────────────────────────────────────── */
+/* ── Confirm and report dialogs ── */
 .cart-confirm-panel > .delivery-expectation { margin: 18px 0 14px; padding-top: 18px; }
 .cart-confirm-panel > .item-note { margin: 16px 0 0; }
 .cart-confirm-list { max-height: 264px; margin-top: 18px; overflow-y: auto; }
@@ -301,7 +305,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .report-label span + span, .report-label > span:only-child { color: var(--ink-3); font-weight: 400; }
 .report-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 
-/* ── Cart ───────────────────────────────────────────────────────────── */
+/* ── Cart ── */
 .cart-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 64px; align-items: start; }
 .item-note + .item-note, .item-note + .cart-grid { margin-top: 16px; }
 .item-panel .item-note { margin-top: 0; }
@@ -312,6 +316,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .cart-info { min-width: 0; }
 .cart-name { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .cart-id { color: var(--ink-3); font-size: 13px; }
+.cart-id a, .loadout-slot-name a, .item-details a { padding-block: 5px; }
 .cart-id a { color: var(--ink-2); font-weight: 600; }
 .cart-id a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .cart-flag { font-size: 13px; font-weight: 600; }
@@ -349,13 +354,14 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 .csfloat-empty-cart-rail-link:hover { color: var(--ink); }
 .csfloat-empty-cart-rail-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 
-/* ── Buy bar on phones ──────────────────────────────────────────────── */
+/* the buy panel or bar is always in view here; a floating button only covered its controls */
+.site-root:has(.item-page) .app-back-to-top { display: none; }
+
+/* ── Buy bar on phones ── */
 .item-buy-bar { display: none; }
 
-/* ── From tablets up ────────────────────────────────────────────────── */
+/* ── From tablets up ── */
 @media (min-width: 761px) {
-  /* a square picture on a wide plate: its top and bottom end at the plate, its sides melt into it */
-  .modal-preview .item-img { mask: linear-gradient(90deg, transparent 13.9%, #000 17%, #000 83%, transparent 86.1%); }
   .auction-bid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .item-panel .price-suggest-row, .item-offer-drawer .price-suggest-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .item-alert-panel .price-suggest-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -363,9 +369,9 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .item-alert-panel .price-suggest-chip { justify-content: center; min-height: 36px; padding: 0; }
 }
 
-/* ── Narrower ───────────────────────────────────────────────────────── */
+/* ── Narrower ── */
 @media (max-width: 1180px) {
-  .item-layout { grid-template-columns: minmax(0, 1fr) 360px; gap: 0 36px; }
+  .item-layout { grid-template-columns: minmax(0, 1fr) minmax(360px, 42%); gap: 0 36px; }
   .cart-grid { grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; }
   .csfloat-empty-cart-rail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 28px; }
 }
@@ -377,12 +383,11 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
 }
 @media (max-width: 900px) {
   .item-layout, .cart-grid { grid-template-columns: minmax(0, 1fr); }
-  .modal-preview { aspect-ratio: 4 / 3; }
+  .modal-preview { width: min(100%, max(440px, 100dvh - 300px)); }
   .item-panel { position: static; grid-column: 1; grid-row: auto; margin-top: 22px; }
   .cart-summary { position: static; }
   .item-buy-bar { position: fixed; inset: auto 0 0; z-index: 65; display: flex; align-items: center; gap: 10px; padding: 10px var(--gutter); border-top: 1px solid var(--line); background: var(--bg-1); animation: rise .2s var(--ease); }
   html:has(.item-page) { scroll-padding-bottom: 84px; }
-  .site-root:has(.item-page) .app-back-to-top { bottom: 88px; }
   .site-root:has(.item-page) .site-footer { padding-bottom: 140px; }
   .item-buy-bar-info { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
   .item-buy-bar-name { overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
@@ -392,7 +397,7 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .item-buy-bar-buy { min-height: 46px; padding: 0 22px; border-radius: var(--r-md); background: var(--blue); color: #fff; font-weight: 680; }
 }
 @media (max-width: 760px) {
-  .modal-preview { aspect-ratio: 1; margin-inline: calc(var(--gutter) * -1); border-radius: 0; }
+  .modal-preview { width: auto; margin-inline: calc(var(--gutter) * -1); border-radius: 0; }
   .item-section { margin-top: 44px; }
   .item-rails { margin-top: 52px; }
   .item-tool, button.modal-demand-chip { min-height: 44px; }
@@ -420,7 +425,6 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .cart-row .cart-remove { grid-column: 3; grid-row: 1; place-self: start end; margin: -10px -10px 0 0; }
   .csfloat-empty-cart-rail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   html:has(.item-page) { scroll-padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
-  .site-root:has(.item-page) .app-back-to-top { bottom: calc(148px + env(safe-area-inset-bottom, 0px)); }
   .site-root:has(.item-page) .site-footer { padding-bottom: calc(204px + env(safe-area-inset-bottom, 0px)); }
 }
 
@@ -433,6 +437,4 @@ a.modal-seller-name:hover { text-decoration: underline; text-underline-offset: 3
   .item-alert-row > .btn { min-height: 44px; }
   .steam-market-link.compact { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -8px; }
   .cart-row .cart-remove { width: 44px; height: 44px; }
-  /* the buy bar is already there; a second floating button covered row controls */
-  .site-root:has(.item-page) .app-back-to-top { display: none; }
 }

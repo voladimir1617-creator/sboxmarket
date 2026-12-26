@@ -2146,7 +2146,7 @@ class StripeService {
             // mistakes it for a real payout.
             stripeRef = "dev_payout_${System.currentTimeMillis()}"
             txStatus = "COMPLETED"
-            txDescription = "Withdrawal (dev-mode SIMULATED — no real payout)"
+            txDescription = "Test withdrawal. No real money was sent."
         }
 
         def tx = new Transaction(
@@ -4002,7 +4002,7 @@ class StripeService {
             amount:          amount,
             currency:        currency.toUpperCase(),
             stripeReference: "dev_" + System.currentTimeMillis(),
-            description:     "Dev-mode deposit (no Stripe keys configured)"
+            description:     "Test deposit. No card was charged."
         )
         transactionRepository.save(tx)
 

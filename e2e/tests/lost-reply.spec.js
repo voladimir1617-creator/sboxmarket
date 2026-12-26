@@ -136,6 +136,31 @@ test('a reload during the wait still tells the buyer it went through', async ({ 
   for (const o of await activeOrders(page, 0.04)) await call(page, 'deleteBuyOrder', o.id);
 });
 
+test('a support ticket and a reply whose answers are lost are each filed once', async ({ page }) => {
+  await page.goto('/market');
+  await signedIn(page);
+  const subject = `Lost ticket ${Date.now()}`;
+  const loseFirst = async (path) => {
+    let first = true;
+    await page.route(path, async (r) => {
+      if (r.request().method() !== 'POST' || !first) return r.continue();
+      first = false;
+      await r.fetch();
+      await r.abort('failed');
+    });
+  };
+  await loseFirst('**/api/support/tickets');
+  const t = await call(page, 'createSupportTicket', { subject, category: 'OTHER', body: 'Did this arrive?' });
+  expect(t.error).toBeUndefined();
+  await loseFirst(`**/api/support/tickets/${t.id}/reply`);
+  const reply = await call(page, 'replySupportTicket', t.id, 'And this?');
+  expect(reply.error).toBeUndefined();
+  const mine = (await (await page.request.get(`${JAR}/api/support/tickets`)).json()).filter(x => x.subject === subject);
+  expect(mine.length).toBe(1);
+  const thread = await (await page.request.get(`${JAR}/api/support/tickets/${t.id}`)).json();
+  expect(thread.messages.filter(m => m.body === 'And this?').length).toBe(1);
+});
+
 test('a two-step code is never kept in the browser', async ({ page }) => {
   await page.goto('/market');
   await page.route('**/api/wallet/withdraw', r => r.abort('failed'));

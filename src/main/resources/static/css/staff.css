@@ -80,7 +80,7 @@
 .staff-shell .db-item-cell img, .staff-shell .db-thumb { flex: none; width: 32px; height: 32px; border-radius: var(--r-sm); object-fit: contain; }
 .staff-shell .db-name, .cell-name { color: var(--ink); font-weight: 600; }
 .staff-shell .db-sub, .cell-sub { color: var(--ink-3); font-size: var(--t-12); }
-.cell-note { max-width: 46ch; color: var(--ink-2); overflow-wrap: anywhere; }
+.cell-note { min-width: 20ch; max-width: 46ch; color: var(--ink-2); overflow-wrap: anywhere; }
 .cell-clip { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-tags .tag { margin: 2px var(--s-4) 2px 0; }
 .cell-state { white-space: nowrap; font-weight: 600; }
@@ -98,7 +98,8 @@
 .staff-form { display: grid; gap: var(--s-14); }
 .staff-text { width: 100%; }
 .staff-shell .wallet-submit { display: flex; width: auto; min-width: 200px; margin-top: var(--s-14); }
-.staff-link { color: var(--blue-t); font-weight: 550; text-align: left; }
+.staff-link { color: var(--blue-t); font-weight: 550; display: inline-block; max-width: 22ch; padding-block: 5px; white-space: normal; text-align: left; }
+.cell-name, .staff-shell .db-name { min-width: 14ch; max-width: 36ch; white-space: normal; }
 .staff-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .staff-result { margin-top: var(--s-10); font-size: var(--t-13); }
 .staff-facts { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-24); margin-top: var(--s-10); color: var(--ink-3); font-size: var(--t-13); }
@@ -108,6 +109,7 @@
 .staff-shell .health-card-value { font-size: var(--t-20); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .staff-shell .health-card-hint { color: var(--ink-4); font-size: var(--t-12); overflow-wrap: anywhere; }
 .staff-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8) var(--s-12); padding: var(--s-10) 0; border-bottom: 1px solid var(--line); font-size: var(--t-13); }
+.staff-row > div, .staff-row > .cell-sub { min-width: 0; overflow-wrap: anywhere; }
 .staff-shell .is-past { opacity: .7; }
 .staff-review { align-items: flex-start; }
 .staff-scroll { max-height: 280px; overflow: auto; border-top: 1px solid var(--line); }
@@ -147,7 +149,6 @@
 .staff-shell .support-msg { max-width: min(76ch, 88%); padding: var(--s-10) var(--s-14); border: 0; border-radius: var(--r-md); background: var(--bg-2); }
 .staff-shell .support-msg.staff { display: block; align-self: flex-end; background: var(--blue-soft); }
 .staff-shell .support-msg-head { display: flex; flex-wrap: wrap; gap: var(--s-10); color: var(--ink-3); font-size: var(--t-12); }
-.staff-shell .support-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .staff-shell .ticket-templates { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s-10); }
 
 /* ── Tones ──────────────────────────────────────────────────────────── */
@@ -162,7 +163,7 @@
 
 /* ── Dialogs ────────────────────────────────────────────────────────── */
 .staff-shell .cart-confirm-backdrop { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: var(--s-16); background: rgba(8, 9, 10, .72); overflow: auto; }
-.staff-shell .cart-confirm-panel { width: 100%; max-width: 460px; max-height: calc(100dvh - 32px); margin: 0; padding: var(--s-24); border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); box-shadow: var(--shadow-3); overflow: auto; }
+.staff-shell .cart-confirm-panel { width: 100%; max-width: 460px; max-height: calc(100dvh - 32px); margin: 0; --pad: var(--s-24); padding: var(--pad); border: 1px solid var(--line-2); border-radius: var(--r-modal); overflow: auto; }
 .staff-shell .cart-confirm-panel.staff-wide { max-width: 860px; }
 .staff-shell .cart-confirm-title { font-size: var(--t-20); font-weight: 680; }
 .staff-shell .cart-confirm-sub { margin: var(--s-4) 0 var(--s-16); color: var(--ink-3); }
@@ -184,7 +185,8 @@
   .staff-shell .profile-tab { flex: none; min-height: 40px; }
 }
 @media (max-width: 960px) {
-  .staff-shell .db-table { display: block; overflow-x: auto; }
+  /* the right edge glows until the last column shows (the cover moves with the table) */
+  .staff-shell .db-table { display: block; overflow-x: auto; background: linear-gradient(270deg, var(--bg) 40%, transparent) 100% 0 / 60px 100% no-repeat local, linear-gradient(270deg, var(--line-2), transparent) 100% 0 / 28px 100% no-repeat; }
   .staff-shell .db-table td:nth-child(2) { min-width: 130px; }
 }
 @media (max-width: 760px) {

@@ -39,6 +39,7 @@ class SellService {
     @Autowired @Lazy BuyOrderService buyOrderService
     @Autowired @Lazy TradeService tradeService
     @Autowired BanGuard banGuard
+    @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
     @Autowired TextSanitizer textSanitizer
     @Autowired(required = false) SellerFollowService sellerFollowService
     @Autowired(required = false) @Lazy SellerMarketPingService sellerMarketPingService
@@ -415,6 +416,23 @@ class SellService {
                 "You can sell this once you have received it. Confirm receipt of trade #${openPurchase.id} in Profile → Trades first.")
         }
 
+        // The seller's own Steam skin, handed back by a cancel or a failed trade,
+        // is still in their Steam inventory. The new listing keeps its asset id,
+        // or the Steam tab would offer the same copy again and sell it twice.
+        String ownAssetId = owned.sellerUserId == sellerUserId ? owned.assetId : null
+        if (ownAssetId != null) {
+            steamUserRepository?.findByIdForUpdate(sellerUserId)
+            if (listingRepository.existsBySellerUserIdAndAssetIdAndStatusIn(sellerUserId, ownAssetId,
+                    ['ACTIVE', SteamEscrowService.STATUS_PENDING_ESCROW])) {
+                throw new BadRequestException("ALREADY_LISTED",
+                    "You already have an active listing for this item. Cancel it before listing it again.")
+            }
+            if ((tradeRepository?.findUndeliveredAssetIdsBySeller(sellerUserId) ?: []).contains(ownAssetId)) {
+                throw new BadRequestException("ALREADY_SOLD",
+                    "You already sold this item and still have to send it. Finish or cancel that sale in Profile → Trades first.")
+            }
+        }
+
         // Mark the old listing as RELISTED (removes it from inventory queries)
         owned.status = 'RELISTED'
         listingRepository.save(owned)
@@ -443,6 +461,7 @@ class SellService {
             // WITHOUT returning the item to the seller's inventory.
             status      : 'ACTIVE',
             sellerUserId: sellerUserId,
+            assetId     : ownAssetId,
             listingType : resolvedType,
             description : cleanDesc,
             buyNowPrice : resolvedType == 'AUCTION' ? buyNowPrice : null,

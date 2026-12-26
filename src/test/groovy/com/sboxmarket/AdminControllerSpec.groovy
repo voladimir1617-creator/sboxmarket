@@ -612,4 +612,25 @@ class AdminControllerSpec extends Specification {
         lines.size() == 2
         lines[1].startsWith('1,')
     }
+
+    def "syncPrices() says so when Steam updates are switched off instead of reporting a start"() {
+        given:
+        def prices = Mock(com.sboxmarket.service.SteamMarketPriceService)
+        controller.steamMarketPriceService = prices
+        adminSession()
+
+        when:
+        def resp = controller.syncPrices(req)
+
+        then:
+        (1.._) * prices.getLastRunSummary() >> [enabled: enabled]
+        requests * prices.requestRefresh()
+        resp.statusCode.value() == status
+        resp.body.code == code
+
+        where:
+        enabled | requests | status | code
+        false   | 0        | 409    | 'PRICE_SYNC_OFF'
+        true    | 1        | 200    | null
+    }
 }

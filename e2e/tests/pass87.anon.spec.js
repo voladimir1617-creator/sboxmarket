@@ -54,9 +54,9 @@ test.describe('defect pass 87 · loadout', () => {
     await page.route('**/api/loadouts/5', (r) => r.fulfill(json(loadout(9, 'PUBLIC'))));
     await page.route('**/api/loadouts/5/favorite', slow({ favorited: true, favorites: 1 }, 600));
     await page.goto('/loadout/5');
-    await page.getByRole('button', { name: /♡ Favorite/ }).focus();
+    await page.getByRole('button', { name: /Favorite/ }).focus();
     await page.keyboard.press('Enter');
-    const fav = page.getByRole('button', { name: /♥ Favorited/ });
+    const fav = page.getByRole('button', { name: /Favorited/ });
     await expect(fav).toBeVisible();
     await expect(fav).toBeFocused();
   });

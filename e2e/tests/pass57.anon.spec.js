@@ -176,7 +176,7 @@ test.describe('defect pass 57', () => {
     await page.route('**/api/sellers/me/verification-progress', (r) => r.fulfill(json({
       soldCount: 3, verified: false, salesNeeded: 7, thresholdSales: 10, ratingOk: false, thresholdRating: 4, ratingAverage: 3, ratingCount: 1,
     })));
-    await page.goto('/me/stall');
+    await page.goto('/me/stall/analytics');
     await expect(page.getByText('(1 review)', { exact: false })).toBeVisible({ timeout: 20_000 });
   });
 });

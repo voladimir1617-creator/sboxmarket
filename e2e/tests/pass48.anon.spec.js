@@ -115,7 +115,7 @@ test.describe('defect pass 48', () => {
       verified: false, soldCount: 3, thresholdSales: 10, salesNeeded: 7,
       ratingOk: false, ratingAverage: 3.996, ratingCount: 2, thresholdRating: 4,
     })));
-    await page.goto('/me/stall');
+    await page.goto('/me/stall/analytics');
     await expect(page.getByText('lift your rating to', { exact: false })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('3.99★')).toBeVisible();
   });

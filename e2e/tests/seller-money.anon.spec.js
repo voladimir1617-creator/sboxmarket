@@ -129,3 +129,35 @@ test('My Stall: one press fills the Steam price, and the return date moves witho
   expect(writes[0].hidden).toBe(true);
   expect(writes[0].until).toBe(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59).getTime());
 });
+
+test('a stack lists as many copies as he asks, and the payout counts each one', async ({ page }) => {
+  await signedIn(page);
+  await page.route('**/api/steam/inventory*', (r) => r.fulfill(json({
+    items: [{ ...row('911', 'Stack Hat', 1.25), assetIds: ['911', '912', '913'], quantity: 3, listableQuantity: 3, listableAssetIds: ['911', '912', '913'] }],
+    count: 1, assetCount: 3, lastSyncedAt: Date.now() })));
+  let sent;
+  await page.route('**/api/steam/list-bulk', (r) => { sent = r.request().postDataJSON(); return r.fulfill(json({ ok: sent.assetIds.map((assetId) => ({ assetId, listingId: 1, status: 'ACTIVE' })), failed: [] })); });
+  await page.goto('/sell');
+  await page.getByRole('checkbox', { name: 'Select Stack Hat for bulk listing' }).check({ force: true });
+  await page.getByLabel(/Copies of Stack Hat/).fill('3');
+  await page.getByTestId('bulk-steam-prices').click();
+  // 1.25 pays 1.22 after its own rounded fee, three times.
+  await expect(page.getByTestId('bulk-payout')).toContainText('You receive $3.66');
+  await page.getByRole('button', { name: 'List 3 at Steam prices' }).click();
+  await answer(page, 'List 3 items');
+  await expect.poll(() => sent?.assetIds).toEqual(['911', '912', '913']);
+});
+
+test('My Stall says a sale waits to be sent, and its toolbar buttons fit a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedIn(page);
+  await page.route('**/api/profile/pending-actions', (r) => r.fulfill(json({ sellerTrades: 2 })));
+  await page.route('**/api/listings/my-stall**', (r) => r.fulfill(json([{ id: 5, price: 10.25, status: 'ACTIVE', listingType: 'BUY_NOW',
+    sellerUserId: 1, listedAt: Date.now(), item: { id: 9, name: 'Alpha Hat', category: 'Hats', lowestPrice: 10.25 } }])));
+  await page.goto('/me/stall');
+  await expect(page.getByTestId('stall-to-send')).toContainText('2 sales waiting for you to send');
+  await expect(page.getByTestId('stall-to-send').getByRole('link')).toHaveAttribute('href', '/profile/trades');
+  await expect(page.getByRole('link', { name: 'Sell an item' })).toBeVisible();
+  const cut = await page.locator('.stall-toolbar > .btn').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
+  expect(cut).toEqual([]);
+});
