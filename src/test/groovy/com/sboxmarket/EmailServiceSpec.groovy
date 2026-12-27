@@ -1090,7 +1090,7 @@ class EmailServiceSpec extends Specification {
 
         then:
         1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
-            !f.text.contains('business day') && f.text.contains('Wallet → Transactions')
+            !f.text.contains('business day') && f.text.contains('Wallet → History')
         })
     }
 

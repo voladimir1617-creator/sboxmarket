@@ -3549,7 +3549,7 @@ class StripeService {
                                     // reinstate the DISPUTED hold.
                                     notificationService.safePush(user.id, 'DISPUTE_CLEARED',
                                         "Withdrawals re-enabled",
-                                        "A deposit dispute on your wallet was resolved in your favour. You can now withdraw again.",
+                                        "The bank dispute on your deposit is closed. You can withdraw, buy, bid and make offers again.",
                                         tx.id, '/wallet')
                                     // Email too (batch 520). Auto-reconcile
                                     // fires from a Stripe webhook at an

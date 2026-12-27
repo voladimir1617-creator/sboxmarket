@@ -37,7 +37,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'How do withdrawals work?',
-    a: "Wallet → Withdraw. You'll need a verified email address first (verify it from Profile → Personal). The first time, Set up cash-out links your bank account or debit card through Stripe (this is also the identity check). Then enter an amount; if you have 2FA enabled you'll also enter a fresh 6-digit code. Your balance is debited and the payout is sent to your Stripe cash-out account straight away; Stripe then pays it on to your bank on its own payout schedule. Sale money can be spent right away but withdrawn only 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days. A rolling $5,000 cap applies per 24-hour window, and withdrawals are paused while any deposit on your account is under a chargeback dispute. Test mode: no real money moves yet."
+    a: "Wallet → Withdraw. You'll need a verified email address first (verify it from Profile → Personal). The first time, Set up cash-out links your bank account or debit card through Stripe (this is also the identity check). Then enter an amount; if you have 2FA enabled you'll also enter a fresh 6-digit code. Your balance is debited and the payout is sent to your Stripe cash-out account straight away; Stripe then pays it on to your bank on its own payout schedule. Sale money can be spent right away but withdrawn only 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days. A rolling $5,000 cap applies per 24-hour window, and withdrawals are paused while a deposit on your account is under a chargeback dispute, or while a trade you bought with Trade Protection is in dispute. Test mode: no real money moves yet."
   },
   {
     s: 'trade',
@@ -47,7 +47,7 @@ const FAQ = [
   {
     s: 'trade',
     q: 'What are Offers?',
-    a: "A soft bargain on an existing listing. Go to an item's detail view, hit Make Offer, and enter an amount below the asking price. The seller sees it in their Offers tab and can Accept, Reject, or counter. Accepting auto-transfers funds + item through the same flow as a direct purchase."
+    a: "A soft bargain on an existing listing. Go to an item's detail view, hit Make Offer, and enter an amount below the asking price. The seller sees it in their Offers tab and can Accept, Reject, or counter. No money moves until the seller accepts, and an offer nobody answers expires after 7 days. Accepting auto-transfers funds + item through the same flow as a direct purchase."
   },
   {
     s: 'trade',
@@ -92,7 +92,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'Can I cancel a pending withdrawal?',
-    a: "Withdrawals are sent as soon as you confirm, so there is normally nothing to cancel. If an older withdrawal still shows as Pending in Wallet → Transactions, its 'Cancel' button credits the full amount back at once."
+    a: "Withdrawals are sent as soon as you confirm, so there is normally nothing to cancel. If an older withdrawal still shows as Pending in Wallet → History, its 'Cancel' button credits the full amount back at once."
   },
   {
     s: 'trade',
@@ -122,7 +122,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'What if the item I bought never arrives — or arrives wrong?',
-    a: "If the seller hasn't sent it within 3 days, the purchase cancels itself and the price goes back to your SkinBox wallet, not to your card. There's nothing to press. Until then your money sits in escrow, not the seller's wallet. If it was marked sent but the item is wrong or missing, don't press Confirm receipt. You have 8 days from when it was marked sent to file a dispute: go to Profile → Trades, find the row, and click 'Dispute'. Include the Steam offer URL (or lack thereof) and any screenshots. The money stays held while staff decide who gets it. After 8 days with no dispute the seller is paid automatically. You can still press Request refund on the trade, but a refund is then not certain."
+    a: "If the seller hasn't sent it within 3 days, the purchase cancels itself and the price goes back to your SkinBox wallet, not to your card. There's nothing to press. Opening a dispute before the item is sent stops the automatic refund: staff then decide. Until then your money sits in escrow, not the seller's wallet. If it was marked sent but the item is wrong or missing, don't press Confirm receipt. You have 8 days from when it was marked sent to file a dispute: go to Profile → Trades, find the row, and click 'Dispute'. Include the Steam offer URL (or lack thereof) and any screenshots. The money stays held while staff decide who gets it. After 8 days with no dispute the seller is paid automatically. You can still press Request refund on the trade, but a refund is then not certain."
   },
   {
     s: 'problems',
@@ -134,7 +134,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'What happens if I get banned? Can I appeal?',
-    a: "Banned accounts can no longer list, bid, buy, offer, trade, or withdraw. Your Steam session is revoked immediately and future sign-ins land on a read-only state. To appeal, email appeals@skinbox.market from the Steam-verified address on your account with your Steam ID and a description of the incident — or simply reply to the suspension email. Appeals are reviewed within 1-2 business days. If the ban is lifted, your listings are NOT auto-restored — you'll need to re-list anything you want back on the market."
+    a: "Banned accounts can no longer list, bid, buy, offer, trade, or withdraw. Your Steam session is revoked immediately and future sign-ins land on a read-only state. To appeal, email appeals@skinbox.market from the email address on your account with your Steam ID and a description of the incident — or simply reply to the suspension email. Appeals are reviewed within 1-2 business days. If the ban is lifted, your listings are NOT auto-restored — you'll need to re-list anything you want back on the market."
   },
   {
     s: 'trade',
@@ -149,12 +149,29 @@ const FAQ = [
   {
     s: 'start',
     q: 'How do I use the API from a bot or browser extension?',
-    a: "Mint an API key at Profile → Developers → + New Key. Pick RW (full access — can buy / sell / bid) or RO (read-only — reads listings, your wallet, orders, offers and trades, but can't change anything or read your email, trade link, support tickets or sign-ins). Send the raw token as Authorization: Bearer sbx_live_… on every request. The server accepts this in place of session cookies on the market and wallet /api/* routes, so no CSRF token is needed. Account settings (email, trade URL, 2FA, payout account), minting more keys and staff tools only work signed in on the website. Active-key cap is 20 per user — revoke stale ones first if you hit the wall. Every mint sends a security-alert email to the verified email on file; if you see one you didn't trigger, click 'Revoke all active keys' in Profile → Developers and open a ticket. Every route a key can use, the RO / RW scopes and the error codes are listed in the API reference at /api-reference.html."
+    a: "Mint an API key at Profile → Developers → + New Key. Pick RW (full access — can buy / sell / bid) or RO (read-only — reads listings, your wallet, orders, offers and trades, but can't change anything or read your email, trade link, support tickets or sign-ins). Send the raw token as Authorization: Bearer sbx_live_… on every request. The server accepts this in place of session cookies on the market and wallet /api/* routes, so no CSRF token is needed. Account settings (email, trade URL, 2FA, payout account), minting more keys and staff tools only work signed in on the website. Active-key cap is 20 per user — revoke stale ones first if you hit the wall. Every mint sends a security-alert email to the verified email on file; if you see one you didn't trigger, revoke your keys in Profile → Developers and open a ticket. The main routes, the RO / RW scopes and the error codes are listed in the API reference at /api-reference.html."
   },
   {
     s: 'start',
     q: 'How do I audit my own account activity?',
-    a: "Two collapsed panels on Profile → Personal Info show your activity trail: Recent sign-ins (last 20 Steam logins with IP + browser) and Security activity (last 50 events where your account was the subject — 2FA resets, API key mints, withdrawals, disputes, admin force-actions). Staff actions are marked with a blue STAFF chip so you can tell admin-initiated events apart from your own. If you see something you didn't trigger, use 'Sign out everywhere' on this tab and click 'Revoke all active keys' in Profile → Developers, then open a support ticket."
+    a: "Two collapsed panels on Profile → Personal Info show your activity trail: Recent sign-ins (last 20 Steam logins with IP + browser) and Security activity (last 50 events where your account was the subject — 2FA resets, API key mints, withdrawals, disputes, admin force-actions). Staff actions are marked with a blue STAFF chip so you can tell admin-initiated events apart from your own. If you see something you didn't trigger, use 'Sign out everywhere' on this tab and revoke your keys in Profile → Developers, then open a support ticket."
+  },
+  {
+    s: 'start',
+    q: 'What do I need before I buy?',
+    a: "Sign in through Steam, save your Steam trade URL in Profile → Personal Info, and have enough in your wallet. Money behind an auction bid you are winning can't be spent on something else. Your Steam account must be able to trade: Steam Guard mobile authenticator on, no trade ban. The trade URL is where a seller sends the item, so you need it to buy from another player, bid, make an offer or place a buy order. Items sold by SkinBox itself don't need one."
+  },
+  {
+    s: 'trade',
+    q: 'My item sold. What do I do now?',
+    a: "Go to Profile → Trades.",
+    bot: " If our escrow bot holds the item, you have nothing to send: the bot sends it to the buyer. If the trade asks you to accept, you send it yourself: press Accept, send the item to the buyer with a Steam trade offer, then press Mark Sent, all within 3 days of the sale. You are paid the price minus 2% when delivery is confirmed, or 8 days after it was marked sent, and can withdraw that money 8 days later.",
+    p2p: " Press Accept, send the item to the buyer with a Steam trade offer, then come back and press Mark Sent. Do all of it within 3 days of the sale: accepting does not give you more time. You are paid the price minus 2% when the buyer confirms, or 8 days after you mark it sent if they do nothing, and can withdraw that money 8 days later. If you don't send it in time, the sale is cancelled, the buyer is refunded, and it counts against your completion rate."
+  },
+  {
+    s: 'problems',
+    q: 'Can I cancel a purchase or a sale?',
+    a: "As the buyer, you can cancel until the seller accepts: go to Profile → Trades and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."
   }
 ];
 

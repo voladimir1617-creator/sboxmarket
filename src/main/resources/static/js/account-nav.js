@@ -1,7 +1,7 @@
 // The one frame every signed-in account screen sits in: section list at the
 // side on a wide window, a scrolling strip of the same sections on a phone.
 // The CSS that places it beside the title is in css/account.css (.acct-nav).
-import { h, useRef, useState, useEffect } from './utils.js';
+import { h, useRef, useState, useEffect, useLiveRead } from './utils.js';
 import { InfoModal } from './info-modal.js';
 
 // Sections that live under /profile. ProfileModal renders these as its tabs.
@@ -23,6 +23,12 @@ const PAGES = [
   { id: 'settings',      label: 'Settings',      href: '/settings' }
 ];
 
+// A bot-delivered sale has nothing for the seller to send: the row itself says
+// "no action needed", so it is not their to-do.
+export const waitsOnMe = (t, uid) => (t.sellerUserId === uid && (t.state === 'PENDING_SELLER_ACCEPT' ||
+    (t.state === 'PENDING_SELLER_SEND' && !(t.botManaged === true || !!t.botDeliveryState)))) ||
+  (t.buyerUserId === uid && t.state === 'PENDING_BUYER_CONFIRM' &&
+    !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()));
 // What waits on this user, per section: the numbers beside Trades, Offers and
 // Support. The last answer is kept, so moving between account pages does not
 // blink them away. `refresh`: any value whose change asks again.
@@ -36,6 +42,10 @@ const getJson = async (url) => {
 export function useAccountBadges(me, refresh) {
   const uid = me?.id;
   const [counts, setCounts] = useState(() => (uid && lastBadges.uid === uid ? lastBadges.counts : {}));
+  // The header re-reads by itself, after a phone's sleep or a lost signal too;
+  // these numbers stayed as they were beside it.
+  const loadRef = useRef(null);
+  useLiveRead(() => loadRef.current?.(), uid, 45_000);
   useEffect(() => {
     if (!uid) { setCounts({}); return; }
     let alive = true;
@@ -49,19 +59,13 @@ export function useAccountBadges(me, refresh) {
       const [tr, oc, ti] = await Promise.all([
         getJson('/api/trades'), getJson('/api/offers/counts'), getJson('/api/support/tickets')]);
       const part = {};
-      if (Array.isArray(tr)) part.trades = tr.filter(t =>
-        // A bot-delivered sale has nothing for the seller to send: the
-        // row itself says "no action needed", so it is not their to-do.
-        (t.sellerUserId === uid && (t.state === 'PENDING_SELLER_ACCEPT' ||
-          (t.state === 'PENDING_SELLER_SEND' && !(t.botManaged === true || !!t.botDeliveryState)))) ||
-        (t.buyerUserId === uid && t.state === 'PENDING_BUYER_CONFIRM' &&
-          !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()))
-      ).length;
+      if (Array.isArray(tr)) part.trades = tr.filter(t => waitsOnMe(t, uid)).length;
       // Seller counters wait on this user as buyer: the nav badge counts them too.
       if (oc) part.offers = Number(oc.incomingPending || 0) + Number(oc.countersAwaiting || 0);
       if (Array.isArray(ti)) part.support = ti.filter(t => t.status === 'WAITING_USER').length;
       put(part);
     };
+    loadRef.current = load;
     load();
     const onWaiting = (e) => put({ support: Number(e.detail) || 0 });
     // A trade step or offer reply on this page changes these numbers.

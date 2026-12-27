@@ -458,6 +458,7 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
 
         violations.addAll(addressShapeViolations(site))
         violations.addAll(valueShapeViolations())
+        violations.addAll(DatabaseKeeper.violations(environment))
 
         // Template placeholders (deploy/skinbox.env.example ships CHANGE_ME in
         // each of these). A forgeable unsubscribe secret also forges Steam
@@ -540,7 +541,14 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
                     'it must be exactly prod, in small letters and without quotes. With any other word the site ' +
                     'runs on the developer settings.')
             }
-            if (env.acceptsProfiles(Profiles.of('demo'))) ProdSettingCleaner.cleanAddress(env)
+            if (env.acceptsProfiles(Profiles.of('demo'))) {
+                ProdSettingCleaner.cleanAddress(env)
+                // Here, not in PublicDemoGuard: by the time a bean runs the tables may be gone.
+                List<String> faults = DatabaseKeeper.violations(env) + [DatabaseKeeper.addressFault(env)].findAll()
+                if (faults) {
+                    throw new IllegalStateException('Public demo refused to start:\n  - ' + faults.join('\n  - '))
+                }
+            }
             return
         }
         List<String> cleanedNames = ProdSettingCleaner.apply(env)

@@ -43,7 +43,11 @@ If `skinbox-demo` already exists on Render (it does since 2026-10-13):
    - `SPRING_DATASOURCE_URL` = the line you copied, pasted as it is
    Leave `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD` empty
    (the user and password in the line are used). Delete `DB_HOST`,
-   `DB_PORT`, `DB_NAME` and `DB_USER` there if they are listed. Click
+   `DB_PORT`, `DB_NAME` and `DB_USER` there if they are listed.
+   Also delete these three, left from the time the demo kept its data in
+   memory: `SPRING_DATASOURCE_DRIVERCLASSNAME`, `SPRING_FLYWAY_ENABLED` and
+   `SPRING_JPA_HIBERNATE_DDLAUTO`. The last one would empty the database at
+   every start, so the site refuses to start while it is there. Click
    **Save, rebuild, and deploy**.
 5. Wait about 10 minutes. When `skinbox-demo` says **Live**, open
    https://skinbox-demo.onrender.com. The demo stock is filled in by itself.
@@ -76,6 +80,10 @@ itself.
 
 - `render.yaml` is the Blueprint. It builds `Dockerfile` and runs it with
   `SPRING_PROFILES_ACTIVE=demo`.
+- Start time: the image holds a class archive (`deploy/start-archive.sh`, run
+  by the `Dockerfile`) that takes about a third off a start. If the build log
+  says `no class archive in this image`, the site works but wakes slower.
+  `deploy/test-start-archive.sh JAR` checks it; CI runs that on Java 17.
 - `application-demo.yml` is the demo profile: Postgres through Flyway, port
   from `$PORT`, public URL from `RENDER_EXTERNAL_URL`, demo seed on, no
   Stripe, Steam price following on, Steam delivery and escrow off.
@@ -85,6 +93,10 @@ itself.
 - `PublicDemoGuard` stops boot if `prod` is also active, a non-test Stripe
   key is set, or `SBOX_DEV_LOGIN_ENABLED`, `SBOX_DEV_CREDIT_ENABLED`,
   `SBOX_MONEY_RESET_ENABLED` or `SBOX_AGENTATION` is set.
+- A restart or update signs everybody out: sign-ins are kept in the server's
+  memory (`SessionConfig`). Everything else is in the database.
+- Keep the host's health check on `/api/health`. `/api/ready` fails while the
+  database is away, and a host that restarts the site for it signs everybody out.
 - Health check: `GET /api/health` (process up), `GET /api/ready` (database
   reachable).
 - Local smoke test of the same image:

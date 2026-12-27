@@ -45,6 +45,9 @@ spring:
       pool-name: sboxmarket-demo-pool
       maximum-pool-size: ${DB_POOL_MAX:5}
       minimum-idle: 1
+      # As on the real site. At the default 30 s every page of a signed-in
+      # visitor hung for 30 s or more while the database was away.
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT:10000}
   # Same schema path as prod: Flyway owns the tables, Hibernate only checks.
   flyway:
     enabled: true

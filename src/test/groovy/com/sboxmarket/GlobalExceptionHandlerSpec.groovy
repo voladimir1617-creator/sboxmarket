@@ -497,4 +497,44 @@ class GlobalExceptionHandlerSpec extends Specification {
         resp.body.message == 'Request could not be completed'
         !resp.body.message.contains('5.00')
     }
+
+    /** Sent through Spring's own choice of handler: calling the method would
+     *  pass even with the catch-all still answering. */
+    def "a database that is away is a 503 with plain words, not a 500 (#method #ex.class.simpleName)"() {
+        given:
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+            .standaloneSetup(new AwayController(ex: ex)).setControllerAdvice(handler).build()
+
+        when:
+        def r = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(org.springframework.http.HttpMethod.valueOf(method), '/api/away')).andReturn().response
+
+        then:
+        r.status == 503
+        r.getHeader('Retry-After') == '30'
+        r.contentAsString.contains('"code":"DATABASE_AWAY"')
+        !r.contentAsString.contains('5432')
+
+        where:
+        method | ex
+        'POST' | new org.springframework.transaction.CannotCreateTransactionException('Could not open JPA EntityManager')
+        'GET'  | new org.springframework.transaction.CannotCreateTransactionException('Could not open JPA EntityManager')
+        'GET'  | new org.springframework.dao.DataAccessResourceFailureException('Connection to db:5432 refused')
+    }
+
+    def "a change cut off while it was being saved stays a 500, which the page reads as 'did not go through'"() {
+        given:
+        def ex = new org.springframework.dao.DataAccessResourceFailureException('Unable to commit against JDBC Connection')
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+            .standaloneSetup(new AwayController(ex: ex)).setControllerAdvice(handler).build()
+
+        expect:
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post('/api/away')).andReturn().response.status == 500
+    }
+
+    @org.springframework.web.bind.annotation.RestController
+    static class AwayController {
+        RuntimeException ex
+        @org.springframework.web.bind.annotation.RequestMapping('/api/away')
+        Map away() { throw ex }
+    }
 }

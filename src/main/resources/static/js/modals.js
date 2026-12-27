@@ -17,7 +17,7 @@ import {
 } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
-import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
+import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
 import { buyableNow, maxOverFloor } from './auction-panel.js';
 import { BuyOrdersPage } from './csfloat-modals.js';
@@ -742,7 +742,11 @@ export function FaqModal({ onClose }) {
     ['How do I buy something?',
       `Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer${custody.offerFrom}; ${custody.buyerStep} If it is not sent within 3 days, the purchase cancels and the price goes back to your wallet. Items sold by ${BRAND.name} itself go to your Platform Inventory at once: you can sell them again here, but they can't be moved to your Steam inventory.`],
     ['What if the item never comes, or is the wrong one?',
-      "If it is not sent within 3 days, the purchase cancels itself and you get the price back. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+      "If it is not sent within 3 days, the purchase cancels itself and you get the price back. Opening a dispute before the item is sent stops the automatic refund: staff then decide. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+    ['What do I need before I buy?',
+      `Sign in through Steam, save your Steam trade URL in Profile → Personal Info, and have enough in your wallet. Money behind an auction bid you are winning can't be spent on something else. Your Steam account must be able to trade: Steam Guard mobile authenticator on, no trade ban. The trade URL is where a seller sends the item, so you need it to buy from another player, bid, make an offer or place a buy order. Items sold by ${BRAND.name} itself don't need one.`],
+    ['Can I cancel a purchase or a sale?',
+      `As the buyer, you can cancel until the seller accepts: go to Profile → Trades and press Cancel. The price goes back to your ${BRAND.name} wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded.`],
     ['Where does a refund go?',
       `A cancelled purchase is refunded to your ${BRAND.name} wallet, not to your card. You can spend it, or withdraw it to a bank account or debit card linked through Stripe. Money added by card can be withdrawn 7 days after you added it. A Trade Protection fee is not refunded.`],
     [`Is ${BRAND.name} part of Steam or s&box?`,
@@ -764,7 +768,7 @@ export function FaqModal({ onClose }) {
     ['What is a Stall?',
       "Your Stall is your personal storefront — the list of items you currently have up for sale. Other users can browse it via your profile. You can cancel any listing from My Stall and the item returns to your inventory."],
     ['What are Offers?',
-      "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment and the trade opens, exactly as with Buy now. If the buyer no longer has the balance when you accept, the offer lapses."],
+      "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment and the trade opens, exactly as with Buy now. An offer nobody answers expires after 7 days. If the buyer no longer has the balance when you accept, the offer lapses."],
     ['Are there bulk actions for cleaning up my account?',
       "Yes — heavy users can reset each list in one click: Profile → Buy Orders has Cancel all active, Profile → Offers → Outgoing has Cancel all pending, Profile → Active Bids has Stop all auto-raises, Profile → Personal Info → Following has ✕ all and 🔕 Mute all / 🔔 Unmute all, and the Watchlist page has Clear all. Each one that cancels or removes something asks to confirm first."],
     ['Is my money safe?',
@@ -5173,7 +5177,7 @@ function ProfileTradesTab({ me, privacy }) {
   const [filter, setFilter] = useState(() => {
     try {
       const f = (new URLSearchParams(window.location.search).get('state') || '').toUpperCase();
-      return ['OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].includes(f) ? f : 'ALL';
+      return ['WAITING','OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].includes(f) ? f : 'ALL';
     } catch (_) { return 'ALL'; }
   });
   // Per-30s tick so the trade-row countdown chips ("⏱ Xh left") actually
@@ -5607,13 +5611,19 @@ function ProfileTradesTab({ me, privacy }) {
   // having to hit F5 to see the state flip. Mirrors the wallet's
   // visibilitychange handler: cheap single fetchTrades call each time
   // the browser tab becomes visible again.
+  // Quietly: a phone waking up often has no signal for the first read, and
+  // the rows gave way to "Couldn't load your trades".
+  useLiveRead(() => load(true), 'list', 45_000);
+  // Trades waiting on this user, as the tab above counts them. When a re-read
+  // changes the number, the tab and the header ask again.
+  const waiting = (trades || []).filter(t => waitsOnMe(t, me?.id));
+  const waitedRef = useRef(null);
   useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') load();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [load]);
+    if (trades === null) return;
+    const was = waitedRef.current;
+    waitedRef.current = waiting.length;
+    if (was != null && was !== waiting.length) window.dispatchEvent(new Event('sb:trades-changed'));
+  }, [trades]);
   // While a trade is open the other side can move it at any moment (the
   // seller accepts or sends, our bot delivers), with nothing pressed here.
   // Re-read every 10s, only then and only in a visible tab.
@@ -5676,6 +5686,7 @@ function ProfileTradesTab({ me, privacy }) {
   const stateFiltered = (() => {
     let rows = filter === 'ALL'
       ? trades
+      : filter === 'WAITING' ? waiting
       : filter === 'OPEN'
         // Open = not settled yet: pending or disputed. Same rule as the
         // CSV export's ?state=OPEN, so the download matches the screen.
@@ -6088,14 +6099,16 @@ function ProfileTradesTab({ me, privacy }) {
     h('div', { className: 'trade-filter-bar' },
       // The state is the page's tabs; who you were and the rest are tools under them.
       h('div', { role: 'group', 'aria-label': 'Trade state', className: 'offer-tabs acct-tabset' },
-      ['ALL','OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].map(f =>
+      ['ALL','WAITING','OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].filter(f => f !== 'WAITING' || waiting.length > 0 || filter === f).map(f =>
         h('button', {
           key: f,
           className: `offer-tab ${filter === f ? 'active' : ''}`,
           'aria-pressed': filter === f,
-          onClick: () => setFilter(f)
+          // Its number counts both roles, so its list shows both.
+          onClick: () => { setFilter(f); if (f === 'WAITING') setRoleFilter('all'); }
         // The rows' own state names, so a chip and the rows it shows agree.
-        }, ({ ALL: 'All', OPEN: 'Open', VERIFIED: 'Verified' })[f] || STATE_LABEL[f]?.label || f)
+        }, f === 'WAITING' ? ['Waiting for you', h('span', { key: 'n', className: 'filter-count', style: { marginLeft: 6 } }, waiting.length)]
+          : ({ ALL: 'All', OPEN: 'Open', VERIFIED: 'Verified' })[f] || STATE_LABEL[f]?.label || f)
       )),
       // Role toggle — muted divider then three pill buttons. Persisted
       // so a heavy seller doesn't have to flip "Selling" every visit.
@@ -6141,10 +6154,11 @@ function ProfileTradesTab({ me, privacy }) {
       // CSV export — opens /api/profile/trades.csv in a new tab. The
       // browser handles the download via the Content-Disposition header
       // the endpoint sets. Only surfaced once the user has at least one
-      // trade to avoid a dead-end download on fresh accounts. When the
+      // trade to avoid a dead-end download on fresh accounts, and not under
+      // Waiting for you, a to-do list the export has no slice for. When the
       // date-range filter is set, the bounds are passed through so the
       // server-side slice matches the on-screen view.
-      trades.length > 0 && (() => {
+      trades.length > 0 && filter !== 'WAITING' && (() => {
         // Honour the active state + role filter chips so a user who
         // narrowed to "VERIFIED · selling" downloads exactly that
         // slice. ALL state and 'all' role bypass the param so the
@@ -6204,7 +6218,7 @@ function ProfileTradesTab({ me, privacy }) {
                 ))
             : h('div', null,
                 h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title', style: { marginBottom: 14 } },
-                  'No trades match this filter.'),
+                  filter === 'WAITING' && !waiting.length ? 'Nothing is waiting for you.' : 'No trades match this filter.'),
                 (filter !== 'ALL' || roleFilter !== 'all' || collapseActive || tradeSearch || tradeDateFrom != null || tradeDateTo != null)
                   && h('button', {
                     className: 'btn btn-ghost btn-sm',
@@ -6218,7 +6232,7 @@ function ProfileTradesTab({ me, privacy }) {
                       setTradeDateFrom(null);
                       setTradeDateTo(null);
                     }
-                  }, 'Clear filter')
+                  }, filter === 'WAITING' && !waiting.length ? 'Show all trades' : 'Clear filter')
               ))
       : h('div', { className: 'trade-list' },
           filtered.map(t => {
@@ -7275,6 +7289,23 @@ function setViewParam(v, key = 'view') {
     window.history.replaceState(window.history.state, '', window.location.pathname + (next ? '?' + next : ''));
   } catch (_) {}
 }
+// Two reads of the offer lists: did any offer come, go or change state?
+const offersMoved = (was, now) => {
+  const key = lists => lists.map(l => (l || []).map(o => o.id + o.status).join()).join('/');
+  return key(was) !== key(now);
+};
+
+// Cancel an offer, or decline the seller's counter: gone in one tap, and the
+// other side is told, so both Offers pages ask first.
+const okToDropOffer = (o, id) => {
+  const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
+  const counter = o?.author === 'SELLER';
+  return askConfirm({
+    title: counter ? `Decline the ${fmt(o.amount || 0)} counter on ${label}?` : `Cancel the ${fmt(o?.amount || 0)} offer on ${label}?`,
+    confirmLabel: counter ? 'Decline counter' : 'Cancel offer', cancelLabel: counter ? 'Keep counter' : 'Keep offer', danger: true
+  });
+};
+
 function ProfileOffersTab({ onTopUp, wallet }) {
   // Two tabs (incoming / outgoing) with accept / reject / counter / cancel
   // buttons right on each row. Countering opens an inline input, so the user
@@ -7366,8 +7397,15 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     // Reads the generation without bumping it, so a reload started after
     // this (an accept, a reject) always wins over it.
     const seq = offersSeqRef.current;
-    try { const d = await fetchBoth(); if (aliveRef.current && seq === offersSeqRef.current) setData(d); } catch (_) {}
+    try {
+      const d = await fetchBoth();
+      if (!aliveRef.current || seq !== offersSeqRef.current) return;
+      const was = dataRef.current;
+      setData(d); setErr(false);
+      if (was && offersMoved([was.incoming, was.outgoing], [d.incoming, d.outgoing])) window.dispatchEvent(new Event('sb:offers-changed'));
+    } catch (_) {}
   }, [fetchBoth]);
+  const dataRef = useRef(null); dataRef.current = data;
   // "Cancel all pending" reloads behind a spinner and is gone after; land on the selected tab, not <body>.
   const tabFocusAfterLoadRef = useRef(false);
   useEffect(() => {
@@ -7385,13 +7423,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
   // wallet). When the tab flips back to visible, refetch both offer
   // lists without a spinner flash. Critical for sellers who leave the
   // Offers tab open to watch for incoming offers from a second screen.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') silentRefresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [silentRefresh]);
+  useLiveRead(silentRefresh, 'list');
 
   if (err) return h(LoadFailed, { title: "Couldn't load your offers",
     text: "Something went wrong fetching your offers. Nothing was lost — check your connection and try again.",
@@ -7458,12 +7490,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     if (busyRef.current) return;
     const o = findOffer(id);
     const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
-    // Confirm — cancelling withdraws the offer (or declines a seller
-    // counter); a single misclick shouldn't drop it silently.
-    if (!await askConfirm({
-      title: o?.author === 'SELLER' ? `Decline the ${fmt(o.amount || 0)} counter on ${label}?` : `Cancel the ${fmt(o?.amount || 0)} offer on ${label}?`,
-      confirmLabel: o?.author === 'SELLER' ? 'Decline counter' : 'Cancel offer', cancelLabel: o?.author === 'SELLER' ? 'Keep counter' : 'Keep offer', danger: true
-    })) return;
+    if (!await okToDropOffer(o, id)) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -14149,10 +14176,15 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     tabRouteSeen.current = true;
   }, [initialTab]);
 
+  // Newest read wins; a background one never overtakes the read after an accept.
+  const loadSeqRef = useRef(0);
+  const listsRef = useRef(null); listsRef.current = incoming && [incoming, outgoing];
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoadErr(false);
     try {
       const [i, o] = await Promise.all([fetchIncomingOffers(), fetchOutgoingOffers()]);
+      if (seq !== loadSeqRef.current) return;
       if (!Array.isArray(i) || !Array.isArray(o)) { setLoadErr(true); return; }
       setIn(i);
       setOut(o);
@@ -14160,10 +14192,22 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
       // nav Offers badge so it does not show the old count until its poll.
       window.dispatchEvent(new Event('sb:offers-changed'));
     } catch (_) {
-      setLoadErr(true);
+      if (seq === loadSeqRef.current) setLoadErr(true);
     }
   }, []);
   useEffect(() => { if (me) load(); }, [me, load]);
+  // An offer answered in another tab, or while the phone slept, kept its
+  // Accept button here. If the re-read fails the rows stay as they are.
+  useLiveRead(async () => {
+    const seq = loadSeqRef.current;
+    try {
+      const now = await Promise.all([fetchIncomingOffers(), fetchOutgoingOffers()]);
+      if (seq !== loadSeqRef.current || !now.every(Array.isArray)) return;
+      const was = listsRef.current;
+      setIn(now[0]); setOut(now[1]); setLoadErr(false);
+      if (was && offersMoved(was, now)) window.dispatchEvent(new Event('sb:offers-changed'));
+    } catch (_) {}
+  }, me ? 'list' : null);
 
   // Hoisted above the early-return so hook order stays stable across
   // the null→authed transition (React rules of hooks).
@@ -14237,8 +14281,9 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   };
   const handleCancel = async (id) => {
     if (busyRef.current) return;
-    busyRef.current = true;
     const o = findOffer(id);
+    if (!await okToDropOffer(o, id) || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       // Pre-fix: silent both ways — successful cancel got no toast (the user

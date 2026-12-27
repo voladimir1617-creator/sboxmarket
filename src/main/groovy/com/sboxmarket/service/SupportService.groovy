@@ -73,14 +73,17 @@ class SupportService {
                 // config access.
                 return "Most trades settle on their own: a trade that isn't sent within 3 days is cancelled and refunded, " +
                        "and a delivered trade releases to the seller 8 days after it was marked sent if the buyer doesn't " +
-                       "confirm. A staff member will reply here too."
+                       "confirm. If the item is missing or wrong, press Dispute on the trade under Profile → Trades before then: " +
+                       "a ticket alone doesn't stop that payment. A staff member will reply here too."
             case 'REFUND':
                 return "Thanks — staff will review your trade details and the item delivery status, " +
                        "then follow up here as soon as they can. If you have a screenshot " +
-                       "of the Steam trade offer (or the missing / mismatched item) paste a link to it in a reply."
+                       "of the Steam trade offer (or the missing / mismatched item) paste a link to it in a reply. " +
+                       "This ticket alone doesn't stop the automatic payment to the seller 8 days after the item was marked sent. " +
+                       "If the item is missing or wrong, press Dispute on the trade under Profile → Trades before then."
             case 'ACCOUNT':
-                return "For account issues, please confirm the Steam ID64 shown in your Personal Info tab. We can " +
-                       "verify your session from that value and reset anything that looks off."
+                return "For account issues, please confirm the Steam ID64 shown in your Personal Info tab. Staff " +
+                       "will check that the account is yours and reply here."
             case 'BUG':
                 return "Thanks for the bug report — tell us which browser you're on and the last action you took " +
                        "before it happened. A screenshot of the DevTools console helps too."

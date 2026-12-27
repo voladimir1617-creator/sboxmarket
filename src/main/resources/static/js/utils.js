@@ -804,14 +804,15 @@ export function ratingBarsNote(summary) {
 
 // Runs `read` every 15 s while the page is in view, and at once on coming back
 // to it. Off while `on` is null; a new `on` starts the wait again.
-export function useLiveRead(read, on) {
+export function useLiveRead(read, on, every = 15_000) {
   const readRef = useRef(read); readRef.current = read;
   useEffect(() => {
     if (on == null) return;
     const tick = () => { if (!document.hidden) readRef.current(); };
-    const id = setInterval(tick, 15_000);
+    const id = setInterval(tick, every);
     document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+    window.addEventListener('online', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); window.removeEventListener('online', tick); };
   }, [on]);
 }
 

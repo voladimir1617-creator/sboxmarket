@@ -178,7 +178,7 @@ class ListingController {
             hideSellerId: hideMine ? viewer : null,
             // The front page's picks: one copy per item, those priced out of line last.
             showcase: 'true' == req?.getParameter('showcase'),
-            // The market grid's one card per item: with price_desc, each item's cheapest copy only.
+            // The market grid's one card per item, in any sort.
             byItem: 'item' == req?.getParameter('group'))
         // Without paging parameters the answer is the bare rows, so no total is counted.
         boolean bareArray = limit == 100 && offset == 0

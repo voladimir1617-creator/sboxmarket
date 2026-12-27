@@ -225,6 +225,7 @@ test.describe('Offers page status filter', () => {
     await page.goto('/offers/outgoing');
     await page.getByRole('button', { name: /^Pending · 4/ }).click({ timeout: 20_000 });
     await page.locator('.offer-list').getByRole('button', { name: /^Cancel/ }).first().click();
+    await page.getByRole('button', { name: 'Cancel offer', exact: true }).click();
     const showAll = page.getByRole('button', { name: 'Show all offers' });
     await showAll.focus();
     await page.keyboard.press('Enter');

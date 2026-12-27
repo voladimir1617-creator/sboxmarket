@@ -40,6 +40,36 @@ class PublicDemoSpec extends Specification {
         yaml =~ /key: MALLOC_ARENA_MAX\s+value: "2"/
     }
 
+    /** The JVM drops an archive made for another jar path without stopping; deploy/test-start-archive.sh checks the real thing. */
+    def "the image starts from the class archive it made"() {
+        given:
+        def docker = new File('Dockerfile').text
+        def script = new File('deploy/start-archive.sh').text
+        def start = docker.readLines().find { it.startsWith('ENTRYPOINT') }
+
+        expect: 'made in the runtime stage, after the app is copied in, for the jar that is started'
+        def runtime = docker.substring(docker.lastIndexOf('\nFROM '))
+        runtime.indexOf('COPY --from=builder') < runtime.indexOf('start-archive.sh /opt/skinbox')
+        start.contains('"-XX:SharedArchiveFile=/opt/skinbox/app.jsa", "-jar", "/opt/skinbox/skinbox.jar"')
+        script.contains('JAR=$APP/skinbox.jar')
+        script.contains('JSA=$APP/app.jsa')
+
+        and: 'a build that cannot make it still ships'
+        docker =~ /start-archive\.sh \/opt\/skinbox \\\n \|\| echo/
+    }
+
+    /** At Hikari's own 30 s every signed-in page hung that long while the database was away. */
+    def "the demo waits no longer for a database connection than the real site"() {
+        given:
+        def wait = { String file ->
+            (new Yaml().load(new File("src/main/resources/${file}").text).spring.datasource.hikari['connection-timeout'] as String)
+                .replaceAll(/.*:(\d+)}/, '$1').toLong()
+        }
+
+        expect:
+        wait('application-demo.yml') <= wait('application-prod.yml')
+    }
+
     @Unroll
     def "demo blocks #path"() {
         expect:

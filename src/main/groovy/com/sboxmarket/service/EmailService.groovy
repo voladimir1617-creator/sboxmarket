@@ -415,7 +415,7 @@ is exactly the one we need to reach if your account is being taken over.
      *  REFUND_ISSUED push when a deposit is refunded (either via the
      *  admin panel or directly from the Stripe Dashboard) so the user
      *  sees the balance drop with clear context instead of opening
-     *  Wallet → Transactions the next day wondering what happened. */
+     *  Wallet → History the next day wondering what happened. */
     void sendRefundIssued(String toEmail, String displayName, BigDecimal amount, BigDecimal newBalance) {
         if (!toEmail || amount == null) return
         def subject = "Deposit refunded · ${MoneyText.usd(amount)}"
@@ -449,8 +449,8 @@ surprise, reply to this email and we'll pull up the transaction.
 Hi ${displayName ?: 'there'},
 
 A chargeback was filed against your ${MoneyText.usd(amount ?: BigDecimal.ZERO)} SkinBox
-deposit. While the dispute is open, your wallet cannot withdraw, buy, or
-send offers.
+deposit. While the dispute is open, your wallet cannot withdraw, buy, bid or
+send offers, and your buy orders are paused.
 
 If you filed this yourself: the hold ends if the dispute is closed in our
 favour. If your bank returns the money to you, it stays until our staff
@@ -483,9 +483,9 @@ sets how long that takes.
         def body = """\
 Hi ${displayName ?: 'there'},
 
-Good news — the deposit dispute on your SkinBox wallet has been resolved
-in your favour. Your withdrawal hold has been lifted and you can now
-request payouts again from Wallet → Withdraw.
+The bank dispute on your SkinBox deposit is closed and your withdrawal
+hold has been lifted. You can buy, bid and make offers again, and
+request payouts from Wallet → Withdraw.
 
 If you'd previously queued a withdrawal that got blocked, re-submit it
 from the wallet page.
@@ -561,7 +561,7 @@ Your ${usd(amount)} withdrawal has been approved and released.
 
 Payout reference: ${payoutRef ?: '(none)'}
 
-You can track the transaction from Wallet → Transactions at any time.
+You can track the transaction from Wallet → History at any time.
 
 — The SkinBox team
 """.stripIndent()
@@ -579,7 +579,7 @@ Hi ${displayName ?: 'there'},
 Your ${usd(amount)} withdrawal request was rejected and the
 full amount has been credited back to your SkinBox wallet.
 
-Reason: ${reason ?: 'See the Transactions tab for details.'}
+Reason: ${reason ?: 'See Wallet → History for details.'}
 
 You can open a new withdrawal from Wallet → Withdraw once the underlying
 issue is resolved. If you need help, reply to this email or open a

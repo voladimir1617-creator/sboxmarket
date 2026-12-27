@@ -250,8 +250,8 @@ export async function playNotifyDing(opts) {
 // Read state changed from the bell: the open /notifications page re-reads.
 // Tagged so the page can tell it from its own event and not reload itself
 // in a loop.
-function tellNotificationsPage() {
-  try { window.dispatchEvent(new CustomEvent('sb:notifications-changed', { detail: { from: 'bell' } })); } catch (_) {}
+function tellNotificationsPage(unread) {
+  try { window.dispatchEvent(new CustomEvent('sb:notifications-changed', { detail: { from: 'bell', unread } })); } catch (_) {}
 }
 
 // Mark all read is a raw fetch: read the server's reason as the
@@ -434,6 +434,8 @@ export function NotificationBell({ me }) {
     const prev = lastUnreadRef.current;
     lastUnreadRef.current = unread;
     if (prev !== -1 && unread > prev) playNotifyDing();
+    // Read in another tab or while the phone slept: the open page follows.
+    if (prev !== -1 && unread !== prev) tellNotificationsPage(unread);
   }, [unread]);
 
   // Poll every 25s while signed in so the bell stays fresh without sockets.
@@ -456,9 +458,11 @@ export function NotificationBell({ me }) {
       if (open) loadFull(); else loadCount();
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [me, loadCount, loadFull, open]);
 

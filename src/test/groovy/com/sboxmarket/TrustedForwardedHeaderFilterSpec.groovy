@@ -95,6 +95,21 @@ class TrustedForwardedHeaderFilterSpec extends Specification {
         seen.serverName == 'localhost'
     }
 
+    def "a prefix a visitor typed never reaches the path, so path rules still match"() {
+        given:
+        def req = request('127.0.0.1', ['X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Prefix': '/x'])
+        String uri = null
+        FilterChain chain = { ServletRequest r, ServletResponse s ->
+            uri = (r as HttpServletRequest).requestURI
+        } as FilterChain
+
+        when:
+        new TrustedForwardedHeaderFilter(resolver).doFilter(req, new MockHttpServletResponse(), chain)
+
+        then:
+        uri == '/api/auth/steam/login'
+    }
+
     def "a trusted proxy with no forwarded headers leaves the peer address"() {
         expect:
         run(new TrustedForwardedHeaderFilter(resolver), request('127.0.0.1', [:])).remoteAddr == '127.0.0.1'

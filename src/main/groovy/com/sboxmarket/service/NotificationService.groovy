@@ -268,6 +268,17 @@ class NotificationService {
         notificationRepository.countUnread(userId) ?: 0L
     }
 
+    /** What an API key gets instead of listFor / countUnread: no staff alerts,
+     *  and support-ticket alerts only when the key may read tickets. */
+    List<Notification> listForApiKey(Long userId, int limit, boolean mayReadTickets) {
+        int cap = Math.max(1, Math.min(limit, 100))
+        notificationRepository.findForApiKey(userId, mayReadTickets, PageRequest.of(0, cap))
+    }
+
+    Long countUnreadForApiKey(Long userId, boolean mayReadTickets) {
+        notificationRepository.countUnreadForApiKey(userId, mayReadTickets) ?: 0L
+    }
+
     @Transactional
     void markRead(Long userId, Long id) {
         def n = notificationRepository.findById(id).orElse(null)
