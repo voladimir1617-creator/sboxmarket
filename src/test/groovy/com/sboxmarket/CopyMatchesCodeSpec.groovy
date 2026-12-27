@@ -20,7 +20,8 @@ class CopyMatchesCodeSpec extends Specification {
 
     static final String APP = 'src/main/resources/static/js/app.js'
     static final String MODALS = 'src/main/resources/static/js/modals.js'
-    static final String CSFLOAT_MODALS = 'src/main/resources/static/js/csfloat-modals.js'
+    static final String ITEM_PAGE = 'src/main/resources/static/js/item-modal.js'
+    static final String AUCTION_PANEL = 'src/main/resources/static/js/auction-panel.js'
     static final String HELP = 'src/main/resources/static/js/help-modal.js'
     static final String STAFF_MODALS = 'src/main/resources/static/js/staff-modals.js'
     static final String GROOVY = 'src/main/groovy/com/sboxmarket/service/'
@@ -36,13 +37,13 @@ class CopyMatchesCodeSpec extends Specification {
         !text.contains('Verified seller · 10+ sales · ≥4.0★')
 
         where:
-        file << [APP, MODALS]
+        file << [APP, MODALS, ITEM_PAGE]
     }
 
     def "the seller page and search row use the shared Verified rule"() {
         given:
         def app = new File(APP).text
-        def modals = new File(MODALS).text
+        def modals = new File(ITEM_PAGE).text
 
         expect:
         app.contains("h('strong', null, VERIFIED_SELLER_RULE)")
@@ -71,12 +72,12 @@ class CopyMatchesCodeSpec extends Specification {
 
     def "the auto-bid line says the cap holds only while the wallet covers it"() {
         expect:
-        new File(CSFLOAT_MODALS).text.contains("we\\'ll keep you on top up to this amount while your wallet covers it.")
+        new File(AUCTION_PANEL).text.contains("we\\'ll keep you on top up to this amount while your wallet covers it.")
     }
 
     def "price-alert copy matches the 5-minute sweep and the email it really sends"() {
         given:
-        def text = new File(MODALS).text
+        def text = new File(MODALS).text + new File(ITEM_PAGE).text
 
         expect:
         !text.contains('the instant an ACTIVE listing dips')

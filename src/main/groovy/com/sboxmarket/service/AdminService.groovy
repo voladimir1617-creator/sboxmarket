@@ -2587,7 +2587,8 @@ class AdminService {
             notificationService?.push(listing.sellerUserId, 'LISTING_REMOVED',
                 "Your listing was removed by staff",
                 "${listing.item?.name}: ${cleanReason}" + (itemIsWhere ? " · ${itemIsWhere}" : ''), listing.id,
-                listing.item?.id != null ? "/item/${listing.item.id}" : '/me/stall')
+                // Not the item page: the listing is gone from it.
+                itemIsWhere ? '/sell' : '/me/stall')
         }
         // Live-offer cleanup — same pattern as SellService.cancelListing.
         // Offer rows whose listing got force-cancelled should flip to
@@ -2757,7 +2758,7 @@ class AdminService {
                 notificationService?.push(uid, 'REPORT_REVIEWED',
                     "Your report was reviewed",
                     "Admins looked at the listing (${listing.item?.name ?: 'item'}) and decided not to take action.",
-                    listing.id, null)
+                    listing.id, listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null)
             } catch (Exception inner) {
                 log.warn("Report-reviewed notification failed for user ${uid}: ${inner.message}")
             }
@@ -2857,14 +2858,57 @@ class AdminService {
     Map getTicket(Long adminUserId, Long ticketId) {
         requireAdmin(adminUserId)
         def t = supportTicketRepository.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
-        [ticket: t, messages: supportMessageRepository.findByTicket(ticketId)]
+        def messages = supportMessageRepository.findByTicket(ticketId)
+        def reported = reportedUserId(t, messages)
+        [ticket: t, messages: messages, about: ticketPerson(t.userId, t.id),
+         reported: reported == null || reported == t.userId ? null : ticketPerson(reported, t.id)]
+    }
+
+    /** The person a "report user" ticket is about: its first message names them
+     *  on a "Target:" line (SupportController.reportUser). */
+    private static Long reportedUserId(SupportTicket t, List messages) {
+        if (t.category != 'FRAUD') return null
+        def m = (messages ? messages[0].body ?: '' : '') =~ /(?m)^Target:.*\(#(\d{1,18})\) Steam ID \d{17}\s*$/
+        m.find() ? m.group(1) as Long : null
+    }
+
+    /** What staff look up before answering: the ban, the money, the trades and
+     *  deposits a ticket is usually about, and what was asked before. Null
+     *  when the account is gone. */
+    private Map ticketPerson(Long userId, Long ticketId) {
+        def user = steamUserRepository.findById(userId)?.orElse(null)
+        if (user == null) return null
+        def few = org.springframework.data.domain.PageRequest.of(0, 50)
+        def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
+        def trades = tradeRepository?.findByParticipantPaged(userId, few) ?: []
+        def settled = { it.state in ['VERIFIED', 'CANCELLED'] }
+        def deposits = wallet == null ? [] : (transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id, few) ?: [])
+            .findAll { it.type == 'DEPOSIT' }
+        [
+            id:           user.id,
+            name:         user.displayName,
+            banned:       Boolean.TRUE.equals(user.banned),
+            banReason:    user.banReason,
+            createdAt:    user.createdAt,
+            walletBalance: wallet?.balance,
+            walletFrozen: Boolean.TRUE.equals(wallet?.frozen),
+            // Open trades first: those are the ones staff can still settle.
+            trades:       (trades.findAll { !settled(it) } + trades.findAll(settled)).take(5).collect {
+                [id: it.id, itemName: it.itemName, price: it.price, state: it.state, buying: it.buyerUserId == userId,
+                 createdAt: it.createdAt, sentAt: it.sentAt]
+            },
+            deposits:     deposits.take(3).collect { [id: it.id, amount: it.amount, status: it.status, createdAt: it.createdAt] },
+            tickets:      (supportTicketRepository.findByUser(userId, few) ?: []).findAll { it.id != ticketId }.take(5).collect {
+                [id: it.id, subject: it.subject, status: it.status, updatedAt: it.updatedAt]
+            }
+        ]
     }
 
     @Transactional
     SupportMessage staffReply(Long adminUserId, Long ticketId, String body, Long lastSeenMessageId = null) {
         requireAdmin(adminUserId)
         def admin = steamUserRepository.findById(adminUserId).orElseThrow { new ForbiddenException("Unknown admin") }
-        def t = supportTicketRepository.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
+        def t = SupportService.lockTicket(supportTicketRepository, ticketId)
         // Same state-machine guard as CsrService.reply: a stale admin tab must
         // not silently un-close a resolved ticket and ping the user about it.
         if (t.status == 'RESOLVED') {
@@ -2924,7 +2968,7 @@ class AdminService {
     @Transactional
     SupportTicket closeTicket(Long adminUserId, Long ticketId, Long lastSeenMessageId = null) {
         requireAdmin(adminUserId)
-        def t = supportTicketRepository.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
+        def t = SupportService.lockTicket(supportTicketRepository, ticketId)
         // State-machine guard — mirror SupportService.resolve. Re-resolving
         // an already-RESOLVED ticket silently bumped updatedAt for no
         // reason; a stale admin tab / double-click now gets a clean 400.

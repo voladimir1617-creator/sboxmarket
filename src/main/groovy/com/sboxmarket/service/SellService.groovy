@@ -48,13 +48,11 @@ class SellService {
     @Autowired BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
     @Autowired TextSanitizer textSanitizer
-    @Autowired(required = false) SellerFollowService sellerFollowService
+    @Autowired(required = false) @Lazy ListingAlertService listingAlertService
     @Autowired(required = false) @Lazy SellerMarketPingService sellerMarketPingService
-    @Autowired(required = false) SavedSearchService savedSearchService
     @Autowired(required = false) BidRepository bidRepository
     @Autowired(required = false) OfferRepository offerRepository
     @Autowired(required = false) NotificationService notificationService
-    @Autowired(required = false) WatchlistAlertService watchlistAlertService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     // Bot-escrow custody — on cancel, if the item is held by the bot, send it
     // back to the seller. Optional/gated: no-op when the bot is unconfigured.
@@ -505,14 +503,6 @@ class SellService {
                 log.warn("Buy-order match failed for listing ${_savedForMatch.id}: ${e.message}")
             }
         }
-        // Fan out NEW_LISTING_FROM_SELLER to every user following this
-        // seller. Wrapped in try/catch so one bad subscription doesn't
-        // roll back the relist. Best-effort notification delivery.
-        try {
-            sellerFollowService?.notifyFollowersOfNewListing(saved)
-        } catch (Exception e) {
-            log.warn("Follower fanout failed for listing ${saved.id}: ${e.message}")
-        }
         // Tell other sellers of this item priced above it that they were
         // undercut. Skips itself while the listing waits on its deposit.
         // Deferred AFTER the tryMatch above (registered later, so it runs
@@ -525,23 +515,9 @@ class SellService {
                 if (current != null) sellerMarketPingService.notifyUndercut(current)
             }
         }
-        // Saved-search match fanout — same isolation contract as above.
-        try {
-            savedSearchService?.notifyMatchingForListing(saved)
-        } catch (Exception e) {
-            log.warn("Saved-search fanout failed for listing ${saved.id}: ${e.message}")
-        }
-        // Synchronous watchlist-alert sweep (batch 389). The scheduled
-        // sweeper runs every 5 min, which is fine for ambient listings but
-        // feels sluggish for the user who has a $10 alert and the seller
-        // just listed at $8. Scoped to this one item. It reads the item's
-        // committed floor, so it is deferred like the floor refresh above
-        // (registered after it, so it runs after it): inside the relist tx
-        // it would only ever see the old floor and never fire.
-        final Long _floorItemId = owned.item?.id
-        if (_floorItemId != null && watchlistAlertService != null) {
-            deferOrRun { watchlistAlertService.sweepForItem(_floorItemId) }
-        }
+        // Followers, saved searches and price alerts, one message per buyer.
+        // Also after tryMatch and the floor refresh, which price alerts read.
+        listingAlertService?.announce(saved)
         saved
     }
 

@@ -85,6 +85,29 @@ class SaleMoneyLifeHttpSpec extends Specification {
         new JsonSlurper().parseText(mvc.perform(req).andReturn().response.contentAsString)
     }
 
+    def "sale money that is still waiting can back a bid: the wallet counts it in both, and says how much there is"() {
+        given:
+        def (seller, buyer, rival) = [user(0G), user(), user()]
+        def t = sold(seller, buyer, 50G)
+        tradeService.sellerAccept(seller.id, t.id)
+        tradeService.sellerMarkSentByHand(seller.id, t.id)
+        tradeService.buyerConfirm(buyer.id, t.id)
+        def auction = listing(rival, 40G)
+        auction.listingType = 'AUCTION'
+        auction.expiresAt = System.currentTimeMillis() + 3_600_000L
+        listingRepo.save(auction)
+
+        when:
+        def bid = call(Req.post('/api/bids'), seller, [listingId: auction.id, amount: 40])
+        def wallet = call(Req.get('/api/wallet'), seller)
+        def payouts = call(Req.get('/api/wallet/payouts'), seller)
+
+        then:
+        bid.status == 'WINNING'
+        [wallet.balance, wallet.heldAmount, wallet.bidsAmount] == [49.00, 49.00, 40.00]
+        payouts.balance == 49.00
+    }
+
     def "the wallet, the payouts card, the withdraw form and the sell form agree on the sale hold"() {
         given:
         def (seller, buyer) = [user(10G), user()]

@@ -19,6 +19,10 @@ class AfterCommitWork implements TransactionSynchronization {
     private final Runnable work
     /** A bell, which some callers ring again themselves. */
     final boolean bell
+    private boolean passedOn = false
+    /** Runs even when queued during the commit's own callbacks, too late for
+     *  {@link #afterCommit}. */
+    private boolean evenLate = false
 
     private AfterCommitWork(PlatformTransactionManager tm, Runnable work, boolean bell) {
         this.tm = tm
@@ -45,6 +49,23 @@ class AfterCommitWork implements TransactionSynchronization {
         TransactionSynchronizationManager.registerSynchronization(new AfterCommitWork(tm, own, bell))
     }
 
+    /** Queues an email. Nothing goes out when the commit fails. Unlike the
+     *  others it may be queued by work that itself runs in {@code afterCommit}. */
+    static void queueMail(PlatformTransactionManager tm, Runnable work) {
+        def mail = new AfterCommitWork(tm, work, false)
+        mail.evenLate = true
+        TransactionSynchronizationManager.registerSynchronization(mail)
+    }
+
     @Override
-    void afterCommit() { PooledTransactionManager.afterRelease(tm, work) }
+    void afterCommit() { once() }
+
+    @Override
+    void afterCompletion(int status) { if (evenLate && status == STATUS_COMMITTED) once() }
+
+    private void once() {
+        if (passedOn) return
+        passedOn = true
+        PooledTransactionManager.afterRelease(tm, work)
+    }
 }

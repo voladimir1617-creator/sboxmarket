@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.mail.SimpleMailMessage
 import org.springframework.mail.javamail.JavaMailSender
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.stereotype.Service
 
 /**
@@ -44,6 +45,9 @@ class EmailService {
 
     @Autowired(required = false)
     JavaMailSender mailSender
+
+    @Autowired(required = false)
+    org.springframework.transaction.PlatformTransactionManager transactionManager
 
     @Value('${spring.mail.host:}')
     String smtpHost
@@ -606,7 +610,7 @@ support ticket.
         def floorStr = MoneyText.usd(currentFloor)
         def coreLine = isRestock
             ? "${itemName} is back in stock — listed at ${floorStr}."
-            : "${itemName} just dropped to ${floorStr} —\nat or below your ${MoneyText.usd(targetPrice ?: BigDecimal.ZERO)} alert target."
+            : "${itemName} is now at ${floorStr} —\nat or below your ${MoneyText.usd(targetPrice ?: BigDecimal.ZERO)} alert target."
         def body = """\
 Hi ${displayName ?: 'there'},
 
@@ -664,6 +668,41 @@ seller's stall page or turn off email notifications in Profile → Personal Info
 — The SkinBox team
 """.stripIndent()
         send(toEmail, subject, body, 'FOLLOWS')
+    }
+
+    /** What followed shops listed since the last email about them. Each row is
+     *  {seller, url, items}; only listings still on sale are passed in. */
+    void sendFollowedShopsNews(String toEmail, String displayName, List<Map> shops) {
+        if (!toEmail || !shops) return
+        int total = shops.sum { (it.items as List).size() } as int
+        def count = "${total} new item${total == 1 ? '' : 's'}"
+        def blocks = shops.take(10).collect { s ->
+            def items = s.items as List<String>
+            "${s.seller}: ${items.size()} new item${items.size() == 1 ? '' : 's'}\n" +
+                items.take(5).collect { "  · ${it}\n" }.join('') +
+                (items.size() > 5 ? "  · and ${items.size() - 5} more\n" : '') +
+                "\n${absUrl(s.url as String)}\n"
+        }.join('\n') + (shops.size() > 10 ? "\nAnd ${shops.size() - 10} more sellers you follow.\n" : '')
+        def body = "Hi ${displayName ?: 'there'},\n\n" +
+            "New from sellers you follow, still on sale:\n\n" + blocks +
+            "\nWe send at most one of these an hour. Unfollow a seller from their\n" +
+            "stall page, or mute this email category in Profile → Email notifications.\n\n" +
+            "— The SkinBox team\n"
+        send(toEmail, shops.size() == 1 ? "${shops[0].seller} listed ${count}" : "${count} from sellers you follow", body, 'FOLLOWS')
+    }
+
+    /** One listing that reaches a buyer for several reasons (ListingAlertService):
+     *  one email that names them all. */
+    void sendListingAlert(String toEmail, String displayName, String itemName, String asks, boolean cut,
+                          List<String> reasons, String itemUrl, String bucket) {
+        if (!toEmail || !reasons) return
+        def body = "Hi ${displayName ?: 'there'},\n\n" +
+            "${itemName} ${cut ? 'is now cheaper' : 'was just listed'}: ${asks}.\n\n" +
+            "Why you get this:\n" + reasons.collect { "  · ${it}\n" }.join('') +
+            "\nSee the listing: ${absUrl(itemUrl)}\n\n" +
+            "To hear less, change what is named above, or mute an email\n" +
+            "category in Profile → Email notifications.\n\n— The SkinBox team\n"
+        send(toEmail, "${cut ? 'Price cut' : 'Just listed'} · ${itemName} · ${asks}", body, bucket)
     }
 
     /** Auction outbid. Fires from BidService.placeBid when a higher bid
@@ -1487,7 +1526,7 @@ stop these.
         def body = """\
 Hi ${displayName ?: 'there'},
 
-A fresh listing just matched your saved search "${presetName}".
+A listing now matches your saved search "${presetName}".
 
   · ${itemName ?: 'New item'}${price != null ? ' — ' + MoneyText.usd(price) : ''}
 
@@ -2005,9 +2044,23 @@ Thanks for your patience.
      *  mail client's "Unsubscribe" tap mutes only that bucket. Without
      *  one (security alerts, verification, admin/ungated sends) no
      *  List-Unsubscribe header is set: a one-click tap there would
-     *  have switched off every notification email at once. */
+     *  have switched off every notification email at once.
+     *
+     *  Inside a transaction the email waits for the commit: an email can't be
+     *  taken back, and one about a payout or refund that was then not saved
+     *  is untrue. Only an ops alert goes out at once, as it may be about the
+     *  very failure that rolls the transaction back. */
     void send(String to, String subject, String body, String bucket = null) {
         if (!to || !subject || !body) return
+        if (bucket != OPS_ALERT_KIND && TransactionSynchronizationManager.isSynchronizationActive()) {
+            com.sboxmarket.config.AfterCommitWork.queueMail(transactionManager,
+                { sendNow(to, subject, body, bucket) } as Runnable)
+        } else {
+            sendNow(to, subject, body, bucket)
+        }
+    }
+
+    protected void sendNow(String to, String subject, String body, String bucket) {
         // Only a known bucket is honoured; anything else is treated as
         // ungated rather than minting a URL the controller would ignore.
         final String kind = (bucket != null && MUTABLE_EMAIL_BUCKETS.contains(bucket)) ? bucket : null

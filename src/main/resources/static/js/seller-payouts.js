@@ -122,10 +122,14 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
         ? { label: 'Set up cash-out', disabled: false, tip: 'Link your bank or debit card through Stripe once, then request payouts.' }
         : { label: 'Request payout', disabled: false, tip: 'Opens the withdraw form with your balance.' };
 
+  // The same money can wait out its days and back a bid.
+  const both = p.balance == null ? 0 : (Math.round(num(p.held) * 100) + Math.round(num(p.onBids) * 100) - Math.round(num(p.balance) * 100)) / 100;
+
   const tiles = [
     { key: 'available', label: 'Available', amt: available, dir: 'in',
       sub: num(p.held) > 0 && num(p.onBids) > 0
         ? money(p.held) + ' waiting · ' + money(p.onBids) + ' on bids'
+          + (both > 0 ? ' (' + money(both) + ' is in both)' : '')
         : 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
           + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' on bids' : '') },
     { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',

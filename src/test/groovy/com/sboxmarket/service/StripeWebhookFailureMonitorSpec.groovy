@@ -44,7 +44,7 @@ class StripeWebhookFailureMonitorSpec extends Specification {
 
         then:
         1 * ops.alertAdmins('OPS_STRIPE_WEBHOOK:bad_signature', OpsAlertService.STRIPE_WEBHOOK_ALERT,
-                'Stripe webhook signature failures', { String b -> b.contains('signing secret') }, '/admin?tab=health', true)
+                'Stripe webhook signature failures', { String b -> b.contains('signing secret') && b.contains('sending fake calls') }, '/admin?tab=health', true)
 
         when: "more inside the same window"
         5.times { clock += 1000L; monitor.recordBadSignature() }

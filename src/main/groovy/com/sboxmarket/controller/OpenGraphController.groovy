@@ -252,9 +252,13 @@ class OpenGraphController {
             ogProductTags.append('  <meta property="og:availability" content="oos">\n')
         }
         out = out.replace('</head>',
-            "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
+            "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n" +
+            "  <script type=\"application/ld+json\">${breadcrumbJsonLd(item, base)}</script>\n</head>")
         out = injectPageCode(injectItemOpening(injectPicturePreload(out, itemId, item.imageUrl), item.imageUrl))
-        out = injectItemSummary(out, itemSummaryHtml(name, lowest, stock.copies as Long, url, auctionOnly))
+        // What the page opens on, so it is there when the code is: asked for
+        // only once the app ran, price and Buy came a round trip later.
+        ['/api/listings/item/' + itemId, '/api/items/' + itemId + '/history'].each { out = injectHeadLink(out, preloadFetch(it)) }
+        out = injectItemSummary(out, itemSummaryHtml(name, lowest, stock.copies as Long, url, auctionOnly, item.category))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -403,11 +407,11 @@ class OpenGraphController {
             .replace('<div id="root">', '<div id="root" class="boot-front">')
     }
 
-    /** The files app.js loads for an item page (loadRouteMods). Left to app.js
+    /** The files app.js loads for an item page (loadItemMods). Left to app.js
      *  they were only asked for once all of it had arrived and run. Their
      *  addresses are read from app.js as shipped (minified: other quotes), so
      *  they are always the ones it uses. */
-    static final List<String> PAGE_CODE = ['modals.js', 'csfloat-modals.js', 'account-nav.js', 'trade-protection.js', 'seller-payouts.js'].asImmutable()
+    static final List<String> PAGE_CODE = ['item-modal.js', 'auction-panel.js'].asImmutable()
     @Lazy
     static volatile String pageCodeLinks = {
         String app = OpenGraphController.getResource('/static/js/app.js')?.getText('UTF-8') ?: ''
@@ -578,7 +582,7 @@ class OpenGraphController {
      * could not answer, rather than printing a made-up zero.
      */
     static String itemSummaryHtml(String escapedName, BigDecimal lowestPrice, Long activeListings, String url,
-                                  boolean auctionOnly = false) {
+                                  boolean auctionOnly = false, String category = null) {
         boolean inStock = lowestPrice != null && lowestPrice > BigDecimal.ZERO
         def sb = new StringBuilder()
         sb.append('<noscript data-item-summary>\n')
@@ -595,6 +599,13 @@ class OpenGraphController {
         }
         sb.append('      <p style="margin:0;"><a href="').append(escape(url)).append('" style="color:#1ea5ff;">')
           .append(escapedName).append(' on SkinBox</a></p>\n')
+        // The way back up, as the page's own breadcrumb.
+        sb.append('      <p style="margin:8px 0 0;"><a href="/market" style="color:#1ea5ff;">Market</a>')
+        if (category) {
+            sb.append(' › <a href="').append(escape(categoryPath(category))).append('" style="color:#1ea5ff;">')
+              .append(escape(category)).append('</a>')
+        }
+        sb.append('</p>\n')
         sb.append('    </section>\n')
         sb.append('  </noscript>\n  ')
         sb.toString()
@@ -603,12 +614,20 @@ class OpenGraphController {
     /** The same for the other public pages: what the page is, and plain links
      *  onward. A reader without scripts (many crawlers, link checkers, AI
      *  readers) found only "JavaScript required" there. Takes raw text;
-     *  {@code links} are [address, words, optional note] rows. */
-    static String pageSummaryHtml(String heading, String text, List<List<String>> links) {
+     *  {@code links} are [address, words, optional note] rows and
+     *  {@code answers} are [heading, text] rows read before them. The front
+     *  page passes h2: its own opening already holds the h1. */
+    static String pageSummaryHtml(String heading, String text, List<List<String>> links,
+                                  List<List<String>> answers = [], String tag = 'h1') {
         def sb = new StringBuilder('<noscript data-page-summary>\n')
         sb.append('    <section style="max-width:560px;margin:24px auto 0;padding:20px 32px;font-family:system-ui,-apple-system,\'Segoe UI\',sans-serif;color:#e2e7f5;">\n')
-        sb.append('      <h1 style="margin:0 0 8px;font-size:20px;">').append(escape(heading)).append('</h1>\n')
-        sb.append('      <p style="margin:0 0 8px;">').append(escape(text)).append('</p>\n      <ul>\n')
+        sb.append("      <${tag} style=\"margin:0 0 8px;font-size:20px;\">").append(escape(heading)).append("</${tag}>\n")
+        sb.append('      <p style="margin:0 0 8px;">').append(escape(text)).append('</p>\n')
+        answers.each { a ->
+            sb.append('      <h2 style="margin:16px 0 4px;font-size:16px;">').append(escape(a[0])).append('</h2>\n')
+              .append('      <p style="margin:0 0 8px;">').append(escape(a[1])).append('</p>\n')
+        }
+        sb.append('      <ul>\n')
         links.each { l ->
             sb.append('        <li><a href="').append(escape(l[0])).append('" style="color:#1ea5ff;">')
               .append(escape(l[1])).append('</a>').append(l.size() > 2 && l[2] ? ' ' + escape(l[2]) : '').append('</li>\n')
@@ -620,6 +639,31 @@ class OpenGraphController {
     private static final List<List<String>> SITE_LINKS = [
         ['/market', 'Marketplace'], ['/db', 'Item database'], ['/help', 'Help Center'], ['/faq', 'FAQ'],
         ['/legal/trade-safety.html', 'Trade safety'], ['/legal/refunds.html', 'Refund policy']]
+
+    /** A category's own address, as the item page's breadcrumb links it. */
+    static String categoryPath(String category) {
+        '/market?category=' + URLEncoder.encode(category, 'UTF-8').replace('+', '%20')
+    }
+
+    /** What each of these items costs right now and how many there are, as
+     *  words by item id, read from the listings themselves. Null when that
+     *  can't answer: a list then gives names only. */
+    private Map<Long, String> stockNotes(List<com.sboxmarket.model.Item> items) {
+        if (listingRepository == null || !items) return null
+        try {
+            def rows = listingRepository.liveStockForItems(items*.id)
+            if (rows == null) return null
+            return rows.collectEntries { Object[] r ->
+                BigDecimal price = (r[1] ?: r[2]) as BigDecimal
+                String words = price == null ? '' : (r[1] == null ? 'auction at $' : 'from $') +
+                    price.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString() + ', '
+                [(r[0] as Long): words + r[3] + ' for sale']
+            } as Map<Long, String>
+        } catch (Exception e) {
+            log.debug("OG stock lookup failed for a list of items: ${e.message}")
+            return null
+        }
+    }
 
     /** Place the summary right after {@code #root}: in front of the first
      *  {@code <noscript>} that follows the root div (the shell's "JavaScript
@@ -682,7 +726,6 @@ class OpenGraphController {
             sb.append(',"highPrice":"').append(high.toPlainString()).append('"')
             sb.append(',"offerCount":').append(offerCount)
             sb.append(',"availability":"https://schema.org/InStock"')
-            sb.append(',"itemCondition":"https://schema.org/UsedCondition"')
             sb.append('}}')
             return sb.toString()
         }
@@ -695,9 +738,19 @@ class OpenGraphController {
         } else {
             sb.append(',"availability":"https://schema.org/OutOfStock"')
         }
-        sb.append(',"itemCondition":"https://schema.org/UsedCondition"')
         sb.append('}}')
         sb.toString()
+    }
+
+    /** The item page's breadcrumb (Market, category, item) for search results. */
+    private static String breadcrumbJsonLd(com.sboxmarket.model.Item item, String base) {
+        List<List<String>> steps = [['Market', base + '/market']]
+        if (item.category) steps << [item.category, base + categoryPath(item.category)]
+        steps << [item.name ?: 'Item', base + '/item/' + item.id]
+        def rows = steps.withIndex().collect { List<String> s, int i ->
+            '{"@type":"ListItem","position":' + (i + 1) + ',"name":"' + jsonEscape(s[0]) + '","item":"' + jsonEscape(s[1]) + '"}'
+        }
+        '{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[' + rows.join(',') + ']}'
     }
 
     /**
@@ -803,25 +856,17 @@ class OpenGraphController {
             .replaceFirst(/<meta name="twitter:image"[^>]*>/,       Q("<meta name=\"twitter:image\" content=\"${escape(image)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,        Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
 
-        // schema.org Store JSON-LD — gives Google / Bing a structured
-        // snapshot of the seller's stall so stall URLs can surface as
-        // "Store" rich results. Kept minimal: name, URL, image, and a
-        // brand pointer back to SkinBox so the aggregator shows the
-        // parent marketplace.
+        // A player's page on SkinBox: schema.org's ProfilePage. It was a
+        // Store, which is a business with a street address.
         def sb = new StringBuilder()
-        sb.append('{"@context":"https://schema.org","@type":"Store"')
+        sb.append('{"@context":"https://schema.org","@type":"ProfilePage"')
         sb.append(',"name":"').append(jsonEscape((user.displayName ?: 'Seller') + "'s Stall")).append('"')
         sb.append(',"url":"').append(jsonEscape(url)).append('"')
-        // Google requires `image` on Store/LocalBusiness — emit the resolved
-        // absolute URL (caller has already fallen back to the brand logo
-        // when the seller has no avatar). Previously the field was dropped
-        // when `user.avatarUrl` was null, which surfaced as "Missing field
-        // 'image'" rich-result warnings on avatarless stalls.
-        if (image) {
-            sb.append(',"image":"').append(jsonEscape(image)).append('"')
-        }
-        sb.append(',"brand":{"@type":"Brand","name":"SkinBox"}')
-        sb.append('}')
+        sb.append(',"mainEntity":{"@type":"Person","name":"').append(jsonEscape(user.displayName ?: 'Seller')).append('"')
+        sb.append(',"url":"').append(jsonEscape(url)).append('"')
+        // Their own picture only: the site's logo is not a picture of them.
+        if (user.avatarUrl) sb.append(',"image":"').append(jsonEscape(user.avatarUrl)).append('"')
+        sb.append('}}')
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
         // What the stall page draws, asked for before its code is in (fetchPublicStall).
         out = injectHeadLink(out, preloadFetch('/api/listings/stall/' + userId))
@@ -923,7 +968,8 @@ class OpenGraphController {
      * `<link rel="canonical" href="/">` which collapsed all of them
      * into the home page in search-engine indexes.
      */
-    private ResponseEntity<String> spaStaticPage(HttpServletRequest req, String path, String title, String desc, String ogType = 'website') {
+    private ResponseEntity<String> spaStaticPage(HttpServletRequest req, String path, String title, String desc, String ogType = 'website',
+                                                 List<List<String>> links = [], List<List<String>> answers = []) {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
@@ -941,7 +987,10 @@ class OpenGraphController {
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
-        out = injectItemSummary(out, pageSummaryHtml(title.replace(' · SkinBox', ''), desc, SITE_LINKS))
+        out = injectItemSummary(out, pageSummaryHtml(title.replace(' · SkinBox', ''), desc,
+            links + SITE_LINKS, answers))
+        // The help centre's own file, or it is only asked for once app.js has run.
+        if (path == '/help') out = injectHeadLink(out, '<link rel="modulepreload" href="/js/help-modal.js">')
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -962,12 +1011,10 @@ class OpenGraphController {
         refreshTemplate()
         if (template == null) return ResponseEntity.status(404).body('')
         String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
-        out = injectItemSummary(out, pageSummaryHtml('Buy & Sell s&box Skins',
-            'Escrow on every trade: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent. Sellers pay a flat 2% fee when an item sells.',
-            SITE_LINKS))
-        if (plainVisit(req)) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
         // Only for the front page itself: other routes are forwarded here too.
         String asked = req.getAttribute('jakarta.servlet.forward.request_uri') ?: req.requestURI
+        out = injectItemSummary(out, pageSummaryHtml(FRONT_TITLE, FRONT_SUB, categoryLinks() + SITE_LINKS, [], asked == '/' ? 'h2' : 'h1'))
+        if (plainVisit(req)) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
         if (asked == '/') out = injectFrontPageOpening(out, frontPagePictures?.addresses() ?: [])
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -996,16 +1043,62 @@ class OpenGraphController {
 
     @GetMapping(value = ['/db', '/db/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> dbPage(HttpServletRequest req) {
+        // Every skin by name, so one with no copy for sale is still reached by a link.
+        List<List<String>> links = []
+        try {
+            def items = itemRepository.findAllForSitemap(org.springframework.data.domain.PageRequest.of(0, DB_LINKS)) ?: []
+            def notes = stockNotes(items)
+            links = items.collect { ['/item/' + it.id, it.name ?: 'Item', notes == null ? null : notes[it.id] ?: 'none for sale'] }
+        } catch (Exception e) {
+            log.debug("Database link list failed: ${e.message}")
+        }
         return spaStaticPage(req, '/db',
             'Item Database · SkinBox',
-            "Every s&box skin SkinBox tracks, with its lowest price, copies for sale and copies sold here. Filter by category and rarity.")
+            "Every s&box skin SkinBox tracks, with its lowest price, copies for sale and copies sold here. Filter by category and rarity.",
+            'website', links)
+    }
+
+    private static final int DB_LINKS = 300
+
+    /** Links to the categories with something for sale, in the page's own order. */
+    private List<List<String>> categoryLinks() {
+        try {
+            def live = itemRepository.findListedCategories() ?: []
+            return MARKET_CATEGORIES.findAll { live.contains(it) }.collect { [categoryPath(it), it] }
+        } catch (Exception e) {
+            log.debug("Category link list failed: ${e.message}")
+            return []
+        }
+    }
+
+    /** The Help Center's walkthroughs, word for word from STEPS and SELL_STEPS
+     *  in help-modal.js (HelpWalkthroughSpec compares them). */
+    static final List<List<String>> HELP_BUY = [
+        ['Sign in with Steam', 'You sign in on steamcommunity.com. SkinBox never sees your password.'],
+        ['Top up your wallet', 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment.'],
+        ['Browse the marketplace', 'Filter by category, rarity, price. Tap an item to see every listing of it.'],
+        ['Buy Now or Place a Buy Order', 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.'],
+        ['Receive the item', 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm receipt on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once. You can sell it again here, but it can’t be moved to your Steam inventory.'],
+        ['Trade safely', 'Only accept offers that show up on your Trades page, and check the item before you confirm. If something looks wrong, open a dispute or a support ticket.']]
+    static final List<List<String>> HELP_SELL = [
+        ['Verify your email', 'Add and verify an email address in Profile → Personal Info. You need it to withdraw what you earn.'],
+        ['Pick an item in Sell', 'Open Sell Items from the user menu. The Steam Inventory tab lists your s&box items; your Steam inventory must be public.'],
+        ['Set your price', 'Choose Buy Now or Auction, set the price, and press List for Sale. The 2% fee is taken only when it sells.'],
+        ['Send the item when it sells', 'You are told as soon as it sells. Accept the sale and send the buyer a Steam trade offer within 3 days, then mark it sent. Miss that and the sale cancels and the buyer is refunded.'],
+        ['Get paid', 'Your price minus the 2% fee goes to your SkinBox wallet when the buyer confirms the item arrived, or 8 days after you mark it sent.']]
+
+    /** While our bot holds players' items, the steps that differ are left out
+     *  rather than told wrongly. */
+    static List<List<String>> helpSteps(boolean bot) {
+        bot ? HELP_BUY.findAll { it[0] != 'Receive the item' } + HELP_SELL.take(3) : HELP_BUY + HELP_SELL
     }
 
     @GetMapping(value = ['/help', '/help/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> helpPage(HttpServletRequest req) {
         return spaStaticPage(req, '/help',
             'Help Center · SkinBox',
-            "How to buy and sell s&box skins on SkinBox, step by step: sign in with Steam, add money, buy, list your own items and withdraw what you earn.")
+            "How to buy and sell s&box skins on SkinBox, step by step: sign in with Steam, add money, buy, list your own items and withdraw what you earn.",
+            'website', [], helpSteps(steamEscrowService?.escrowEnabled ? true : false))
     }
 
     @GetMapping(value = ['/loadout', '/loadout/'], produces = MediaType.TEXT_HTML_VALUE)
@@ -1028,21 +1121,36 @@ class OpenGraphController {
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
-        // A category link is named as the page names it (app.js), and shared as
-        // itself; search engines still file every filter under /market.
+        // A category is a page of its own, named as the page names it (app.js).
+        // Every other filter is filed under it, or under /market.
         def category = marketCategory(req)
+        def firstSixty = org.springframework.data.domain.PageRequest.of(0, 60)
+        List<com.sboxmarket.model.Item> listed = null
+        try {
+            listed = category ? itemRepository.findListedForCrawlers(category, firstSixty) : itemRepository.findListedForCrawlers(firstSixty)
+        } catch (Exception e) {
+            log.debug("Market link list failed: ${e.message}")
+        }
+        // The item's own "listed" mark can trail a sale by a minute: what has no
+        // copy left is not for sale.
+        def notes = stockNotes(listed)
+        if (notes != null) listed = listed.findAll { notes[it.id] }
+        boolean emptyCategory = category && listed != null && listed.isEmpty()
         def title = category ? "Marketplace: ${category} · SkinBox" : 'Marketplace · SkinBox'
-        def desc = category
+        def desc = emptyCategory
+            ? "No s&box ${category.toLowerCase()} are for sale on SkinBox right now."
+            : category
             ? "s&box ${category.toLowerCase()} for sale on SkinBox — filter by rarity and price. Buy now, bid or make an offer. Your payment is held until the item is yours."
             : 'Browse every active s&box skin listing — filter by category, rarity, and price. Buy now, bid or make an offer. Your payment is held until the item is yours.'
-        def url = base + '/market'
+        // With nothing in it, a category is no page to find.
+        def url = base + (category && !emptyCategory ? categoryPath(category) : '/market')
 
         def Q = java.util.regex.Matcher.&quoteReplacement
         def out = shell
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,        Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/,  Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
-            .replaceFirst(/<meta property="og:url"[^>]*>/,          Q("<meta property=\"og:url\" content=\"${escape(category ? url + '?category=' + category : url)}\">"))
+            .replaceFirst(/<meta property="og:url"[^>]*>/,          Q("<meta property=\"og:url\" content=\"${escape(base + (category ? categoryPath(category) : '/market'))}\">"))
             .replaceFirst(/<meta property="og:type"[^>]*>/,         Q("<meta property=\"og:type\" content=\"website\">"))
             .replaceFirst(/<link rel="canonical"[^>]*>/,            Q("<link rel=\"canonical\" href=\"${escape(url)}\">"))
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
@@ -1052,15 +1160,9 @@ class OpenGraphController {
         String read = marketReadFor(req)
         if (read) out = injectHeadLink(out, preloadFetch(read))
         if (read == '/api/listings?sort=price_desc') out = injectCardPictures(out, frontPagePictures?.marketAddresses())
-        // Names only: a price here could be out of date by the time it is read.
-        List<List<String>> links = []
-        try {
-            links = (itemRepository.findListedForCrawlers(org.springframework.data.domain.PageRequest.of(0, 60)) ?: [])
-                .collect { ['/item/' + it.id, it.name ?: 'Item'] }
-        } catch (Exception e) {
-            log.debug("Market link list failed: ${e.message}")
-        }
-        out = injectItemSummary(out, pageSummaryHtml('Marketplace', desc, links + SITE_LINKS.drop(1)))
+        List<List<String>> links = (listed ?: []).collect { ['/item/' + it.id, it.name ?: 'Item', notes == null ? null : notes[it.id]] }
+        out = injectItemSummary(out, pageSummaryHtml(category ? "Marketplace: ${category}" : 'Marketplace', desc,
+            links + categoryLinks().findAll { it[1] != category } + (category ? SITE_LINKS : SITE_LINKS.drop(1))))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -1098,14 +1200,15 @@ class OpenGraphController {
         // no upper bound — we ship all of them.
         def sb = new StringBuilder()
         sb.append('{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[')
-        faqPairs(steamEscrowService?.escrowEnabled ? true : false).eachWithIndex { pair, i ->
+        def pairs = faqPairs(steamEscrowService?.escrowEnabled ? true : false)
+        pairs.eachWithIndex { pair, i ->
             if (i > 0) sb.append(',')
             sb.append('{"@type":"Question","name":"').append(jsonEscape(pair[0])).append('"')
             sb.append(',"acceptedAnswer":{"@type":"Answer","text":"').append(jsonEscape(pair[1])).append('"}}')
         }
         sb.append(']}')
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
-        out = injectItemSummary(out, pageSummaryHtml('FAQ', desc, SITE_LINKS))
+        out = injectItemSummary(out, pageSummaryHtml('FAQ', desc, SITE_LINKS, pairs))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -1196,6 +1299,14 @@ class OpenGraphController {
         def jsonLd = loadoutJsonLd(loadout, url, image)
         out = out.replace('</head>',
             "${ogLoadoutTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
+        List<List<String>> links = []
+        if (loadoutService != null) {
+            try {
+                links = (loadoutService.getWithSlots(loadoutId)?.slots ?: []).findAll { it.itemId != null }
+                    .collect { ['/item/' + it.itemId, (it.itemName ?: 'Item') as String] }
+            } catch (Exception e) { log.debug("OG loadout items failed for ${loadoutId}: ${e.message}") }
+        }
+        out = injectItemSummary(out, pageSummaryHtml(name, desc, links + [['/loadout', 'Loadout Lab'], ['/market', 'Marketplace']]))
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -1310,6 +1421,7 @@ class OpenGraphController {
             .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${gone}\">"))
             .replaceFirst(/<meta name="twitter:title"[^>]*>/, Q("<meta name=\"twitter:title\" content=\"${what} · SkinBox\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${gone}\">"))
+        out = injectItemSummary(out, pageSummaryHtml(what, gone, SITE_LINKS))
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
                 .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)

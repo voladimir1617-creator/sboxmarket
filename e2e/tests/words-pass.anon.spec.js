@@ -63,11 +63,11 @@ test.describe('deposit page', () => {
     let down = true;
     await page.route('**/api/wallet/transactions**', (r) => (down ? r.fulfill(json({ message: 'boom' }, 500)) : r.fallback()));
     await page.goto('/profile/transactions');
-    await expect(page.getByText('Couldn’t load your transactions')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Couldn't load your transactions")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/No transactions yet/)).toHaveCount(0);
     down = false;
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByText('Couldn’t load your transactions')).toHaveCount(0);
+    await expect(page.getByText("Couldn't load your transactions")).toHaveCount(0);
   });
 });
 

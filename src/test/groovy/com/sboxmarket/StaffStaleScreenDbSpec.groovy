@@ -151,6 +151,85 @@ class StaffStaleScreenDbSpec extends Specification {
         who << ['CSR', 'ADMIN']
     }
 
+    def "two staff members do not both answer one message (#first, then #second)"() {
+        given:
+        def (owner, one, two) = [user(), user(first), user(second)]
+        def t = supportService.create(owner.id, owner.displayName, 'Help', 'OTHER', 'can I have my money back?')
+        def seen = messageRepo.findByTicket(t.id)*.id.max()
+        def send = { staff, String text -> (staff.role == 'CSR' ? csrController : adminController).reply(t.id, [body: text, lastSeenMessageId: seen], as(staff)) }
+
+        when:
+        send(one, 'Yes, on its way')
+        send(two, 'No, we cannot')
+
+        then:
+        def e = thrown(BadRequestException)
+        e.code == 'TICKET_HAS_NEW_MESSAGE'
+        e.message.contains('already answered')
+        messageRepo.findByTicket(t.id)*.body.findAll { it in ['Yes, on its way', 'No, we cannot'] } == ['Yes, on its way']
+
+        where:
+        first   | second
+        'ADMIN' | 'CSR'
+        'CSR'   | 'ADMIN'
+    }
+
+    def "two staff pressing Send at the same moment answer once"() {
+        given:
+        def (owner, one, two) = [user(), user('ADMIN'), user('ADMIN')]
+        def pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        def together = { Closure act ->
+            def t = supportService.create(owner.id, owner.displayName, 'Help', 'OTHER', 'hello')
+            def seen = messageRepo.findByTicket(t.id)*.id.max()
+            def gate = new java.util.concurrent.CyclicBarrier(2)
+            def codes = [one, two].collect { u ->
+                pool.submit({ gate.await(); refusal { act(u, t.id, seen) } } as java.util.concurrent.Callable)
+            }*.get()
+            [t.id, codes.count { it == null }]
+        }
+
+        expect:
+        (1..5).every {
+            def (id, passed) = together { u, tid, seen -> adminService.staffReply(u.id, tid, 'answer', seen) }
+            passed == 1 && messageRepo.findByTicket(id).count { it.body == 'answer' } == 1
+        }
+
+        cleanup:
+        pool.shutdownNow()
+    }
+
+    def "an opened ticket carries what staff decide on, for its owner and for the person it reports"() {
+        given:
+        def (owner, bad, admin, csr) = [user(), user(), user('ADMIN'), user('CSR')]
+        def settledTrade = trade(owner, bad, 'VERIFIED')
+        def open = trade(owner, bad, 'PENDING_BUYER_CONFIRM')
+        def dep = txRepo.save(new Transaction(walletId: wallet(owner).id, type: 'DEPOSIT', status: 'COMPLETED', amount: 40G,
+            currency: 'USD', stripeReference: 'cs_x', description: 'Card deposit'))
+        def before = supportService.create(owner.id, owner.displayName, 'Earlier', 'OTHER', 'x')
+        def report = supportService.create(owner.id, owner.displayName, 'Report', 'FRAUD',
+            "Reporter: o (#${owner.id})\nTarget:   ${bad.displayName} (#${bad.id}) Steam ID ${bad.steamId64}\nReason:   Scam\n")
+        adminService.banUser(admin.id, bad.id, 'sells what he does not have')
+
+        when:
+        def seen = adminService.getTicket(admin.id, report.id)
+
+        then:
+        seen.about.trades*.id.toSet() == [open.id, settledTrade.id] as Set
+        seen.about.trades.every { it.buying }
+        seen.about.deposits*.id == [dep.id]
+        seen.about.tickets*.id == [before.id]
+        !seen.about.banned
+        seen.reported.id == bad.id
+        seen.reported.banned
+        seen.reported.banReason == 'sells what he does not have'
+
+        and: 'an ordinary ticket reports nobody'
+        adminService.getTicket(admin.id, before.id).reported == null
+
+        and: 'support staff are told of the ban, not of the money'
+        csrService.getTicket(csr.id, report.id).about == [banned: false]
+    }
+
     private Long ticketAt(SteamUser owner, long at) {
         def t = supportService.create(owner.id, owner.displayName, 'Help', 'OTHER', 'first')
         messageRepo.findByTicket(t.id).each { it.createdAt = at + (it.author == 'STAFF' ? 1 : 0); messageRepo.save(it) }

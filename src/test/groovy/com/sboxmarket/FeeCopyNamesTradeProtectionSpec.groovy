@@ -24,6 +24,7 @@ class FeeCopyNamesTradeProtectionSpec extends Specification {
 
         where:
         file << ['src/main/resources/static/js/help-modal.js',
-                 'src/main/resources/static/js/modals.js']
+                 'src/main/resources/static/js/modals.js',
+                 'src/main/resources/static/js/item-modal.js']
     }
 }

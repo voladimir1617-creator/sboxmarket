@@ -60,6 +60,18 @@ class TradeController {
         uid
     }
 
+    private static boolean readOnlyKey(HttpServletRequest req) { req.getAttribute('sbox.apiScope') == 'RO' }
+
+    /** A Steam trade link carries the token that lets anyone send its owner
+     *  offers. A read-only key has no use for one. The bot can record the
+     *  buyer's own link as the offer link, so that one is checked as well. */
+    private static Map withoutTradeLinks(Map row) {
+        Map out = new LinkedHashMap(row)
+        out.remove('counterpartyTradeUrl')
+        if ((out.tradeOfferUrl as String)?.contains('token=')) out.tradeOfferUrl = null
+        out
+    }
+
     @GetMapping
     ResponseEntity<List<Map>> mine(HttpServletRequest req) {
         // Enriched list — each row carries counterpartyTradeUrl +
@@ -82,6 +94,7 @@ class TradeController {
                 }
             }
         }
+        if (readOnlyKey(req)) rows = rows?.collect { withoutTradeLinks(it) }
         long total = tradeService.countForUser(uid)
         ResponseEntity.ok()
             .header("X-Total-Count", String.valueOf(total))
@@ -110,7 +123,7 @@ class TradeController {
             payload.deliveryCode = code
             addBotIdentity(payload)
         }
-        ResponseEntity.ok(payload)
+        ResponseEntity.ok(readOnlyKey(req) ? withoutTradeLinks(payload) : payload)
     }
 
     /** Trade entity fields + the Trade Protection surface, as a Map so
@@ -175,7 +188,11 @@ class TradeController {
 
     @GetMapping('/{id}/messages')
     ResponseEntity<List<com.sboxmarket.model.TradeMessage>> messages(@PathVariable Long id, HttpServletRequest req) {
-        ResponseEntity.ok(tradeService.listMessages(id, requireUser(req)))
+        def uid = requireUser(req)
+        // A script reading the thread with an API key is not its owner reading
+        // it: no read receipt for the other side, and the badge stays.
+        ResponseEntity.ok(req.getAttribute('sbox.apiAuth') ? tradeService.listMessages(id, uid, false)
+            : tradeService.listMessages(id, uid))
     }
 
     @PostMapping('/{id}/messages')

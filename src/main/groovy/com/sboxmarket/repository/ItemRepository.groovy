@@ -81,6 +81,14 @@ interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExec
     @Query("SELECT i FROM Item i WHERE i.isListed = true AND i.lowestPrice > 0 ORDER BY i.totalSold DESC, i.id ASC")
     List<Item> findListedForCrawlers(org.springframework.data.domain.Pageable page)
 
+    /** The same for one category's page. */
+    @Query("SELECT i FROM Item i WHERE i.isListed = true AND i.lowestPrice > 0 AND i.category = :category ORDER BY i.totalSold DESC, i.id ASC")
+    List<Item> findListedForCrawlers(@Param("category") String category, org.springframework.data.domain.Pageable page)
+
+    /** The categories with a copy for sale. */
+    @Query("SELECT DISTINCT i.category FROM Item i WHERE i.isListed = true AND i.lowestPrice > 0")
+    List<String> findListedCategories()
+
     /** Sitemap feed — item rows for the /sitemap.xml generator. Paged
      *  so a growing catalogue doesn't force `findAll()` into a full-
      *  table hydration just to `.take(10_000)`. Sorted deterministically

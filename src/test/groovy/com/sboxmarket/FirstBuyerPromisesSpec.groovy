@@ -23,7 +23,7 @@ class FirstBuyerPromisesSpec extends Specification {
 
     def "no page says the seller is paid only after delivery"() {
         expect:
-        [js('utils'), js('app'), js('modals'), js('help-modal'), OG].every { !it.contains('paid only after delivery') }
+        [js('utils'), js('app'), js('modals'), js('item-modal'), js('help-modal'), OG].every { !it.contains('paid only after delivery') }
         js('utils').contains(OpenGraphController.FRONT_SUB.replace(' Sellers pay a flat 2% fee when an item sells.', ''))
     }
 
@@ -34,7 +34,7 @@ class FirstBuyerPromisesSpec extends Specification {
 
         where:
         place            | text
-        'the item page'  | js('modals')
+        'the item page'  | js('item-modal')
         'the cart'       | js('app')
         'the Help page'  | js('help-modal')
         'the search FAQ' | OG
@@ -70,6 +70,6 @@ class FirstBuyerPromisesSpec extends Specification {
     def "the chargeback words match StripeService: a lost dispute keeps the hold"() {
         expect:
         !EMAIL.contains('clears\nautomatically once your bank')
-        !js('modals').contains('keep the items / balance')
+        [js('modals'), js('item-modal')].every { !it.contains('keep the items / balance') }
     }
 }

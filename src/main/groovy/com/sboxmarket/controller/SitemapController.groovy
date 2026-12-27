@@ -36,6 +36,7 @@ class SitemapController {
     @Autowired(required = false) ListingRepository listingRepository
     @Autowired(required = false) LoadoutRepository loadoutRepository
     @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
+    @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
 
     @Value('${app.public-url:http://localhost:8080}')
     String publicUrl
@@ -109,6 +110,19 @@ class SitemapController {
               .append('    <priority>').append(u.priority).append('</priority>\n')
               .append('  </url>\n')
         }
+        // A category with something for sale is a page of its own (marketPage).
+        try {
+            def live = itemRepository.findListedCategories() ?: []
+            OpenGraphController.MARKET_CATEGORIES.findAll { live.contains(it) }.each { c ->
+                sb.append('  <url>\n')
+                  .append('    <loc>').append(base).append(OpenGraphController.categoryPath(c)).append('</loc>\n')
+                  .append('    <changefreq>daily</changefreq>\n')
+                  .append('    <priority>0.8</priority>\n')
+                  .append('  </url>\n')
+            }
+        } catch (Exception e) {
+            log.warn("Sitemap category generation failed; skipping: ${e.message}")
+        }
         // Item detail pages — capped at 10k. Batch 1016 swapped from
         // `findAll().take(10_000)` (which hydrated EVERY catalogue row
         // before truncating) to a paged JPQL query capped at 10k via
@@ -123,18 +137,7 @@ class SitemapController {
             // lastmod = the item's last real market change (a listing posted or
             // sold), falling back to its catalogue date. Google only trusts
             // lastmod while it stays accurate, and createdAt never moves.
-            Map<Long, Long> lastActivity = [:]
-            if (listingRepository != null) {
-                try {
-                    (listingRepository.latestActivityByItem() ?: []).each { Object[] row ->
-                        if (row == null || row[0] == null) return
-                        Long latest = [row[1], row[2]].findAll { it != null }.collect { it as Long }.max()
-                        if (latest != null) lastActivity[row[0] as Long] = latest
-                    }
-                } catch (Exception e) {
-                    log.debug("Sitemap listing-activity lookup failed: ${e.message}")
-                }
-            }
+            Map<Long, Long> lastActivity = latestById { listingRepository?.latestActivityByItem() }
             items.each { item ->
                 // View-count driven priority (batch 420). Items with real
                 // interest bubble up the sitemap so search engines crawl
@@ -173,18 +176,19 @@ class SitemapController {
                     org.springframework.data.domain.PageRequest.of(0, 10_000))
                     .findAll { it != null }
                 Set<Long> bannedIds = new HashSet<>()
-                // Batch 965 — also capture each seller's lastSyncedAt for
-                // the <lastmod> tag. Falls back to createdAt if the user
-                // has never had a Steam sync (brand-new account).
-                Map<Long, Long> sellerLastMod = [:]
+                // An anonymous shop has no public tie to its listings: being in
+                // this list would say that the person sells here.
+                Set<Long> hiddenNames = anonymousShopService?.anonymousAmong(sellerIds) ?: [] as Set<Long>
+                // The stall's last listing or sale. It was the seller's last
+                // Steam sync, which changes nothing on the page.
+                Map<Long, Long> sellerLastMod = latestById { listingRepository.latestActivityBySeller() }
                 if (steamUserRepository != null && !sellerIds.isEmpty()) {
                     steamUserRepository.findAllById(sellerIds).each { u ->
                         if (Boolean.TRUE.equals(u.banned)) bannedIds << u.id
-                        sellerLastMod[u.id as Long] = (u.lastSyncedAt ?: u.createdAt ?: 0L) as Long
                     }
                 }
                 sellerIds.each { sellerId ->
-                    if (bannedIds.contains(sellerId)) return
+                    if (bannedIds.contains(sellerId) || hiddenNames.contains(sellerId)) return
                     sb.append('  <url>\n')
                       .append('    <loc>').append(base).append('/stall/').append(sellerId).append('</loc>\n')
                     appendLastmod(sb, sellerLastMod[sellerId as Long])
@@ -223,6 +227,22 @@ class SitemapController {
             .header('Content-Type', 'application/xml; charset=utf-8')
             .header('Cache-Control', 'public, max-age=3600')
             .body(sb.toString())
+    }
+
+    /** The later of the two times in each [id, listedAt, soldAt] row, by id.
+     *  Empty when the read fails: a missing date is better than a wrong one. */
+    private static Map<Long, Long> latestById(Closure<List<Object[]>> read) {
+        Map<Long, Long> latest = [:]
+        try {
+            (read.call() ?: []).each { Object[] row ->
+                if (row == null || row[0] == null) return
+                Long at = [row[1], row[2]].findAll { it != null }.collect { it as Long }.max()
+                if (at != null) latest[row[0] as Long] = at
+            }
+        } catch (Exception e) {
+            log.debug("Sitemap listing-activity lookup failed: ${e.message}")
+        }
+        latest
     }
 
     /** See {@link PublicBaseUrl}: APP_PUBLIC_URL, not whatever host was typed. */

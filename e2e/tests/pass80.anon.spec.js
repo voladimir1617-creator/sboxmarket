@@ -126,10 +126,10 @@ test.describe('defect pass 80 · staff', () => {
     await asAdmin(page);
     await page.route('**/api/admin/tickets**', (r) => r.fulfill(json([])));
     await page.goto('/admin?tab=tickets');
-    await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Waiting on us', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Resolved', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Resolved', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: 'Waiting on us', exact: true })).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('admin: trade state filter buttons say which one is selected', async ({ page }) => {

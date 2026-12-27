@@ -4,6 +4,7 @@ import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.NotFoundException
 import com.sboxmarket.model.Listing
 import com.sboxmarket.model.SellerFollow
+import com.sboxmarket.model.SteamUser
 import com.sboxmarket.repository.ListingRepository
 import com.sboxmarket.repository.NotificationRepository
 import com.sboxmarket.repository.SellerFollowRepository
@@ -11,6 +12,7 @@ import com.sboxmarket.repository.SteamUserRepository
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -294,8 +296,7 @@ class SellerFollowService {
         if (followers.isEmpty()) return
         def sellerName = listing.sellerName ?: 'A seller you follow'
         def itemName = listing.item?.name ?: 'a new item'
-        def priceStr = listing.price != null ? "\$${listing.price.toPlainString()}" : ''
-        def body = "${itemName} · ${priceStr}".trim()
+        def body = "${itemName} · ${ListingAlertService.asks(listing)}".toString()
         // ?listing= outlines this seller's copy: the bare item page leads
         // with the cheapest one, often another seller's.
         def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
@@ -355,26 +356,118 @@ class SellerFollowService {
             // Skip followers who have blocked this seller (batch 345).
             if (Boolean.TRUE.equals(blockedByFollower[f.followerUserId])) continue
 
-            try {
-                notificationService?.push(f.followerUserId, 'NEW_LISTING_FROM_SELLER',
-                    "${sellerName} just listed something",
-                    body, listing.id,
-                    itemUrl)
-            } catch (Exception e) {
-                log.warn("Follower notification failed for user ${f.followerUserId}: ${e.message}")
-            }
-            // Email the follower too — gated on the email-notifications
-            // preference because this is an engagement email, not
-            // operational.
-            try {
-                if (emailService != null && emailService.canSendTo(follower, 'FOLLOWS')) {
-                    emailService.sendNewListingFromSeller(follower.email, follower.displayName,
-                        sellerName, listing.item?.name, listing.price, itemUrl)
-                }
-            } catch (Exception e) {
-                log.warn("Follower listing email failed for user ${f.followerUserId}: ${e.message}")
-            }
             sent++
+            Long uid = f.followerUserId
+            def tell = { tellFollower(uid, follower, listing, sellerName, body, itemUrl) }
+            def round = ListingAlertService.round()
+            if (round == null) tell()
+            else round.add(uid, new ListingAlertService.Reason(bucket: 'FOLLOWS',
+                text: listing.sellerName ? "It is from ${sellerName}, a seller you follow.".toString() : 'It is from a seller you follow.',
+                alone: tell,
+                emailTurn: { takeEmailTurn(uid) },
+                holdEmail: { holdForEmail(uid, listing.id) }))
         }
+    }
+
+    private void tellFollower(Long followerId, SteamUser follower, Listing listing, String sellerName,
+                              String body, String itemUrl) {
+        try {
+            notificationService?.push(followerId, 'NEW_LISTING_FROM_SELLER',
+                "${sellerName} just listed something", body, listing.id, itemUrl)
+        } catch (Exception e) {
+            log.warn("Follower notification failed for user ${followerId}: ${e.message}")
+        }
+        // Gated on the email preference: this is an engagement email.
+        try {
+            if (emailService == null || !emailService.canSendTo(follower, 'FOLLOWS')) return
+            if (!takeEmailTurn(followerId)) {
+                holdForEmail(followerId, listing.id)
+                return
+            }
+            boolean auction = listing.listingType == 'AUCTION'
+            emailService.sendNewListingFromSeller(follower.email, follower.displayName, sellerName,
+                auction ? "${listing.item?.name} (${ListingAlertService.asks(listing)})".toString() : listing.item?.name,
+                auction ? null : listing.price, itemUrl)
+        } catch (Exception e) {
+            log.warn("Follower listing email failed for user ${followerId}: ${e.message}")
+        }
+    }
+
+    // ── Emails about followed shops, at most one an hour per buyer ──────
+    // The first listing is emailed at once. What follows within the hour is
+    // held and goes out as one email; a shop listing 200 items sent 200. The
+    // bell still gets each one. Kept in memory: a restart drops the held list.
+
+    static final long FOLLOW_EMAIL_WINDOW_MS = 60L * 60_000L
+    private static final int MAX_HELD = 500
+
+    private static class FollowMail {
+        long sentAt
+        Set<Long> held = new LinkedHashSet<>()
+    }
+
+    private final Map<Long, FollowMail> followMail = new LinkedHashMap<Long, FollowMail>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, FollowMail> e) { size() > 8192 }
+    }
+
+    private boolean takeEmailTurn(Long userId) {
+        long now = System.currentTimeMillis()
+        synchronized (followMail) {
+            def m = followMail.get(userId)
+            if (m != null && (now - m.sentAt < FOLLOW_EMAIL_WINDOW_MS || !m.held.isEmpty())) return false
+            followMail.put(userId, new FollowMail(sentAt: now))
+            return true
+        }
+    }
+
+    private void holdForEmail(Long userId, Long listingId) {
+        if (listingId == null) return
+        synchronized (followMail) {
+            def m = followMail.computeIfAbsent(userId) { new FollowMail(sentAt: System.currentTimeMillis()) }
+            if (m.held.size() < MAX_HELD) m.held << listingId
+        }
+    }
+
+    @Scheduled(fixedDelay = 300_000L, initialDelay = 300_000L)
+    void sendHeldFollowEmails() { sendHeldFollowEmails(System.currentTimeMillis()) }
+
+    void sendHeldFollowEmails(long now) {
+        Map<Long, List<Long>> due = [:]
+        synchronized (followMail) {
+            followMail.entrySet().removeIf { now - it.value.sentAt >= FOLLOW_EMAIL_WINDOW_MS && it.value.held.isEmpty() }
+            followMail.each { uid, m ->
+                if (now - m.sentAt < FOLLOW_EMAIL_WINDOW_MS) return
+                due[uid] = m.held as List<Long>
+                m.held = new LinkedHashSet<>()
+                m.sentAt = now
+            }
+        }
+        due.each { uid, ids ->
+            try { sendHeld(uid, ids) }
+            catch (Exception e) { log.warn("Held follow email failed for user ${uid}: ${e.message}") }
+        }
+    }
+
+    /** An hour has passed, so everything is checked again: what sold, who was
+     *  unfollowed, muted or blocked, and which shop went anonymous. */
+    private void sendHeld(Long userId, List<Long> listingIds) {
+        def user = steamUserRepository.findById(userId).orElse(null)
+        if (emailService == null || user == null || Boolean.TRUE.equals(user.banned) ||
+            !emailService.canSendTo(user, 'FOLLOWS')) return
+        def live = listingRepository.findAllById(listingIds).findAll {
+            it.status == 'ACTIVE' && !Boolean.TRUE.equals(it.hidden) && it.sellerUserId != null
+        }
+        def shops = live.groupBy { it.sellerUserId }.findAll { Long sellerId, rows ->
+            def follow = repo.findByFollowerUserIdAndSellerUserId(userId, sellerId).orElse(null)
+            follow != null && !Boolean.TRUE.equals(follow.notificationsMuted) &&
+                !anonymousShopService?.isAnonymous(sellerId) &&
+                !userBlockService?.isBlocked(userId, sellerId) && !userBlockService?.isBlocked(sellerId, userId)
+        }
+        if (shops.isEmpty()) return
+        emailService.sendFollowedShopsNews(user.email, user.displayName, shops.collect { Long sellerId, rows ->
+            [seller: rows[0].sellerName ?: 'A seller you follow', url: "/stall/${sellerId}".toString(),
+             items: rows.collect { "${it.item?.name ?: 'New item'} — ${ListingAlertService.asks(it)}".toString() }]
+        })
     }
 }

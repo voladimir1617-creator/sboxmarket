@@ -11,7 +11,7 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, NearestNames, bootPictures } from './primitives.js';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, bootPictures } from './primitives.js';
 import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=45';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
@@ -22,7 +22,20 @@ import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
    whole app back until they had downloaded and parsed (first content ~6.4s
    on a throttled phone). They now load once the first screen's pictures are
    in, so by the time anyone clicks they are usually already here; a route
-   that needs them before that waits for them. */
+   that needs them before that waits for them. The item page is not in them: a
+   shared link opens on it, and it had to wait for the wallet, sell and account
+   pages as well, seven times its own code. */
+let _itemModsPromise = null;
+let _itemMods = null;
+function loadItemMods() {
+  if (!_itemModsPromise) {
+    _itemModsPromise = Promise.all([import('./item-modal.js'), import('./auction-panel.js')])
+      .then(([m]) => (_itemMods = m))
+      .catch(e => { _itemModsPromise = null; throw e; });
+  }
+  return _itemModsPromise;
+}
+const itemMods = { now: () => _itemMods, load: loadItemMods };
 let _routeModsPromise = null;
 let _routeMods = null;
 function loadRouteMods() {
@@ -31,7 +44,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=538'), import('./csfloat-modals.js'),
+      import('./modals.js?v=540'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -60,11 +73,13 @@ const helpMods = {
 // Pages that show no item pictures stop waiting after ROUTE_MODS_WAIT_MS
 // (counted from here: slow pictures can hold the load event back too), and
 // a mouse reaching a link asks at once. A visit that opens on an item page
-// needs them now.
+// needs the item page's own now.
 const ROUTE_MODS_WAIT_MS = 3500;
 function firstPicturesIn() {
   // The pictures the front page came with are not the app's screen yet.
   if (document.querySelector('.boot-skel')) return false;
+  // Nor is an item's picture the item page: its price and Buy come after it.
+  if (document.querySelector('.item-page[aria-busy="true"]')) return false;
   const shown = [...document.querySelectorAll('img.item-img')].filter(img => {
     const r = img.getBoundingClientRect();
     return r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
@@ -80,13 +95,14 @@ function preloadRouteMods() {
   function go() {
     clearInterval(timer);
     document.removeEventListener('pointerover', overLink);
+    loadItemMods().catch(() => {});
     loadRouteMods().catch(() => {});
     helpMods.load().catch(() => {});
   }
   document.addEventListener('pointerover', overLink);
 }
-if (/^\/item\/\d+\/?$/.test(location.pathname)) loadRouteMods().catch(() => {});
-else preloadRouteMods();
+if (/^\/item\/\d+\/?$/.test(location.pathname)) loadItemMods().catch(() => {});
+preloadRouteMods();
 if (/^\/help\/?$/.test(location.pathname)) helpMods.load().catch(() => {});
 // Some browsers (Chrome 149 among them) remember a failed import() until the
 // page is reloaded, so Retry failed for good even once the connection was
@@ -191,7 +207,7 @@ function dropEchoTap(e) {
   if (performance.now() - _sheetTapAt < 500) { e.preventDefault(); e.stopPropagation(); }
 }
 const HelpModal = lazyRouteModal('HelpModal', pageSkeleton, helpMods);
-const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton);
+const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton, itemMods);
 const WalletModal = lazyRouteModal('WalletModal');
 const FaqModal = lazyRouteModal('FaqModal');
 const SettingsModal = lazyRouteModal('SettingsModal');
@@ -464,13 +480,18 @@ function PendingTradeReminder({ me }) {
 // Access-denied card (batch 481). Rendered when a non-staff user lands
 // on /admin or /csr — cleaner than silently serving the FAQ. Keeps the
 // CTA consistent with the rest of the empty-state family.
-function StaffAccessDeniedModal({ what, onClose }) {
+function StaffAccessDeniedModal({ what, check, onRetry, onClose }) {
   /* /admin and /csr are full-page routes — skip backdrop close in
      full-page mode so clicking outside the card doesn't bounce back. */
   const handleBackdropClick = (e) => {
     if (document.querySelector('.site-root.full-page-mode')) return;
     onClose && onClose();
   };
+  // Not known yet, or not answered, is not "no".
+  if (check !== 'done') return h(InfoModal, { title: 'Staff', onClose }, check === 'failed'
+    ? h(LoadFailed, { title: "Couldn't check your access", onRetry,
+        text: "We couldn't find out whether you can open " + what + '. Check your connection and try again.' })
+    : h('div', { className: 'spinner', role: 'status', 'aria-label': 'Checking your access' }));
   return h('div', { className: 'modal-backdrop', onClick: handleBackdropClick },
     h('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'staff-denied-title', onClick: (e) => { e.stopPropagation(); followInternalLink(e); } },
       h('h1', { id: 'staff-denied-title', className: 'info-modal-header' }, 'Staff access only'),
@@ -2321,11 +2342,9 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
               h('div', { className: 'skeleton-line med' }),
               h('div', { className: 'skeleton-line short' })))))
       : rows === false
-        ? h('div', { className: 'empty-state' },
-            h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 42 })),
-            h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2 }, "Couldn't load buy orders"),
-            h('div', { className: 'empty-state-sub' }, 'This is a loading problem, not an empty market.'),
-            h('button', { className: 'btn btn-accent', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.csfloat-subnav-tab'); setRetry(n => n + 1); } }, 'Retry'))
+        ? h(LoadFailed, { title: "Couldn't load buy orders",
+            text: "This is a loading problem, not an empty market.",
+            onRetry: (e) => { focusPastOnUnmount(e.currentTarget, '.csfloat-subnav-tab'); setRetry(n => n + 1); } })
         : shown.length === 0
           ? h('div', { className: 'empty-state', 'data-testid': 'market-buy-orders-empty' },
               h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'inventory_2', size: 42 })),
@@ -4906,6 +4925,7 @@ export function App() {
   useEffect(() => { if (!me) setMenuOpen(false); }, [me]);
   const [isAdmin, setIsAdmin]           = useState(false);
   const [isCsr, setIsCsrRole]           = useState(false);
+  const [staffCheck, setStaffCheck]     = useState('checking');   // | 'done' | 'failed'
   // Pending-actions counts — drives the red dot on the user-chip avatar.
   // Polls every 60s while signed in so a newly-opened trade / offer
   // surfaces quickly without a page reload. Null = not-yet-fetched or
@@ -6129,6 +6149,14 @@ export function App() {
     store('sb_mute_kinds', null);
     window.dispatchEvent(new StorageEvent('storage', { key: 'sb_mute_kinds', newValue: null }));
   };
+  const checkStaff = useCallback(async () => {
+    setStaffCheck('checking');
+    const [a, c] = await Promise.all([adminCheck(), csrCheck()]);
+    setIsAdmin(!!a?.admin);
+    setIsCsrRole(!!c?.csr);
+    setStaffCheck(a?.failed || c?.failed ? 'failed' : 'done');
+  }, []);
+  const retryStaffCheck = (e) => { focusPastOnUnmount(e.currentTarget); checkStaff(); };
   const loadMe = useCallback(async () => {
     try {
       const m = await fetchMe();
@@ -6148,9 +6176,7 @@ export function App() {
       try { if (m) localStorage.setItem('sb_signed_in', String(m.id)); else localStorage.removeItem('sb_signed_in'); } catch (_) {}
       if (m) {
         // Check admin/csr role so we can show the right menu entries.
-        const [a, c] = await Promise.all([adminCheck(), csrCheck()]);
-        setIsAdmin(!!a?.admin);
-        setIsCsrRole(!!c?.csr);
+        await checkStaff();
         // Post-Steam-return email verification hand-off. If the user went
         // through the pre-signin modal, a pending email is in localStorage;
         // fire it against /api/profile/email now so they get a verification
@@ -6167,6 +6193,7 @@ export function App() {
       } else {
         setIsAdmin(false);
         setIsCsrRole(false);
+        setStaffCheck('done');
       }
       return m;
     } finally {
@@ -7548,7 +7575,9 @@ export function App() {
   // marketplace refresh so a user who just completed a purchase sees
   // their row appear in the ticker.
   const [recentSales, setRecentSales] = useState([]);
-  const tickerPage = routeName !== 'home';  // the front page does not show it
+  // The market's grid page alone shows it. Every page read it, and read it
+  // again when the listings came in: wait for those, and it is asked for once.
+  const tickerPage = routeName === 'market' && (listings.length > 0 || !loading);
   useEffect(() => {
     if (!tickerPage) return;
     let alive = true;
@@ -7763,7 +7792,7 @@ export function App() {
       h('span', { style: { flex: 1 } },
         h('strong', null, serviceUnavailable === 'offline' ? "You're offline. " : `${BRAND.name} is temporarily unavailable. `),
         serviceUnavailable === 'offline' ? 'This device has no connection. The page catches up when it returns.'
-          : 'The service is reporting a degraded state. Your wallet, listings, and trades are safe — refreshed data will appear once service is restored.'),
+          : 'Your wallet, listings and trades are safe.'),
       serviceUnavailable === 'site' && h('a', {
         href: '/status.html',
         style: { color: '#fcd34d', background: 'rgba(255,255,255,0.08)',
@@ -9724,34 +9753,15 @@ export function App() {
             wallet: null, transactions: [], me,
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); }
           })
-        : wallet
-        ? h(WalletModal, {
-            wallet, transactions: transactions || [], me,
+        : h(WalletModal, {
+            wallet, failed: walletFailed, transactions: transactions || [], me,
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); },
-            onRefresh: loadWallet,
+            onRefresh: () => { if (!wallet) setWalletFailed(false); return loadWallet(); },
             initialTab: route.params?.tab || walletInitialTab,
             prefillAmount: walletPrefillAmount,
             buyReturn: buyReturn && buyReturn.uid === me.id ? buyReturn : null,
             onBuyReturn: () => keepBuyReturn(null)
           })
-        : h(InfoModal, {
-            title: 'Wallet',
-            onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); }
-          },
-            !walletFailed
-              ? h('div', { className: 'spinner' })
-              : h('div', { className: 'empty-inline', style: { padding: '32px 16px' } },
-                  h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 26 })),
-                  h('h2', { style: { fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 6px' } }, "Couldn't load your wallet"),
-                  h('div', { style: { fontSize: 13, color: 'var(--text-secondary)', maxWidth: 360, margin: '0 auto 16px' } },
-                    'The request failed — check your connection and try again.'),
-                  h('button', {
-                    className: 'btn btn-accent',
-                    style: { display: 'inline-flex', minWidth: '220px', maxWidth: '280px', margin: '0 auto', padding: '10px 22px' },
-                    onClick: () => { setWalletFailed(false); loadWallet(); }
-                  }, 'Retry')
-                )
-          )
     ),
     routeName === 'stall' && h(InfoModal, {
       title: sellerShownName(stallData?.seller?.displayName)
@@ -9789,17 +9799,13 @@ export function App() {
           // Distinct from __notFound: a genuine fetch error (500/network) must NOT
           // tell a visitor a real seller "doesn't exist" — show a recoverable error
           // with Retry instead of the dead-end not-found copy.
-          ? h('div', { className: 'empty-inline empty-state', role: 'alert'},
-              h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 38 })),
-              h('h2', { className: 'empty-state-title' }, "Couldn't load this stall"),
-              h('div', { className: 'empty-state-sub' },
-                'Something went wrong fetching this seller — it may be a temporary connection issue.'),
-              h('div', { className: 'empty-state-actions' },
-                // Only the second click of a double-click is dropped while a retry is out: a
-                // separate press (Enter once the panel answered) must still ask again.
-                h('button', { className: 'btn btn-accent', 'aria-disabled': stallRetryBusy || undefined, onClick: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); }}, 'Retry'),
-                h('a', { className: 'btn btn-ghost', href: '/market'}, 'Back to marketplace'))
-            )
+          ? h(LoadFailed, { title: "Couldn't load this stall",
+              text: "Something went wrong fetching this seller. Check your connection and try again.",
+              onRetry: (e) => { if (stallRetryBusyRef.current && e.detail > 1) return; stallRetryBusyRef.current = true; setStallRetryBusy(true); stallRetryFocusRef.current = true; setStallRetry(n => n + 1); },
+              // Only the second click of a double-click is dropped while a retry is out: a
+              // separate press (Enter once the panel answered) must still ask again.
+              btn: { 'aria-disabled': stallRetryBusy || undefined } },
+              h('a', { className: 'btn btn-ghost', href: '/market' }, 'Back to marketplace'))
         : h('div', null,
             // Suspended-account banner (batch 364) — when the seller is
             // banned, show a clear public notice so visitors don't
@@ -11411,10 +11417,10 @@ export function App() {
     // like a bug, not a gate).
     routeName === 'admin' && (isAdmin
       ? h(LazyStaffPanel, { which: 'admin', onClose: () => navigate(paths.market()), me })
-      : h(StaffAccessDeniedModal, { what: 'the admin panel', onClose: () => navigate(paths.market()) })),
+      : h(StaffAccessDeniedModal, { what: 'the admin panel', check: staffCheck, onRetry: retryStaffCheck, onClose: () => navigate(paths.market()) })),
     routeName === 'csr' && (isCsr
       ? h(LazyStaffPanel, { which: 'csr', onClose: () => navigate(paths.market()), me })
-      : h(StaffAccessDeniedModal, { what: 'the customer service panel', onClose: () => navigate(paths.market()) })),
+      : h(StaffAccessDeniedModal, { what: 'the customer service panel', check: staffCheck, onRetry: retryStaffCheck, onClose: () => navigate(paths.market()) })),
 
     /* ITEM DETAIL — the only modal that isn't a menu destination. Closing it
        navigates back to /, so back/forward work naturally.

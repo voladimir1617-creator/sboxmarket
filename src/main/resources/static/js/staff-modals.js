@@ -702,6 +702,55 @@ function useLiveTicket(viewing, setView, read, headRef, reload) {
 const mayDropDraft = async (draft, title, confirmLabel) => !draft.trim() || askConfirm({
   title, body: 'The reply you typed has not been sent. The user will not see it.', confirmLabel, cancelLabel: 'Back to my reply', danger: true
 });
+// Closing tells the user it is resolved, and only they can reopen it.
+const mayClose = async (view, draft) => {
+  if (draft.trim()) return mayDropDraft(draft, 'Close this ticket without sending your reply?', 'Close without sending');
+  const last = (view.messages || []).filter(m => m.authorName !== 'Clara (auto)').pop();
+  return last?.author !== 'USER' || askConfirm({
+    title: 'Close this ticket without answering?', body: "The last message is the user's. They are told the ticket is resolved, and only they can reopen it.",
+    confirmLabel: 'Close without answering', cancelLabel: 'Keep it open', danger: true
+  });
+};
+// A banned owner gets no bell or email, so the toast must not promise one.
+const replyPosted = (view) => `Reply posted to ticket #${view.ticket.id}. ` + (view.about?.banned
+  ? 'They are banned, so no bell or email went out. They see it on their Support page.'
+  : 'The user gets a bell, and an email if their address is confirmed.');
+const BANNED_NOTE = 'This person is banned. They can read your answer on their Support page, but get no bell or email about it.';
+const waitedHours = (t) => t.status === 'WAITING_STAFF' ? (Date.now() - (t.waitingSince || t.updatedAt || 0)) / 3600_000 : 0;
+const waitLabel = (hours) => hours > 2 && h('span', { className: 'withdraw-urgent', title: 'Time since the first message nobody has answered' }, hours > 24 ? 'over 24h' : 'over 2h');
+// Enter sends at a desk. A phone keyboard has no Shift+Enter, so there it starts a new line.
+function StaffReplyBox({ inputRef, label, placeholder, value, onChange, onSend }) {
+  return h('textarea', { ref: inputRef, className: 'chat-input staff-grow', rows: 3, maxLength: 2000, placeholder, 'aria-label': label, value,
+    onChange: e => onChange(e.target.value),
+    onKeyDown: e => {
+      if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || window.matchMedia('(pointer: coarse)').matches) return;
+      e.preventDefault(); onSend();
+    } });
+}
+// The person behind a ticket: what staff look up before they answer. Links
+// open in a new tab, so a typed reply stays.
+function TicketPerson({ p, title }) {
+  const open = (href, label) => h('a', { className: 'staff-link', href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open ${label} in a new tab` }, 'Open');
+  const list = (name, rows, row) => rows?.length > 0 && h('div', { className: 'staff-block' },
+    h('div', { className: 'staff-h' }, name), rows.map(x => h('div', { key: x.id, className: 'staff-row' }, ...row(x))));
+  return h('section', { className: 'staff-section', 'aria-label': title },
+    h('div', { className: 'staff-h' }, title),
+    h('div', { className: 'staff-facts' },
+      p.banned && h('span', { className: 'is-bad' }, 'Banned' + (p.banReason ? ': ' + p.banReason : '')),
+      p.walletBalance != null && h('span', null, `Wallet ${fmt(p.walletBalance)}${p.walletFrozen ? ', frozen' : ''}`),
+      p.createdAt && h('span', null, `Joined ${timeAgo(p.createdAt)}`),
+      open('/admin?tab=users&q=' + encodeURIComponent('#' + p.id), `user #${p.id}`)),
+    list('Trades', p.trades, t => [
+      h('span', { className: 'staff-grow' }, h('strong', null, t.itemName || 'Item'),
+        h('span', { className: 'cell-sub' }, ` #${t.id} · ${t.buying ? 'buying' : 'selling'} · ${fmt(t.price)} · bought ${timeAgo(t.createdAt)}${t.sentAt ? ' · marked sent ' + timeAgo(t.sentAt) : ''}`)),
+      h('span', null, sentence(t.state)), open('/admin?tab=trades&trade=' + t.id, `trade #${t.id}`)]),
+    list('Card deposits', p.deposits, d => [
+      h('span', { className: 'staff-grow' }, h('strong', null, fmt(d.amount)), h('span', { className: 'cell-sub' }, ` #${d.id} · ${timeAgo(d.createdAt)}`)),
+      h('span', null, sentence(d.status)), open('/admin?tab=refunds&deposit=' + d.id, `deposit #${d.id}`)]),
+    list('Other tickets', p.tickets, t => [
+      h('span', { className: 'staff-grow', dir: 'auto' }, t.subject, h('span', { className: 'cell-sub' }, ` #${t.id} · ${timeAgo(t.updatedAt)}`)),
+      h('span', null, TICKET_STATUS[t.status] || sentence(t.status)), open('/admin?tab=tickets&ticket=' + t.id, `ticket #${t.id}`)]));
+}
 // A template goes after what was typed. Only an untouched template is swapped.
 const withTemplate = (draft, body, lastTemplate) =>
   !draft.trim() || draft === lastTemplate ? body : draft.trimEnd() + ' ' + body;
@@ -1836,10 +1885,11 @@ function AdminTradesTab() {
     return [r.itemName, r.buyerName, r.sellerName].some(x => (x || '').toLowerCase().includes(q));
   };
   const [busy, setBusy]     = useState(false);
-  // Age sort toggle — defaults off (uses backend's newest-first), flips
-  // to oldest-first so ops can attack the tail of the queue without
+  // Age sort toggle: oldest-first lets ops can attack the tail of the queue without
   // scrolling. Re-sorts client-side so we don't need a new endpoint.
-  const [oldestFirst, setOldestFirst] = useState(false);
+  // Until it is pressed, the queues with work in them start at the longest wait.
+  const [order, setOrder] = useState(null);
+  const oldestFirst = order ?? (!only && !find && ['DISPUTED', 'STUCK'].includes(filter));
   // Per-trade chat expansion — admins often need to read the
   // counterparty thread when investigating a dispute. State: trade id
   // of the currently-open chat + loaded messages keyed by trade id.
@@ -1945,15 +1995,15 @@ function AdminTradesTab() {
         key: s,
         className: `offer-tab ${!only && !find && filter === s ? 'active' : ''}`,
         'aria-pressed': !only && !find && filter === s,
-        onClick: () => { setOnly(null); setFind(''); setFilter(s); }
+        onClick: () => { setOnly(null); setFind(''); setOrder(null); setFilter(s); }
       }, sentence(s))),
       only && h('button', { className: 'wallet-tx-filter-chip active', onClick: () => setOnly(null), 'aria-label': `Showing trade #${only} only. Show the queue` }, `Trade #${only} `, h(LineIcon, { name: 'close', size: 12 })),
       h('div', { className: 'staff-end' }),
       h('button', {
         className: `wallet-tx-filter-chip ${oldestFirst ? 'active' : ''}`,
         'aria-pressed': oldestFirst,
-        onClick: () => setOldestFirst(v => !v),
-        title: oldestFirst ? 'Currently oldest-first — click to reset' : 'Sort oldest-first (tail of queue)'
+        onClick: () => setOrder(!oldestFirst),
+        title: oldestFirst ? 'Currently oldest-first — click to reset' : 'Sort oldest-first'
       }, arrow(oldestFirst), oldestFirst ? ' Oldest first' : ' Newest first'),
       // Batch 559 — CSV export honors the current state filter so the
       // download matches the visible queue. Server hard-caps at 5000
@@ -2031,7 +2081,9 @@ function AdminTradesTab() {
                   )
                 ),
                 h('td', { 'data-label': 'State', className: 'cell-state' }, sentence(r.state),
-                  r.disputedBy && h('div', { className: 'cell-sub' }, `Opened by ${r.disputedBy.toLowerCase()}`)),
+                  r.disputedBy && h('div', { className: 'cell-sub' }, `Opened by ${r.disputedBy.toLowerCase()}`),
+                  r.createdAt && h('div', { className: 'cell-sub' }, `Bought ${timeAgo(r.createdAt)}`),
+                  r.sentAt && h('div', { className: 'cell-sub', title: 'When the seller marked it sent' }, `Sent ${timeAgo(r.sentAt)}`)),
                 h('td', { 'data-label': 'Price', className: 'right db-mono accent' }, fmt(r.price)),
                 h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(r.updatedAt)),
                 h('td', { className: 'right' },
@@ -2085,6 +2137,12 @@ function AdminTradesTab() {
                   // of it, so the chat sat off-screen (centred in ~830px). Keep
                   // it pinned to the visible part of the table.
                   h('div', { className: 'expand-body' },
+                  h('div', { className: 'staff-facts' },
+                    [['Bought', r.createdAt], ['Marked sent', r.sentAt], [r.state === 'DISPUTED' ? 'In dispute since' : 'Last change', r.updatedAt]].map(([label, at]) =>
+                      at && h('span', { key: label }, `${label} ${new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)),
+                    [['buyer', r.buyerUserId], ['seller', r.sellerUserId]].map(([side, uid]) => uid && h('a', {
+                      key: side, className: 'staff-link', href: '/admin?tab=users&q=' + encodeURIComponent('#' + uid), target: '_blank', rel: 'noopener noreferrer'
+                    }, `Open ${side}`))),
                   // `undefined` = fetch still in flight; `[]` = loaded-empty.
                   // Distinguishing the two stops the panel flashing "No
                   // messages in this trade." before the request resolves.
@@ -2154,8 +2212,12 @@ function AdminTradesTab() {
               ? 'Trade Protection already refunded the buyer, so no more money moves. Both'
               : `${names(actionDraft.row)[0]} gets ${fmt(actionDraft.row.price)} back in their wallet. ${names(actionDraft.row)[1]} is not paid. Both`) + ' receive a notification with this reason. Logged in the audit trail.')],
         initial: '',
-        cta: actionDraft.kind !== 'release' ? 'Force-cancel trade'
-          : tradeStanding(actionDraft.row).unsent ? 'Pay seller, item not sent' : 'Force-release trade',
+        // The button says the money it moves; "Cancel" beside a cancel says nothing.
+        cta: actionDraft.kind !== 'release'
+          ? (actionDraft.row.protectionStatus === 'CLAIMED' ? 'Cancel trade' : `Refund buyer ${fmt(actionDraft.row.price)}`)
+          : tradeStanding(actionDraft.row).unsent ? 'Pay seller, item not sent'
+          : 'Pay seller' + (actionDraft.row.feeAmount == null ? '' : ' ' + fmt(actionDraft.row.price - actionDraft.row.feeAmount)),
+        cancelLabel: 'Go back',
         busy,
         onCancel: () => setActionDraft(null),
         onSubmit: submitTradeAction
@@ -3879,7 +3941,8 @@ function AdminTicketsTab() {
   // A template chip fills the reply; the caret goes there so Enter sends it.
   const replyInputRef = React.useRef(null);
   const templateRef = React.useRef(null);
-  const [filter, setFilter] = useState('');
+  // The people waiting for an answer, longest wait first.
+  const [filter, setFilter] = useState('WAITING_STAFF');
   // Batch 576 — free-text search across subject / username / category.
   // Debounced at 300ms so typing doesn't thrash the server and the
   // request count stays sane on a long typed query.
@@ -3940,7 +4003,8 @@ function AdminTicketsTab() {
     if (viewing || backFocusRef.current == null) return;
     const id = backFocusRef.current;
     backFocusRef.current = null;
-    document.querySelector(`tr[data-ticket-row="${id}"]`)?.focus();
+    // An answered ticket has left the waiting list: go on to the next one.
+    (document.querySelector(`tr[data-ticket-row="${id}"]`) || document.querySelector('tr[data-ticket-row]'))?.focus();
   }, [viewing]);
   // Enter auto-repeat (or Enter then a click) re-entered this before the
   // async busy state landed and posted the reply twice; a ref latches now.
@@ -3971,7 +4035,7 @@ function AdminTicketsTab() {
       // Batch 917 — confirm toast on admin-side reply. Matches the
       // CSR-side toast so both staff flows feel consistent. Previously
       // the flow succeeded silently.
-      toast(`Reply posted to ticket #${t.id}. The user gets a bell, and an email if their address is confirmed.`, 'ok');
+      toast(replyPosted(fresh?.ticket ? fresh : viewing), 'ok');
     } finally { sendingRef.current = false; setBusy(false); }
   };
   const closeTicket = async () => {
@@ -3979,7 +4043,7 @@ function AdminTicketsTab() {
     if (!viewing?.ticket || sendingRef.current) return;
     const t = viewing.ticket;
     sendingRef.current = true;
-    if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
+    if (!await mayClose(viewing, reply)) { sendingRef.current = false; return; }
     setBusy(true);
     try {
     const res = await adminCloseTicket(t.id, seenId(viewing));
@@ -4046,16 +4110,19 @@ function AdminTicketsTab() {
         }, tpl.label))
       ),
       viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-bar' },
-        h('input', { ref: replyInputRef, className: 'chat-input staff-grow', placeholder: 'Staff reply…', 'aria-label': 'Staff reply', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
+        h(StaffReplyBox, { inputRef: replyInputRef, label: 'Staff reply', placeholder: 'Staff reply…', value: reply, onChange: setReply, onSend: sendReply }),
         // aria-disabled keeps focus on Send while the reply posts; sendReply ignores empty or in-flight sends.
         h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !reply.trim()) || undefined, onClick: sendReply }, 'Send')
-      )
+      ),
+      viewing.about?.banned && viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-note' }, BANNED_NOTE),
+      viewing.reported && h(TicketPerson, { p: viewing.reported, title: `Reported person: ${who({ ...viewing.reported, displayName: viewing.reported.name })}` }),
+      viewing.about && h(TicketPerson, { p: viewing.about, title: `${viewing.reported ? 'Reported by' : 'About'} ${who({ ...viewing.about, displayName: viewing.about.name })}` })
     );
   }
 
   return h('div', { className: 'profile-panel' },
     h('div', { className: 'staff-bar' },
-      [['',  'All'],['WAITING_STAFF','Waiting on us'],['WAITING_USER','Waiting on user'],['RESOLVED','Resolved']].map(([v, l]) =>
+      [['WAITING_STAFF','Waiting on us'],['WAITING_USER','Waiting on user'],['RESOLVED','Resolved'],['','All']].map(([v, l]) =>
         h('button', { key: v || 'all', className: `offer-tab ${filter === v ? 'active' : ''}`, 'aria-pressed': filter === v, onClick: () => setFilter(v) }, l)
       ),
       // Batch 576 — free-text search across subject / username /
@@ -4091,7 +4158,7 @@ function AdminTicketsTab() {
             h('button', { className: 'btn btn-sm', onClick: load }, 'Retry'))
       : list.length === 0
         ? h('div', { className: 'empty-inline' }, h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'support_agent', size: 26 })),
-            h('div', null, search ? 'No tickets match that search.' : 'No tickets.'))
+            h('div', null, search ? 'No tickets match that search.' : filter === 'WAITING_STAFF' ? 'Nobody is waiting for a reply.' : 'No tickets.'))
         : h('table', { className: 'db-table' },
             h('thead', null, h('tr', null,
               h('th', null, 'ID'), h('th', null, 'Subject'),
@@ -4153,7 +4220,7 @@ function AdminTicketsTab() {
                   ? h('span', { className: 'is-muted' }, '—')
                   : chips;
               })()),
-              h('td', { 'data-label': 'Status', className: 'cell-state' }, TICKET_STATUS[t.status] || t.status),
+              h('td', { 'data-label': 'Status', className: 'cell-state' }, TICKET_STATUS[t.status] || t.status, waitLabel(waitedHours(t))),
               h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(t.updatedAt))
             )))
           )
@@ -4695,7 +4762,7 @@ function CsrTicketsTab() {
       // silent on success, so a CSR had to eyeball the thread to know
       // their reply actually posted. Mirror the user-side support
       // flow's toast (batch 898).
-      toast(`Reply posted to ticket #${t.id}. The user gets a bell, and an email if their address is confirmed.`, 'ok');
+      toast(replyPosted(fresh?.ticket ? fresh : viewing), 'ok');
     } finally { sendingRef.current = false; setBusy(false); }
   };
   const closeTicket = async () => {
@@ -4703,7 +4770,7 @@ function CsrTicketsTab() {
     if (!viewing?.ticket || sendingRef.current) return;
     const t = viewing.ticket;
     sendingRef.current = true;
-    if (!await mayDropDraft(reply, 'Close this ticket without sending your reply?', 'Close without sending')) { sendingRef.current = false; return; }
+    if (!await mayClose(viewing, reply)) { sendingRef.current = false; return; }
     setBusy(true);
     try {
     const res = await csrCloseTicket(t.id, seenId(viewing));
@@ -4765,10 +4832,11 @@ function CsrTicketsTab() {
         }, tpl.label))
       ),
       viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-bar' },
-        h('input', { ref: replyInputRef, className: 'chat-input staff-grow', placeholder: 'Reply as CSR…', 'aria-label': 'Reply as CSR', value: reply, onChange: e => setReply(e.target.value), onKeyDown: e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendReply(); } }),
+        h(StaffReplyBox, { inputRef: replyInputRef, label: 'Reply as CSR', placeholder: 'Reply as CSR…', value: reply, onChange: setReply, onSend: sendReply }),
         // aria-disabled keeps focus on Send while the reply posts; sendReply ignores empty or in-flight sends.
         h('button', { className: 'btn btn-accent', 'aria-disabled': (busy || !reply.trim()) || undefined, onClick: sendReply }, 'Send')
-      )
+      ),
+      viewing.about?.banned && viewing.ticket.status !== 'RESOLVED' && h('div', { className: 'staff-note' }, BANNED_NOTE)
     );
   }
 
@@ -4804,7 +4872,7 @@ function CsrTicketsTab() {
               // Urgency: waiting-staff ticket with no CSR reply in >2h.
               // Lets the lead CSR spot the tail of the queue at a glance
               // and prioritise old tickets before they blow SLA.
-              const waitedH = t.status === 'WAITING_STAFF' ? (Date.now() - (t.waitingSince || t.updatedAt || 0)) / 3600_000 : 0;
+              const waitedH = waitedHours(t);
               const urgent = waitedH > 2;
               return h('tr', {
                 key: t.id,
@@ -4865,7 +4933,7 @@ function CsrTicketsTab() {
                 })()),
                 h('td', { 'data-label': 'Status', className: 'cell-state' },
                   TICKET_STATUS[t.status] || t.status,
-                  urgent && h('span', { className: 'withdraw-urgent', title: 'Time since the first message nobody has answered' }, waitedH > 24 ? 'over 24h' : 'over 2h')
+                  waitLabel(waitedH)
                 ),
                 h('td', { 'data-label': 'Updated', className: 'right cell-sub' }, timeAgo(t.updatedAt))
               );

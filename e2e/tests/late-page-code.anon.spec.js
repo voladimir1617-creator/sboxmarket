@@ -52,7 +52,7 @@ test('the page code waits for the first pictures, and a tap does not wait for th
   const held = new Promise(ok => { release = ok; });
   await page.route(/steamcommunity-a\.akamaihd\.net/, async r => { await held; await r.abort(); });
   let asked = 0;
-  page.on('request', r => { if (PAGE_CODE.test(r.url())) asked++; });
+  page.on('request', r => { if (/\/js\/(item-)?modals?\.js/.test(r.url())) asked++; });
   await page.goto('/market');
   const card = page.locator('a[href^="/item/"]').filter({ has: page.locator('img.item-img') }).first();
   await card.waitFor();
@@ -62,6 +62,32 @@ test('the page code waits for the first pictures, and a tap does not wait for th
   await expect(page.locator('.item-page h1')).toBeVisible();
   expect(asked).toBe(1);
   release();
+});
+
+test('an item link opens without the code of the other pages', async ({ page }) => {
+  // It used to wait for all of them: seven times what the item page needs.
+  await page.route(/\/js\/(modals|csfloat-modals|staff-modals)\.js/, r => r.abort());
+  await page.goto('/item/4');
+  await expect(page.locator('.item-page:not([aria-busy]) h1')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.item-page').getByRole('button', { name: /buy now|place bid|sign in/i }).first()).toBeVisible();
+});
+
+test('the page reads an item\'s copies and history once, and recent sales only on the market', async ({ page }) => {
+  const reads = [];
+  // Answers, not asks: a read refused for coming too fast (429) is asked again.
+  page.on('response', r => { if (r.status() !== 429) reads.push(new URL(r.url()).pathname); });
+  await page.goto('/item/4');
+  await expect(page.locator('.item-page:not([aria-busy]) h1')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1000);
+  const times = p => reads.filter(r => r === p).length;
+  expect(times('/api/listings/item/4')).toBe(1);
+  expect(times('/api/items/4/history')).toBe(1);
+  expect(times('/api/listings/recent-sales')).toBe(0);
+  reads.length = 0;
+  await page.goto('/market');
+  await expect(page.locator('.ticker-section, .grid-card').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(times('/api/listings/recent-sales')).toBe(1);
 });
 
 test('the market reads its first listings once', async ({ page }) => {

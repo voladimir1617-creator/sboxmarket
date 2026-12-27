@@ -426,13 +426,18 @@ class WatchlistAlertService {
                 // word them as a restock like the email does, never quote it.
                 boolean isRestock = a.targetPrice != null &&
                     a.targetPrice.compareTo(new BigDecimal('99999')) >= 0
-                notificationService?.push(a.userId, 'WATCHLIST_PRICE_DROP',
+                // Fired by the listing being announced right now, which may also
+                // match a search or a followed shop: one message for all of it.
+                def round = ListingAlertService.round()
+                boolean shared = round?.meets(a, blocked)
+                def ringBell = { notificationService?.push(a.userId, 'WATCHLIST_PRICE_DROP',
                     isRestock ? "Restock · ${name}" : "Price drop · ${name}",
                     isRestock
                         ? "Listed again at ${MoneyText.usd(currentFloor)}"
                         : "Floor price reached ${MoneyText.usd(currentFloor)} (target ${MoneyText.usd(a.targetPrice)})",
                     a.itemId,
-                    "/item/${a.itemId}")
+                    "/item/${a.itemId}") }
+                if (!shared) ringBell()
                 // Defer the price-drop EMAIL to afterCommit. fireRow runs inside
                 // sweepForItem's REQUIRES_NEW tx; if that tx fails at commit, the
                 // ACTIVE→FIRED claim rolls back and the next sweep re-fires — but
@@ -456,12 +461,21 @@ class WatchlistAlertService {
                         log.warn("Price-drop email failed for user ${a.userId}: ${inner.message}")
                     }
                 }
+                Closure tell = sendEmail
+                if (shared) {
+                    def reason = new ListingAlertService.Reason(bucket: 'WATCHLIST',
+                        text: isRestock ? 'You asked to hear when it is listed.'
+                                        : "It meets your ${MoneyText.usd(a.targetPrice)} price alert.".toString(),
+                        alone: { ringBell(); sendEmail() },
+                        emailTurn: { shouldSendEmail(a.userId) })
+                    tell = { round.add(a.userId, reason) }
+                }
                 if (TransactionSynchronizationManager.isSynchronizationActive()) {
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                        @Override void afterCommit() { sendEmail() }
+                        @Override void afterCommit() { tell() }
                     })
                 } else {
-                    sendEmail()
+                    tell()
                 }
             }
             return !userBanned

@@ -66,8 +66,9 @@ test.describe('Phone: keyboard focus is not hidden under the fixed bottom bars',
     await page.goto(`${base}/item/12`);
     await expect(page.getByRole('heading', { name: /Active listings/ })).toBeVisible({ timeout: 20_000 });
     const report = page.getByRole('button', { name: /^Report listing \d+$/ });
+    // The rows are up before the page knows who is signed in; Report comes with that.
+    await expect(report.first()).toBeVisible();
     const n = await report.count();
-    expect(n).toBeGreaterThan(0);
     for (let i = 0; i < n; i++) {
       expect(await tabIntoView(page, report.nth(i), '.item-buy-bar, .csfloat-mobile-nav')).toBeLessThanOrEqual(0);
     }

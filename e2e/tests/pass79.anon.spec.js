@@ -34,7 +34,7 @@ test.describe('defect pass 79 · profile', () => {
     await page.getByRole('button', { name: 'Submit Ticket' }).click();
     await expect(page.getByText(/Ticket #41 opened/)).toBeVisible();
     await expect.poll(() => failed).toBeGreaterThan(0);
-    await expect(page.getByRole('alert').filter({ hasText: /Could not load your support tickets/ })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: /Couldn't load your support tickets/ })).toBeVisible();
     await expect(page.getByText(/No support tickets yet/)).toHaveCount(0);
   });
 

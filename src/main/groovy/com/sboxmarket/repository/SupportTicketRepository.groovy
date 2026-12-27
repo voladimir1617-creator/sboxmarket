@@ -10,6 +10,14 @@ import org.springframework.stereotype.Repository
 @Repository
 interface SupportTicketRepository extends JpaRepository<SupportTicket, Long> {
 
+    /** Row lock, taken before a staff reply or close reads the thread, so two
+     *  staff members who press Send together can't both pass that check. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints([@jakarta.persistence.QueryHint(
+        name = "jakarta.persistence.query.timeout", value = "10000")])
+    @Query("SELECT t FROM SupportTicket t WHERE t.id = :id")
+    SupportTicket findByIdForUpdate(@Param("id") Long id)
+
     @Query("SELECT t FROM SupportTicket t WHERE t.userId = :uid ORDER BY t.updatedAt DESC")
     List<SupportTicket> findByUser(@Param("uid") Long uid)
 

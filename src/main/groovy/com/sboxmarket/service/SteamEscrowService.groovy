@@ -71,8 +71,7 @@ class SteamEscrowService {
     @Autowired ListingRepository listingRepository
     @Autowired(required = false) SteamUserRepository steamUserRepository
     @Autowired(required = false) NotificationService notificationService
-    @Autowired(required = false) @org.springframework.context.annotation.Lazy SavedSearchService savedSearchService
-    @Autowired(required = false) @org.springframework.context.annotation.Lazy SellerFollowService sellerFollowService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingAlertService listingAlertService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SellerMarketPingService sellerMarketPingService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingService listingService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamInventoryService steamInventoryService
@@ -1947,21 +1946,22 @@ class SteamEscrowService {
                     l.listedAt = now
                 }
                 def saved = listingRepository.save(l)
-                // Saved-search matches are skipped while the listing waits
-                // on the deposit, so this is the moment they're true.
-                try { savedSearchService?.notifyMatchingForListing(saved) }
-                catch (Exception e) { log.warn("SteamEscrow: saved-search fanout failed for listing ${listingId}: ${e.message}") }
-                // Followers are skipped the same way until now.
-                try { sellerFollowService?.notifyFollowersOfNewListing(saved) }
-                catch (Exception e) { log.warn("SteamEscrow: follower fanout failed for listing ${listingId}: ${e.message}") }
-                // Sellers of the same item priced above this one hear it now too.
-                try { sellerMarketPingService?.notifyUndercut(saved) }
-                catch (Exception e) { log.warn("SteamEscrow: undercut ping failed for listing ${listingId}: ${e.message}") }
-                // Standing buy orders are skipped too (matching only sees
-                // ACTIVE rows), so a deposit at or under someone's max has to
-                // be offered to them now or it never fills them.
+                // Everything a new listing sets off was skipped while it
+                // waited on the deposit. Standing buy orders first: a copy one
+                // of them takes is not announced as on sale.
+                try { listingService?.refreshFloor(saved.item?.id) }
+                catch (Exception e) { log.warn("SteamEscrow: floor refresh failed for listing ${listingId}: ${e.message}") }
                 try { listingService?.offerToBuyOrders(saved) }
                 catch (Exception e) { log.warn("SteamEscrow: buy-order match failed for listing ${listingId}: ${e.message}") }
+                // Sellers of the same item priced above this one hear it now too.
+                try {
+                    if (sellerMarketPingService != null) {
+                        sellerMarketPingService.notifyUndercut(listingRepository.findById(listingId).orElse(null) ?: saved)
+                    }
+                }
+                catch (Exception e) { log.warn("SteamEscrow: undercut ping failed for listing ${listingId}: ${e.message}") }
+                try { listingAlertService?.announce(saved) }
+                catch (Exception e) { log.warn("SteamEscrow: buyer alerts failed for listing ${listingId}: ${e.message}") }
             }
         } catch (Exception e) {
             log.warn("SteamEscrow: could not activate listing ${listingId}: ${e.message}")
