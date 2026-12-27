@@ -62,7 +62,7 @@ test.describe('pass231 · Support tickets list (real jar, tickets stubbed, write
     await expect(page.getByRole('heading', { name: /#44 · Chart is blank/ })).toBeFocused();
     fail = true;
     await page.getByRole('button', { name: '← Tickets' }).click();
-    await expect(page.getByText('Could not load your support tickets.')).toBeVisible();
+    await expect(page.getByText("Couldn't load your support tickets")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toBeFocused();
   });
 

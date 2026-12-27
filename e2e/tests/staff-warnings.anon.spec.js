@@ -64,10 +64,14 @@ test('closing over a new message shows it and leaves the ticket open; the wait l
   await page.getByRole('button', { name: /Open ticket #5/ }).click();
   msgs.push({ id: 12, author: 'USER', authorName: 'erin', body: 'wait, one more thing', createdAt: 2 });
   const close = page.getByRole('button', { name: 'Close', exact: true });
+  // Nobody has answered yet, so closing asks first.
+  const sure = page.getByRole('button', { name: 'Close without answering' });
   await close.click();
+  await sure.click();
   await expect(page.getByText('wait, one more thing')).toBeVisible();
   await expect(close).toBeEnabled();
   await close.click();
+  await sure.click();
   await expect(close).toHaveCount(0);
 });
 

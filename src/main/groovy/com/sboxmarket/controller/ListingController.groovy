@@ -1564,7 +1564,7 @@ class ListingController {
             }
         }
         def saved = listingService.save(listing)
-        if (!Boolean.TRUE.equals(saved.hidden)) listingService.notifySavedSearchesOfPriceCut(saved, oldPrice)
+        if (!Boolean.TRUE.equals(saved.hidden)) listingService.notifyBuyersOfPriceCut(saved, oldPrice)
         // PRICE_DROPPED fan-out (batch 538). Fire when the seller
         // lowered the price — cart-holders who queued this exact
         // listing see a ping and can capture the cheaper price.
@@ -1577,6 +1577,8 @@ class ListingController {
                 && cartItemRepository != null && notificationService != null) {
             try {
                 def others = cartItemRepository.findOtherUsersWithListing(saved.id, userId) ?: []
+                // A buyer whose offer now meets the price gets that bell instead.
+                others = others - (offerService?.buyersWhoseOfferMeets(saved.id, saved.price) ?: [])
                 if (!others.isEmpty()) {
                     def itemName = saved.item?.name ?: 'an item in your cart'
                     def itemId = saved.item?.id
@@ -1595,7 +1597,7 @@ class ListingController {
                                 "${itemName} dropped from \$${oldPrice.toPlainString()} to \$${saved.price.toPlainString()}" +
                                     (dropPct > 0 ? " (−${dropPct}%)" : '') + ". Check out before it sells.",
                                 saved.id,
-                                itemId != null ? "/item/${itemId}" : '/cart')
+                                itemId != null ? "/item/${itemId}?listing=${saved.id}" : '/cart')
                         } catch (Exception e) {
                             log.warn("PRICE_DROPPED push failed for uid=${uid}: ${e.message}")
                         }

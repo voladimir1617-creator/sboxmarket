@@ -19,6 +19,7 @@ const CASES = {
   'nothing yet': { available: 0 },
   'money waiting': { held: 1234.56 },
   'money waiting and on bids': { held: 1234.56, onBids: 250.5 },
+  'the same money waiting and on bids': { available: 0, held: 1234.56, onBids: 1250.5, balance: 1250.5 },
   'all of it waiting': { available: 0, held: 1234.56, heldNextFreeAt: Date.now() + 8 * DAY },
   'sales pending and on hold': { available: 0, pending: { amount: 1234.56, count: 12 }, onHold: { amount: 99.99, count: 1 }, nextReleaseAt: Date.now() + 3 * DAY },
 };
@@ -41,6 +42,10 @@ for (const [name, figures] of Object.entries(CASES)) {
     release();
     await expect(card).not.toHaveAttribute('aria-busy', 'true');
     expect(await top(toolbar)).toBe(before);
+    if (figures.balance) {
+      await page.getByRole('button', { name: 'Payout details' }).click();
+      await expect(card).toContainText('$1,234.56 waiting · $1,250.50 on bids ($1,234.56 is in both)');
+    }
   });
 }
 

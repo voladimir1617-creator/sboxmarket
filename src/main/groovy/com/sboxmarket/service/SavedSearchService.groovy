@@ -557,34 +557,42 @@ class SavedSearchService {
             // up a saved search pre-ban would otherwise keep getting
             // LISTING_MATCH bell + email pings on every matching listing.
             if (user != null && Boolean.TRUE.equals(user.banned)) continue
-            try {
-                def title = "Match for \"${preset.name}\""
-                def priceStr = listing.price != null ? "\$${listing.price.toPlainString()}" : ''
-                def body = "${listing.item?.name ?: 'a new item'} · ${priceStr}".trim()
-                // ?listing= outlines the copy named here: the bare item page
-                // leads with the cheapest one, at another price.
-                def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
-                notificationService.push(preset.userId, 'LISTING_MATCH',
-                    title.toString(), body.toString(), listing.id, itemUrl)
-                notified << (preset.userId as Long)
-                // Mirror to email — gated on the global toggle, verified
-                // address, and the per-bucket MATCHES mute (shipped in
-                // batch 257). Best-effort: failure here doesn't undo
-                // the bell push or the sent counter.
-                try {
-                    if (emailService != null && emailService.canSendTo(user, 'MATCHES')
-                            && shouldSendMatchEmail(preset.userId as Long)) {
-                        emailService.sendSavedSearchMatch(user.email, user.displayName,
-                            preset.name, listing.item?.name, listing.price, itemUrl)
-                    }
-                } catch (Exception emailErr) {
-                    log.warn("saved-search match email failed for user ${preset.userId}: ${emailErr.message}")
-                }
-                sent++
-            } catch (Exception e) {
-                log.warn("saved-search match push failed for user ${preset.userId}: ${e.message}")
-            }
+            notified << (preset.userId as Long)
+            sent++
+            SavedSearch hit = preset
+            def tell = { tellOwner(hit, user, listing) }
+            def round = ListingAlertService.round()
+            if (round == null) tell()
+            else round.add(hit.userId, new ListingAlertService.Reason(bucket: 'MATCHES',
+                text: "It matches your saved search \"${hit.name}\".".toString(),
+                alone: tell, emailTurn: { shouldSendMatchEmail(hit.userId) }))
         }
         if (sent > 0) log.info("Saved-search fanout: ${sent} match notification(s) for listing ${listing.id}")
+    }
+
+    private void tellOwner(SavedSearch preset, def user, com.sboxmarket.model.Listing listing) {
+        // ?listing= outlines the copy named here: the bare item page
+        // leads with the cheapest one, at another price.
+        def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
+        try {
+            notificationService.push(preset.userId, 'LISTING_MATCH', "Match for \"${preset.name}\"".toString(),
+                "${listing.item?.name ?: 'a new item'} · ${ListingAlertService.asks(listing)}".toString(),
+                listing.id, itemUrl)
+        } catch (Exception e) {
+            log.warn("saved-search match push failed for user ${preset.userId}: ${e.message}")
+            return
+        }
+        // Gated on the global toggle, verified address, and the MATCHES mute.
+        try {
+            if (emailService != null && emailService.canSendTo(user, 'MATCHES')
+                    && shouldSendMatchEmail(preset.userId as Long)) {
+                boolean auction = listing.listingType == 'AUCTION'
+                emailService.sendSavedSearchMatch(user.email, user.displayName, preset.name,
+                    auction ? "${listing.item?.name} (${ListingAlertService.asks(listing)})".toString() : listing.item?.name,
+                    auction ? null : listing.price, itemUrl)
+            }
+        } catch (Exception emailErr) {
+            log.warn("saved-search match email failed for user ${preset.userId}: ${emailErr.message}")
+        }
     }
 }

@@ -2092,8 +2092,8 @@ class OfferServiceSpec extends Specification {
         service.notifyOfferHoldersOfPriceDrop(555L, new BigDecimal('50'), new BigDecimal('40'), 'Lucky Hat', 77L)
 
         then:
-        1 * notificationService.push(100L, 'PRICE_DROPPED', _, _, 555L, '/item/77')
-        1 * notificationService.push(200L, 'PRICE_DROPPED', _, _, 555L, '/item/77')
+        1 * notificationService.push(100L, 'PRICE_DROPPED', _, _, 555L, '/item/77?listing=555')
+        1 * notificationService.push(200L, 'PRICE_DROPPED', _, _, 555L, '/item/77?listing=555')
         0 * notificationService.push(300L, _, _, _, _, _)
     }
 
@@ -2122,7 +2122,7 @@ class OfferServiceSpec extends Specification {
         service.notifyOfferHoldersOfPriceDrop(555L, new BigDecimal('60'), new BigDecimal('40'), 'Item', 1L)
 
         then:
-        1 * notificationService.push(100L, 'PRICE_DROPPED', _, _, 555L, '/item/1')
+        1 * notificationService.push(100L, 'PRICE_DROPPED', _, _, 555L, '/item/1?listing=555')
     }
 
     def "notifyOfferHoldersOfPriceDrop never pings a buyer about the seller's own counter price"() {

@@ -74,10 +74,10 @@ test.describe('pass136 · failed loads are headings (real jar)', () => {
 });
 
 test.describe('pass136 · stubbed', () => {
-  test('Support: "Could not load your support tickets." is a heading', async ({ page }) => {
+  test('Support: "Couldn\'t load your support tickets" is a heading', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/support/tickets', (r) => r.fulfill(json({ error: 'boom' }, 500)));
     await page.goto('/support');
-    await expect(page.getByRole('alert').getByRole('heading', { name: /Could not load your support tickets/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('alert').getByRole('heading', { name: /Couldn't load your support tickets/ })).toBeVisible({ timeout: 20_000 });
   });
 });

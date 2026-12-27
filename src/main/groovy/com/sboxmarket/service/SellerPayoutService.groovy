@@ -115,6 +115,8 @@ class SellerPayoutService {
             available:             paused ? zero : hold ? hold.withdrawable : (wallet.balance ?: zero),
             held:                  hold ? hold.held : zero,
             onBids:                hold && stripeService.newWithdrawalRules ? hold.onBids : zero,
+            // One dollar can be both held and on bids; the page needs this to say so.
+            balance:               wallet.balance ?: zero,
             heldNextFreeAt:        hold?.nextFreeAt,
             pending:               pending,
             onHold:                onHold,

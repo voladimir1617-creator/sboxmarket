@@ -137,7 +137,8 @@ class ApiKeyAuthFilter extends OncePerRequestFilter {
         // '/api/profile' behind ';params' or percent-escapes that the
         // router strips before matching.
         String decoded = (req.servletPath ?: '') + (req.pathInfo ?: '')
-        if (forbiddenForApiKey(path, isWrite) || forbiddenForApiKey(decoded, isWrite)) {
+        boolean privateRead = scope == 'RO' && (privateToReadOnlyKey(path) || privateToReadOnlyKey(decoded))
+        if (privateRead || forbiddenForApiKey(path, isWrite) || forbiddenForApiKey(decoded, isWrite)) {
             resp.status = 403
             resp.contentType = 'application/json'
             resp.writer.write('{"code":"API_KEY_FORBIDDEN","message":"API keys cannot use this endpoint. Sign in on the website instead."}')
@@ -160,7 +161,8 @@ class ApiKeyAuthFilter extends OncePerRequestFilter {
     /** Account-control writes a leaked key must not reach: minting more
      *  keys (survives revoking the leaked one), and changing email, trade
      *  URL, 2FA or the payout account (redirects items and money to the
-     *  thief). Reading them stays allowed. */
+     *  thief). A full-access key may still read them; a read-only key may
+     *  not, see READ_ONLY_PRIVATE_PREFIXES. */
     // /api/auth: a leaked key could POST logout-all and sign its owner out
     // of every browser while the key itself kept working.
     // /api/wallet/withdraw: a leaked full-access key could cash out the
@@ -171,6 +173,20 @@ class ApiKeyAuthFilter extends OncePerRequestFilter {
         '/api/api-keys', '/api/profile', '/api/wallet/connect', '/api/wallet/withdraw',
         '/api/auth/steam/logout-all'
     ].asImmutable()
+
+    /** What a read-only key can't read either. Its owner is told it sees the
+     *  market, the wallet, orders and trades, so a leaked one must not give
+     *  away the account export, email, trade link, sign-ins, support tickets,
+     *  other keys or the payout account. */
+    static final List<String> READ_ONLY_PRIVATE_PREFIXES = [
+        '/api/profile', '/api/auth', '/api/support', '/api/api-keys', '/api/wallet/connect'
+    ].asImmutable()
+
+    static boolean privateToReadOnlyKey(String rawPath) {
+        if (rawPath == null) return false
+        String path = canonical(rawPath)
+        READ_ONLY_PRIVATE_PREFIXES.any { path == it || path.startsWith(it + '/') }
+    }
 
     static boolean forbiddenForApiKey(String rawPath, boolean isWrite) {
         if (rawPath == null) return false

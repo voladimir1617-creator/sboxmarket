@@ -70,8 +70,8 @@
     <table aria-labelledby="scopes">
       <thead><tr><th>Scope</th><th>What it can do</th></tr></thead>
       <tbody>
-        <tr><td><strong>RO</strong> · read-only</td><td>Only <code>GET</code> and <code>HEAD</code> requests: prices, listings, your wallet balance, orders and trades. Anything that changes data is refused with <code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code>.</td></tr>
-        <tr><td><strong>RW</strong> · full</td><td>Everything below, including buying, selling, bidding and placing buy orders with your wallet balance.</td></tr>
+        <tr><td><strong>RO</strong> · read-only</td><td>Only <code>GET</code> and <code>HEAD</code> requests: prices, listings, your wallet balance and history, orders, bids, offers, trades and their chat, notifications, and the lists you keep (inventory, cart, watchlist, alerts, saved searches, followed sellers). It can't read your account details (<a href="#not-for-keys">below</a>), and trades come without the other side's trade link. Anything that changes data is refused with <code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code>.</td></tr>
+        <tr><td><strong>RW</strong> · full</td><td>Everything below, including buying, selling, bidding and placing buy orders with your wallet balance. It can also read your account details, such as your email and trade link.</td></tr>
       </tbody>
     </table>
 
@@ -149,10 +149,11 @@
     </table>
 
     <h2 id="not-for-keys">Website only</h2>
-    <p>These are refused to every API key with <code>API_KEY_FORBIDDEN</code>. Use them signed in on the website.</p>
+    <p>These are refused with <code>API_KEY_FORBIDDEN</code>. Use them signed in on the website.</p>
     <ul>
-      <li data-forbidden="any"><code>/api/admin</code> and <code>/api/csr</code>: staff tools, for any method.</li>
-      <li data-forbidden="write">Changes under <code>/api/api-keys</code>, <code>/api/profile</code>, <code>/api/wallet/connect</code>, <code>/api/wallet/withdraw</code> and <code>/api/auth/steam/logout-all</code>: creating keys, account settings (email, trade URL, 2FA), the payout account, withdrawals and signing out everywhere. Reading them with <code>GET</code> still works.</li>
+      <li data-forbidden="any"><code>/api/admin</code> and <code>/api/csr</code>: staff tools, for any key and any method.</li>
+      <li data-forbidden="write">Changes under <code>/api/api-keys</code>, <code>/api/profile</code>, <code>/api/wallet/connect</code>, <code>/api/wallet/withdraw</code> and <code>/api/auth/steam/logout-all</code>: creating keys, account settings (email, trade URL, 2FA), the payout account, withdrawals and signing out everywhere. An RW key can still read them with <code>GET</code>.</li>
+      <li data-forbidden="ro">With an RO key, reading <code>/api/profile</code>, <code>/api/auth</code>, <code>/api/support</code>, <code>/api/api-keys</code> and <code>/api/wallet/connect</code> too: the account export, your email, trade link, sign-ins, support tickets, keys and payout account.</li>
     </ul>
 
     <h2 id="errors">Errors</h2>
@@ -162,7 +163,7 @@
       <tbody>
         <tr data-error="401 INVALID_API_KEY"><td>401</td><td><code>INVALID_<wbr>API_<wbr>KEY</code></td><td>The key is unknown or has been revoked.</td></tr>
         <tr data-error="403 RO_KEY_WRITE_FORBIDDEN"><td>403</td><td><code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code></td><td>A read-only key tried to change something. Create an RW key for that.</td></tr>
-        <tr data-error="403 API_KEY_FORBIDDEN"><td>403</td><td><code>API_<wbr>KEY_<wbr>FORBIDDEN</code></td><td>The route is website only (see above).</td></tr>
+        <tr data-error="403 API_KEY_FORBIDDEN"><td>403</td><td><code>API_<wbr>KEY_<wbr>FORBIDDEN</code></td><td>The route is website only, or closed to RO keys (see above).</td></tr>
         <tr data-error="429 RATE_LIMITED"><td>429</td><td><code>RATE_<wbr>LIMITED</code></td><td>Too many requests. Wait the number of seconds in the <code>Retry-After</code> header, then try again.</td></tr>
       </tbody>
     </table>

@@ -1627,6 +1627,14 @@ class OfferService {
         }
     }
 
+    /** Buyers {@link #notifyOfferHoldersOfPriceDrop} tells about this price;
+     *  the cart bell for the same cut leaves them out. */
+    Set<Long> buyersWhoseOfferMeets(Long listingId, BigDecimal newPrice) {
+        (offerRepository.findPendingForListing(listingId) ?: []).findAll {
+            it.author != 'SELLER' && it.amount != null && it.amount >= newPrice
+        }*.buyerUserId as Set<Long>
+    }
+
     /**
      * Fire PRICE_DROPPED pings to every buyer with a PENDING offer on a
      * listing whose price just dropped to AT OR BELOW their offer
@@ -1668,7 +1676,8 @@ class OfferService {
                         "Your offer is now at or above the ask · ${name}",
                         "The seller dropped the ask from ${MoneyText.usd(oldPrice)} to ${MoneyText.usd(newPrice)} — your ${MoneyText.usd(o.amount)} offer could buy outright now.",
                         listingId,
-                        itemId != null ? "/item/${itemId}" : null)
+                        // This listing, not the item's cheapest one.
+                        itemId != null ? "/item/${itemId}?listing=${listingId}" : null)
                 } catch (Exception e) {
                     log.warn("PRICE_DROPPED (offer-holder) push failed for uid=${o.buyerUserId}: ${e.message}")
                 }

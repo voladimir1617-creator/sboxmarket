@@ -11,9 +11,12 @@ import spock.lang.Specification
 class MoneyFieldErrorsLinkedSpec extends Specification {
 
     private static String modalsJs() {
-        def f = new File('src/main/resources/static/js/modals.js')
-        assert f.exists(), "modals.js not found at ${f.absolutePath}"
-        return f.getText('UTF-8')
+        // The offer form is on the item page, the wallet and sell forms are not.
+        ['modals.js', 'item-modal.js'].collect {
+            def f = new File('src/main/resources/static/js/' + it)
+            assert f.exists(), "${it} not found at ${f.absolutePath}"
+            f.getText('UTF-8')
+        }.join('\n')
     }
 
     def "each money form's error line has an id its amount field points at"() {

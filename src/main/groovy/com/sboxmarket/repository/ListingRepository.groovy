@@ -292,6 +292,22 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     List<Object[]> liveStockForItem(@Param("itemId") Long itemId)
 
+    /** The same for a list of items, as [itemId, cheapest fixed price, cheapest
+     *  bid or opening price, all copies] rows. An item with nothing for sale
+     *  has no row. */
+    @Query("""
+        SELECT l.item.id,
+               MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+               MIN(COALESCE(l.currentBid, l.price)),
+               COUNT(l)
+        FROM Listing l
+        WHERE l.item.id IN :itemIds
+          AND l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+        GROUP BY l.item.id
+    """)
+    List<Object[]> liveStockForItems(@Param("itemIds") Collection<Long> itemIds)
+
     /** Latest listedAt and soldAt per item, as [itemId, maxListedAt,
      *  maxSoldAt] rows, over every non-hidden listing. One grouped scan so
      *  the sitemap can date an item by its last real market change. */
@@ -301,6 +317,15 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         GROUP BY l.item.id
     """)
     List<Object[]> latestActivityByItem()
+
+    /** The same per seller: when what their stall shows last changed. */
+    @Query("""
+        SELECT l.sellerUserId, MAX(l.listedAt), MAX(l.soldAt) FROM Listing l
+        WHERE l.sellerUserId IS NOT NULL
+          AND (l.hidden IS NULL OR l.hidden = false)
+        GROUP BY l.sellerUserId
+    """)
+    List<Object[]> latestActivityBySeller()
 
     /** Cheapest visible Buy Now price per item, as [itemId, price] rows.
      *  Buy orders only ever fill against BUY_NOW listings, so Profile ->

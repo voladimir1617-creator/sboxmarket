@@ -1006,6 +1006,30 @@ class ListingServiceSpec extends Specification {
         1 * notifier.push(77L, 'PRICE_DROPPED', _, _, 2L, _)
     }
 
+    def "a price cut rings once for a buyer with the listing in the cart and an offer it now meets, on that listing"() {
+        given:
+        def cartRepo = Mock(com.sboxmarket.repository.CartItemRepository)
+        def notifier = Mock(com.sboxmarket.service.NotificationService)
+        def offerRepo = Mock(com.sboxmarket.repository.OfferRepository)
+        service.cartItemRepository  = cartRepo
+        service.notificationService = notifier
+        service.offerService = new com.sboxmarket.service.OfferService(offerRepository: offerRepo, notificationService: notifier)
+        listingRepository.findActiveBySeller(99L) >> [listingFor(id: 1L, price: new BigDecimal('10.00'))]
+        itemRepository.findById(_) >> Optional.empty()
+        cartRepo.findOtherUsersWithListing(1L, 99L) >> [42L, 77L]
+        offerRepo.findPendingForListing(1L) >> [
+            new com.sboxmarket.model.Offer(id: 5L, buyerUserId: 42L, amount: new BigDecimal('9.50'), status: 'PENDING')]
+        notifier.filterActiveRecipients(_) >> { args -> args[0] }
+
+        when:
+        service.bulkAdjustPrices(99L, new BigDecimal('-10'))
+
+        then:
+        1 * notifier.push(42L, 'PRICE_DROPPED', { it.startsWith('Your offer') }, _, 1L, '/item/1?listing=1')
+        1 * notifier.push(77L, 'PRICE_DROPPED', { it.startsWith('Cart item') }, _, 1L, '/item/1?listing=1')
+        0 * notifier.push(*_)
+    }
+
     def "bulkAdjustPrices does NOT fire PRICE_DROPPED on a price increase (batch 539)"() {
         given:
         def l1 = listingFor(id: 1L, price: new BigDecimal('10.00'))

@@ -247,7 +247,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 
 /* chip: a filter that is on, or a quick pick */
 .chip, .filter-chip, .price-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; line-height: 18px; white-space: nowrap; transition: color .15s, background .15s, border-color .15s; }
-.chip:hover, .filter-chip:hover, .price-chip:hover { background: var(--bg-2); color: var(--ink); }
+.chip:hover, .filter-chip:hover, .price-chip:hover, .nav-icon-btn:hover, .nav-picker-chip:hover { background: var(--bg-2); color: var(--ink); }
 .chip.active, .chip[aria-pressed="true"], .price-chip.active { border-color: var(--ink); color: var(--ink); font-weight: 600; }
 
 /* switch: <button class="switch-row" role="switch" aria-checked> with its label as text */
@@ -314,7 +314,6 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .nav-link-badge, .filter-count { font-size: 12px; font-weight: 550; color: var(--ink-4); }
 .nav-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .nav-icon-btn { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-ctl); color: var(--ink-2); transition: background .15s, color .15s; }
-.nav-icon-btn:hover { background: var(--bg-2); color: var(--ink); }
 .nav-icon-badge { position: absolute; top: 0; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 
 .steam-btn { display: inline-flex; align-items: center; gap: 10px; height: 40px; margin-left: 8px; padding: 0 18px 0 14px; border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 650; white-space: nowrap; transition: background .15s; }
@@ -324,7 +323,6 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 /* menus hanging off the nav */
 .nav-picker { position: relative; }
 .nav-picker-chip { display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 10px; border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; font-weight: 600; line-height: 18px; }
-.nav-picker-chip:hover { background: var(--bg-2); color: var(--ink); }
 .nav-picker-caret, .sort-picker-caret { font-size: 10px; color: var(--ink-4); }
 .nav-cart-wrap { position: relative; }
 .nav-picker-panel, .user-menu, .notif-dropdown, .csfloat-cart-popover-container, .sort-picker-panel {
@@ -366,12 +364,12 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 
 /* cart preview */
 .csfloat-cart-popover-container { width: 350px; padding: 18px; }
-.csfloat-cart-popover-container .content { display: grid; gap: 4px; max-height: 340px; overflow-y: auto; }
+.csfloat-cart-popover-container .content { display: grid; grid-template-columns: 100%; gap: 4px; max-height: 340px; overflow-y: auto; }
 .csfloat-cart-popover-container .main-row { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .cart-mini-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .cart-mini-price { font-weight: 650; }
 .csfloat-cart-popover-container .remove { display: grid; place-items: center; width: 30px; height: 30px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); }
-.csfloat-cart-popover-container .remove:hover, .modal-close:hover, .site-footer-social:hover { background: var(--bg-3); color: var(--ink); }
+.csfloat-cart-popover-container .remove:hover, .modal-close:hover, .site-footer-social:hover, .sale-toast-close:hover, .announce-banner-close:hover, .app-back-to-top:hover, .cookie-pill:hover { background: var(--bg-3); color: var(--ink); }
 .cart-mini-more { padding-top: 6px; color: var(--ink-3); font-size: 13px; }
 .csfloat-cart-popover-container .footer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line-2); }
 .cart-mini-total { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; color: var(--ink-3); }
@@ -492,7 +490,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .cart-confirm-backdrop, .shortcuts-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 4vh 16px; overflow-y: auto; background: var(--scrim); animation: fade .15s; }
 .cart-confirm-panel, .shortcuts-card { --pad: 26px; width: min(520px, 100%); max-height: 92vh; padding: var(--pad); overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); box-shadow: var(--shadow-3); animation: rise .2s var(--ease); }
 .cart-confirm-title, .shortcuts-title { font-size: 20px; font-weight: 680; letter-spacing: -.012em; }
-.cart-confirm-sub { margin-top: 6px; color: var(--ink-3); }
+.cart-confirm-sub, .csfloat-home-journey-step-sub { margin-top: 6px; color: var(--ink-3); }
 .cart-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
 /* the buttons stay in view while a tall dialog scrolls behind them */
 .cart-confirm-actions, .cart-confirm-panel :is(.dlg-actions, .dk-actions, .report-actions) { position: sticky; bottom: calc(var(--pad) * -1); z-index: 2; margin: 22px calc(var(--pad) * -1) calc(var(--pad) * -1); padding: 14px var(--pad) calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg-1); }
@@ -528,7 +526,6 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-line2 { color: var(--ink); font-weight: 550; line-height: 1.4; }
 .sale-toast-link { display: inline-block; margin-top: 6px; color: var(--blue-t); font-size: 13px; font-weight: 600; }
 .sale-toast-close { flex: none; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); text-align: center; }
-.sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
 /* a site-wide line pushes the nav down; so do the toasts, or they cover it */
 body:has(.announce-banner) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
 /* clear of a purchase being confirmed: over the strip above it */
@@ -549,13 +546,11 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 .pending-trade-nudge { min-height: 0; height: 44px; padding-block: 0; font-size: 13px; line-height: 1.3; }
 @media (max-width: 1000px) { .pending-trade-nudge-more { display: none; } }
 .announce-banner-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-right: -12px; border-radius: var(--r-ctl); color: var(--ink-3); }
-.announce-banner-close:hover { background: var(--bg-3); color: var(--ink); }
 
 /* typed text in rows that size to their words: an 80-letter name breaks */
 .info-modal-header, .item-sub, .cart-id, .results-meta, .loadout-card-owner, .wallet-hero-user, .trade-party, .trade-counterparty-link, .support-msg, .acct-main .db-table--list td:not([class], [data-label]) { min-width: 0; overflow-wrap: anywhere; }
 
 .app-back-to-top, .cookie-pill { position: fixed; right: 24px; bottom: 24px; z-index: 61; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--bg-2); color: var(--ink-2); box-shadow: var(--shadow-2); transition: background .15s, color .15s; }
-.app-back-to-top:hover, .cookie-pill:hover { background: var(--bg-3); color: var(--ink); }
 .cookie-pill { z-index: 150; }
 .site-root:has(.cookie-pill) .app-back-to-top { right: 80px; }
 .cookie-banner { position: fixed; right: 24px; bottom: 24px; z-index: 150; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; max-width: min(500px, calc(100vw - 32px)); padding: 12px 12px 12px 18px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-2); box-shadow: var(--shadow-2); animation: rise .28s var(--ease); }
@@ -573,13 +568,11 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 .crash-stack { max-height: 260px; margin: 14px 0 0; padding: 16px; overflow: auto; border-radius: var(--r-md); background: var(--bg-1); color: var(--ink-3); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 
 @media (max-width: 760px) {
-  .btn-sm { min-height: 40px; }
   .toast-stack, .site-root > .sale-toast { left: 16px; right: 16px; }
   .sale-toast { width: auto; max-width: none; }
   .sale-toast-close { margin: -8px -10px -8px auto; }
   .app-back-to-top, .cookie-pill, .cookie-banner { right: 16px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   .site-root:has(.cookie-pill) .app-back-to-top { right: 70px; }
-  .cart-confirm-actions > .btn { flex: 1; }
   .shortcut-row { grid-template-columns: 110px minmax(0, 1fr); }
   .announce-banner { flex-wrap: wrap; }
   .announce-banner-text { flex-basis: 70%; }
@@ -748,7 +741,6 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 .csfloat-home-journey-step::before { content: ''; position: absolute; left: 0; top: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); }
 .csfloat-home-journey-step-icon { color: var(--ink-3); font-size: 14px; font-weight: 600; }
 .csfloat-home-journey-step-label { margin-top: 4px; font-size: 16px; font-weight: 650; }
-.csfloat-home-journey-step-sub { margin-top: 6px; color: var(--ink-3); }
 
 .csfloat-home-faq-inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto 1fr; gap: 0 56px; align-items: start; padding-block: 104px; }
 .csfloat-home-faq-list { grid-row: 1 / 3; grid-column: 2; }
@@ -984,7 +976,7 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
 .ask { width: min(460px, calc(100vw - 40px)); max-height: calc(100dvh - 48px); padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); color: var(--ink); box-shadow: var(--shadow-3); animation: rise .18s var(--ease); }
 .ask::backdrop { background: var(--scrim); animation: fade .15s; }
 body:has(.ask) { overflow: hidden; }
-.ask-panel { display: grid; gap: 18px; padding: 28px; }
+.ask-panel { display: flex; flex-direction: column; gap: 18px; padding: 28px; }
 .ask-title { font-size: 21px; font-weight: 680; overflow-wrap: anywhere; }
 .ask-body { display: grid; gap: 10px; color: var(--ink-2); font-size: 15px; white-space: pre-line; overflow-wrap: anywhere; }
 .ask-amount { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--line-2); color: var(--ink-3); }
@@ -993,9 +985,10 @@ body:has(.ask) { overflow: hidden; }
 .ask-danger { background: var(--down-solid); color: #fff; }
 .ask-danger:hover { background: var(--down-solid); filter: brightness(1.2); }
 @media (max-width: 760px) {
-  .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
-  .ask-panel { padding: 26px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
-  .ask-actions { display: grid; justify-content: stretch; }
+  .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; scroll-padding-bottom: 150px; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
+  .ask-panel { padding: 26px 18px 0; }
+  /* a long question scrolls behind its answers */
+  .ask-actions { position: sticky; bottom: 0; display: grid; justify-content: stretch; margin: 0; padding: 6px 0 calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--bg-1); box-shadow: 0 -10px 12px var(--bg-1); }
   .ask-actions > .btn { min-height: 48px; font-size: 15px; white-space: normal; }
 
   /* ── Phones: thumbs, keyboard, sheets ── */
@@ -1010,6 +1003,7 @@ body:has(.ask) { overflow: hidden; }
   .site-footer-col > a { padding: 12px 0; }
   .site-footer-social, .sale-toast-close { width: 44px; height: 44px; }
   .csfloat-home-faq-more, .csfloat-home-rail-tab { min-height: 44px; }
+  .hero-window > :not(:first-child) .hero-tag { flex-direction: column; align-items: start; gap: 0; }
   .csfloat-subnav-tab { position: relative; }
   .csfloat-subnav-tab::before { content: ''; position: absolute; inset: 0 -11px; }
   /* one chip along the foot of a small picture, so the item shows */

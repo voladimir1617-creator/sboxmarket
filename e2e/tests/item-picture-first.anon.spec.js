@@ -1,7 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
-/* The item page's picture used to wait for all of modals.js. The server now
+/* The item page's picture used to wait for all of the page's code. The server now
    names it in the page head, and the loading frame draws it from there. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNomLCAJMQwqmFUw/DVAACJy7AQku31YgAAAABJRU5ErkJggg==', 'base64');
 
@@ -20,7 +20,7 @@ test('the picture is up before the item page code arrives, from one address thro
   });
   let release;
   const held = new Promise((r) => { release = r; });
-  await page.route(/\/js\/modals\.js/, async (route) => { await held; await route.continue(); });
+  await page.route(/\/js\/item-modal\.js/, async (route) => { await held; await route.continue(); });
 
   await page.goto('/item/4', { waitUntil: 'commit' });
   const early = page.getByTestId('item-skeleton').locator('.modal-preview .item-img.loaded');

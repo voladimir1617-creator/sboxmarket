@@ -237,7 +237,7 @@ test.describe('question box', () => {
   });
 
   test('no script calls the browser pop-ups any more', async ({ page }) => {
-    for (const f of ['app', 'modals', 'csfloat-modals', 'staff-modals', 'nav-widgets', 'primitives', 'utils', 'help-modal', 'info-modal', 'seller-payouts', 'trade-protection']) {
+    for (const f of ['app', 'modals', 'item-modal', 'auction-panel', 'csfloat-modals', 'staff-modals', 'nav-widgets', 'primitives', 'utils', 'help-modal', 'info-modal', 'seller-payouts', 'trade-protection']) {
       const res = await page.request.get(`/js/${f}.js`);
       expect(res.ok(), f).toBe(true);
       const code = (await res.text()).split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');

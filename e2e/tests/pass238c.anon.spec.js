@@ -83,11 +83,11 @@ test.describe('pass238c · Support tickets list (real jar, tickets stubbed, writ
     const retry = page.getByRole('button', { name: 'Retry' });
     await retry.focus({ timeout: 20_000 });
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Could not load your support tickets.')).toBeVisible();
+    await expect(page.getByText("Couldn't load your support tickets")).toBeVisible();
     await expect(retry).toBeFocused();
     // And once more: Enter on it tries again rather than landing on the tab bar.
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Could not load your support tickets.')).toBeVisible();
+    await expect(page.getByText("Couldn't load your support tickets")).toBeVisible();
     await expect(retry).toBeFocused();
   });
 });

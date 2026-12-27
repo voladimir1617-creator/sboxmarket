@@ -1356,7 +1356,7 @@ class AdminServiceSpec extends Specification {
         listing.status == 'SOLD'
         listing.buyerUserId == 999L
         // Seller gets the original LISTING_REMOVED notification
-        1 * notificationService.push(999L, 'LISTING_REMOVED', _, _, _, _)
+        1 * notificationService.push(999L, 'LISTING_REMOVED', _, _, _, '/sell')
         // Each distinct reporter gets exactly one REPORT_ACTIONED notification
         1 * notificationService.push(42L, 'REPORT_ACTIONED', _, _, _, _)
         1 * notificationService.push(99L, 'REPORT_ACTIONED', _, _, _, _)
@@ -1475,7 +1475,7 @@ class AdminServiceSpec extends Specification {
         listing.lastReportedAt == null
         res.dismissed == 3
         res.distinctReporters == 2
-        1 * notificationService.push(42L, 'REPORT_REVIEWED', _, _, _, _)
+        1 * notificationService.push(42L, 'REPORT_REVIEWED', _, _, _, '/item/7?listing=100')
         1 * notificationService.push(99L, 'REPORT_REVIEWED', _, _, _, _)
     }
 

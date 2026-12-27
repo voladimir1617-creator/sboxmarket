@@ -207,6 +207,17 @@ export function SteamMarketLink({ item, compact }) {
  * Text content is exactly fmt(value), so copy/paste, screen readers and
  * tests see the same string as before; only the cents get a styling hook.
  */
+/** A whole page or tab failed to load. The one look for it: what is missing,
+ *  what that means for the user, and a blue Retry. `btn`: more button props. */
+export function LoadFailed({ title, text, onRetry, btn, children }) {
+  return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
+    h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, title),
+    h('div', { className: 'empty-state-sub' }, text),
+    h('div', { className: children ? 'empty-state-actions' : undefined },
+      h('button', { className: 'btn btn-accent', onClick: onRetry, ...btn }, 'Retry'), children));
+}
+
 /** One section of a page failed to load: say so where it would have been,
  *  with Retry, instead of leaving the section out as if it had nothing. */
 export function LoadFailedNote({ text, onRetry, testId }) {
@@ -769,7 +780,7 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
 // Ctrl+Enter submits, running char counter, submit disabled on empty.
 // Lives in primitives so both app.js and csfloat-modals.js can import
 // without creating an import cycle (batches 850–852).
-export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubmit, maxLen = 500 }) {
+export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubmit, maxLen = 500, cancelLabel = 'Cancel' }) {
   const [text, setText]   = useState(initial || '');
   const textareaRef       = useRef(null);
   const panelRef          = useRef(null);
@@ -925,7 +936,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
           className: 'btn btn-ghost btn-sm',
           onClick: onCancel,
           disabled: busy
-        }, 'Cancel'),
+        }, cancelLabel),
         h('button', {
           className: 'btn btn-primary btn-sm',
           disabled: !canSubmit,

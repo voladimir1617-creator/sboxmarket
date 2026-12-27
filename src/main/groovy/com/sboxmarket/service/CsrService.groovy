@@ -285,7 +285,10 @@ class CsrService {
         requireCsr(csrUserId)
         def t = supportTicketRepository.findById(ticketId)
             .orElseThrow { new NotFoundException("SupportTicket", ticketId) }
-        [ticket: t, messages: supportMessageRepository.findByTicket(ticketId)]
+        // A banned owner gets no bell or email about a reply: staff must know.
+        def owner = steamUserRepository.findById(t.userId)?.orElse(null)
+        [ticket: t, messages: supportMessageRepository.findByTicket(ticketId),
+         about: [banned: Boolean.TRUE.equals(owner?.banned)]]
     }
 
     @Transactional
@@ -293,8 +296,7 @@ class CsrService {
         requireCsr(csrUserId)
         def csr = steamUserRepository.findById(csrUserId)
             .orElseThrow { new ForbiddenException("Unknown CSR") }
-        def t = supportTicketRepository.findById(ticketId)
-            .orElseThrow { new NotFoundException("SupportTicket", ticketId) }
+        def t = SupportService.lockTicket(supportTicketRepository, ticketId)
         // State-machine guard — mirror SupportService.reply (line 232) and
         // CsrService.close. The user-side reply path refuses to post into a
         // RESOLVED thread because resurrecting a closed ticket needs the
@@ -379,8 +381,7 @@ class CsrService {
     @Transactional
     SupportTicket close(Long csrUserId, Long ticketId, Long lastSeenMessageId = null) {
         requireCsr(csrUserId)
-        def t = supportTicketRepository.findById(ticketId)
-            .orElseThrow { new NotFoundException("SupportTicket", ticketId) }
+        def t = SupportService.lockTicket(supportTicketRepository, ticketId)
         // State-machine guard — mirror SupportService.resolve. Re-resolving
         // an already-RESOLVED ticket silently bumped updatedAt and could be
         // used to churn the row; a stale CSR tab / double-click now gets a

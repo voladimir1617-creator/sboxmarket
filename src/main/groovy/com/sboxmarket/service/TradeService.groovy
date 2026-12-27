@@ -288,7 +288,7 @@ class TradeService {
      * see it — buyer-seller messaging is private by design.
      */
     @Transactional
-    List<com.sboxmarket.model.TradeMessage> listMessages(Long tradeId, Long viewerUserId) {
+    List<com.sboxmarket.model.TradeMessage> listMessages(Long tradeId, Long viewerUserId, boolean seen = true) {
         if (tradeMessageRepository == null) return []
         def trade = get(tradeId)
         boolean isParticipant = trade.buyerUserId == viewerUserId || trade.sellerUserId == viewerUserId
@@ -302,8 +302,9 @@ class TradeService {
         // re-fetches. A non-participant admin reading for forensics does
         // NOT mark as read, so the original unread state survives; an admin
         // who is the buyer or seller is just a participant here. Best-
-        // effort: failure here doesn't block the thread fetch.
-        if (isParticipant) {
+        // effort: failure here doesn't block the thread fetch. `seen` is
+        // false for a script's API key: nobody has looked at the thread.
+        if (isParticipant && seen) {
             try {
                 tradeMessageRepository.markIncomingRead(tradeId, viewerUserId,
                     System.currentTimeMillis())

@@ -139,7 +139,7 @@ test('listing by keyboard lands on the reserved item in My Stall', async ({ page
   await heldStall(page);
   await page.route('**/api/listings/item/1001', (r) => r.fulfill(json([])));
   await page.route('**/api/items/1001/recent-sales', (r) => r.fulfill(json([])));
-  await page.route('**/api/steam/list', (r) => r.fulfill(json({ id: 501, status: 'PENDING_ESCROW', price: 5 })));
+  await page.route('**/api/steam/list', (r) => r.fulfill(json({ listingId: 501, status: 'PENDING_ESCROW', price: 5 })));
   await page.goto('/sell');
   await page.getByRole('button', { name: /^List Hand-Stitched Vintage Aviator Bomber Jacket, Collector Series 1 for sale/ }).click({ timeout: 20_000 });
   await page.getByLabel('Asking price').fill('5');

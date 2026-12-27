@@ -460,7 +460,7 @@ class OpenGraphControllerSpec extends Specification {
         body.contains('twitter:card" content="summary"')
     }
 
-    def "stallPage injects schema.org Store JSON-LD with seller name + avatar"() {
+    def "stallPage describes the stall as a player's page, not a business with an address"() {
         given:
         def user = new SteamUser(id: 42L, displayName: 'AliceBob',
             avatarUrl: 'https://steamcdn.example/ab.jpg', steamId64: '76561001')
@@ -470,11 +470,12 @@ class OpenGraphControllerSpec extends Specification {
         def body = controller.stallPage('42', req()).body as String
 
         then:
-        body.contains('"@type":"Store"')
+        body.contains('"@type":"ProfilePage"')
+        body.contains('"mainEntity":{"@type":"Person","name":"AliceBob"')
+        !body.contains('"@type":"Store"')
         body.contains('"name":"AliceBob\'s Stall"')
         body.contains('"url":"https://skinbox.test/stall/42"')
         body.contains('"image":"https://steamcdn.example/ab.jpg"')
-        body.contains('"brand":{"@type":"Brand","name":"SkinBox"}')
     }
 
     def "stallPage returns 200 noindex shell for a banned seller — parity with SitemapController's banned-seller exclusion"() {
@@ -843,15 +844,27 @@ class OpenGraphControllerSpec extends Specification {
     def "the item page asks for its own code from the head, at the addresses app.js uses"() {
         given:
         itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Hat', lowestPrice: 4.00G))
-        def js = OpenGraphController.getResource('/static/js/app.js').getText('UTF-8')
-        def token = (js =~ /modals\.js\?v=(\d+)/)[0][1]
 
         when:
         def html = controller.itemPage('7', req()).body
 
         then:
-        html.contains("<link rel=\"modulepreload\" fetchpriority=\"low\" href=\"/js/modals.js?v=${token}\">")
+        html.contains('<link rel="modulepreload" fetchpriority="low" href="/js/item-modal.js">')
+        !html.contains('/modals.js')
         html.count('<link rel="modulepreload" fetchpriority="low"') == OpenGraphController.PAGE_CODE.size()
+
+        and: 'and for the copies on sale and the price history it opens on'
+        html.contains('<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings/item/7">')
+        html.contains('<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/items/7/history">')
+    }
+
+    def "the help page alone asks for the help centre's file from the head"() {
+        given:
+        def link = '<link rel="modulepreload" href="/js/help-modal.js">'
+
+        expect:
+        controller.helpPage(req()).body.contains(link)
+        !controller.dbPage(req()).body.contains(link)
     }
 
     def "the server and the app agree on the big picture's size"() {

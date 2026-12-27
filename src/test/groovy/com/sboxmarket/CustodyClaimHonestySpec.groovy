@@ -179,7 +179,7 @@ class CustodyClaimHonestySpec extends Specification {
         where:
         [dir, file] << [
             ['src/main/resources/static/js', 'build/resources/main/static/js'],
-            ['app.js', 'modals.js', 'api.js', 'cards.js', 'csfloat-modals.js',
+            ['app.js', 'modals.js', 'item-modal.js', 'auction-panel.js', 'api.js', 'cards.js', 'csfloat-modals.js',
              'help-modal.js', 'info-modal.js', 'primitives.js', 'staff-modals.js']
         ].combinations()
     }

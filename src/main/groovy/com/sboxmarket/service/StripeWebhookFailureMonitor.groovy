@@ -136,7 +136,8 @@ class StripeWebhookFailureMonitor {
             title = 'Stripe webhook signature failures'
             body = "${inWindow} Stripe webhook deliveries in the last ${mins} min were rejected for a bad signature. ".toString() +
                     'The most common cause is a wrong webhook signing secret. Check it against the Stripe dashboard; ' +
-                    "rejected events show as failed in Stripe's Event deliveries."
+                    "rejected events show as failed in Stripe's Event deliveries. " +
+                    'If Stripe shows its deliveries as succeeded, somebody else is sending fake calls: they were refused and you can ignore this.'
         } else {
             title = 'Stripe webhook event dropped'
             body = "${inWindow} Stripe webhook event(s) in the last ${mins} min failed permanently and were acknowledged, ".toString() +

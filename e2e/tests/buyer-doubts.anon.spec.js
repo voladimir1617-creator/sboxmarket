@@ -133,6 +133,22 @@ for (const [name, money, note] of [
   });
 }
 
+for (const [name, money, says] of [
+  ['no bids', { balance: 49, withdrawableNow: 0, heldAmount: 49, bidsAmount: 0 }, 'You can spend it on the market meanwhile.'],
+  ['bids backed by other money', { balance: 100, withdrawableNow: 51, heldAmount: 49, bidsAmount: 40 }, 'You can spend it on the market meanwhile.'],
+  ['part of it backs a bid', { balance: 49, withdrawableNow: 0, heldAmount: 49, bidsAmount: 40 }, '$40.00 of it is the same money that is backing your bids. You can spend the rest on the market meanwhile.'],
+  ['all of it backs a bid', { balance: 49, withdrawableNow: 0, heldAmount: 49, bidsAmount: 49 }, 'The same money is backing your bids, so you can’t spend it while you’re winning.'],
+]) {
+  test(`waiting money and bids are not counted as two sums: ${name}`, async ({ page }) => {
+    await stub(page, { '/api/wallet': { ...WALLET, ...money }, '/api/wallet/transactions': [], '/api/wallet/connect/status': { payoutsEnabled: true, simulated: true } });
+    await page.goto('/wallet/withdraw');
+    const held = page.getByTestId('withdraw-held');
+    await expect(held).toContainText(`$49.00 is waiting: `, { timeout: 20_000 });
+    await expect(held).toContainText(says);
+    expect((await held.innerText()).match(/spend/g)).toHaveLength(1);
+  });
+}
+
 test('money in escrow shows in the wallet and the profile', async ({ page }) => {
   await stub(page, { '/api/wallet': { ...WALLET, balance: 20, escrowAmount: 9.18 }, '/api/wallet/transactions': [],
     '/api/profile/me': { user: ME, stats: { totalSold: 0, totalPurchased: 12.5, purchasesInEscrow: 9.18, net: -12.5 }, portfolio: { totalValue: 4 } } });

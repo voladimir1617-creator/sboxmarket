@@ -29,10 +29,9 @@ class ListingService {
     @Autowired @Lazy BuyOrderService buyOrderService
     @Autowired(required = false) ListingReportRepository listingReportRepository
     @Autowired(required = false) TextSanitizer textSanitizer
-    @Autowired(required = false) @Lazy SellerFollowService sellerFollowService
+    @Autowired(required = false) @Lazy ListingAlertService listingAlertService
     @Autowired(required = false) @Lazy SellerMarketPingService sellerMarketPingService
     @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
-    @Autowired(required = false) @Lazy SavedSearchService savedSearchService
     @Autowired(required = false) com.sboxmarket.repository.WatchlistItemRepository watchlistItemRepository
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) @Lazy OfferService offerService
@@ -568,15 +567,17 @@ class ListingService {
         rows.each { offerToBuyOrders(it) }
     }
 
-    /** A cut can bring a listing under somebody's saved-search price for the
-     *  first time. Deferred: never on the seller's transaction. */
-    void notifySavedSearchesOfPriceCut(Listing l, BigDecimal oldPrice) {
-        if (savedSearchService == null || l?.price == null || oldPrice == null || l.price >= oldPrice) return
-        final Long id = l.id
-        deferOrRun {
-            def current = listingRepository.findById(id)?.orElse(null)
-            if (current != null) savedSearchService.notifyMatchingForListing(current, oldPrice)
-        }
+    /** A cut can bring a listing under somebody's saved-search price or price
+     *  alert for the first time. Deferred: never on the seller's transaction. */
+    void notifyBuyersOfPriceCut(Listing l, BigDecimal oldPrice) {
+        if (l?.price == null || oldPrice == null || l.price >= oldPrice) return
+        listingAlertService?.announcePriceCut(l, oldPrice)
+    }
+
+    /** Lowest price and listed flag again, for a listing that became buyable
+     *  outside this service. Deferred like save(). */
+    void refreshFloor(Long itemId) {
+        if (itemId != null) deferOrRun { updateItemFloorPrice(itemId) }
     }
 
     /** A listing that became buyable outside this service (a bot deposit
@@ -726,16 +727,6 @@ class ListingService {
         // the row is durably visible and a buy() failure rolls back only
         // its own inner tx.
         deferOrRun { buyOrderService.tryMatch(saved) }
-        // Fan out NEW_LISTING_FROM_SELLER to every follower. Without this,
-        // Steam-inventory listings via /api/steam/list silently bypassed
-        // the follower notification path that SellService.relist already
-        // fires — so followers only saw platform relists, not fresh Steam
-        // drops. Wrapped so a bad subscription never rolls back the save.
-        try {
-            sellerFollowService?.notifyFollowersOfNewListing(saved)
-        } catch (Exception e) {
-            log.warn("Follower fanout failed for listing ${saved.id}: ${e.message}")
-        }
         // Tell other sellers of this item priced above it that they were
         // undercut. Skips itself while the listing waits on its deposit.
         // Deferred AFTER the tryMatch above (registered later, so it runs
@@ -748,16 +739,8 @@ class ListingService {
                 if (current != null) sellerMarketPingService.notifyUndercut(current)
             }
         }
-        // Fan out LISTING_MATCH to every user with a saved search that
-        // matches the new listing (batch 266). Persistent presets become
-        // useful — they actually notify on hits, not just sit in the
-        // dropdown waiting to be re-applied. Best-effort, capped + isolated
-        // so it can't roll back the save.
-        try {
-            savedSearchService?.notifyMatchingForListing(saved)
-        } catch (Exception e) {
-            log.warn("Saved-search fanout failed for listing ${saved.id}: ${e.message}")
-        }
+        // Followers, saved searches and price alerts, one message per buyer.
+        listingAlertService?.announce(saved)
         saved
     }
 
@@ -1065,7 +1048,7 @@ class ListingService {
             // save(), so the bulk path must too.
             def cutIds = priceDrops.collect { it.listingId } as Set
             rematchUnhidden(active.findAll { cutIds.contains(it.id) })
-            active.findAll { cutIds.contains(it.id) }.each { notifySavedSearchesOfPriceCut(it, cutFrom[it.id]) }
+            active.findAll { cutIds.contains(it.id) }.each { notifyBuyersOfPriceCut(it, cutFrom[it.id]) }
         }
         // PRICE_DROPPED fan-out for cart-holders (batch 539). Mirrors
         // the single-listing editor in ListingController. Cap the
@@ -1076,6 +1059,8 @@ class ListingService {
                 try {
                     def others = cartItemRepository.findOtherUsersWithListing(
                         drop.listingId as Long, sellerUserId) ?: []
+                    // A buyer whose offer now meets the price gets that bell instead.
+                    others = others - (offerService?.buyersWhoseOfferMeets(drop.listingId as Long, drop.newPrice as BigDecimal) ?: [])
                     if (others.isEmpty()) return
                     def itemName = drop.itemName ?: 'an item in your cart'
                     def itemId = drop.itemId as Long
@@ -1094,7 +1079,7 @@ class ListingService {
                                 "${itemName} dropped from \$${oldP.toPlainString()} to \$${newP.toPlainString()}" +
                                     (pct > 0 ? " (−${pct}%)" : '') + ". Check out before it sells.",
                                 drop.listingId as Long,
-                                itemId != null ? "/item/${itemId}" : '/cart')
+                                itemId != null ? "/item/${itemId}?listing=${drop.listingId}" : '/cart')
                         } catch (Exception e) {
                             log.warn("PRICE_DROPPED (bulk) push failed for uid=${uid}: ${e.message}")
                         }

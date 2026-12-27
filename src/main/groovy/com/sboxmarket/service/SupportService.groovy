@@ -475,18 +475,32 @@ class SupportService {
         }
     }
 
+    /** The ticket with its row locked until the staff action commits. */
+    static SupportTicket lockTicket(SupportTicketRepository tickets, Long ticketId) {
+        tickets.findByIdForUpdate(ticketId) ?:
+            tickets.findById(ticketId).orElseThrow { new NotFoundException("SupportTicket", ticketId) }
+    }
+
     /**
      * Staff close or reply. The thread on their screen is the one they opened,
      * so a message the user has sent since would be closed or answered over
      * unread. Given the newest message that screen shows, refuse and name what
-     * arrived; no id (an older tab, a script) goes through as before.
+     * arrived; no id (an older tab, a script) goes through as before. Another
+     * staff member's answer counts too: the user would get two, and they can
+     * disagree. Call it with the ticket row locked (lockTicket).
      */
     static void requireNothingUnread(SupportMessageRepository messages, Long ticketId, Long lastSeenMessageId, String refused = 'Not closed') {
         if (lastSeenMessageId == null) return
-        int unread = (messages.findByTicket(ticketId) ?: []).count { it.author == 'USER' && it.id > lastSeenMessageId } as int
+        def newer = (messages.findByTicket(ticketId) ?: []).findAll { it.id > lastSeenMessageId }
+        int unread = newer.count { it.author == 'USER' } as int
+        def answer = newer.find { it.author == 'STAFF' && it.authorName != AUTO_REPLY_NAME }
         if (unread > 0) {
             throw new BadRequestException("TICKET_HAS_NEW_MESSAGE",
                 "${refused}: the user sent ${unread == 1 ? 'a new message' : unread + ' new messages'} since you opened this ticket.")
+        }
+        if (answer != null) {
+            throw new BadRequestException("TICKET_HAS_NEW_MESSAGE",
+                "${refused}: ${answer.authorName ?: 'a staff member'} already answered since you opened this ticket.")
         }
     }
 

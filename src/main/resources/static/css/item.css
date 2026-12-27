@@ -45,7 +45,7 @@
 .item-panel .modal-name-rarity:hover { color: var(--ink); }
 .modal-name { margin-top: -10px; font-size: clamp(28px, 2.7vw, 38px); font-weight: 720; font-stretch: 112%; line-height: 1.06; letter-spacing: -.028em; overflow-wrap: anywhere; }
 .modal-stats { display: grid; gap: 8px; }
-.modal-stat-label { color: var(--ink-3); font-size: 13px; }
+.modal-stat-label, .item-offer-head, .item-offer-status, .auction-label, .auction-bidder, .offer-drawer-label, .buy-confirm-tradeurl-hint, .cart-id { color: var(--ink-3); font-size: 13px; }
 .item-price .modal-stat-val { font-size: 32px; font-weight: 700; font-stretch: 108%; letter-spacing: -.03em; line-height: 1.1; color: var(--ink-3); }
 .item-price .accent { font-size: 52px; line-height: 1.04; color: var(--ink); }
 .item-steam { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-3); font-size: 14px; }
@@ -187,7 +187,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .item-offer-bubble { justify-self: start; min-width: 190px; max-width: 80%; padding: 12px 16px; border-radius: var(--r-lg); background: var(--bg-2); }
 .item-offer-bubble.seller { justify-self: end; background: var(--bg-3); }
 .item-offer-bubble.past .item-offer-amt { color: var(--ink-3); }
-.item-offer-head, .item-offer-status { color: var(--ink-3); font-size: 13px; }
 .item-offer-amt { font-size: 18px; font-weight: 700; }
 .item-offer-note { overflow-wrap: anywhere; color: var(--ink-2); font-size: 13px; }
 
@@ -230,13 +229,13 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .auction-copies { display: grid; gap: 10px; }
 .item-panel .auction-copies { margin-bottom: 16px; }
 .auction-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
-.auction-label, .auction-bidder { color: var(--ink-3); font-size: 13px; }
 .auction-bid { font-size: 48px; font-weight: 700; font-stretch: 108%; letter-spacing: -.03em; line-height: 1.08; }
 .auction-clock { text-align: right; }
 .auction-timer { font-size: 22px; font-weight: 680; line-height: 1.5; white-space: nowrap; }
 .auction-timer.urgent { color: var(--down); }
 .auction-status-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--bg-2); color: var(--ink-2); font-size: 13px; }
 .auction-status-banner strong { color: var(--ink); }
+.auction-status-banner .buy-btn { flex: none; }
 .auction-status-banner.winning { background: var(--up-soft); }
 .auction-status-banner.winning strong { color: var(--up); }
 .auction-status-banner.losing { background: var(--warn-soft); }
@@ -259,7 +258,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 /* ── Offer sheet: stays put while the page scrolls ── */
 .item-offer-drawer { position: fixed; right: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter))); bottom: 24px; z-index: 90; display: grid; gap: 14px; width: 440px; max-height: calc(100dvh - var(--nav-h) - 40px); padding: 24px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: var(--r-modal); background: var(--bg-1); box-shadow: var(--shadow-3); animation: rise .2s var(--ease); }
 .offer-drawer-head h2 { padding-right: 40px; font-size: 20px; }
-.offer-drawer-label { color: var(--ink-3); font-size: 13px; }
 .item-offer-drawer > .wallet-amount-input { min-height: 56px; font-size: 24px; font-weight: 680; }
 .item-offer-drawer textarea { min-height: 60px; }
 .offer-drawer-count { margin-top: 4px; color: var(--ink-3); font-size: 12px; text-align: right; }
@@ -292,7 +290,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .buy-confirm-name { font-size: 17px; font-weight: 650; line-height: 1.3; }
 .buy-confirm-tradeurl { display: grid; gap: 8px; margin: 0 0 12px; padding: 16px; border-radius: var(--r-md); background: var(--bg-2); }
 .buy-confirm-tradeurl-label { font-weight: 650; }
-.buy-confirm-tradeurl-hint { color: var(--ink-3); font-size: 13px; }
 .buy-confirm-tradeurl .wallet-error { margin: 0; }
 .buy-confirm-protection-note { padding: 14px 0 0; color: var(--ink-3); font-size: 13px; }
 .report-form { display: grid; gap: 8px; padding: 20px 0 0; }
@@ -310,7 +307,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .cart-row.is-gone .cart-thumb, .cart-row.is-gone .cart-price { opacity: .45; }
 .cart-info { min-width: 0; }
 .cart-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.cart-id { color: var(--ink-3); font-size: 13px; }
 .cart-id a, .loadout-slot-name a, .item-details a { padding-block: 5px; }
 .cart-id a { color: var(--ink-2); font-weight: 600; }
 .cart-flag { font-size: 13px; font-weight: 600; }

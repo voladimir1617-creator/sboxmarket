@@ -63,6 +63,8 @@ test.describe('defect pass 86 · tickets', () => {
     const close = page.getByRole('button', { name: /^Close$/ });
     await close.focus();
     await page.keyboard.press('Enter');
+    // Nobody answered this one, so closing asks first.
+    await page.getByRole('button', { name: 'Close without answering' }).press('Enter');
     await expect(close).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).not.toBe('BODY');
     await expect(page.locator(':focus')).toContainText(/#41 · Trade stuck/);

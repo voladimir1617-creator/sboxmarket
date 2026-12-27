@@ -279,6 +279,8 @@ class SteamEscrowServiceSpec extends Specification {
     def "confirm: a deposit going live is offered to standing buy orders"() {
         given:
         bot.enabled >> true
+        def alerts = Mock(ListingAlertService)
+        service.listingAlertService = alerts
         def e = new EscrowedItem(id: 5L, listingId: 10L, sellerUserId: 1L, assetId: '555',
                 depositOfferId: '444', custodyState: EscrowedItem.PENDING_DEPOSIT)
         def held = listing(status: SteamEscrowService.STATUS_PENDING_ESCROW)
@@ -292,6 +294,9 @@ class SteamEscrowServiceSpec extends Specification {
         1 * listingRepository.findById(10L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == 'ACTIVE' }) >> { args -> args[0] }
         1 * listingService.offerToBuyOrders({ Listing l -> l.id == 10L && l.status == 'ACTIVE' })
+
+        then: 'and only then announced to buyers'
+        1 * alerts.announce({ Listing l -> l.id == 10L })
     }
 
     def "confirm: a second copy of the same item never takes the asset another listing already holds"() {

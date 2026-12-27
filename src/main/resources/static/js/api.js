@@ -1960,24 +1960,20 @@ export async function deleteLoadout(id) {
 }
 
 // ── Admin ───────────────────────────────────────────────────────
-/** Deliberately NOT given the `error: true` flag the catalogue / inbox /
- *  inventory helpers carry, and this is the argument for the asymmetry.
- *  Those fetchers answer "what do you have?" and a fabricated empty list is
- *  a FALSE CLAIM ABOUT THE USER'S DATA. This one answers "may you?", and a
- *  non-2xx answering "no" is both the safe reading and the correct one: a
- *  broken permission check must never open the admin panel. It is also the
- *  ORDINARY response here — every signed-out and non-staff visitor gets a
- *  non-2xx on this endpoint, so an `error` flag would be raised on the vast
- *  majority of page loads and would train any consumer to ignore it.
- *  Same reasoning for csrCheck() below. */
-export async function adminCheck() {
+/** A check that did not answer never opens the panel, but it is not a "no"
+ *  either: `failed` lets the page say so and offer Retry, where staff used to
+ *  read that they need a staff role. The server answers guests and members
+ *  with a plain 200 `false`. */
+async function roleCheck(path, role) {
   try {
-    const r = await fetch(`${API}/admin/check`, { credentials: 'same-origin' });
-    if (!r.ok) return { admin: false };
+    const r = await fetchT(`${API}/${path}/check`, { credentials: 'same-origin' }, READ_TIMEOUT_MS);
+    if (!r.ok) return { [role]: false, failed: r.status !== 401 && r.status !== 403 };
     const data = await r.json();
-    return (data && typeof data === 'object') ? data : { admin: false };
-  } catch (_) { return { admin: false }; }
+    return (data && typeof data === 'object') ? data : { [role]: false, failed: true };
+  } catch (_) { return { [role]: false, failed: true }; }
 }
+export const adminCheck = () => roleCheck('admin', 'admin');
+export const csrCheck = () => roleCheck('csr', 'csr');
 // null on failure: a failed poll must not zero every tile and badge.
 export async function adminStats() {
   const data = await safeJson(`${API}/admin/stats`);
@@ -2648,14 +2644,6 @@ export async function fetchAnnouncement(fresh) {
 }
 
 // ── CSR ─────────────────────────────────────────────────────────
-export async function csrCheck() {
-  try {
-    const r = await fetch(`${API}/csr/check`, { credentials: 'same-origin' });
-    if (!r.ok) return { csr: false };
-    const data = await r.json();
-    return (data && typeof data === 'object') ? data : { csr: false };
-  } catch (_) { return { csr: false }; }
-}
 // Throws on failure so the dashboard shows its error panel instead of
 // rendering an outage as an empty queue.
 export async function csrStats() {
