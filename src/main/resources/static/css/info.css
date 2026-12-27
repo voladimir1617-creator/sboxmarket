@@ -1,6 +1,6 @@
 /* SkinBox: Help, FAQ, support, legal, status, changelog, API reference, not found. Tokens and controls come from design.css. */
 
-/* ── Reading pages in the app: heading left, answer right ───────────── */
+/* ── Reading pages in the app: heading left, answer right ── */
 .info-lead { max-width: 62ch; color: var(--ink-2); font-size: var(--t-16); line-height: 1.6; }
 .info-section { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--s-24) var(--s-56); align-items: start; margin-top: var(--s-56); padding-top: var(--s-32); border-top: 1px solid var(--line); }
 .info-section-first { margin-top: 0; }
@@ -13,7 +13,7 @@
 .help-section-title { font-size: var(--t-24); font-weight: 700; letter-spacing: -.02em; }
 .info-section mark, .info-none mark { border-radius: 2px; background: var(--warn-soft); color: var(--warn); }
 
-/* ── Help: steps, questions, shortcuts ──────────────────────────────── */
+/* ── Help: steps, questions, shortcuts ── */
 .help-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-32) var(--s-40); }
 .help-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); }
 .help-step-num { color: var(--ink-4); font-size: var(--t-16); font-weight: 650; }
@@ -35,7 +35,7 @@
 .help-shortcut-row kbd { flex: none; min-width: 84px; color: var(--ink); font-weight: 600; }
 .help-contact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-20); margin-top: var(--s-56); padding-top: var(--s-32); border-top: 1px solid var(--line); }
 
-/* ── FAQ and fees ───────────────────────────────────────────────────── */
+/* ── FAQ and fees ── */
 .faq-support-banner { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-8); margin-bottom: var(--s-16); color: var(--ink-3); }
 .faq-support-banner a { color: var(--blue-t); font-weight: 550; }
 .faq-support-banner a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -51,7 +51,7 @@
 .info-fact { display: flex; justify-content: space-between; gap: var(--s-16); padding: var(--s-12) 0; border-bottom: 1px solid var(--line); color: var(--ink-3); }
 .info-fact strong { color: var(--ink); }
 
-/* ── Nothing here, sign in first ────────────────────────────────────── */
+/* ── Nothing here, sign in first ── */
 .info-none { padding: var(--s-32) 0; color: var(--ink-3); }
 .info-none-title { margin-bottom: 6px; color: var(--ink); font-size: var(--t-20); font-weight: 650; }
 .info-page { width: 100%; max-width: var(--container); min-height: 100dvh; margin: 0 auto; padding: var(--s-56) var(--gutter) var(--s-80); }
@@ -67,7 +67,7 @@
 .wallet-about { max-width: 860px; padding-top: var(--s-32); border-top: 1px solid var(--line); }
 .empty-authgate .info-note { margin-top: var(--s-14); }
 
-/* ── Documents: legal pages and the API reference ───────────────────── */
+/* ── Documents: legal pages and the API reference ── */
 .doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--s-80); width: 100%; max-width: var(--container); margin: 0 auto; padding: var(--s-48) var(--gutter) 104px; }
 .doc-rail { position: sticky; top: calc(var(--nav-h) + 32px); align-self: start; display: flex; flex-direction: column; gap: 2px; margin-left: calc(var(--s-12) * -1); }
 .doc-rail a { padding: 7px var(--s-12); border-radius: var(--r-sm); color: var(--ink-3); font-weight: 550; }
@@ -96,7 +96,7 @@
 .legal-doc td { padding: var(--s-10) var(--s-16) var(--s-10) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .routes td:last-child { width: 56px; color: var(--ink); font-weight: 600; }
 
-/* ── Changelog ──────────────────────────────────────────────────────── */
+/* ── Changelog ── */
 .changelog, .status-page { width: 100%; max-width: 1040px; margin: 0 auto; padding: var(--s-48) var(--gutter) 104px; }
 .changelog-intro { max-width: 64ch; margin-bottom: var(--s-56); color: var(--ink-2); font-size: var(--t-16); line-height: 1.6; }
 .changelog-entry { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--s-12) var(--s-48); padding: var(--s-32) 0; border-top: 1px solid var(--line); }
@@ -108,7 +108,7 @@
 .changelog-tag { margin-right: var(--s-8); color: var(--ink-3); font-size: var(--t-12); font-weight: 650; }
 .changelog-tag.security { color: var(--warn); }
 
-/* ── System status ──────────────────────────────────────────────────── */
+/* ── System status ── */
 .status-page { max-width: 820px; }
 .status-hero { margin: var(--s-24) 0 var(--s-32); }
 .status-headline { display: flex; align-items: center; gap: var(--s-14); font-size: var(--t-24); font-weight: 680; letter-spacing: -.02em; }
@@ -128,7 +128,7 @@
 .status-foot { margin-top: var(--s-24); color: var(--ink-3); }
 .status-foot:last-child { margin-top: var(--s-8); color: var(--ink-4); font-size: var(--t-12); }
 
-/* ── Server error page ──────────────────────────────────────────────── */
+/* ── Server error page ── */
 .err-shell { display: grid; align-content: center; min-height: 100vh; min-height: 100dvh; max-width: 640px; margin: 0 auto; padding: var(--s-40) var(--gutter); }
 
 .err-mark { color: var(--ink-3); font-weight: 600; }
@@ -137,7 +137,7 @@
 .err-msg { max-width: 56ch; margin: var(--s-10) 0 var(--s-24); color: var(--ink-2); font-size: var(--t-16); line-height: 1.6; }
 .err-actions { display: flex; flex-wrap: wrap; gap: var(--s-10); }
 
-/* ── Narrow screens ─────────────────────────────────────────────────── */
+/* ── Narrow screens ── */
 @media (max-width: 900px) {
   .info-section, .doc, .help-steps, .info-fees { grid-template-columns: minmax(0, 1fr); gap: var(--s-20); }
   .doc { padding-top: var(--s-20); }

@@ -20,7 +20,7 @@ window.addEventListener('storage', (e) => {
 // bundle instead of reusing a stale ES-module cache entry (a bare './app.js'
 // specifier is cached indefinitely; the live /market kept rendering an old
 // build — e.g. the removed market-stats band — until this query changed).
-import { ErrorBoundary, App } from './app.js?v=596';
+import { ErrorBoundary, App } from './app.js?v=597';
 
 // Global safety nets — log to console AND forward to the server so ops
 // can see production crashes that never trip React's ErrorBoundary
@@ -88,4 +88,7 @@ document.addEventListener('click', (e) => {
   el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
 });
 
-createRoot(document.getElementById('root')).render(h(ErrorBoundary, null, h(App)));
+// A stylesheet lost on the way is on its second try (boot-check.js): the loading
+// shapes stay until then, rather than the app without its styles.
+const start = () => createRoot(document.getElementById('root')).render(h(ErrorBoundary, null, h(App)));
+if (window.sbStylesAgain) window.sbStylesAgain.then(start); else start();

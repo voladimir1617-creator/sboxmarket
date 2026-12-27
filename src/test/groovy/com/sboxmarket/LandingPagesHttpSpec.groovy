@@ -116,7 +116,10 @@ class LandingPagesHttpSpec extends Specification {
         def other = listing(item: itemRepo.save(new Item(name: "Other ${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: 6G, isListed: true)), price: 6G)
         def page = { l -> get("/item/${cap.id}?listing=${l instanceof Listing ? l.id : l}&fbclid=1".toString()).text }
-        def bare = get('/item/' + cap.id).text
+        def bare = { get('/item/' + cap.id).text }
+        // The sweep that closes ended auctions runs meanwhile and lowers the item's
+        // copy count, so the plain page is read on both sides.
+        def sameAsBare = { l -> def was = bare(); def got = page(l); got == was || got == bare() }
 
         expect:
         with(page(auction) as String) {
@@ -130,7 +133,7 @@ class LandingPagesHttpSpec extends Specification {
         }
         page(dear).contains("og:title\" content=\"Landing ${uniq} · \$7.00 · SkinBox\"")
         page(dear).contains('<meta property="og:price:amount" content="7.00">')
-        [ended, hidden, sold, other, 0, 'x', '9' * 30].every { page(it) == bare }
+        [ended, hidden, sold, other, 0, 'x', '9' * 30].every(sameAsBare)
     }
 
     @Unroll

@@ -180,7 +180,7 @@ test('the front page asks the server for its picks, and an absurd price is not f
   const rows = [l(1, 'Safety Glasses', 76, 0.8), l(2, 'Wizard Hat', 9, 10), l(3, 'Red Hat', 5, 6)];
   let picks = '';
   await page.route('**/api/listings?**', (r) => {
-    if (!r.request().url().includes('limit=8')) return r.fulfill(json(rows));
+    if (!r.request().url().includes('limit=9')) return r.fulfill(json(rows));
     picks = r.request().url();
     return r.fulfill(json({}, 500));
   });

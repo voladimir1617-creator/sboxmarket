@@ -113,7 +113,8 @@ test.describe('pass112 item image fallbacks (real jar)', () => {
     const panel = page.getByRole('tabpanel', { name: /Analytics/ });
     await expect(panel.getByText(/Per-listing analytics/)).toBeVisible();
     await expect(panel.locator('.item-poster').first()).toBeVisible();
-    expect(await panel.locator('.item-poster').count()).toBeGreaterThan(3);
+    // Each picture fails on its own, so the glyphs come one after the other.
+    await expect.poll(() => panel.locator('.item-poster').count()).toBeGreaterThan(3);
     expect(await brokenImgs(panel)).toBe(0);
   });
 });

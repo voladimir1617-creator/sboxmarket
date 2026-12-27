@@ -179,8 +179,8 @@ class TradeServiceAutoReleaseAuditActorSpec extends Specification {
 
         where: 'with no staff reason the buyer\'s own dispute text is not echoed back as a staff note'
         reason                         | body
-        'Steam history shows delivery' | 'Staff released $50.00 from escrow to the seller. Staff note: Steam history shows delivery'
-        null                           | 'Staff released $50.00 from escrow to the seller.'
+        'Steam history shows delivery' | 'Staff released $49.00 from escrow to the seller. Staff note: Steam history shows delivery'
+        null                           | 'Staff released $49.00 from escrow to the seller.'
     }
 
     def "buyer confirm rings the review bell, not an empty Trade verified one"() {

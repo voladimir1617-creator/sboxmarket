@@ -249,12 +249,12 @@ class WebConfig implements WebMvcConfigurer {
         registry.addRedirectViewController('/security',               '/legal/responsible-disclosure.html')
         registry.addRedirectViewController('/tos',                    '/legal/terms.html')
         registry.addRedirectViewController('/eula',                   '/legal/terms.html')
-        // Footer "Fees & Pricing" link points to /faq?q=platform+fee.
+        // The FAQ opens on the fees; a ?q= here looked like a failed search.
         // A user who types /fees or /pricing in the address bar should
         // land on the same FAQ section instead of the SPA 404 view.
-        registry.addRedirectViewController('/fees',                   '/faq?q=platform+fee')
-        registry.addRedirectViewController('/pricing',                '/faq?q=platform+fee')
-        registry.addRedirectViewController('/fees-and-pricing',       '/faq?q=platform+fee')
+        registry.addRedirectViewController('/fees',                   '/faq')
+        registry.addRedirectViewController('/pricing',                '/faq')
+        registry.addRedirectViewController('/fees-and-pricing',       '/faq')
 
         // Batch 1063 — clean-URL aliases for the handful of .html static
         // pages that a human might type without the extension. These

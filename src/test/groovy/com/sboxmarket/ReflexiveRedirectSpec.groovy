@@ -67,11 +67,11 @@ class ReflexiveRedirectSpec extends Specification {
         '/account'                    | '/profile/personal'
         '/preferences'                | '/settings'
         '/trades'                     | '/profile/trades'
-        // Fees / pricing — footer link points to /faq?q=platform+fee
+        // Fees / pricing — footer link points to /faq
         // already; reflexive URLs match.
-        '/fees'                       | '/faq?q=platform+fee'
-        '/pricing'                    | '/faq?q=platform+fee'
-        '/fees-and-pricing'           | '/faq?q=platform+fee'
+        '/fees'                       | '/faq'
+        '/pricing'                    | '/faq'
+        '/fees-and-pricing'           | '/faq'
         // Plural / singular drift from real route names.
         '/database'                   | '/db'
         '/loadouts'                   | '/loadout'

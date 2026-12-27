@@ -1106,9 +1106,9 @@ class TradeService {
         if (!buyerConfirmed || t.sellerUserId == null) notificationService?.safePush(t.buyerUserId, 'TRADE_VERIFIED',
             forced ? "Trade closed by staff · ${t.itemName}" : "Trade verified · ${t.itemName}",
             // Nobody pressed Confirm on these two, so say why the money moved.
-            forced ? "Staff released ${MoneyText.usd(t.price)} from escrow to the seller.${staffNote ? " Staff note: ${staffNote}" : ''}".toString()
-                : autoRelease ? "You didn't confirm or open a dispute within ${autoReleaseDays} days, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
-                : botVerified ? "Steam shows you accepted the offer, so ${MoneyText.usd(t.price)} was released from escrow to the seller.".toString()
+            forced ? "Staff released ${MoneyText.usd(t.price - (t.feeAmount ?: 0))} from escrow to the seller.${staffNote ? " Staff note: ${staffNote}" : ''}".toString()
+                : autoRelease ? "You didn't confirm or open a dispute within ${autoReleaseDays} days, so ${MoneyText.usd(t.price - (t.feeAmount ?: 0))} was released from escrow to the seller.".toString()
+                : botVerified ? "Steam shows you accepted the offer, so ${MoneyText.usd(t.price - (t.feeAmount ?: 0))} was released from escrow to the seller.".toString()
                 : null,
             t.id, '/profile?tab=trades')
         // Auto-release email to the buyer (batch 601). Only fires when
@@ -1168,7 +1168,7 @@ class TradeService {
             notificationService?.safePush(t.buyerUserId, 'REVIEW_REMINDER',
                 "How did the trade go? · ${t.itemName ?: 'your purchase'}".toString(),
                 buyerConfirmed
-                    ? "${MoneyText.usd(t.price)} was released to the seller. Leave them a review, it takes 10 seconds.".toString()
+                    ? "${MoneyText.usd(t.price - (t.feeAmount ?: 0))} was released to the seller. Leave them a review, it takes 10 seconds.".toString()
                     : "Leave a review for the seller — takes 10 seconds.",
                 // ?leaveReview opens the stall's review form on this trade; the
                 // bare stall URL left the form below the seller's whole grid.
@@ -1264,7 +1264,7 @@ class TradeService {
                     def buyer = steamUserRepository.findById(t.buyerUserId)?.orElse(null)
                     if (emailService.canSendTo(buyer, 'TRADES')) {
                         emailService.sendTradeReleasedByStaff(buyer.email, buyer.displayName,
-                            t.itemName, t.price, t.id, staffNote, coverTakenBack)
+                            t.itemName, t.price - (t.feeAmount ?: 0G), t.id, staffNote, coverTakenBack)
                     }
                 }
             } catch (Exception e) {

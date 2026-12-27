@@ -1220,6 +1220,33 @@ class WalletControllerSpec extends Specification {
         resp.body.newBalance == new BigDecimal('225.00')
     }
 
+    def "confirmDeposit() that loses the wallet to something else credits on the next try (still open: #stillOpen)"() {
+        given:
+        def wallet = walletFor(new BigDecimal('25.00'))
+        def tx = new Transaction(id: 7L, walletId: 500L, type: 'DEPOSIT', status: 'PENDING', stripeReference: 'cs_busy')
+        steamUserRepository.findById(10L) >> Optional.of(verifiedUser())
+        walletRepository.findByUsername('steam_111') >> wallet
+        walletRepository.findById(500L) >> Optional.of(wallet)
+        transactionRepository.findByStripeReference('cs_busy') >> tx
+        int calls = 0
+
+        when:
+        def resp = controller.confirmDeposit([sessionId: 'cs_busy'], reqFor(10L))
+
+        then:
+        tries * stripeService.completeDeposit('cs_busy') >> {
+            if (++calls == 1 || stillOpen) throw new org.springframework.orm.ObjectOptimisticLockingFailureException('wallets', 500L)
+            wallet.balance = 75.00G
+            tx.status = 'COMPLETED'
+        }
+        [resp.body.status, resp.body.newBalance] == [status, balance]
+
+        where:
+        stillOpen || tries | status      | balance
+        false     || 2     | 'COMPLETED' | 75.00G
+        true      || 4     | 'PENDING'   | 25.00G
+    }
+
     def "confirmDeposit() a non-lock failure from completeDeposit still propagates"() {
         given:
         def user = verifiedUser()

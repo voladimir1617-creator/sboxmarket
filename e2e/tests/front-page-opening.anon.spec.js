@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 
 test('the front page opens with its headline and pictures, and the app takes over in place', async ({ page, request }) => {
   // The server notes the pictures when the listings answer this read.
-  const { items } = await (await request.get('/api/listings?sort=price_desc&limit=8&showcase=true')).json();
+  const { items } = await (await request.get('/api/listings?sort=price_desc&limit=9&showcase=true')).json();
   expect(items.length).toBeGreaterThanOrEqual(3);
 
   const asked = [];

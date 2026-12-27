@@ -1,7 +1,7 @@
 /* SkinBox: Admin and support staff panels. Tokens and controls come from design.css.
    A work screen: a column of sections on the left, one calm table on the right. */
 
-/* ── Frame ──────────────────────────────────────────────────────────── */
+/* ── Frame ── */
 .staff-shell { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: var(--s-20) var(--s-40); align-items: start; }
 .staff-banner { grid-column: 1 / -1; color: var(--ink-3); }
 .staff-banner strong { color: var(--ink); }
@@ -23,7 +23,7 @@
 .staff-h, .staff-shell .section-title-dot { font-size: var(--t-16); font-weight: 650; color: var(--ink); }
 .staff-note, .staff-shell .admin-card-sub, .staff-shell .admin-card-note { max-width: 76ch; margin: var(--s-4) 0 var(--s-14); color: var(--ink-3); font-size: var(--t-13); }
 
-/* ── Dashboard ──────────────────────────────────────────────────────── */
+/* ── Dashboard ── */
 .staff-group + .staff-group { margin-top: var(--s-32); }
 .staff-shell .admin-stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s-20) var(--s-24); margin-top: var(--s-12); padding-top: var(--s-16); border-top: 1px solid var(--line); }
 .staff-shell .admin-stat { display: flex; flex-direction: column; min-width: 0; padding: 0; border: 0; }
@@ -39,7 +39,7 @@
 .staff-shell .admin-activity-summary { overflow-wrap: anywhere; }
 .staff-shell .admin-activity-time { color: var(--ink-4); white-space: nowrap; }
 
-/* ── Filters and actions above a table ──────────────────────────────── */
+/* ── Filters and actions above a table ── */
 .staff-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); margin-bottom: var(--s-14); }
 .staff-bar .settings-label { color: var(--ink-3); font-size: var(--t-13); }
 .staff-grow { flex: 1 1 220px; min-width: 0; }
@@ -63,7 +63,7 @@
 .staff-shell .empty-inline { padding: var(--s-48) 0; text-align: center; }
 .staff-shell .empty-icon { display: none; }
 
-/* ── Tables ─────────────────────────────────────────────────────────── */
+/* ── Tables ── */
 .staff-shell .admin-panel, .staff-shell .staff-panel { min-width: 0; }
 .staff-shell .db-table { width: 100%; border: 0; border-radius: 0; background: none; font-size: var(--t-13); }
 .staff-shell .db-table th { padding: var(--s-8) var(--s-12) var(--s-8) 0; border-bottom: 1px solid var(--line-2); background: none; color: var(--ink-3); font-size: var(--t-12); font-weight: 550; white-space: nowrap; }
@@ -91,7 +91,7 @@
 .staff-shell .expand-cell { padding-bottom: var(--s-20); }
 .expand-body { position: sticky; left: 0; max-width: min(100%, calc(100vw - 32px)); }
 
-/* ── Forms, facts and lists ─────────────────────────────────────────── */
+/* ── Forms, facts and lists ── */
 .staff-shell .wallet-input-label, .staff-shell .settings-label { display: block; margin-bottom: 6px; color: var(--ink-2); font-size: var(--t-13); font-weight: 550; }
 .staff-bar .settings-label { margin: 0; }
 .staff-shell .wallet-amount-input, .staff-shell .admin-error, .staff-shell .wallet-input-label { max-width: 480px; }
@@ -128,7 +128,7 @@
 .staff-shell .admin-card-title { font-size: var(--t-16); font-weight: 650; }
 .staff-shell .admin-card-body { margin-top: var(--s-14); }
 
-/* ── Fraud signals ──────────────────────────────────────────────────── */
+/* ── Fraud signals ── */
 .staff-shell .fraud-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--s-14); padding: var(--s-14) 0; border-bottom: 1px solid var(--line); font-size: var(--t-13); }
 .staff-shell .fraud-sev { color: var(--ink-3); font-size: var(--t-12); font-weight: 650; }
 .sev-high .fraud-sev { color: var(--down); }
@@ -141,7 +141,7 @@
 .staff-shell .sev-dot.sev-high { background: var(--down); }
 .staff-shell .sev-dot.sev-med { background: var(--warn); }
 
-/* ── Conversations ──────────────────────────────────────────────────── */
+/* ── Conversations ── */
 .staff-thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8) var(--s-14); margin-bottom: var(--s-14); }
 .staff-thread-title { flex: 1 1 260px; min-width: 0; font-size: var(--t-18); font-weight: 650; overflow-wrap: anywhere; }
 .staff-shell .support-thread { display: flex; flex-direction: column; gap: var(--s-10); max-height: 460px; margin: 0 0 var(--s-14); padding: var(--s-16) 0; border: 0; border-block: 1px solid var(--line); background: none; overflow: auto; }
@@ -150,7 +150,7 @@
 .staff-shell .support-msg-head { display: flex; flex-wrap: wrap; gap: var(--s-10); color: var(--ink-3); font-size: var(--t-12); }
 .staff-shell .ticket-templates { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s-10); }
 
-/* ── Tones ──────────────────────────────────────────────────────────── */
+/* ── Tones ── */
 .staff-shell .is-ok, .staff-shell .up, .staff-shell .green { color: var(--up); }
 .staff-shell .is-warn, .staff-shell .yellow { color: var(--warn); }
 .staff-shell .is-bad, .staff-shell .down, .staff-shell .red { color: var(--down); }
@@ -160,7 +160,7 @@
 .tag-warn { background: var(--warn-soft); color: var(--warn); }
 .tag-bad { background: var(--down-soft); color: var(--down); }
 
-/* ── Dialogs ────────────────────────────────────────────────────────── */
+/* ── Dialogs ── */
 .staff-shell .cart-confirm-backdrop { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: var(--s-16); background: rgba(8, 9, 10, .72); overflow: auto; }
 .staff-shell .cart-confirm-panel { width: 100%; max-width: 460px; max-height: calc(100dvh - 32px); margin: 0; --pad: var(--s-24); padding: var(--pad); border: 1px solid var(--line-2); border-radius: var(--r-modal); overflow: auto; }
 .staff-shell .cart-confirm-panel.staff-wide { max-width: 860px; }
@@ -177,7 +177,7 @@
 .reason-drawer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-8); margin-top: var(--s-10); }
 .reason-drawer-actions { display: flex; gap: var(--s-8); }
 
-/* ── Narrow screens: sections on top, tables scroll sideways ────────── */
+/* ── Narrow screens: sections on top, tables scroll sideways ── */
 @media (max-width: 1100px) {
   .staff-shell { grid-template-columns: minmax(0, 1fr); }
   .staff-shell .profile-tabs { position: static; flex-direction: row; margin-inline: calc(var(--gutter) * -1); padding: 0 var(--gutter) var(--s-10); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }

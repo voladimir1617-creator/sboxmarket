@@ -28,7 +28,7 @@ import { useDialogA11y, fmtDelay } from './dialog-a11y.js';
 export { useDialogA11y, fmtDelay };
 import {
   fetchByIds, fetchInventoryWithTotal, fetchMyStallWithTotal, fetchMyPendingEscrow, fetchMyBotCustody,
-  fetchPendingActions, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, relistItem,
+  fetchPendingActions, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, cancelPickedListings, relistItem,
   cancelListing, fetchMyVerificationProgress, fetchMyStallEarnings, fetchIncomingOffers,
   fetchOutgoingOffers, markLapsedOffers, acceptOffer, rejectOffer, cancelOffer, counterOffer, depositFunds, confirmDeposit, cancelDeposit,
   withdrawFunds, cancelPendingWithdrawal, fetchConnectStatus, connectOnboard, updateStallListing,
@@ -677,11 +677,16 @@ export function FaqModal({ onClose }) {
   // (and filter down to the answer the link author intended). Matches
   // the behaviour of the Help Center modal (help-modal.js) which has
   // always honoured the param.
-  const initialQ = (() => {
-    try { return (new URLSearchParams(window.location.search).get('q') || '').slice(0, 60); }
-    catch { return ''; }
-  })();
-  const [q, setQ] = useState(initialQ);
+  // `?q=platform fee` is what "Fees & Pricing" links used to carry (the legal
+  // pages' footers and old bookmarks still do): the page opens on the fees by
+  // itself, and with that typed in the box it looked like a failed search.
+  const askedQ = () => {
+    try {
+      const v = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 60);
+      return v.trim().toLowerCase() === 'platform fee' ? '' : v;
+    } catch { return ''; }
+  };
+  const [q, setQ] = useState(askedQ);
   // Mirror the box into ?q= (replaced in place, so Back is unchanged) and a
   // reload keeps the search, as the Help Center does.
   useEffect(() => {
@@ -697,8 +702,7 @@ export function FaqModal({ onClose }) {
   // follow the new ?q= instead of the old search.
   useEffect(() => {
     const onPop = () => {
-      let next = '';
-      try { next = (new URLSearchParams(window.location.search).get('q') || '').slice(0, 60); } catch (_) {}
+      const next = askedQ();
       setQ(cur => (cur.trim() === next.trim() ? cur : next));
     };
     window.addEventListener('popstate', onPop);
@@ -737,6 +741,8 @@ export function FaqModal({ onClose }) {
   const ENTRIES = [
     [`What is ${BRAND.name}?`,
       `${BRAND.name} is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and ${BRAND.name} sells some items itself. Your payment is held until the item is yours.`],
+    [`What does ${BRAND.name} charge?`,
+      'Sellers pay a 2% platform fee, taken from the price when the item sells. Buyers pay the listed price; Trade Protection is an optional extra. Card deposits and withdrawals also carry Stripe’s own charge, shown before you confirm.'],
     ['How do I sign in?',
       "Click the ‘Sign in through Steam’ button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
     ['How do I buy something?',
@@ -824,7 +830,7 @@ export function FaqModal({ onClose }) {
     h('div', null,
     // What we charge, as tiles (the home "2% Platform fee" style) instead
     // of a search result. Shown on the plain FAQ and on any fee search,
-    // which is where the footer "Fees & Pricing" link lands. Rates are the
+    // and the footer "Fees & Pricing" link opens the plain page. Rates are the
     // ones the code charges: TradeService.FEE_RATE (2%, seller, on release);
     // nothing added at checkout; card deposits and bank payouts carry the
     // payment processor's own fee, passed on and quoted before confirming.
@@ -7108,6 +7114,7 @@ function ProfileTradesTab({ me, privacy }) {
               confirmTrade.counterpartyAvatarUrl && h('img', {
                 src: confirmTrade.counterpartyAvatarUrl,
                 alt: '',
+                onError: (e) => { e.target.style.display = 'none'; },
                 style: { width: 20, height: 20, borderRadius: '50%' }
               }),
               confirmTrade.counterpartyName,
@@ -9993,6 +10000,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // all, or else their own suggestion (blank when there is none).
   const [bulkPrices, setBulkPrices] = useState({});
   const [bulkBusy, setBulkBusy] = useState(false);
+  // On a phone the price boxes stay folded: open, the bar covered half the
+  // screen he was picking from.
+  const [bulkBoxes, setBulkBoxes] = useState(() => !window.matchMedia('(max-width: 760px)').matches);
   // {assetId: copies} asked for on a stack; one when missing.
   const [bulkCounts, setBulkCounts] = useState({});
   // Each picked skin at its own Steam price instead of one shared price.
@@ -11055,6 +11065,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   const bulkRows = steamList.filter(si => bulkSelected.has(si.assetId) && !steamRowBlock(si));
   const bulkSteamRows = bulkRows.filter(si => steamPriceOf(si) > 0);
   const bulkSteam = bulkAtSteam && bulkSteamRows.length > 0;
+  // Where the price in a box comes from; nothing for one he typed.
+  const bulkFrom = (si) => bulkPrices[si.assetId] != null || bulkPrice ? null
+    : { floor: 'lowest price here', steam: 'Steam price' }[priceAnchorFor(si, true).basis] || 'no price yet';
   const bulkText = (si) => {
     if (bulkPrices[si.assetId] != null) return bulkPrices[si.assetId];
     if (bulkPrice || (bulkPrice != null && bulkRows.length === 1)) return bulkPrice;
@@ -11072,6 +11085,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   const bulkShared = bulkRows.length === 1 || (!!bulkPrice && !bulkRows.some(si => bulkPrices[si.assetId] != null));
   // A box left empty leaves that skin out; it stays selected.
   const bulkPriced = bulkSteam ? bulkSteamRows : bulkRows.filter(si => bulkText(si).trim() !== '');
+  // One item, or none with a price: there is a box to fill before anything can be listed.
+  const bulkOpen = bulkBoxes || bulkRows.length === 1 || bulkPriced.length === 0;
   const submitBulk = async () => {
     // At Steam prices, only the skins Steam has priced; the rest stay selected.
     const rows = bulkPriced;
@@ -11489,6 +11504,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             (() => {
               const asks = bulkUnits(bulkPriced).map(u => (bulkSteam ? steamPriceOf : bulkCents)(u.si)).filter(v => v >= 0.01);
               const left = bulkRows.length - bulkPriced.length;
+              if (!bulkPriced.length) return h('div', { className: 'dk-sub' }, 'No price to go by. Type one to list.');
               return asks.length > 0 && h('div', { className: 'dk-sub', 'data-testid': 'bulk-payout' },
                 bulkSteam ? `${fmtUsd(asks.reduce((a, v) => a + v, 0))} on Steam. ` : '',
                 `You receive ${fmtUsd(sellerPayoutTotal(asks))} if all sell, after the 2% fee.`,
@@ -11501,8 +11517,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'data-testid': 'bulk-steam-prices',
             onClick: () => setBulkAtSteam(v => !v)
           }, bulkSteam ? 'Set my own prices' : 'Use Steam prices'),
-          !bulkSteam && h('span', { className: 'dk-label' }, bulkRows.length > 1 ? 'Same price for all (USD)' : 'Price (USD)'),
-          !bulkSteam && h('input', {
+          bulkOpen && !bulkSteam && h('span', { className: 'dk-label' }, bulkRows.length > 1 ? 'Same price for all (USD)' : 'Price (USD)'),
+          bulkOpen && !bulkSteam && h('input', {
             className: 'wallet-amount-input is-price',
             type: 'text', min: '0', max: '100000', step: '0.01',
             inputMode: 'decimal',
@@ -11513,8 +11529,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }),
           // Batch 648 — bulk auto-accept percent. Compact 60px input so it
           // fits inline with the Price field; empty = no auto-accept.
-          h('span', { className: 'dk-label' }, 'Auto-accept'),
-          h('input', {
+          bulkOpen && h('span', { className: 'dk-label' }, 'Auto-accept'),
+          bulkOpen && h('input', {
             className: 'wallet-amount-input is-pct',
             type: 'number', min: '0', max: '50', step: '1',
             inputMode: 'numeric',
@@ -11533,6 +11549,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           }, bulkBusy ? 'Listing…' : bulkSteam ? `List ${bulkUnits(bulkSteamRows).length} at Steam prices`
             : bulkShared && bulkPriced.length ? `List ${bulkUnits(bulkPriced).length} @ ${fmtUsd(bulkCents(bulkPriced[0]))}`
             : `List ${bulkUnits(bulkPriced).length} item${bulkUnits(bulkPriced).length === 1 ? '' : 's'}`),
+          !bulkOpen && h('button', { type: 'button', className: 'btn btn-ghost', onClick: () => setBulkBoxes(true) }, 'Edit prices'),
           h('button', {
             className: 'btn btn-ghost',
             // The bar goes away with the selection; keep focus in the picker.
@@ -11553,9 +11570,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
                   setBulkCounts(o => ({ ...o, [si.assetId]: n }));
                 }
               })))),
-          !bulkSteam && bulkRows.length > 1 && h('div', { className: 'sell-bulk-prices', role: 'group', 'aria-label': 'Price of each item' },
+          bulkOpen && !bulkSteam && bulkRows.length > 1 && h('div', { className: 'sell-bulk-prices', role: 'group', 'aria-label': 'Price of each item' },
             bulkRows.map(si => h('label', { key: si.assetId },
-              h('span', null, si.name),
+              h('span', null, si.name, bulkFrom(si) && h('div', { className: 'dk-sub' }, bulkFrom(si))),
               h('input', {
                 className: 'wallet-amount-input', type: 'text', inputMode: 'decimal',
                 'aria-label': `Price for ${si.name} in USD`,
@@ -12465,6 +12482,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // Hoisted above the early-return for anon viewers so hook order stays
   // stable across the null→authed transition (React rules of hooks).
   const [bulkAdjustOpen, setBulkAdjustOpen] = useState(false);
+  // Listing ids ticked in the Active list, and whether the open price dialog
+  // is for those alone.
+  const [picked, setPicked] = useState(() => new Set());
+  const [takingDown, setTakingDown] = useState(false);
+  const [adjustPicked, setAdjustPicked] = useState(false);
   const [bulkAdjustPct, setBulkAdjustPct]   = useState('');
   const [bulkAdjustBusy, setBulkAdjustBusy] = useState(false);
   const [bulkAdjustErr, setBulkAdjustErr]   = useState('');
@@ -12790,7 +12812,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // listings the press will move before committing.
   // (bulkAdjust useStates hoisted above the anon-guard early return to
   // keep hook order stable across the null→authed transition.)
-  const openBulkAdjust = () => {
+  const openBulkAdjust = (onlyPicked) => {
+    setAdjustPicked(onlyPicked === true);
     setBulkAdjustPct('');
     setBulkAdjustErr('');
     setBulkAdjustOpen(true);
@@ -12814,13 +12837,15 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       setBulkAdjustErr('Max ±50% per pass');
       return;
     }
-    const low = pct > 0 ? [] : stall.filter(l => l && l.listingType !== 'AUCTION').map(l => ({
+    const rows = adjustPicked ? pickedBuyNow : stall.filter(l => l && l.listingType !== 'AUCTION');
+    if (!rows.length) return;
+    const low = pct > 0 ? [] : rows.map(l => ({
       name: l.item?.name || 'Item', price: (parseFloat(l.price) || 0) * (1 + pct / 100),
       going: goingPrice(null, l.item?.lowestPrice, l.item?.steamPrice)
     })).filter(x => farBelow(x.price, x.going));
     if (low.length) {
       if (!await askConfirm({
-        title: `Take ${Math.abs(pct)}% off your listings?`,
+        title: `Take ${Math.abs(pct)}% off ${adjustPicked ? `${rows.length} listing${rows.length === 1 ? '' : 's'}` : 'your listings'}?`,
         body: `${low.length} would be far below the going price:\n`
           + low.slice(0, 5).map(x => `${x.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')
           + (low.length > 5 ? `\nand ${low.length - 5} more` : ''),
@@ -12831,7 +12856,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     bulkAdjustBusyRef.current = true;
     setBulkAdjustBusy(true);
     try {
-      const res = await bulkAdjustStall(pct);
+      const res = await bulkAdjustStall(pct, adjustPicked ? rows.map(l => l.id) : undefined);
       if (noAnswer(res)) {
         // Applied twice, the percentage compounds.
         setBulkAdjustErr('We got no answer, so your prices may already have changed. Check them in My Stall before you apply this again.');
@@ -12844,6 +12869,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         return;
       }
       setBulkAdjustOpen(false);
+      if (adjustPicked) setPicked(new Set());
       // Batch 920 — name the direction + pct + touched/skipped so the
       // seller sees exactly what the bulk pass did. Distinguishes a
       // markup from a discount and cites the % that landed server-side
@@ -12887,6 +12913,86 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     return true;
   });
 
+  // The rows on screen: the type chip and the search, applied.
+  const shown = (() => {
+    // Apply the batch-772 type filter. ALL keeps the existing
+    // behaviour; HIDDEN narrows to hidden rows regardless of
+    // listing type; BUY_NOW / AUCTION narrow to the matching
+    // non-hidden listings.
+    //
+    // The saved chip only applies while the chip row is on screen
+    // to change it (more than 3 rows, 2+ non-empty kinds) and its
+    // bucket is non-empty — otherwise un-hiding the last hidden row
+    // left "No hidden listings." over a stall of live ones with no
+    // way back, even after reopening.
+    const typeCount = (k) => k === 'HIDDEN' ? stall.filter(l => l.hidden).length
+      : k === 'AUCTION' ? stall.filter(l => l.listingType === 'AUCTION' && !l.hidden).length
+      : stall.filter(l => l.listingType !== 'AUCTION' && !l.hidden).length;
+    const chipsShown = stall.length > 3 &&
+      ['BUY_NOW','AUCTION','HIDDEN'].filter(k => typeCount(k) > 0).length > 1;
+    const typeFilter = (stallTypeFilter !== 'ALL' && chipsShown && typeCount(stallTypeFilter) > 0)
+      ? stallTypeFilter : 'ALL';
+    const filteredByType = typeFilter === 'ALL' ? stall
+      : typeFilter === 'HIDDEN' ? stall.filter(l => l.hidden)
+      : typeFilter === 'AUCTION' ? stall.filter(l => l.listingType === 'AUCTION' && !l.hidden)
+      : stall.filter(l => l.listingType !== 'AUCTION' && !l.hidden);
+    // Drop any listing whose item DTO didn't hydrate (null `item`).
+    // The stall rows dereference l.item.name / l.item.id
+    // UNGUARDED (12659/12682/12713/12719 — note 12699 already uses
+    // l.item?.viewCount, so the nullability was known but only
+    // half-guarded), so a single null-item row throws a TypeError
+    // into the ErrorBoundary and wedges the entire MyStall modal
+    // UNRECOVERABLY. Same crash class + fix as the WatchlistModal
+    // null-item guard (commit 7166d3e). Filtering here (not just at
+    // the .map) keeps the length-check empty-state honest too.
+    const find = stallSearch.trim().toLowerCase();
+    const filtered = filteredByType.filter(l => l?.item && (!find || (l.item.name || '').toLowerCase().includes(find)));
+    return { typeFilter, find, filtered };
+  })();
+  // Several at once: the picked rows, less any that has sold or drawn a bid since.
+  const canPick = (l) => l?.item && !(l.listingType === 'AUCTION' && (l.bidCount || 0) > 0);
+  const pickedRows = stall.filter(l => picked.has(l.id) && canPick(l));
+  const pickedBuyNow = pickedRows.filter(l => l.listingType !== 'AUCTION');
+  const togglePick = (id) => setPicked(prev => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const takeDownPicked = async () => {
+    const rows = pickedRows, n = rows.length;
+    if (!n || bulkInFlight.has('stall-cancel-picked')) return;
+    const back = rows.filter(l => botCustody.heldListingIds.includes(l.id)).length;
+    const ignored = await ignoredOffersLine(rows.map(l => l.id));
+    if (!await askConfirm({
+      title: `Take down ${n} listing${n === 1 ? '' : 's'}?`,
+      body: [rows.slice(0, 5).map(l => l.item.name).join(', ') + (n > 5 ? ` and ${n - 5} more` : '') + '.',
+        back > 0 && `Our bot sends ${back === n ? (n === 1 ? 'it' : 'them') : back} back to your Steam by trade offer.`,
+        'Open offers on them are cancelled.', ignored].filter(Boolean).join('\n\n'),
+      confirmLabel: `Take down ${n}`, cancelLabel: 'Keep listings', danger: true
+    })) return;
+    if (bulkInFlight.has('stall-cancel-picked')) return;
+    bulkInFlight.add('stall-cancel-picked');
+    setTakingDown(true);
+    try {
+      const res = await cancelPickedListings(rows.map(l => l.id));
+      if (!res || !Array.isArray(res.cancelled)) {
+        toast(failedWrite('take these listings down', res), 'err');
+        load();
+        return;
+      }
+      const done = new Set(res.cancelled);
+      setPicked(new Set(rows.map(l => l.id).filter(id => !done.has(id))));
+      const failed = res.failed || [];
+      const nameOf = (f) => rows.find(l => l.id === f.listingId)?.item?.name || 'One listing';
+      toast(`Took down ${done.size} listing${done.size === 1 ? '' : 's'}.` + (failed.length
+        ? ` ${failed.length} stayed up. ${failed.slice(0, 3).map(f => `${nameOf(f)}: ${f.message || 'could not be taken down'}`).join(' ')}` : ''),
+        failed.length ? 'warn' : 'ok');
+      load();
+      onRefresh && onRefresh();
+      document.getElementById('mystall-tab-active')?.focus();
+    } finally { bulkInFlight.delete('stall-cancel-picked'); setTakingDown(false); }
+  };
+
   return h(InfoModal, { title: (
     // Hidden (away-mode) rows are off the market, as Profile > Listings counts them.
     `My Stall · ${stall.filter(l => !l?.hidden).length} active` + (stall.some(l => l?.hidden) ? ` · ${stall.filter(l => l?.hidden).length} hidden` : '')
@@ -12898,7 +13004,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     bulkAdjustOpen && (() => {
       // Hidden (away-mode) rows count: the server re-prices every active
       // Buy Now listing, hidden or not.
-      const buyNowCount = (stall || []).filter(l => l && l.listingType !== 'AUCTION').length;
+      const buyNowCount = adjustPicked ? pickedBuyNow.length : (stall || []).filter(l => l && l.listingType !== 'AUCTION').length;
       const setChip = (n) => { setBulkAdjustPct(String(n)); setBulkAdjustErr(''); };
       const pctNum = parsePercent(bulkAdjustPct);
       const previewValid = isFinite(pctNum) && pctNum !== 0 && Math.abs(pctNum) <= 50;
@@ -12913,11 +13019,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           'aria-modal': true,
           'aria-labelledby': 'bulk-adjust-title'
         },
-          h('div', { className: 'cart-confirm-title', id: 'bulk-adjust-title' }, 'Bulk price adjust'),
+          h('div', { className: 'cart-confirm-title', id: 'bulk-adjust-title' }, adjustPicked ? `Change ${buyNowCount} price${buyNowCount === 1 ? '' : 's'}` : 'Bulk price adjust'),
           h('div', { className: 'cart-confirm-sub' },
-            'Apply a percentage to every active ',
+            adjustPicked ? 'Apply a percentage to the ' : 'Apply a percentage to every active ',
             h('strong', null, 'BUY NOW'),
-            ' listing. Auctions are skipped. Max ±50% per pass.'),
+            `${adjustPicked ? ' listings you picked' : ' listing'}. Auctions are skipped. Max ±50% per pass.`),
           h('div', {
             className: 'dk-chips' },
             [-10, -5, -1, 1, 5, 10].map(n => h('button', {
@@ -12947,7 +13053,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
               : previewValid
                 ? (() => {
                     const direction = pctNum > 0 ? 'mark up' : 'discount';
-                    return h('span', null, 'Will ', h('strong', null, direction), ' all ',
+                    return h('span', null, 'Will ', h('strong', null, direction), adjustPicked ? ' ' : ' all ',
                       h('strong', null, buyNowCount), ' BUY NOW listing' + (buyNowCount === 1 ? '' : 's'),
                       ' by ', h('strong', null, Math.abs(pctNum) + '%'), '.');
                   })()
@@ -13151,7 +13257,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         }, 'Share stall'),
         stall.length > 0 && h('button', {
           className: 'btn btn-ghost btn-sm',
-          onClick: openBulkAdjust,
+          onClick: () => openBulkAdjust(),
           title: 'Apply a ±% adjustment to every active BUY NOW listing'
         }, 'Bulk price adjust')
         )
@@ -13612,7 +13718,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // A saved chip whose bucket emptied shows as All (the list does too).
       const activeChip = (stallTypeFilter !== 'ALL' && counts[stallTypeFilter] > 0) ? stallTypeFilter : 'ALL';
       const kinds = stall.length > 3 && nonZero > 1, search = stall.length > 20 || stallSearch;
-      if (!kinds && !search) return null;
+      const free = shown.filtered.filter(canPick), all = free.length > 0 && free.every(l => picked.has(l.id));
       return h('div', { className: 'sell-filter-bar' },
         kinds && h('div', { role: 'group', 'aria-label': 'Listing type', className: 'dk-chips stall-types' },
           [
@@ -13631,8 +13737,20 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           className: 'sell-filter-search', type: 'search',
           placeholder: 'Search your listings…', 'aria-label': 'Search your listings',
           value: stallSearch, onChange: e => setStallSearch(e.target.value)
-        }));
+        }),
+        free.length > 1 && !all && h('button', {
+          type: 'button', className: 'btn btn-ghost btn-sm', 'data-testid': 'stall-select-all',
+          title: 'Pick these listings to change their prices or take them down together',
+          onClick: () => setPicked(prev => new Set([...prev, ...free.map(l => l.id)]))
+        }, `Select ${free.length}`));
     })(),
+    tab === 'active' && pickedRows.length > 0 && h('div', { className: 'sell-bulk-bar inline-cta-row', 'data-testid': 'stall-bulk-bar' },
+      h('div', null, h('b', null, pickedRows.length), ' selected',
+        pickedBuyNow.length > 0 && h('div', { className: 'dk-sub' },
+          `You receive ${maskEarn(sellerPayoutTotal(pickedBuyNow.map(l => l.price)))} if ${pickedBuyNow.length === 1 ? 'it sells' : 'all sell'}, after the 2% fee.`)),
+      h('button', { className: 'btn btn-accent', disabled: pickedBuyNow.length === 0, onClick: () => openBulkAdjust(true) }, 'Change prices'),
+      h('button', { className: 'btn btn-ghost', 'aria-disabled': takingDown || undefined, onClick: takeDownPicked }, takingDown ? 'Taking down…' : `Take down ${pickedRows.length}`),
+      h('button', { className: 'btn btn-ghost', onClick: () => { setPicked(new Set()); document.getElementById('mystall-tab-active')?.focus(); } }, 'Clear')),
     tab === 'active' && (stall.length === 0
       ? h('div', { className: 'empty-inline empty-state' },
           h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
@@ -13659,44 +13777,17 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         )
       : h('div', { className: 'stall-list' },
           (() => {
-            // Apply the batch-772 type filter. ALL keeps the existing
-            // behaviour; HIDDEN narrows to hidden rows regardless of
-            // listing type; BUY_NOW / AUCTION narrow to the matching
-            // non-hidden listings.
-            //
-            // The saved chip only applies while the chip row is on screen
-            // to change it (more than 3 rows, 2+ non-empty kinds) and its
-            // bucket is non-empty — otherwise un-hiding the last hidden row
-            // left "No hidden listings." over a stall of live ones with no
-            // way back, even after reopening.
-            const typeCount = (k) => k === 'HIDDEN' ? stall.filter(l => l.hidden).length
-              : k === 'AUCTION' ? stall.filter(l => l.listingType === 'AUCTION' && !l.hidden).length
-              : stall.filter(l => l.listingType !== 'AUCTION' && !l.hidden).length;
-            const chipsShown = stall.length > 3 &&
-              ['BUY_NOW','AUCTION','HIDDEN'].filter(k => typeCount(k) > 0).length > 1;
-            const typeFilter = (stallTypeFilter !== 'ALL' && chipsShown && typeCount(stallTypeFilter) > 0)
-              ? stallTypeFilter : 'ALL';
-            const filteredByType = typeFilter === 'ALL' ? stall
-              : typeFilter === 'HIDDEN' ? stall.filter(l => l.hidden)
-              : typeFilter === 'AUCTION' ? stall.filter(l => l.listingType === 'AUCTION' && !l.hidden)
-              : stall.filter(l => l.listingType !== 'AUCTION' && !l.hidden);
-            // Drop any listing whose item DTO didn't hydrate (null `item`).
-            // The stall rows below dereference l.item.name / l.item.id
-            // UNGUARDED (12659/12682/12713/12719 — note 12699 already uses
-            // l.item?.viewCount, so the nullability was known but only
-            // half-guarded), so a single null-item row throws a TypeError
-            // into the ErrorBoundary and wedges the entire MyStall modal
-            // UNRECOVERABLY. Same crash class + fix as the WatchlistModal
-            // null-item guard (commit 7166d3e). Filtering here (not just at
-            // the .map) keeps the length-check empty-state honest too.
-            const find = stallSearch.trim().toLowerCase();
-            const filtered = filteredByType.filter(l => l?.item && (!find || (l.item.name || '').toLowerCase().includes(find)));
+            const { typeFilter, find, filtered } = shown;
             return filtered.length === 0
               ? [h('div', { key: 'empty', className: 'empty-inline' },
                   h('div', { className: 'empty-state-title' },
                     find ? 'No listings match your search.' : `No ${typeFilter === 'ALL' ? 'active' : typeFilter.toLowerCase().replace('_', ' ')} listings.`))]
               : filtered.map(l => h('div', { key: l.id, 'data-listing-id': l.id, className: `stall-row ${l.hidden ? 'hidden-listing' : ''}` },
             h('div', { className: 'item-thumb plate' }, h(ItemImage, { item: l.item, alt: '', variant: 'thumb' })),
+            // After the picture, over its corner, as on the Sell grid.
+            stall.length > 1 && canPick(l) && h('label', { className: 'sell-bulk-check' },
+              h('input', { type: 'checkbox', className: 'visually-hidden', checked: picked.has(l.id), onChange: () => togglePick(l.id), 'aria-label': `Select ${l.item.name}` }),
+              picked.has(l.id) && h('span', null, '✓')),
             h('div', { className: 'stall-row-main' },
               // title: a phone cuts the name (and its chips) with an ellipsis.
               h('div', { className: 'item-name', title: l.item.name + (l.hidden ? ' · HIDDEN' : '') }, l.item.name,
@@ -14167,9 +14258,11 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   // used to leave an open page on Outgoing. A route change while mounted
   // also re-reads the lists, since a notification click means news.
   const tabRouteSeen = useRef(false);
+  const pickTabRef = useRef(!initialTab);
   useEffect(() => {
     const next = initialTab === 'outgoing' ? 'outgoing' : 'incoming';
     setTab(next);
+    pickTabRef.current = !initialTab;
     // Back/Forward from a focused tab: focus follows the selected tab.
     if (document.activeElement?.id?.startsWith('offers-modal-tab-')) document.getElementById('offers-modal-tab-' + next)?.focus();
     if (tabRouteSeen.current && me) load();
@@ -14179,6 +14272,8 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   // Newest read wins; a background one never overtakes the read after an accept.
   const loadSeqRef = useRef(0);
   const listsRef = useRef(null); listsRef.current = incoming && [incoming, outgoing];
+  // The badges lead to a bare /offers. With nothing to answer under Incoming and
+  // something open under Outgoing (a seller's counter), that is the tab they mean.
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     setLoadErr(false);
@@ -14186,6 +14281,11 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
       const [i, o] = await Promise.all([fetchIncomingOffers(), fetchOutgoingOffers()]);
       if (seq !== loadSeqRef.current) return;
       if (!Array.isArray(i) || !Array.isArray(o)) { setLoadErr(true); return; }
+      if (pickTabRef.current) {
+        pickTabRef.current = false;
+        const open = rows => rows.some(x => x.status === 'PENDING');
+        if (!open(i) && open(o)) setTab('outgoing');
+      }
       setIn(i);
       setOut(o);
       // Every accept/reject/counter/cancel reloads through here; tell the

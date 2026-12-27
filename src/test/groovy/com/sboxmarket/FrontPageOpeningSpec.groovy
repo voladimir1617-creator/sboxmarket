@@ -85,6 +85,25 @@ class FrontPageOpeningSpec extends Specification {
         page('/').count('<div class="plate"></div>') == 3
     }
 
+    def "only the demo sends its notice with the page, where the first script draws it"() {
+        when:
+        def plain = page('/cart')
+        controller.template = null
+        controller.publicDemoFilter = new com.sboxmarket.config.PublicDemoFilter(enabled: true)
+        def demo = page('/cart')
+        def meta = (demo =~ /<meta name="demo-notice" content="([^"]+)">/)
+
+        then:
+        !plain.contains('demo-notice')
+        meta.find()
+        demo.indexOf('demo-notice') < demo.indexOf('</head>')
+        def sent = new groovy.json.JsonSlurper().parseText(meta.group(1).replace('&quot;', '"').replace('&#39;', "'"))
+        sent == com.sboxmarket.controller.AnnouncementController.DEMO_NOTICE
+
+        and: 'the script and the app read it by the same name'
+        ['boot-line.js', 'app.js'].every { new File('src/main/resources/static/js/' + it).text.contains('meta[name="demo-notice"]') }
+    }
+
     def "a page forwarded to the same file keeps its own loading frame"() {
         given:
         pictures.remember([pick('a'), pick('b'), pick('c')])
@@ -146,10 +165,10 @@ class FrontPageOpeningSpec extends Specification {
 
         where:
         params                                                        || noted
-        [sort: 'price_desc', limit: '8', showcase: 'true']            || 3
+        [sort: 'price_desc', limit: '9', showcase: 'true']            || 3
         [sort: 'price_desc', limit: '8']                              || 0
-        [limit: '8', showcase: 'true', category: 'Hats']              || 0
-        [limit: '8', showcase: 'true', q: 'hat']                      || 0
+        [limit: '9', showcase: 'true', category: 'Hats']              || 0
+        [limit: '9', showcase: 'true', q: 'hat']                      || 0
     }
 
     private static Listing copy(long item, String price, String bid = null) {

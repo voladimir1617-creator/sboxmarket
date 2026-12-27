@@ -50,7 +50,7 @@ test.describe('pass222 · front page after a failed first read (real jar, writes
       read: (p, req) => {
         if (p !== '/api/listings') return null;
         if (down) return json({ error: 'down' }, 503);
-        return new URL(req.url()).searchParams.get('limit') === '8' ? json({ items: [], total: 0, limit: 8, offset: 0 }) : json([]);
+        return new URL(req.url()).searchParams.get('limit') === '9' ? json({ items: [], total: 0, limit: 9, offset: 0 }) : json([]);
       },
     });
     await page.goto(`${JAR}/`);

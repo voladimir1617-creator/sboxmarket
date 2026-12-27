@@ -149,8 +149,8 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=432">
-  <link rel="stylesheet" href="/css/item.css?v=19">
+  <link rel="stylesheet" href="/css/design.css?v=433">
+  <link rel="stylesheet" href="/css/item.css?v=20">
   <!-- What the first paint waits for besides the stylesheets, ahead of the app's
        code. boot-line.js stands in the body, so the browser only asked for it
        after all of that, and the page stayed dark until the last of it. -->
@@ -159,8 +159,8 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/fonts/archivo-latin.woff2">
   <!-- After the stylesheets: nothing is drawn until those are in, and named
        first the scripts took the connection from them. -->
-  <link rel="modulepreload" href="/js/main.js?v=567">
-  <link rel="modulepreload" href="/js/app.js?v=596">
+  <link rel="modulepreload" href="/js/main.js?v=568">
+  <link rel="modulepreload" href="/js/app.js?v=597">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
@@ -256,10 +256,10 @@
   <!-- Pages behind the first paint: no opening above is drawn from these, so
        they stand after it and do not hold it back. The scripts below wait for
        them, so the app never draws without its styles. Same order as ever. -->
-  <link rel="stylesheet" href="/css/account.css?v=18">
-  <link rel="stylesheet" href="/css/sell.css?v=23">
-  <link rel="stylesheet" href="/css/info.css?v=10">
-  <link rel="stylesheet" href="/css/staff.css?v=7">
+  <link rel="stylesheet" href="/css/account.css?v=19">
+  <link rel="stylesheet" href="/css/sell.css?v=24">
+  <link rel="stylesheet" href="/css/info.css?v=11">
+  <link rel="stylesheet" href="/css/staff.css?v=8">
   <noscript>
     <div style="max-width:560px;margin:80px auto;padding:28px 32px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#e2e7f5;background:#0d1320;border:1px solid #1e2840;border-radius:10px;text-align:center;">
       <h2 style="margin:0 0 10px;font-size:20px;color:#1ea5ff;">JavaScript required</h2>
@@ -285,6 +285,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=567"></script>
+  <script type="module" src="/js/main.js?v=568"></script>
 </body>
 </html>

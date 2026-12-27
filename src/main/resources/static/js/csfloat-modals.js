@@ -2799,7 +2799,9 @@ export function NotificationsModal({ onClose, me }) {
   const loadSeqRef = useRef(0);
   // quiet: a background re-read. If it fails the rows stay as they are.
   const load = useCallback(async (quiet) => {
-    const seq = ++loadSeqRef.current;
+    // A quiet read takes no turn: when it failed, the slower first read it had
+    // overtaken was thrown away too, and the page said there was nothing.
+    const seq = quiet === true ? loadSeqRef.current : ++loadSeqRef.current;
     if (quiet !== true) setLoadErr(false);
     try {
       // fetchNotifications never throws — it returns {error:true} on an HTTP
@@ -2816,9 +2818,9 @@ export function NotificationsModal({ onClose, me }) {
         try { window.dispatchEvent(new Event('sb:notifications-changed')); } catch (_) {}
       }
     } catch (_) {
-      if (seq === loadSeqRef.current) setLoadErr(true);
+      if (quiet !== true && seq === loadSeqRef.current) setLoadErr(true);
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      if (quiet !== true && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
   const unreadRef = useRef(0); unreadRef.current = data.unread;

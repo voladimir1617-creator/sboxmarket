@@ -851,8 +851,30 @@ class ListingController {
             throw new com.sboxmarket.exception.BadRequestException("PERCENT_TOO_LARGE",
                 "Single adjustment capped at ±50% — split larger changes across multiple passes")
         }
-        def result = listingService.bulkAdjustPrices(userId, pct)
+        // `listingIds`: only the listings he picked. Absent means all of them,
+        // so an empty or unreadable list is refused rather than read as "all".
+        def result = body.containsKey('listingIds')
+            ? listingService.bulkAdjustPrices(userId, pct, pickedIds(body.listingIds))
+            : listingService.bulkAdjustPrices(userId, pct)
         ResponseEntity.ok(result)
+    }
+
+    /** Take down the listings the seller picked in My Stall. Returns
+     *  `{cancelled: [id], failed: [{listingId, code, message}]}`. */
+    @PostMapping("/my-stall/cancel")
+    ResponseEntity<Map> cancelPicked(@RequestBody Map body, HttpServletRequest req) {
+        def userId = requireUser(req)
+        ResponseEntity.ok(sellService.cancelPicked(userId, pickedIds(body?.listingIds)))
+    }
+
+    /** 1 to 500 listing ids, the most My Stall shows. */
+    private static List<Long> pickedIds(Object raw) {
+        def ids = raw instanceof List ? (raw as List) : []
+        if (ids.isEmpty() || ids.size() > 500 || !ids.every { it instanceof Integer || it instanceof Long }) {
+            throw new com.sboxmarket.exception.BadRequestException("INVALID_LISTINGS",
+                "Pick between 1 and 500 listings")
+        }
+        ids.collect { (it as Number).longValue() }.unique()
     }
 
     /** Bulk-cancel every active listing the caller owns (batch 375).

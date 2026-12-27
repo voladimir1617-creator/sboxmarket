@@ -65,6 +65,13 @@ test('leaving Stripe closes that deposit, and coming back to a failed one is no 
   await expect(page.getByText('This deposit did not go through').first()).toBeVisible({ timeout: 20_000 });
 });
 
+test('coming back while the deposit is still open does not call it complete', async ({ page }) => {
+  await stub(page, { rows: [], confirm: json({ newBalance: 96.8, status: 'PENDING' }) });
+  await page.goto('/?deposit=success&session_id=cs_test_9');
+  await expect(page.getByText('Your deposit is not in your balance yet').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Deposit complete')).toHaveCount(0);
+});
+
 for (const [name, connect, title] of [
   ['not started', { live: true, hasAccount: false }, 'Set up cash-out'],
   ['half done', { live: true, hasAccount: true }, 'Finish setting up cash-out'],

@@ -50,7 +50,8 @@ class StripeWebhookController {
     ResponseEntity<String> webhook(@RequestBody String payload,
                                    @RequestHeader(value = "Stripe-Signature", required = false) String sig) {
         try {
-            stripeService.handleWebhookEvent(payload, sig ?: "")
+            // Saved but its commit gave no answer is "ok" too: see SaleWatch.
+            com.sboxmarket.config.SaleWatch.confirm { stripeService.handleWebhookEvent(payload, sig ?: ""); null }
             ResponseEntity.ok("ok")
         } catch (SecurityException e) {
             observe { failureMonitor?.recordBadSignature() }
