@@ -9,7 +9,7 @@ import {
   adminCheck, csrCheck, checkoutCart, fetchListingById, fetchPlatformRecentSales, fetchPublicStall, fetchPublicStallSold, fetchReviewsForUser,
   fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts,
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
-  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser
+  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
 import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=36';
@@ -6012,7 +6012,7 @@ export function App() {
       if (was === now) return;
       // A different account: everything on screen (trades, wallet, cart
       // merge) belongs to the old one, so start this tab over.
-      if (was != null && now != null) { window.location.reload(); return; }
+      if (was != null && now != null) { window.dispatchEvent(new CustomEvent('sb:account-switched', { detail: 'lookup' })); return; }
       if (now != null) { loadMe(); return; }
       try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
       setMe(null);
@@ -6095,12 +6095,13 @@ export function App() {
   // A payment, bid or listing whose reply was lost: api.js keeps asking about
   // it for this account and says here how it ended.
   useEffect(() => { setMoneyUser(me?.id); }, [me?.id]);
-  // A payment was refused because this browser is now signed in to another
-  // account: everything on screen belongs to the old one, so start over and
-  // say why once it is clear who is signed in.
+  // The browser is now signed in to another account: everything on screen
+  // belongs to the old one, so start over and say why once it is clear who is.
   useEffect(() => {
-    const onSwitched = () => {
-      try { sessionStorage.setItem('sb_account_switched', '1'); } catch (_) {}
+    const onSwitched = (e) => {
+      try {
+        if (sessionStorage.getItem(ACCOUNT_SWITCHED_KEY) !== 'press') sessionStorage.setItem(ACCOUNT_SWITCHED_KEY, e.detail);
+      } catch (_) {}
       window.location.reload();
     };
     window.addEventListener('sb:account-switched', onSwitched);
@@ -6108,11 +6109,13 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!meLoaded) return;
+    let why;
     try {
-      if (!sessionStorage.getItem('sb_account_switched')) return;
-      sessionStorage.removeItem('sb_account_switched');
-    } catch (_) { return; }
-    showToast(`This browser is ${me ? `now signed in as ${me.displayName || 'another account'}` : 'no longer signed in'}. Your last press was not sent and nothing was charged.`, 'warn', null, true);
+      why = sessionStorage.getItem(ACCOUNT_SWITCHED_KEY);
+      sessionStorage.removeItem(ACCOUNT_SWITCHED_KEY);
+    } catch (_) {}
+    if (!why) return;
+    showToast(`This browser is ${me ? `now signed in as ${me.displayName || 'another account'}` : 'no longer signed in'}. ${why === 'press' ? 'Your last press was not sent and nothing was charged.' : 'The page was refreshed to show it.'}`, 'warn', null, true);
   }, [meLoaded]);
 
   // Batch 664 — active-tab wallet polling while a deposit is mid-flight.

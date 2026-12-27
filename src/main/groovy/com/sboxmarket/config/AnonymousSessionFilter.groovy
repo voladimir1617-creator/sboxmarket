@@ -5,6 +5,8 @@ import jakarta.servlet.FilterChain
 import jakarta.servlet.ServletRequest
 import jakarta.servlet.ServletResponse
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletRequestWrapper
+import jakarta.servlet.http.HttpSession
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -22,8 +24,10 @@ import org.springframework.core.Ordered
  *   - every visitor and crawler left a year-long session in memory.
  *
  * Without a live session the request carries one that ends with it, the same
- * way API-key requests do. Only the sign-in endpoints, the one place that
- * writes to a session, still get a real one.
+ * way API-key requests do. So does one whose session is ended while it is being
+ * answered: signing in replaces the session, and a read another tab had on its
+ * way would answer with a new empty cookie over the signed-in one. Only the
+ * sign-in endpoints, the one place that writes to a session, get a real one.
  */
 class AnonymousSessionFilter implements Filter {
 
@@ -33,12 +37,27 @@ class AnonymousSessionFilter implements Filter {
 
     @Override
     void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) {
-        if (req instanceof HttpServletRequest && !signsIn(req) && req.getSession(false) == null) {
-            chain.doFilter(new ApiKeyAuthFilter.ApiKeyRequest(req,
-                    new ApiKeyAuthFilter.RequestScopedSession(req.servletContext)), res)
+        if (!(req instanceof HttpServletRequest) || signsIn(req)) {
+            chain.doFilter(req, res)
             return
         }
-        chain.doFilter(req, res)
+        def own = new ApiKeyAuthFilter.RequestScopedSession(req.servletContext)
+        chain.doFilter(req.getSession(false) == null ? new ApiKeyAuthFilter.ApiKeyRequest(req, own)
+                : new LiveSessionRequest(req, own), res)
+    }
+
+    /** The real session while it lives, then one that ends with the request. */
+    private static class LiveSessionRequest extends HttpServletRequestWrapper {
+        private final HttpSession own
+
+        LiveSessionRequest(HttpServletRequest req, HttpSession own) {
+            super(req)
+            this.own = own
+        }
+
+        @Override HttpSession getSession() { getSession(true) }
+
+        @Override HttpSession getSession(boolean create) { super.getSession(false) ?: (create ? own : null) }
     }
 
     private static boolean signsIn(HttpServletRequest req) {
