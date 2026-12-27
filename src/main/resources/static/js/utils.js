@@ -490,7 +490,7 @@ export function linkifyText(text, keyPrefix = 'lnk', trimTrail = false) {
       // `noopener noreferrer` keeps the existing tab-isolation
       // + referrer-privacy guarantees.
       rel: 'nofollow ugc noopener noreferrer',
-      style: { color: 'var(--accent)', textDecoration: 'underline', wordBreak: 'break-all' }
+      style: { color: 'var(--blue-t)', textDecoration: 'underline', wordBreak: 'break-all' }
     }, url));
     last = match.index + url.length;
   }
@@ -911,8 +911,10 @@ export function depositFor(wallet, missing) {
   while (left(c) < need) c++;
   return (c / 100).toFixed(2);
 }
-/** Why this account can't buy or bid right now, or null (PURCHASE_CLAIM_HOLD). */
-export const purchasesPausedText = (wallet) => (wallet && wallet.claimHoldCount > 0
+/** Why this account can't buy or bid right now, or null (PURCHASE_DISPUTE_HOLD, PURCHASE_CLAIM_HOLD). */
+export const purchasesPausedText = (wallet) => (wallet && wallet.disputeHoldCount > 0
+  ? 'Purchases and bids are paused while a deposit of yours is disputed. They resume once the dispute is closed.'
+  : wallet && wallet.claimHoldCount > 0
   ? 'Purchases and bids are paused while a protection claim of yours is waiting for support to resolve it.' : null);
 /** Why money can't be added on this server, or null when it can. */
 export function depositsClosedText(wallet) {

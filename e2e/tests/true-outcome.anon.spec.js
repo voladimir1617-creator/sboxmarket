@@ -217,6 +217,59 @@ test('a ticket still in doubt is not called a failure, and the form closes when 
   expect(net.posts).toBe(1);
 });
 
+// ── Staff credits ─────────────────────────────────────────────
+for (const [role, path, amount] of [['ADMIN', 'admin/users/7/credit', '3'], ['CSR', 'csr/users/7/goodwill', '3']]) {
+  const name = role === 'ADMIN' ? 'wallet adjustment' : 'goodwill credit';
+  const start = async (page, net) => {
+    await signedIn(page);
+    const who = { id: 7, displayName: 'gail', steamId64: '76561199900000999', role: 'USER', recentTx: [] };
+    const s = { balance: 0 };
+    await page.route('**/api/auth/steam/me', (r) => r.fulfill(json({ id: ME, displayName: 'carol', role, signedIn: true, sessionEpoch: 0 })));
+    await page.route('**/api/admin/check', (r) => r.fulfill(json({ admin: true })));
+    await page.route('**/api/csr/check', (r) => r.fulfill(json({ csr: true })));
+    await page.route(/\/api\/admin\/users(\?.*)?$/, (r) => r.fulfill(json([{ ...who, walletBalance: s.balance }])));
+    await page.route('**/api/csr/users/lookup**', (r) => r.fulfill(json({ matches: [{ ...who, balance: s.balance }] })));
+    await page.route(`**/api/${path}`, keyed((b) => { s.balance += Number(b.amount); return { walletId: 1, newBalance: s.balance }; }, net));
+    await page.goto(role === 'ADMIN' ? '/admin?tab=users' : '/csr?tab=lookup');
+    if (role === 'CSR') {
+      await page.getByLabel(/Look up a user/).fill('#7', { timeout: 20_000 });
+      await page.keyboard.press('Enter');
+    }
+    return s;
+  };
+  const give = async (page, note) => {
+    await page.getByRole('button', { name: /^(Adjust wallet for|Give goodwill credit to) gail/ }).click({ timeout: 20_000 });
+    await page.getByLabel(/^Amount/).fill(amount);
+    await page.getByLabel(/^Note/).fill(note);
+    await page.getByRole('button', { name: /^Review/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Credit $3.00' }).click();
+  };
+
+  test(`a ${role} credit whose reply is lost is reported as paid, once`, async ({ page }) => {
+    const net = { up: true, posts: 0 };
+    const s = await start(page, net);
+    await give(page, 'sorry');
+    await expect(toast(page, /new balance:? \$3\.00/i)).toBeVisible({ timeout: 10_000 });
+    expect([net.posts, s.balance]).toEqual([1, 3]);
+  });
+
+  test(`a ${role} credit still in doubt is not called a failure, and pressing again does not pay twice`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const net = { up: false, posts: 0 };
+    const s = await start(page, net);
+    await give(page, 'secret note');
+    await expect(toast(page, `your ${name} for user #7 may have gone through`)).toBeVisible({ timeout: 20_000 });
+    await expect(toast(page, 'try again in a moment')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('secret note');
+    net.up = true;
+    // Typed anew, so the note is not the same.
+    await give(page, 'other words');
+    await expect(toast(page, `Your ${name} for user #7 went through: $3.00.`).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.site-root, body').first()).toContainText('$3.00');
+    expect([net.posts, s.balance]).toEqual([1, 3]);
+  });
+}
+
 // ── Percent box and price chips ───────────────────────────────
 async function stall(page) {
   await signedIn(page);

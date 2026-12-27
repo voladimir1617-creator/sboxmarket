@@ -127,7 +127,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
   const termsId = `trade-protection-terms-${trade.id}`;
   return h('div', { className: 'trade-protection-panel' },
     h('div', { className: 'trade-protection-act' },
-      h('span', null, `Trade Protection, optional: a dispute refunds ${coverage} at once, not after staff review. ${approxNote(fee) ? `Fee: ${approxNote(fee)} ` : ''}`,
+      h('span', null, `Trade Protection, optional: a dispute refunds ${coverage} at once, not after staff review. That refund pauses all your purchases and withdrawals until staff decide. The fee is not refunded, and covers only this trade. ${approxNote(fee) ? `Fee: ${approxNote(fee)} ` : ''}`,
         h('button', {
           type: 'button', className: 'is-quiet-link',
           'aria-expanded': open, 'aria-controls': termsId,
@@ -152,7 +152,7 @@ function OptInPanel({ trade, fee, loadingFee, onEnable, busy, error }) {
     // own. Protection only pays out on a DISPUTE
     // (TradeProtectionService.autoClaim), at once instead of after staff review.
     h('div', { id: termsId, className: 'trade-protection-copy', hidden: !open },
-      `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open. `,
+      `Cancelled and timed-out trades are refunded automatically either way. Protection covers disputes you open: if the item is wrong or never arrives, your dispute refunds ${coverage} at once instead of after staff review, unless Steam shows the trade offer was accepted or our bot’s offer is still open. If staff then decide for the seller, the refund is taken back. `,
       // On cheap trades the floor is what is billed, not 2%: name the real basis.
       parseFloat(fee) <= MIN_FEE
         ? `One-time fee, ${fmt(MIN_FEE)} minimum.`

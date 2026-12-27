@@ -41,6 +41,20 @@ export function AuctionCountdown({ expiresAt, className }) {
   );
 }
 
+// A row's Bid button. The row itself leaves only with the next refresh, so the
+// button turns off by the clock the moment the time is up.
+export function BidButton({ expiresAt, ...props }) {
+  const [, tick] = useState(0);
+  const left = expiresAt ? expiresAt - serverNow() : Infinity;
+  useEffect(() => {
+    if (!(left > 0) || left === Infinity) return undefined;
+    const id = setTimeout(() => tick(n => n + 1), Math.min(left + 50, 3600_000));
+    return () => clearTimeout(id);
+  });
+  return left > 0 ? h('button', props, 'Bid')
+    : h('button', { className: props.className, disabled: true, title: 'This auction has ended' }, 'Ended');
+}
+
 // Auctions the signed-in viewer is currently winning, by listing id. The
 // listing payload never carries the top bidder's id (redacted server-side),
 // so the card chip reads the viewer's own live bids instead: one shared
@@ -575,12 +589,13 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
       // auction rows instead of showing a Buy button that the server
       // would reject. Falls through to the BUY_NOW button family below.
       isAuction
-        ? h('button', {
+        ? h(BidButton, {
+            expiresAt: listing.expiresAt,
             className: 'btn btn-sm buy-btn',
             onClick: e => { e.preventDefault(); e.stopPropagation(); if (typeof onClick === 'function') onClick(e); },
             title: 'Open this auction to place a bid',
             'aria-label': `Bid on ${item.name}`
-          }, 'Bid')
+          })
       // Anon viewers see a sign-in CTA rather than a Buy button that
       // would bounce off the auth filter with a generic error. Sellers
       // viewing their own listing get a disabled "Your listing" chip.

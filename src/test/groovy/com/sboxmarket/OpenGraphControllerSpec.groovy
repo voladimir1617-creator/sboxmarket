@@ -369,6 +369,22 @@ class OpenGraphControllerSpec extends Specification {
         []                               | 's&amp;box skin up for auction on SkinBox, bidding at $4.00. Your payment is held'
     }
 
+    def "a preview never says from at a bid below the cheapest Buy Now copy"() {
+        given: "the live stock query can't answer; the item's stored price is an auction's bid"
+        def listings = Mock(com.sboxmarket.repository.ListingRepository)
+        controller.listingRepository = listings
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Wizard Hat', category: 'Hats', lowestPrice: 4.00G))
+        listings.liveStockForItem(7L) >> { throw new RuntimeException('db') }
+        listings.buyNowFloorsForItems([7L]) >> [[7L, 9.00G] as Object[]]
+
+        when:
+        def body = controller.itemPage('7', req()).body as String
+
+        then:
+        body.contains('from $9.00 on SkinBox')
+        !body.contains('$4.00')
+    }
+
     def "a page kept out of search does not also claim to be the home page"() {
         given:
         controller.template = TEMPLATE.replace('</head>', '  <link rel="canonical" href="https://skinbox.market/">\n</head>')

@@ -100,6 +100,7 @@ class ProfileService {
         // only once its money arrives, so this one read as no sale at all.
         def salesInEscrow = (tradeRepository?.summarizeSellerEscrow(userId) ?: [])
             .inject(BigDecimal.ZERO) { BigDecimal sum, Object[] row -> sum + ((row[1] as BigDecimal) ?: BigDecimal.ZERO) }
+        def purchasesInEscrow = tradeRepository?.sumBuyerEscrow(userId) ?: BigDecimal.ZERO
         def totalDeposited = transactionRepository.sumByWalletAndType(walletId, 'DEPOSIT',  true)  ?: BigDecimal.ZERO
         def purchaseCount  = transactionRepository.countByWalletAndType(walletId, 'PURCHASE')
         def saleCount      = transactionRepository.countByWalletAndType(walletId, 'SALE')
@@ -148,6 +149,7 @@ class ProfileService {
                 totalPurchased:  totalPurchased,
                 totalSold:       totalSold,
                 salesInEscrow:   salesInEscrow,
+                purchasesInEscrow: purchasesInEscrow,
                 totalDeposited:  totalDeposited,
                 net:             net,
                 purchaseCount:   purchaseCount,

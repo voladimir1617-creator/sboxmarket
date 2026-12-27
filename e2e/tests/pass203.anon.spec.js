@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { written, gate } = require('./steady');
 const { confirmAll } = require('./ask');
 
 // Defect pass 203.
@@ -117,12 +118,13 @@ test.describe('pass203 · Profile > Reviews saves and deletes (real jar, writes 
   test("a second reply posted while the first one's re-read loads is sent and stays", async ({ page }) => {
     const replies = {};
     let posts = 0;
+    const reread = gate();
     const rev = (id, who) => ({ id, rating: 5, comment: 'Thanks ' + id, fromDisplayName: who, createdAt: Date.now() - 3600e3, sellerReply: replies[id] || null });
     await useJar(page, {
       read: async (p) => {
         if (p !== '/api/reviews/user/2') return null;
         const list = [rev(41, 'Abe'), rev(42, 'Bea')];
-        if (posts === 1) await later(2000);
+        if (posts === 1) await reread.wait;
         return json(list);
       },
       write: (p, req) => {
@@ -141,10 +143,11 @@ test.describe('pass203 · Profile > Reviews saves and deletes (real jar, writes 
     await page.getByRole('button', { name: /^Reply to Bea.s review$/ }).click();
     await box.fill('Thanks Bea');
     await page.getByRole('button', { name: /^(Post reply|Saving…)$/ }).click({ force: true });
-    await expect.poll(() => posts, { timeout: 1000 }).toBe(2);
+    await expect.poll(() => posts).toBe(2);
+    reread.open();
     await expect(page.locator('#sb-toast-host').getByText(/Reply posted to @Abe.s review/)).toBeVisible();
-    await expect(page.getByText('Thanks Bea', { exact: true })).toBeVisible();
-    await expect(page.getByText('Glad it arrived, Abe', { exact: true })).toBeVisible();
+    await expect(written(page, 'Thanks Bea', { exact: true })).toBeVisible();
+    await expect(written(page, 'Glad it arrived, Abe', { exact: true })).toBeVisible();
   });
 });
 

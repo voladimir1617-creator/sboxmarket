@@ -2,7 +2,9 @@ package com.sboxmarket.config
 
 import groovy.util.logging.Slf4j
 import org.springframework.boot.SpringApplication
+import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.boot.env.EnvironmentPostProcessor
+import org.springframework.context.ApplicationListener
 import org.springframework.core.Ordered
 import org.springframework.core.env.ConfigurableEnvironment
 import org.springframework.core.env.Environment
@@ -167,6 +169,16 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
         'APP_PUBLIC_URL',
     ].asImmutable()
 
+    /** Where SteamAuthController answers Steam. */
+    static final String STEAM_RETURN_PATH = '/api/auth/steam/return'
+
+    /** Below this a secret can be guessed. */
+    static final int MIN_SECRET_CHARS = 24
+
+    /** Profile names people type when they mean `prod`. Any of them starts the
+     *  site on the developer defaults: no checks, no migrations. */
+    static final Set<String> MISTYPED_PROD = ['production', 'prd', 'live', 'product', 'pro'] as Set
+
     /** Spring's relaxed boolean spellings, as its String-to-Boolean converter reads them. */
     static final Set<String> TRUE_WORDS  = ['true', 'on', 'yes', '1'] as Set
     static final Set<String> FALSE_WORDS = ['false', 'off', 'no', '0'] as Set
@@ -190,6 +202,89 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
             if (!u.scheme || !u.host) return null
             (u.scheme + '://' + u.host + (u.port > 0 && u.port != 443 ? ':' + u.port : '')).toLowerCase()
         } catch (URISyntaxException ignored) { null }
+    }
+
+    private static boolean isLocal(String v) { v.contains('localhost') || v.contains('127.0.0.1') }
+
+    /** An address on the right host can still have the wrong end. The value is
+     *  used exactly as typed, so a wrong path fails on the first sign-in or
+     *  the first payment, not at boot. */
+    private List<String> addressShapeViolations(String site) {
+        List<String> out = []
+        if (!site) return out
+        // Path plus query, or null for a missing, local or other-host address (reported elsewhere).
+        def tail = { String var ->
+            String v = safeProperty(var)
+            if (!v || isLocal(v) || originOf(v) != site) return null
+            URI u = new URI(v)
+            [path: u.rawPath ?: '', query: u.rawQuery ?: '', fragment: u.rawFragment]
+        }
+        for (String var : ['APP_PUBLIC_URL', 'STEAM_REALM']) {
+            def t = tail(var)
+            if (t != null && (!(t.path in ['', '/']) || t.query || t.fragment != null)) {
+                out.add("${var} must be only the site address, ${site}${var == 'STEAM_REALM' ? '/' : ''} — refusing to start (nothing may follow the host name)".toString())
+            }
+        }
+        def ret = tail('STEAM_RETURN_URL')
+        if (ret != null && (ret.path != STEAM_RETURN_PATH || ret.query || ret.fragment != null)) {
+            out.add("STEAM_RETURN_URL must be exactly ${site}${STEAM_RETURN_PATH} — refusing to start (nobody could finish signing in)".toString())
+        }
+        // StripeService appends "&session_id=..." to the success address.
+        [STRIPE_SUCCESS_URL: 'success', STRIPE_CANCEL_URL: 'cancel'].each { String var, String word ->
+            def t = tail(var)
+            if (t != null && (!t.query.split('&').contains('deposit=' + word) || t.fragment != null)) {
+                out.add("${var} must be ${site}/?deposit=${word} — refusing to start (a payer would come back to a page that does not know about the payment)".toString())
+            }
+        }
+        out
+    }
+
+    /** Values that pass the presence check, start the site, and then break
+     *  sign-in, payment or mail. Secrets are never echoed. */
+    private List<String> valueShapeViolations() {
+        List<String> out = []
+        for (String var : ['STRIPE_SECRET_KEY', 'STRIPE_PUBLISHABLE_KEY', 'STRIPE_WEBHOOK_SECRET']) {
+            if (safeProperty(var) =~ /[\s"']/) {
+                out.add("${var} has a space, line break or quote in the middle — refusing to start (copy it again in one piece)".toString())
+            }
+        }
+        String db = safeProperty('SPRING_DATASOURCE_URL')
+        if (db && !db.startsWith('jdbc:')) {
+            out.add('SPRING_DATASOURCE_URL must start with jdbc:postgresql:// — refusing to start (write ' +
+                'jdbc:postgresql://host:5432/name; the user and password go in SPRING_DATASOURCE_USERNAME and ' +
+                'SPRING_DATASOURCE_PASSWORD. The value is not shown because it may hold a password.)')
+        } else if (db?.startsWith('jdbc:postgresql://') &&
+                db.substring('jdbc:postgresql://'.length()).split('[/?]', 2)[0].contains('@')) {
+            out.add('SPRING_DATASOURCE_URL has a user or password before the host name — refusing to start (write ' +
+                'jdbc:postgresql://host:5432/name and put them in SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD)')
+        }
+        String unsubscribe = safeProperty('APP_UNSUBSCRIBE_SECRET')
+        if (unsubscribe && unsubscribe.length() < MIN_SECRET_CHARS) {
+            out.add("APP_UNSUBSCRIBE_SECRET is shorter than ${MIN_SECRET_CHARS} characters — refusing to start (it could be guessed; make one with: openssl rand -base64 48)".toString())
+        }
+        String host = safeProperty('SMTP_HOST')
+        if (host && !(host ==~ /[A-Za-z0-9._\-]+/)) {
+            out.add("SMTP_HOST must be only the mail server name, such as smtp.resend.com (got '${host}') — refusing to start (no email could be sent)".toString())
+        }
+        String port = safeProperty('SMTP_PORT')
+        boolean tlsFromStart = anyIs(TRUE_WORDS, ['spring.mail.properties.mail.smtp.ssl.enable']) ||
+            safeProperty('spring.mail.protocol') == 'smtps'
+        if (port && !(port ==~ /\d{1,5}/)) {
+            out.add("SMTP_PORT must be a number, normally 587 (got '${port}') — refusing to start".toString())
+        } else if (port == '465' && !tlsFromStart) {
+            out.add('SMTP_PORT is 465, which this site does not speak — refusing to start (every email would fail; use 587)')
+        }
+        // The Sentry library stops the whole site on an address it cannot read.
+        String sentry = safeProperty('SENTRY_DSN')
+        if (sentry && !(sentry ==~ /https?:\/\/[^\s@\/]+@[^\s@\/]+\/(.+\/)?\d+/)) {
+            out.add('SENTRY_DSN is not a Sentry address — refusing to start (copy the DSN from Sentry, Client Keys, or leave the setting out; it looks like https://key@host/number)')
+        }
+        // app.email.from is APP_EMAIL_FROM when that is set, else EMAIL_FROM.
+        String from = safeProperty('app.email.from') ?: safeProperty('EMAIL_FROM')
+        if (from =~ /[\s<>"',;]/) {
+            out.add("EMAIL_FROM must be only an email address, such as no-reply@example.com (got '${from}') — refusing to start (every email would fail; the name goes in EMAIL_FROM_NAME)".toString())
+        }
+        out
     }
 
     /**
@@ -361,6 +456,9 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
             }
         }
 
+        violations.addAll(addressShapeViolations(site))
+        violations.addAll(valueShapeViolations())
+
         // Template placeholders (deploy/skinbox.env.example ships CHANGE_ME in
         // each of these). A forgeable unsubscribe secret also forges Steam
         // delivery codes, a CHANGE_ME admin list leaves the site with no admin,
@@ -435,7 +533,16 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
      */
     @Override
     void postProcessEnvironment(ConfigurableEnvironment env, SpringApplication application) {
-        if (!env.acceptsProfiles(Profiles.of('prod'))) return
+        if (!env.acceptsProfiles(Profiles.of('prod'))) {
+            String wrong = env.activeProfiles.find { String p -> ProdSettingCleaner.clean(p).toLowerCase() in (MISTYPED_PROD + 'prod') }
+            if (wrong != null) {
+                throw new IllegalStateException("FATAL: SPRING_PROFILES_ACTIVE is '${wrong}' — refusing to start: " +
+                    'it must be exactly prod, in small letters and without quotes. With any other word the site ' +
+                    'runs on the developer settings.')
+            }
+            return
+        }
+        List<String> cleanedNames = ProdSettingCleaner.apply(env)
         this.environment = env
         List<String> violations = findViolations()
         if (!violations.isEmpty()) {
@@ -444,9 +551,28 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
             log.error(message)
             throw new IllegalStateException(message)
         }
-        log.info('Prod config validation passed: all {} required secrets present, no dev placeholders, hardening on.',
-                 REQUIRED_VARS.size())
-        findWarnings().each { log.warn('Prod config warning: {}', it) }
+        // Logging is not set up yet here, so a line logged now is lost. Say it
+        // once the site is up instead.
+        List<String> lines = findWarnings() + findMissingOptional()
+        if (cleanedNames) {
+            lines.add(0, "stray spaces, line ends or quotes were removed from ${cleanedNames.join(', ')}; correct them where you set them".toString())
+        }
+        application?.addListeners(new StartupReport(lines))
+    }
+
+    /** Writes the warnings to the log when the site is ready. */
+    @Slf4j
+    static class StartupReport implements ApplicationListener<ApplicationReadyEvent> {
+        final List<String> warnings
+
+        StartupReport(List<String> warnings) { this.warnings = warnings.asImmutable() }
+
+        @Override
+        void onApplicationEvent(ApplicationReadyEvent event) {
+            log.info('Prod config validation passed: all {} required secrets present, no dev placeholders, hardening on.',
+                     REQUIRED_VARS.size())
+            warnings.each { log.warn('Prod config warning: {}', it) }
+        }
     }
 
     /**
@@ -471,11 +597,33 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
                     'replies may go to an inbox you do not read'.toString())
             }
         }
+        // Resend's shared sender only delivers to the account owner's own inbox.
+        if (fromDomain == 'resend.dev') {
+            warnings.add('EMAIL_FROM is on resend.dev — Resend delivers from there only to your own address, so nobody ' +
+                'else gets any email; set EMAIL_FROM to an address on your verified domain')
+        }
         // Without the bounce webhook, mail keeps going to dead and spam-
         // reporting inboxes, which is what gets a sending domain blocked.
         if ((safeProperty('spring.mail.host') ?: '').trim() && !(safeProperty('app.email.webhook-secret') ?: '').trim()) {
             warnings.add('RESEND_WEBHOOK_SECRET is not set — bounces and spam reports are not recorded, so mail ' +
                 'keeps going to dead inboxes; add the webhook /api/email/webhook in the mail provider and paste its secret')
+        }
+        warnings
+    }
+
+    /** Optional settings left out or odd: the site runs, but part of it will not work. */
+    List<String> findMissingOptional() {
+        List<String> warnings = []
+        boolean mailUser = safeProperty('SMTP_USERNAME'), mailPassword = safeProperty('SMTP_PASSWORD')
+        if (!mailUser || !mailPassword) {
+            String missing = [mailUser ? null : 'SMTP_USERNAME', mailPassword ? null : 'SMTP_PASSWORD'].findAll().join(' and ')
+            warnings.add("${missing} not set — the mail provider will refuse every email, so no seller can verify an email or withdraw".toString())
+        }
+        String steamKey = safeProperty('STEAM_API_KEY')
+        if (!steamKey) {
+            warnings.add('STEAM_API_KEY is not set — members\' Steam names and pictures may be missing')
+        } else if (!(steamKey ==~ /[0-9A-Fa-f]{32}/)) {
+            warnings.add('STEAM_API_KEY does not look like a Steam key (32 letters and digits) — members\' Steam names and pictures may be missing')
         }
         warnings
     }

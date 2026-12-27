@@ -583,4 +583,81 @@ class MarketInvariantsDbSpec extends Specification {
         fresh(l).price == 8.1G
         bells(w, 'LISTING_MATCH').size() == 1
     }
+
+    def "a price alert waits out a blocked seller's copy, then names the price the watcher can see"() {
+        given:
+        def bad = user('bad'); def s = user('s'); def w = user('w'); def it = item()
+        userBlockService.block(w.id, bad.id)
+        row(bad, it, '2')
+        auction(s, it, '1')
+        def alert = watchlistAlertService.upsertAlert(w.id, it.id, 5G)
+        listingFloorRefreshService.refreshItem(it.id)
+
+        when: "only the hidden-to-them copy and an auction's opening bid are under the target"
+        watchlistAlertService.sweep()
+
+        then:
+        alertRepo.findById(alert.id).get().status == 'ACTIVE'
+        bells(w, 'WATCHLIST_PRICE_DROP').isEmpty()
+
+        when:
+        row(s, it, '4')
+        watchlistAlertService.sweep()
+        watchlistAlertService.sweep()
+
+        then:
+        bells(w, 'WATCHLIST_PRICE_DROP')*.body == ['Floor price reached $4.00 (target $5.00)']
+    }
+
+    def "an ending auction calls only the watchers who can see it and bid on it"() {
+        given:
+        def s = user('s'); def w = user('w'); def blocker = user('x'); def bidder = user('b')
+        def open = item(); def away = item()
+        [s, w, blocker].each { u -> watchlistAlertService.upsertAlert(u.id, open.id, 0.5G) }
+        watchlistAlertService.upsertAlert(w.id, away.id, 0.5G)
+        userBlockService.block(blocker.id, s.id)
+        def shown = auction(s, open, '5')
+        def hidden = auction(s, away, '5')
+        bidService.placeBid(bidder.id, 'b', shown.id, 5G, null)
+        [shown, hidden].each { l ->
+            def x = fresh(l); x.expiresAt = System.currentTimeMillis() + 300_000L; x.hidden = l.is(hidden); listingRepo.save(x)
+        }
+
+        when:
+        bidService.sweepEndingSoon()
+
+        then:
+        bells(w, 'AUCTION_ENDING')*.refId == [shown.id]
+        bells(bidder, 'AUCTION_ENDING')*.refId == [shown.id]
+        bells(s, 'AUCTION_ENDING').isEmpty()
+        bells(blocker, 'AUCTION_ENDING').isEmpty()
+
+        when: "the seller shows the hidden one again before it ends"
+        def x = fresh(hidden); x.hidden = false; listingRepo.save(x)
+        bidService.sweepEndingSoon()
+
+        then:
+        bells(w, 'AUCTION_ENDING')*.refId as Set == [shown.id, hidden.id] as Set
+    }
+
+    def "standing listings do not ring an old saved search whose words now reach a category"() {
+        given:
+        def s = user('s'); def w = user('w'); def it = item()
+        def l = row(s, it, '9')
+        savedSearchRepo.save(new SavedSearch(userId: w.id, name: 'old', q: "hats ${it.name}", category: 'All', rarity: 'All',
+            sort: 'price_asc', minPrice: '', maxPrice: '', listingType: 'ALL'))
+
+        when:
+        listingService.bulkAdjustPrices(s.id, -10G)
+
+        then:
+        bells(w, 'LISTING_MATCH').isEmpty()
+
+        when:
+        def n = listingService.createListing(new Listing(item: it, sellerUserId: s.id, sellerName: 's', condition: '',
+            price: 20G, status: 'ACTIVE', listingType: 'BUY_NOW'))
+
+        then: "a new one rings once and opens on that copy, not the cheapest"
+        bells(w, 'LISTING_MATCH')*.path == ["/item/${it.id}?listing=${n.id}".toString()]
+    }
 }

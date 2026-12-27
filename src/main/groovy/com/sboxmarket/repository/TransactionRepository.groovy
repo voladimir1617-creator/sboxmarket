@@ -74,12 +74,15 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     )
 
     /** What buyers paid for SkinBox's own stock. Such a sale opens no trade, so
-     *  the buyer's PURCHASE row is its only record. */
+     *  the buyer's PURCHASE row is its only record. Every way of buying counts
+     *  (Buy Now, cart, auction, a buy order, which writes 'buy-order:<id>'):
+     *  only the Trade Protection rows, which are no sale, are left out. */
     @Query("""
         SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t, com.sboxmarket.model.Listing l
         WHERE l.id = t.listingId AND l.sellerUserId IS NULL
           AND t.type = 'PURCHASE' AND t.status = 'COMPLETED'
-          AND t.stripeReference IN ('wallet', 'auction') AND t.createdAt >= :since
+          AND COALESCE(t.stripeReference, '') NOT IN ('trade_protection', 'trade_protection_reversal')
+          AND t.createdAt >= :since
           AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.id = t.walletId AND w.username = 'demo')
     """)
     BigDecimal sumOwnStockSoldSince(@Param('since') Long since)
@@ -90,7 +93,8 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
         FROM Transaction t, com.sboxmarket.model.Listing l
         WHERE l.id = t.listingId AND l.sellerUserId IS NULL
           AND t.type = 'PURCHASE' AND t.status = 'COMPLETED'
-          AND t.stripeReference IN ('wallet', 'auction') AND t.createdAt >= :since
+          AND COALESCE(t.stripeReference, '') NOT IN ('trade_protection', 'trade_protection_reversal')
+          AND t.createdAt >= :since
           AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.id = t.walletId AND w.username = 'demo')
         GROUP BY t.createdAt - MOD(t.createdAt, 86400000L)
     """)

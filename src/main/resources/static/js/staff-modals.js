@@ -3071,6 +3071,12 @@ function AdminUsersTab({ me }) {
     setRows(Array.isArray(data) ? data : false);
   }, [search, roleFilter]);
   useEffect(() => { load(); }, [load]);
+  // A credit whose reply was lost went through after all: show the new balance.
+  useEffect(() => {
+    const on = () => { load(); };
+    window.addEventListener('sb:money-settled', on);
+    return () => window.removeEventListener('sb:money-settled', on);
+  }, [load]);
   useEffect(() => {
     if (!detailUser) { setDetailData(null); setNotesDraft(''); return; }
     let alive = true;
@@ -4485,6 +4491,12 @@ function CsrLookupTab() {
       if (seq === lookupSeqRef.current) setData(res);
     } finally { if (seq === lookupSeqRef.current) setBusy(false); }
   };
+  // A credit whose reply was lost went through after all: show the new balance.
+  useEffect(() => {
+    const on = () => { if (data) search(); };
+    window.addEventListener('sb:money-settled', on);
+    return () => window.removeEventListener('sb:money-settled', on);
+  });
   const giveCredit = async (u) => {
     const label = who(u);
     if (busy) return;

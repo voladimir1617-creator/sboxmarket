@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Defect pass 91.
 
@@ -41,12 +42,14 @@ test.describe('defect pass 91 · a', () => {
   test('admin Fraud Refresh keeps focus while it reloads', async ({ page }) => {
     await asAdmin(page);
     let n = 0;
-    await page.route('**/api/admin/fraud', (r) => { n++; return n === 1 ? r.fulfill(json(FRAUD)) : slow(FRAUD, 1000)(r); });
+    const again = gate();
+    await page.route('**/api/admin/fraud', (r) => { n++; return n === 1 ? r.fulfill(json(FRAUD)) : again.wait.then(() => r.fulfill(json(FRAUD))); });
     await page.goto('/admin?tab=fraud');
     const btn = page.getByRole('button', { name: /^Refresh$/ });
     await expect(btn).toBeVisible({ timeout: 20000 });
     await btn.click();
     await expect(page.getByRole('button', { name: /^Loading…$/ })).toBeVisible();
+    again.open();
     await expect(page.getByRole('button', { name: /^Refresh$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Refresh$/ })).toBeFocused();
   });

@@ -30,6 +30,8 @@ class OwnerMoneyFiguresDbSpec extends Specification {
     @Autowired TradeProtectionService protection
     @Autowired PurchaseService purchases
     @Autowired BidService bids
+    @Autowired BuyOrderService orders
+    @Autowired com.sboxmarket.controller.CartController cart
     @Autowired StripeService stripe
     @Autowired PlatformLedgerService ledger
     @Autowired SteamUserRepository users
@@ -135,6 +137,72 @@ class OwnerMoneyFiguresDbSpec extends Specification {
         and: 'the payments: 900.00 in, 50.00 out. What is left is what was earned less the credit staff gave'
         m.moneyOnHand == 850G
         m.leftAfterOwed == 42G
+    }
+
+    /** Every way SkinBox's own stock can be sold. An offer on it can't be
+     *  accepted: only its seller could, and it has none. */
+    private void sellOwn(String how, Map buyer) {
+        if (how.startsWith('auction')) {
+            if (how == 'auction, highest bid') { auctionWon(buyer, null, 7G); return }
+            def l = listed(null, 5G, [listingType: 'AUCTION', buyNowPrice: 7G, expiresAt: System.currentTimeMillis() + 3_600_000L])
+            bids.buyNowAuction(buyer.id, buyer.name, l.id)
+            return
+        }
+        def l = listed(null, 7G, how == 'order that was waiting' ? [status: 'CANCELLED'] : [:])
+        switch (how) {
+            case 'Buy Now': purchases.buy(buyer.walletId, buyer.id, l.id); break
+            case 'cart':
+                def req = new org.springframework.mock.web.MockHttpServletRequest()
+                req.session.setAttribute(com.sboxmarket.controller.SteamAuthController.SESSION_USER_ID, buyer.id)
+                cart.checkout([listingIds: [l.id]], req)
+                break
+            case 'new order': orders.create(buyer.id, buyer.name, l.item.id, null, null, 9G, 1); break
+            case 'order that was waiting':
+                orders.create(buyer.id, buyer.name, l.item.id, null, null, 9G, 1)
+                l = listings.findById(l.id).get(); l.status = 'ACTIVE'; listings.save(l)
+                orders.tryMatch(l)
+        }
+    }
+
+    @spock.lang.Unroll
+    def "own stock sold by #how counts in every figure that shows it"() {
+        given:
+        def buyer = person(100G)
+        def before = admin.dashboardStats()
+
+        when:
+        sellOwn(how, buyer)
+        def now = admin.dashboardStats()
+        def m = moved(before, now)
+
+        then:
+        wallets.findById(buyer.walletId).get().balance == 93G
+        [m.ownStock24h, m.ownStock7d, m.ownStock30d, m.ownStockTotal] == [7G, 7G, 7G, 7G]
+        [m.earned24h, m.earned7d, m.earned30d, m.earnedTotal] == [7G, 7G, 7G, 7G]
+        [m.netMargin30d, m.leftAfterOwed, m.fees24h] == [7G, 7G, 0G]
+        ['ownStock', 'earned', 'saleFees'].collect { days(now, it) - days(before, it) } == [7G, 7G, 0G]
+
+        where:
+        how << ['Buy Now', 'cart', 'auction, highest bid', 'auction, Buy Now', 'new order', 'order that was waiting']
+    }
+
+    def "a user's item bought by a buy order is not own stock, nor is a Trade Protection row"() {
+        given:
+        def seller = person(); def buyer = person(100G)
+        def l = listed(seller.id, 7G); def own = listed(null, 7G)
+        def before = admin.dashboardStats()
+
+        when:
+        orders.create(buyer.id, buyer.name, l.item.id, null, null, 9G, 1)
+        ['trade_protection', 'trade_protection_reversal'].each {
+            row(walletId: buyer.walletId, type: 'PURCHASE', amount: 1G, listingId: own.id, stripeReference: it)
+        }
+        def now = admin.dashboardStats()
+
+        then:
+        tradeRows.findByListingId(l.id) != null
+        moved(before, now).ownStockTotal == 0G
+        days(now, 'ownStock') == days(before, 'ownStock')
     }
 
     def "the seed wallet's balance is not owed to anyone"() {

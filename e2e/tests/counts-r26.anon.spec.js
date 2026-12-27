@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Figures that disagreed, and page parts that arrived late and pushed the rest down.
 const ME = { id: 3, displayName: 'carol', role: 'USER', signedIn: true, sessionEpoch: 0, tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc' };
@@ -172,12 +173,14 @@ for (const n of [9, 2]) {
   test(`the first visit to ${n} offers does not move the list when they arrive`, async ({ page }) => {
     await signedIn(page);
     const rows = Array.from({ length: n }, (_, i) => ({ id: i + 1, listingId: i + 1, itemId: 5, itemName: `Hat ${i + 1}`, amount: 4, askingPrice: 5, status: 'PENDING', author: 'BUYER', buyerUserId: 9, buyerName: 'dave', sellerUserId: 3, createdAt: now - 1000 }));
-    await page.route(/\/api\/offers\/incoming/, late(rows, 1500));
+    const answer = gate();
+    await page.route(/\/api\/offers\/incoming/, async (r) => { await answer.wait; await r.fulfill(json(rows)); });
     await page.route(/\/api\/offers\/outgoing/, (r) => r.fulfill(json([])));
     await page.goto('/offers');
     const top = async () => (await page.locator('.offer-row').first().boundingBox())?.y || 0;
     await expect(page.getByTestId('offers-skeleton')).toBeVisible({ timeout: 20_000 });
     const before = await top();
+    answer.open();
     await expect(page.locator('.offer-row')).toHaveCount(n);
     expect(Math.abs(await top() - before)).toBeLessThanOrEqual(2);
   });

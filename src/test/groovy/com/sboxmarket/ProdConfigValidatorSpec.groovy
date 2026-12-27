@@ -46,10 +46,10 @@ class ProdConfigValidatorSpec extends Specification {
             STRIPE_SECRET_KEY:          'sk_live_' + ('0' * 24),
             STRIPE_PUBLISHABLE_KEY:     'pk_live_' + ('0' * 24),
             STRIPE_WEBHOOK_SECRET:      'whsec_' + ('0' * 32),
-            STRIPE_SUCCESS_URL:         'https://skinbox.market/deposit/success',
-            STRIPE_CANCEL_URL:          'https://skinbox.market/deposit/cancel',
+            STRIPE_SUCCESS_URL:         'https://skinbox.market/?deposit=success',
+            STRIPE_CANCEL_URL:          'https://skinbox.market/?deposit=cancel',
             STEAM_REALM:                'https://skinbox.market',
-            STEAM_RETURN_URL:           'https://skinbox.market/auth/steam/return',
+            STEAM_RETURN_URL:           'https://skinbox.market/api/auth/steam/return',
             APP_UNSUBSCRIBE_SECRET:     'a-real-random-prod-secret-9912ff',
             APP_PUBLIC_URL:             'https://skinbox.market',
             SMTP_HOST:                  'smtp.example.net',
@@ -627,5 +627,160 @@ class ProdConfigValidatorSpec extends Specification {
         expect:
         getClass().getResourceAsStream('/META-INF/spring.factories').text
             .contains('com.sboxmarket.config.ProdConfigValidator')
+    }
+
+    // ── Launch-day slips (rehearsal 2026-12-27) ─────────────────────
+
+    /** A StandardEnvironment whose real environment variables are `values`. */
+    private static org.springframework.core.env.ConfigurableEnvironment osEnv(List<String> profiles, Map<String, String> values) {
+        Map<String, Object> vars = [:]
+        vars.putAll(values)
+        def env = new org.springframework.core.env.StandardEnvironment() {
+            @Override
+            Map<String, Object> getSystemEnvironment() { vars == null ? [:] : vars }
+        }
+        env.propertySources.replace('systemEnvironment',
+            new org.springframework.core.env.SystemEnvironmentPropertySource('systemEnvironment', vars))
+        if (profiles) env.setActiveProfiles(profiles as String[])
+        env
+    }
+
+    def "a stray #what around a pasted value is taken off for the checks and for the app"() {
+        given: "every setting pasted the same wrong way"
+        def env = osEnv(['prod'], validEnv().collectEntries { k, v -> [k, before + v + after] } as Map<String, String>)
+
+        when:
+        new ProdConfigValidator().postProcessEnvironment(env, null)
+
+        then: "it starts, and both spellings read the clean value"
+        noExceptionThrown()
+        env.getProperty('STRIPE_WEBHOOK_SECRET') == validEnv().STRIPE_WEBHOOK_SECRET
+        env.getProperty('stripe.webhook-secret') == validEnv().STRIPE_WEBHOOK_SECRET
+        env.getProperty('spring.datasource.url') == validEnv().SPRING_DATASOURCE_URL
+        env.resolvePlaceholders('${STEAM_RETURN_URL}') == validEnv().STEAM_RETURN_URL
+
+        where:
+        what                | before    | after
+        'trailing space'    | ''        | ' '
+        'leading space'     | '  '      | ''
+        'Windows line end'  | ''        | '\r'
+        'pair of quotes'    | '"'       | '"'
+        'curly quotes'      | '\u201C'  | '\u201D '
+        'no-break space'    | '\u00A0'  | '\u200B'
+    }
+
+    def "outside prod nothing is cleaned"() {
+        given:
+        def env = osEnv(['dev'], [SMTP_HOST: ' mail '])
+
+        when:
+        new ProdConfigValidator().postProcessEnvironment(env, null)
+
+        then:
+        env.getProperty('SMTP_HOST') == ' mail '
+    }
+
+    def "#name=#value → one refusal that names it"() {
+        given:
+        Map<String, String> env = validEnv()
+        env[name] = value
+        stubEnv(env)
+
+        when:
+        def violations = validator.findViolations()
+
+        then:
+        violations.size() == 1
+        violations[0].startsWith(name)
+
+        where:
+        name                     | value
+        'APP_PUBLIC_URL'         | 'https://skinbox.market/shop'
+        'STEAM_REALM'            | 'https://skinbox.market/api'
+        'STEAM_RETURN_URL'       | 'https://skinbox.market/'
+        'STEAM_RETURN_URL'       | 'https://skinbox.market/api/auth/steam/retrun'
+        'STEAM_RETURN_URL'       | 'https://skinbox.market/api/auth/steam/return/'
+        'STRIPE_SUCCESS_URL'     | 'https://skinbox.market/'
+        'STRIPE_SUCCESS_URL'     | 'https://skinbox.market/?deposit=cancel'
+        'STRIPE_CANCEL_URL'      | 'https://skinbox.market/?deposit=success'
+        'STRIPE_SECRET_KEY'      | 'sk_live_' + ('0' * 12) + ' ' + ('0' * 12)
+        'SPRING_DATASOURCE_URL'  | 'postgres://u:hunter2@db.host:5432/skinbox'
+        'SPRING_DATASOURCE_URL'  | 'jdbc:postgresql://u:hunter2@db.host:5432/skinbox'
+        'APP_UNSUBSCRIBE_SECRET' | 'abc'
+        'SMTP_HOST'              | 'https://smtp.resend.com'
+        'SMTP_HOST'              | 'smtp.resend.com:587'
+        'SMTP_PORT'              | 'abc'
+        'SMTP_PORT'              | '465'
+        'EMAIL_FROM'             | 'SkinBox <hi@skinbox.market>'
+        'SENTRY_DSN'             | 'notadsn'
+    }
+
+    def "a refused database address never shows the password in it"() {
+        given:
+        Map<String, String> env = validEnv()
+        env.SPRING_DATASOURCE_URL = 'postgres://u:hunter2@db.host:5432/skinbox'
+        stubEnv(env)
+
+        expect:
+        !validator.findViolations().any { it.contains('hunter2') }
+    }
+
+    def "correct optional values pass"() {
+        given:
+        Map<String, String> env = validEnv() + [SMTP_PORT: '587', EMAIL_FROM: 'no-reply@skinbox.market',
+            SENTRY_DSN: 'https://0123abc@o1.ingest.sentry.io/45', STEAM_API_KEY: '0123456789ABCDEF' * 2,
+            SMTP_USERNAME: 'u', SMTP_PASSWORD: 'p',
+            SPRING_DATASOURCE_URL: 'jdbc:postgresql://db.host/skinbox?user=a@b&sslmode=require']
+        stubEnv(env)
+
+        expect:
+        validator.findViolations().isEmpty()
+        validator.findMissingOptional().isEmpty()
+    }
+
+    def "no mail login and no Steam key are each named in the start-up warnings"() {
+        given:
+        stubEnv(validEnv())
+
+        expect:
+        validator.findMissingOptional()*.split(' ')*.first() == ['SMTP_USERNAME', 'STEAM_API_KEY']
+    }
+
+    def "SPRING_PROFILES_ACTIVE '#profile' is refused, not started on the developer settings"() {
+        when:
+        new ProdConfigValidator().postProcessEnvironment(osEnv([profile], [:]), null)
+
+        then:
+        def e = thrown(IllegalStateException)
+        e.message.contains('SPRING_PROFILES_ACTIVE')
+
+        where:
+        profile << ['production', 'Prod', 'PROD', '"prod"', 'live']
+    }
+
+    def "warnings are kept until the log works"() {
+        given: "the start-up check runs before logging is set up, so it hands them to a listener"
+        def app = new org.springframework.boot.SpringApplication(Object)
+
+        when:
+        new ProdConfigValidator().postProcessEnvironment(osEnv(['prod'], validEnv() + [SMTP_HOST: 'smtp.resend.com ']), app)
+        def report = app.listeners.find { it instanceof ProdConfigValidator.StartupReport }
+
+        then:
+        report.warnings.any { it.contains('removed from SMTP_HOST') }
+        report.warnings.any { it.startsWith('EMAIL_FROM is ') }
+    }
+
+    def "a database error #state is explained as #setting"() {
+        expect:
+        com.sboxmarket.config.DatabaseSettingFailureAnalyzer.adviceFor(state)?.contains(setting) == (setting ? true : null)
+
+        where:
+        state   | setting
+        '28P01' | 'SPRING_DATASOURCE_PASSWORD'
+        '3D000' | 'SPRING_DATASOURCE_URL'
+        '08001' | 'SPRING_DATASOURCE_URL'
+        '23505' | null
+        null    | null
     }
 }

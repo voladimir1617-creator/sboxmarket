@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { steady } = require('./steady');
 
 // The server allows about 40 /api/items/* reads per 10 s. Someone opening one
 // item after another reaches that; the pages must still open, and must not
@@ -57,14 +58,6 @@ test('a remembered item that left the catalogue is still dropped, even when it i
   await page.goto('/item/9');
   await expect(page.locator('h1.modal-name')).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('sb_recently_viewed') || '[]').map((x) => x.id))).toEqual([9]);
-});
-
-/** The page has kept one height for a second and a half (a server just started draws its rails late). */
-const steady = (page) => page.evaluate(async () => {
-  for (let h = -1, since = 0; performance.now() - since < 1500;) {
-    if (document.documentElement.scrollHeight !== h) { h = document.documentElement.scrollHeight; since = performance.now(); }
-    await new Promise((ok) => setTimeout(ok, 50));
-  }
 });
 
 test('Back to a scrolled item page keeps the place when the price history is slow', async ({ page }) => {

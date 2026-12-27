@@ -82,6 +82,7 @@ class LostReplyFilter extends OncePerRequestFilter {
     private static final Pattern PATHS = Pattern.compile(
         '/api/(listings/\\d+/(?:buy|report)|listings/sell|cart/checkout|buy-orders|offers|offers/\\d+/accept' +
         '|bids|bids/listing/\\d+/buy-now|wallet/withdraw' +
+        '|admin/users/\\d+/credit|csr/users/\\d+/goodwill' +
         '|support/tickets|support/tickets/\\d+/reply|support/report-user/\\d+|trades/\\d+/(messages|dispute))')
 
     private static class Answer {

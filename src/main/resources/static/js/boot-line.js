@@ -23,3 +23,16 @@
   if (performance.getEntriesByName(app.href).some(function (e) { return e.responseEnd > 0; })) go();
   else app.addEventListener('load', go);
 })();
+// The page's words wait for their typeface (.boot-type in index.html), but
+// not for long: after a second and a half they show in the browser's own.
+(function () {
+  try {
+    var words = '1em Archivo';
+    if (document.fonts.check(words)) return;
+    var page = document.documentElement;
+    var show = function () { page.classList.remove('boot-type'); };
+    page.classList.add('boot-type');
+    document.fonts.load(words).then(show, show);
+    setTimeout(show, 1500);
+  } catch (_) {}
+})();

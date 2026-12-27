@@ -27,6 +27,7 @@ class SteamPriceApiSpec extends Specification {
     @Autowired MockMvc mvc
     @Autowired ItemRepository items
     @Autowired ListingRepository listings
+    @Autowired com.sboxmarket.service.ListingService listingService
     @Autowired PriceHistoryRepository sales
     @Autowired SteamPricePointRepository points
 
@@ -53,6 +54,12 @@ class SteamPriceApiSpec extends Specification {
         listed(i)
         long at = System.currentTimeMillis() - 60_000L
         quote(i, at)
+        // The rail holds twelve: a deal deeper than any other spec's is among them.
+        def deal = newItem()
+        def bargain = listed(deal, '0.01')
+        items.updateSteamQuote(deal.id, new BigDecimal('90000.00'), new BigDecimal('90000.00'), new BigDecimal('90000.00'), 3, 'PRICED', 0, at)
+        // Picks are kept for seconds: another spec may just have asked, before this row was there.
+        org.springframework.test.util.AopTestUtils.<com.sboxmarket.service.ListingService>getUltimateTargetObject(listingService).@railPicks.clear()
 
         expect:
         [get("/api/items/${i.id}"), get("/api/listings/item/${i.id}")[0].item].every {
@@ -60,7 +67,10 @@ class SteamPriceApiSpec extends Specification {
                 it.steamVolume == 3 && it.steamUpdatedAt == at && it.steamStale == false && it.steamStatus == 'PRICED' &&
                 it.trendPercent == -5 && it.lowestPrice == 0.50 && it.totalSold == 4 && !it.containsKey('steamMisses')
         }
-        get('/api/listings/top-deals').any { it.item?.id == i.id }
+        get('/api/listings/top-deals').any { it.item?.id == deal.id }
+
+        cleanup:
+        if (bargain) listings.delete(bargain)
     }
 
     def "an out-of-date quote keeps its figures and age but drops every comparison"() {

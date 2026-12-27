@@ -21,7 +21,7 @@
 .staff-section:first-child, .staff-shell .admin-card:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .staff-block { margin-top: var(--s-20); }
 .staff-h, .staff-shell .section-title-dot { font-size: var(--t-16); font-weight: 650; color: var(--ink); }
-.staff-note { max-width: 76ch; margin: var(--s-4) 0 var(--s-14); color: var(--ink-3); font-size: var(--t-13); }
+.staff-note, .staff-shell .admin-card-sub, .staff-shell .admin-card-note { max-width: 76ch; margin: var(--s-4) 0 var(--s-14); color: var(--ink-3); font-size: var(--t-13); }
 
 /* ── Dashboard ──────────────────────────────────────────────────────── */
 .staff-group + .staff-group { margin-top: var(--s-32); }
@@ -108,7 +108,7 @@
 .staff-shell .health-card { min-width: 0; }
 .staff-shell .health-card-label { color: var(--ink-3); font-size: var(--t-13); }
 .staff-shell .health-card-value { font-size: var(--t-20); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
-.staff-shell .health-card-hint { color: var(--ink-4); font-size: var(--t-12); overflow-wrap: anywhere; }
+.staff-shell .health-card-hint, .staff-shell .fraud-meta, .staff-shell .fraud-time { color: var(--ink-4); font-size: var(--t-12); overflow-wrap: anywhere; }
 .staff-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8) var(--s-12); padding: var(--s-10) 0; border-bottom: 1px solid var(--line); font-size: var(--t-13); }
 .staff-row > div, .staff-row > .cell-sub { min-width: 0; overflow-wrap: anywhere; }
 .staff-shell .is-past { opacity: .7; }
@@ -126,7 +126,6 @@
 .staff-shell .csr-tx-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-4) var(--s-16); padding: var(--s-8) 0; border-bottom: 1px solid var(--line); font-size: var(--t-13); }
 .staff-shell .admin-card { padding: var(--s-20) 0; border-top: 1px solid var(--line); }
 .staff-shell .admin-card-title { font-size: var(--t-16); font-weight: 650; }
-.staff-shell .admin-card-sub, .staff-shell .admin-card-note { max-width: 76ch; margin: var(--s-4) 0 var(--s-14); color: var(--ink-3); font-size: var(--t-13); }
 .staff-shell .admin-card-body { margin-top: var(--s-14); }
 
 /* ── Fraud signals ──────────────────────────────────────────────────── */
@@ -136,7 +135,6 @@
 .sev-med .fraud-sev { color: var(--warn); }
 .staff-shell .fraud-type { font-weight: 650; }
 .staff-shell .fraud-summary { color: var(--ink-2); overflow-wrap: anywhere; }
-.staff-shell .fraud-meta, .staff-shell .fraud-time { color: var(--ink-4); font-size: var(--t-12); overflow-wrap: anywhere; }
 .staff-shell .fraud-time { display: flex; align-items: flex-start; gap: var(--s-10); line-height: 32px; white-space: nowrap; }
 .staff-shell .reviewed { opacity: .65; }
 .staff-shell .sev-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--ink-4); }

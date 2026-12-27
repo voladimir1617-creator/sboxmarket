@@ -511,6 +511,70 @@ class EmailServiceSpec extends Specification {
         })
     }
 
+    def "the new-sale email names the automatic payout, unless our bot delivers"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+        svc.autoReleaseDays = days
+
+        when:
+        svc.sendTradeOpened('bob@example.com', 'Bob', 'Wizard Hat', 'Alice', 50.00G, 42L, 3L, botHeld)
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg ->
+            def text = fields(msg).text.replaceAll(/\s+/, ' ')
+            text.contains("or ${expected} pass after you mark it sent: then you're paid automatically") == !botHeld
+        })
+
+        where:
+        days | botHeld | expected
+        8L   | false   | '8 days'
+        1L   | false   | '1 day'
+        8L   | true    | '8 days'
+    }
+
+    def "the staff-release email tells the buyer who has the money and what is not certain"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+
+        when:
+        svc.sendTradeReleasedByStaff('al@example.com', 'Al', 'Wizard Hat', 50.00G, 7L, note, covered)
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg ->
+            def f = fields(msg)
+            def text = f.text.replaceAll(/\s+/, ' ')
+            f.subject == 'Staff decided for the seller · Wizard Hat · trade #7' &&
+                text.contains('released $50.00 (USD) from escrow to the seller') &&
+                text.contains('a refund is not certain') && text.contains('/support') &&
+                text.contains('that refund is taken back') == covered &&
+                text.contains('Staff note: Seen on Steam') == (note != null)
+        })
+
+        where:
+        note            | covered
+        'Seen on Steam' | true
+        null            | false
+    }
+
+    def "the dispute email says the automatic refund stopped only for an item not sent"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+
+        when:
+        svc.sendTradeDisputed('al@example.com', 'Al', 'Wizard Hat', 'SELLER', 'No answer', 7L, unsent)
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg ->
+            fields(msg).text.contains('the automatic refund is stopped until staff decide') == unsent
+        })
+
+        where:
+        unsent << [true, false]
+    }
+
     def "sendTradeOpened quotes the seller response window it is given"() {
         given:
         def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')

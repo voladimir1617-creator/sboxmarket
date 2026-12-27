@@ -11,3 +11,7 @@ org.springframework.boot.env.EnvironmentPostProcessor=\
 #
 # ProdConfigValidator refuses a misconfigured `prod` start the same way, before
 # any bean or the web server exists; it does nothing under any other profile.
+
+# Names the wrong database setting when the first connection fails.
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+  com.sboxmarket.config.DatabaseSettingFailureAnalyzer

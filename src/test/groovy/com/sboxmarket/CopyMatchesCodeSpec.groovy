@@ -48,7 +48,7 @@ class CopyMatchesCodeSpec extends Specification {
         app.contains("h('strong', null, VERIFIED_SELLER_RULE)")
         app.contains("title: VERIFIED_SELLER_RULE,")
         modals.contains("title: VERIFIED_SELLER_RULE")
-        modals =~ /import \{ GridCard, VERIFIED_SELLER_RULE \} from '\.\/cards\.js\?v=\d+'/
+        modals =~ /import \{[^}]*\bVERIFIED_SELLER_RULE\b[^}]*\} from '\.\/cards\.js\?v=\d+'/
     }
 
     def "the payment auto-reply points to Wallet → History for the Stripe reference"() {

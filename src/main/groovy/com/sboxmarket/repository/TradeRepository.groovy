@@ -533,6 +533,16 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     """)
     List<Object[]> heldInOpenTrades()
 
+    /** The part of that money which is this buyer's: paid, and not yet the
+     *  seller's or back in the wallet. */
+    @Query("""
+        SELECT COALESCE(SUM(t.price), 0) FROM Trade t
+        WHERE t.buyerUserId = :uid AND t.state NOT IN ('VERIFIED', 'CANCELLED')
+          AND NOT EXISTS (SELECT p.id FROM com.sboxmarket.model.TradeProtection p
+                          WHERE p.tradeId = t.id AND p.status = 'CLAIMED')
+    """)
+    BigDecimal sumBuyerEscrow(@Param("uid") Long uid)
+
     /** Lifetime platform fees paid by a single seller (batch 709). Drives
      *  the MyStall Earnings card — sellers can see "you've paid $X in
      *  platform fees across your lifetime on SkinBox", which pairs with
@@ -575,11 +585,20 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
 
     /** Count of trades waiting on the buyer's confirmation. Mirrors the
      *  seller version so the nav badge is symmetric: both sides see the
-     *  number of trades that are on their court. */
+     *  number of trades that are on their court. A trade whose latest bot
+     *  offer ended undelivered has nothing to confirm (the Trades tab leaves
+     *  it out, buyerConfirm refuses it), so it is not counted; same states as
+     *  SteamBotResult.TERMINAL_FAILURE_STATES. */
     @Query("""
         SELECT COUNT(t) FROM Trade t
         WHERE t.buyerUserId = :uid
           AND t.state = 'PENDING_BUYER_CONFIRM'
+          AND NOT EXISTS (SELECT a.id FROM SteamDeliveryAttempt a
+                          WHERE a.tradeId = t.id AND a.steamOfferId IS NOT NULL
+                            AND LOWER(a.offerState) IN ('declined','expired','canceled','canceled_2fa','invalid_items')
+                            AND NOT EXISTS (SELECT b.id FROM SteamDeliveryAttempt b
+                                            WHERE b.tradeId = t.id AND b.steamOfferId IS NOT NULL
+                                              AND b.createdAt > a.createdAt))
     """)
     long countBuyerPending(@Param("uid") Long buyerUserId)
 

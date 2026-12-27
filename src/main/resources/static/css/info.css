@@ -6,8 +6,8 @@
 .info-section-first { margin-top: 0; }
 .info-text { max-width: 68ch; margin-bottom: var(--s-18); color: var(--ink-2); font-size: var(--t-15); line-height: 1.6; }
 .info-note { color: var(--ink-3); font-size: var(--t-13); }
-.info-link, .help-faq-a a { color: var(--blue-t); text-decoration: underline; text-underline-offset: 3px; }
-.info-link:hover, .help-faq-a a:hover { color: var(--ink); }
+.info-link, .help-faq-a a, .legal-doc p a, .legal-doc li a, .legal-doc td a, .changelog-intro a, .changelog-list a, .status-foot a { color: var(--blue-t); text-decoration: underline; text-underline-offset: 3px; }
+.info-link:hover, .help-faq-a a:hover, .legal-doc p a:hover, .legal-doc li a:hover, .changelog-list a:hover, .status-foot a:hover { color: var(--ink); }
 .info-actions { display: flex; flex-wrap: wrap; gap: var(--s-10); margin-top: var(--s-20); }
 .info-search { margin-bottom: var(--s-12); }
 .help-section-title { font-size: var(--t-24); font-weight: 700; letter-spacing: -.02em; }
@@ -87,8 +87,6 @@
 .legal-doc li { margin-bottom: var(--s-8); }
 .legal-doc li::marker, .changelog-list li::marker { color: var(--ink-5); }
 .legal-doc strong { color: var(--ink); }
-.legal-doc p a, .legal-doc li a, .legal-doc td a, .changelog-intro a, .changelog-list a, .status-foot a { color: var(--blue-t); text-decoration: underline; text-underline-offset: 3px; }
-.legal-doc p a:hover, .legal-doc li a:hover, .changelog-list a:hover, .status-foot a:hover { color: var(--ink); }
 .legal-doc .callout { margin: var(--s-28) 0; padding: var(--s-20) var(--s-24); border-radius: var(--r-lg); background: var(--bg-2); }
 .legal-doc code, .changelog code { padding: 1px 5px; border-radius: var(--r-xs); background: var(--bg-2); color: var(--ink); font-size: .86em; }
 .legal-doc pre { margin: var(--s-16) 0; padding: var(--s-18) var(--s-20); border-radius: var(--r-md); background: var(--bg-1); overflow-x: auto; }
@@ -141,7 +139,7 @@
 
 /* ── Narrow screens ─────────────────────────────────────────────────── */
 @media (max-width: 900px) {
-  .info-section, .doc { grid-template-columns: minmax(0, 1fr); gap: var(--s-20); }
+  .info-section, .doc, .help-steps, .info-fees { grid-template-columns: minmax(0, 1fr); gap: var(--s-20); }
   .doc { padding-top: var(--s-20); }
   .doc-rail { position: static; flex-direction: row; margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter) var(--s-12); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
   .doc-rail a { flex: none; padding: 10px var(--s-12); }
@@ -150,7 +148,6 @@
 @media (max-width: 760px) {
   .info-section, .help-contact { margin-top: var(--s-40); padding-top: var(--s-24); }
   .info-section-first { margin-top: 0; padding-top: 0; border-top: 0; }
-  .help-steps, .info-fees { grid-template-columns: minmax(0, 1fr); gap: var(--s-20); }
   .legal-doc h2 { margin-top: var(--s-40); }
   .changelog-entry { grid-template-columns: minmax(0, 1fr); }
   .changelog-date { grid-row: auto; }

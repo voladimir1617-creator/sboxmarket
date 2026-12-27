@@ -58,6 +58,7 @@ class WalletController {
     /** Only on the public demo, where it answers every deposit with a 404. */
     @Autowired(required = false) com.sboxmarket.config.PublicDemoFilter publicDemoFilter
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
+    @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
 
     /** Rolling 24-hour withdrawal cap. Sum of PENDING + COMPLETED
      *  withdrawals in any 24h window — protects against compromised
@@ -247,6 +248,8 @@ class WalletController {
             withdrawableNow:    disputeHoldCount + claimHoldCount > 0L ? BigDecimal.ZERO : hold?.withdrawable,
             heldAmount:         hold?.held,
             bidsAmount:         hold?.onBids,
+            // Paid for items still on their way: out of the balance, not the seller's yet.
+            escrowAmount:       user != null ? (tradeRepository?.sumBuyerEscrow(user.id) ?: BigDecimal.ZERO) : BigDecimal.ZERO,
             heldNextFreeAt:     hold?.nextFreeAt,
             heldAllFreeAt:      hold?.allFreeAt,
             saleHoldDays:       hold?.saleHoldDays,

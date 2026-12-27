@@ -100,6 +100,24 @@ class OfferSoldListingSweepIntegrationSpec extends Specification {
         offerRepository.findById(offer.id).get().status == 'EXPIRED'
     }
 
+    def "the item's own buyer has the offer closed without being told it sold to another"() {
+        given: 'Buy Now after an offer, and the check after the sale never ran'
+        long buyerId = uniqueId()
+        def listing = seedListing('SOLD', 'Own Offer Hat ' + buyerId)
+        listing.buyerUserId = buyerId
+        listing = listingRepository.save(listing)
+        def original = seedOffer(listing, buyerId, 'COUNTERED')
+        def offer = seedOffer(listing, buyerId, 'PENDING')
+
+        when:
+        service.sweepOffersOnSoldListings()
+
+        then:
+        0 * notificationService.push(buyerId, *_)
+        offerRepository.findById(offer.id).get().status == 'EXPIRED'
+        offerRepository.findById(original.id).get().status == 'CLOSED'
+    }
+
     def "a second sweep sends no duplicate notification"() {
         given:
         long buyerId = uniqueId()

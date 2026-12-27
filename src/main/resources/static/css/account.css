@@ -84,7 +84,7 @@
 .profile-stat-label, .wallet-activity-label, .admin-stat-label { color: var(--ink-3); font-size: 13px; }
 .profile-stat-val, .wallet-activity-amt, .admin-stat-val { margin-top: 4px; font-size: 22px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; }
 .wallet-activity-sub { margin-top: 3px; color: var(--ink-3); font-size: 13px; }
-.profile-stat .wallet-activity-sub { position: absolute; line-height: 1.2; }
+.profile-stat .wallet-activity-sub { position: absolute; line-height: 1.2; white-space: nowrap; }
 .is-zero .wallet-activity-amt { color: var(--ink-4); }
 .admin-stat-val.green, .profile-stat-val.green { color: var(--up); }
 
@@ -402,7 +402,7 @@ a.trade-party:hover { color: var(--ink); }
   .buyorder-actions { flex: 1 0 100%; }
   .buyorder-actions > .btn { flex: 1; }
   .buyorder-edit { padding-left: 0; }
-  .profile-stat .wallet-activity-sub { position: static; }
+  .profile-stats { row-gap: 26px; }
   .wallet-preset-row { gap: 6px; }
   .wallet-preset-btn { font-size: 13px; }
   .offer-row { gap: 12px 14px; }

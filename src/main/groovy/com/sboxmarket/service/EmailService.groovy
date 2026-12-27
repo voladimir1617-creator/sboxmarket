@@ -1002,6 +1002,29 @@ look at the case. Please write as soon as you can.
         send(toEmail, subject, body, 'TRADES')
     }
 
+    /** Staff released the escrow to the seller, usually by ruling on a dispute.
+     *  {@code coverTakenBack}: Trade Protection had refunded the buyer when they
+     *  filed it, and that refund was reversed with this decision. */
+    void sendTradeReleasedByStaff(String toEmail, String displayName, String itemName, BigDecimal price,
+                                  Long tradeId, String staffNote, boolean coverTakenBack = false) {
+        if (!toEmail) return
+        def subject = "Staff decided for the seller · ${itemName ?: 'your trade'}${tradeId ? " · trade #${tradeId}" : ''}"
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+SkinBox staff closed your trade for ${itemName ?: 'an item'}${tradeId ? " (trade #${tradeId})" : ''} and released ${usd(price)} from escrow to the seller.
+${coverTakenBack ? '\nTrade Protection had already refunded you. Because staff decided for the seller, that refund is taken back from your wallet.\n' : ''}\
+${staffNote?.trim() ? '\nStaff note: ' + staffNote.trim() + '\n' : ''}
+If you think this is wrong, open a support ticket and say what is new:
+${publicUrl}/support
+
+The seller has now been paid, so a refund is not certain.
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, subject, body, 'TRADES')
+    }
+
     /** Buy-order auto-expired after 30 days of idleness (batch 596).
      *  Fires from BuyOrderService.sweepStaleBuyOrders. A user who was
      *  away for 30 days is exactly the one who needs the email — they
@@ -1182,7 +1205,7 @@ its waiting time ends; your wallet shows the date${walletUrl ? ': ' + absUrl(wal
      *  same as other transactional sends — verified email + global
      *  notification opt-in + TRADES bucket unmuted. */
     void sendTradeDisputed(String toEmail, String displayName, String itemName,
-                           String filerRole, String disputeNote, Long tradeId) {
+                           String filerRole, String disputeNote, Long tradeId, boolean unsent = false) {
         if (!toEmail) return
         def subject = "Trade dispute · ${itemName ?: 'trade #' + tradeId}"
         def snippet = (disputeNote ?: '').trim()
@@ -1190,7 +1213,7 @@ its waiting time ends; your wallet shows the date${walletUrl ? ': ' + absUrl(wal
         def body = """\
 Hi ${displayName ?: 'there'},
 
-The ${(filerRole ?: 'counterparty').toLowerCase()} on ${itemName ?: 'your trade'} just filed a dispute. The escrow is frozen pending staff review.
+The ${(filerRole ?: 'counterparty').toLowerCase()} on ${itemName ?: 'your trade'} just filed a dispute. The escrow is frozen pending staff review.${unsent ? ' The item was not marked as sent; the automatic refund is stopped until staff decide.' : ''}
 
 ${snippet ? 'Reason given:\n\n> ' + snippet.readLines().join('\n> ') + '\n' : ''}
 Answer in the trade chat, with a link to the Steam trade offer or a screenshot. Staff can read it there:
@@ -1226,7 +1249,8 @@ Next steps:
   3. Come back to SkinBox and click "Confirm receipt" on the trade
 
 If you don't confirm, the trade releases to the seller automatically
-${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} after it was marked sent:
+${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} after it was marked sent. If Steam holds the trade and the
+item still hasn't reached you, open a dispute before then:
 ${publicUrl}/profile?tab=trades
 
 If the item doesn't match the listing or something feels off, open a dispute from the trade row.
@@ -1298,7 +1322,8 @@ ${botHeld
     : """The funds are held in escrow until:
   1. You accept the trade
   2. You send the Steam trade offer to the buyer
-  3. The buyer confirms receipt
+  3. The buyer confirms receipt, or ${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} pass after you
+     mark it sent: then you're paid automatically
 
 Trades auto-cancel if the seller doesn't respond within ${responseDays} day${responseDays == 1L ? '' : 's'}, so please action it soon:"""}
 ${publicUrl}/profile?tab=trades

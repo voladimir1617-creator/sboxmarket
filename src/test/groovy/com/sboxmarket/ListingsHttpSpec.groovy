@@ -39,6 +39,9 @@ class ListingsHttpSpec extends Specification {
     ListingRepository listingRepo
     Item              seededItem
     Listing           seededListing
+    // In the seeded item's name and nobody else's. Every other spec's rows are
+    // in this table too: a list is searched for it, so its rows are its own.
+    String            tag
 
     // A fresh client IP per request, so a search request in the newer specs
     // gets its own rate-limit bucket instead of 429ing after the rest of
@@ -54,7 +57,7 @@ class ListingsHttpSpec extends Specification {
         itemRepo    = ctx.getBean(ItemRepository)
         listingRepo = ctx.getBean(ListingRepository)
 
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag = String.valueOf(System.nanoTime())
         seededItem = itemRepo.save(new Item(
             name:         "SpecItem-${uniq}",
             category:     'Hats',
@@ -76,12 +79,18 @@ class ListingsHttpSpec extends Specification {
     def "GET /api/listings with default params returns a bare array that includes the seeded row"() {
         when:
         def result = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')).andReturn()
+        def mine = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings').param('search', tag).with(freshIp())).andReturn()
 
         then:
         result.response.status == 200
         def body = result.response.contentAsString
         body.startsWith('[')  // bare array, not wrapped
-        body.contains("SpecItem-")
+        // The cheapest hundred: the seeded row is there unless a hundred others are.
+        def rows = new groovy.json.JsonSlurper().parseText(body)
+        rows.size() == 100 || rows.any { it.id == seededListing.id }
+        mine.response.status == 200
+        mine.response.contentAsString.startsWith('[')
+        new groovy.json.JsonSlurper().parseText(mine.response.contentAsString)*.id == [seededListing.id]
     }
 
     def "GET /api/listings with pagination params returns a wrapped object"() {
@@ -127,7 +136,7 @@ class ListingsHttpSpec extends Specification {
         // them. Item A is a 50%-off listing; item B is only 5% off. Without
         // the fix, sort=discount silently fell through the whitelist and
         // landed as sort=price_asc — item B (cheaper) would come first.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def deepItem = itemRepo.save(new Item(
             name: "DeepDisc-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0,
@@ -153,7 +162,7 @@ class ListingsHttpSpec extends Specification {
 
         when:
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('sort', 'discount')
+            MockMvcRequestBuilders.get('/api/listings').param('sort', 'discount').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -177,12 +186,13 @@ class ListingsHttpSpec extends Specification {
             MockMvcRequestBuilders.get('/api/listings')
                 .param('minPrice', '100')
                 .param('maxPrice', '1')
+                .param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
         result.response.status == 200
         // The seeded $42 listing is inside the swapped [1, 100] band.
-        result.response.contentAsString.contains('SpecItem-')
+        result.response.contentAsString.contains(seededItem.name)
     }
 
     def "GET /api/listings caps search length and sort value defensively"() {
@@ -340,7 +350,7 @@ class ListingsHttpSpec extends Specification {
     def "GET /api/listings filtered by a price band excludes out-of-band rows"() {
         given:
         // One listing well inside [1000, 2000] and one well outside it.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def inItem = itemRepo.save(new Item(
             name: "BandIn-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('1500.00'), iconEmoji: '🎩'))
@@ -356,6 +366,7 @@ class ListingsHttpSpec extends Specification {
         def result = mockMvc.perform(
             MockMvcRequestBuilders.get('/api/listings')
                 .param('minPrice', '1000').param('maxPrice', '2000')
+                .param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -368,7 +379,7 @@ class ListingsHttpSpec extends Specification {
 
     def "GET /api/listings minPrice excludes rows priced below the floor"() {
         given:
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def belowItem = itemRepo.save(new Item(
             name: "Below-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('3.00'), iconEmoji: '🎩'))
@@ -378,21 +389,21 @@ class ListingsHttpSpec extends Specification {
         when:
         // Floor of 8000 — far above the $3 row and the $42 seeded row.
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('minPrice', '8000')
+            MockMvcRequestBuilders.get('/api/listings').param('minPrice', '8000').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
         result.response.status == 200
         def body = result.response.contentAsString
         !body.contains("Below-${uniq}")
-        !body.contains('SpecItem-')
+        !body.contains(seededItem.name)
     }
 
     def "GET /api/listings filtered by rarity excludes other-rarity rows"() {
         given:
         // seededItem is 'Limited'. Add a 'Standard' row and filter to
         // Standard — the Limited seeded row must drop out.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def stdItem = itemRepo.save(new Item(
             name: "StdRarity-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('17.00'), iconEmoji: '🎩'))
@@ -401,7 +412,7 @@ class ListingsHttpSpec extends Specification {
 
         when:
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('rarity', 'Standard')
+            MockMvcRequestBuilders.get('/api/listings').param('rarity', 'Standard').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -409,14 +420,14 @@ class ListingsHttpSpec extends Specification {
         def body = result.response.contentAsString
         body.contains("StdRarity-${uniq}")
         // The seeded row is 'Limited' — must not survive a Standard filter.
-        !body.contains('SpecItem-')
+        !body.contains(seededItem.name)
     }
 
     def "GET /api/listings canonicalises a lowercase rarity value"() {
         given:
         // ?rarity=standard (lowercase) must match the DB-stored 'Standard'
         // — ListingEnums.canonEnum handles the case fold.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def stdItem = itemRepo.save(new Item(
             name: "LcRarity-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('19.00'), iconEmoji: '🎩'))
@@ -425,7 +436,7 @@ class ListingsHttpSpec extends Specification {
 
         when:
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('rarity', 'standard')
+            MockMvcRequestBuilders.get('/api/listings').param('rarity', 'standard').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -437,7 +448,7 @@ class ListingsHttpSpec extends Specification {
     def "GET /api/listings filtered by category excludes other-category rows"() {
         given:
         // seededItem is 'Hats'. Add a 'Boots' row and filter to Boots.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def bootItem = itemRepo.save(new Item(
             name: "BootCat-${uniq}", category: 'Boots', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('23.00'), iconEmoji: '🥾'))
@@ -446,7 +457,7 @@ class ListingsHttpSpec extends Specification {
 
         when:
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('category', 'Boots')
+            MockMvcRequestBuilders.get('/api/listings').param('category', 'Boots').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -454,7 +465,7 @@ class ListingsHttpSpec extends Specification {
         def body = result.response.contentAsString
         body.contains("BootCat-${uniq}")
         // The seeded 'Hats' row must not survive a Boots filter.
-        !body.contains('SpecItem-')
+        !body.contains(seededItem.name)
     }
 
     def "GET /api/listings with an unknown category returns 200 and ignores the filter"() {
@@ -462,20 +473,20 @@ class ListingsHttpSpec extends Specification {
         // 'Spaceships' isn't a real category — canonEnum collapses it to
         // 'All' (no filter) rather than 400ing or returning an empty grid.
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('category', 'Spaceships').param('search', 'SpecItem-')
+            MockMvcRequestBuilders.get('/api/listings').param('category', 'Spaceships').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
         result.response.status == 200
         // Filter ignored → the seeded row is still visible.
-        result.response.contentAsString.contains('SpecItem-')
+        result.response.contentAsString.contains(seededItem.name)
     }
 
     def "GET /api/listings filtered by listingType=AUCTION excludes BUY_NOW rows"() {
         given:
         // The seeded row defaults to BUY_NOW. Add an AUCTION row and
         // filter to AUCTION — only the auction should survive.
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def aucItem = itemRepo.save(new Item(
             name: "AucType-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('31.00'), iconEmoji: '🎩'))
@@ -485,7 +496,7 @@ class ListingsHttpSpec extends Specification {
 
         when:
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('listingType', 'AUCTION')
+            MockMvcRequestBuilders.get('/api/listings').param('listingType', 'AUCTION').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -493,12 +504,12 @@ class ListingsHttpSpec extends Specification {
         def body = result.response.contentAsString
         body.contains("AucType-${uniq}")
         // The seeded BUY_NOW row must drop out under an AUCTION filter.
-        !body.contains('SpecItem-')
+        !body.contains(seededItem.name)
     }
 
     def "GET /api/listings canonicalises a lowercase listingType value"() {
         given:
-        def uniq = String.valueOf(System.nanoTime())
+        def uniq = tag
         def aucItem = itemRepo.save(new Item(
             name: "LcAuc-${uniq}", category: 'Hats', rarity: 'Standard',
             supply: 10, totalSold: 0, lowestPrice: new BigDecimal('33.00'), iconEmoji: '🎩'))
@@ -509,7 +520,7 @@ class ListingsHttpSpec extends Specification {
         when:
         // ?listingType=auction (lowercase) must canonicalise to AUCTION.
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('listingType', 'auction')
+            MockMvcRequestBuilders.get('/api/listings').param('listingType', 'auction').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
@@ -521,13 +532,12 @@ class ListingsHttpSpec extends Specification {
         when:
         // Junk listingType → canonListingType returns null → filter off.
         def result = mockMvc.perform(
-            // Searched for by name: other specs' rows share the first page.
-            MockMvcRequestBuilders.get('/api/listings').param('listingType', '<script>').param('search', 'SpecItem-')
+            MockMvcRequestBuilders.get('/api/listings').param('listingType', '<script>').param('search', tag).with(freshIp())
         ).andReturn()
 
         then:
         result.response.status == 200
-        result.response.contentAsString.contains('SpecItem-')
+        result.response.contentAsString.contains(seededItem.name)
     }
 
     // ── search + the `q` alias ────────────────────────────────────

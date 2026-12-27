@@ -303,7 +303,8 @@ class BidServiceSpec extends Specification {
         listingRepository.findById(_) >> Optional.of(listing)
         bidRepository.findByListing(100L) >> [existing]
         // Alice's account exists but her balance is now only $5 — can't cover $25.05.
-        steamUserRepository.findById(7L) >> Optional.of(new SteamUser(id: 7L, steamId64: 'SID7'))
+        steamUserRepository.findById(7L) >> Optional.of(new SteamUser(id: 7L, steamId64: 'SID7',
+            displayName: 'Alice', email: 'alice@example.com', emailVerified: true))
         walletRepository.findByUsername('steam_SID7') >> new com.sboxmarket.model.Wallet(
             id: 77L, username: 'steam_SID7', balance: new BigDecimal('5.00')
         )
@@ -323,6 +324,8 @@ class BidServiceSpec extends Specification {
         // she knows her cap didn't fire and why.
         1 * notificationService.push(7L, 'AUCTION_OUTBID',
             'Auto-bid skipped — balance too low', _, 100L, _)
+        // She is outbid like anyone else, so the outbid email goes too.
+        1 * emailService.sendAuctionOutbid('alice@example.com', 'Alice', _, new BigDecimal('25'), _)
         // No bot-bid saved — only Bob's bid.
         // (bidRepository.save is called once for Bob's bid)
     }

@@ -328,12 +328,14 @@ function writesLanded(group, id) {
 // stays open, for every tab of this browser and after a reload or a closed tab:
 // it is asked again when the connection returns, and before any other money
 // request is sent. The answer is told once, in the tab the buyer is looking at.
-const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/(?:buy|report)|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw|support\/(?:tickets(?:\/\d+\/reply)?|report-user\/\d+)|trades\/\d+\/(?:messages|dispute))$/;
+const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/(?:buy|report)|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw|admin\/users\/\d+\/credit|csr\/users\/\d+\/goodwill|support\/(?:tickets(?:\/\d+\/reply)?|report-user\/\d+)|trades\/\d+\/(?:messages|dispute))$/;
 // Words sent, not money: sent twice they are a second ticket or message. They
 // use the same questions, but neither they nor a payment wait for each other.
 const TALK_WRITE = /\/(?:support\/.+|messages|dispute|report)$/;
 // Of those, the ones nobody files twice on purpose (a chat "ok" may be).
 const FILING = /\/(?:tickets|report-user\/\d+|dispute|report)$/;
+// Staff paying into (or taking from) a user's wallet.
+const STAFF_MONEY = /\/users\/(\d+)\/(?:credit|goodwill)$/;
 const ASK_AGAIN_MS = [1000, 3000, 8000];
 // What each is called, and the page that shows whether it happened.
 const MONEY_KINDS = [
@@ -344,6 +346,8 @@ const MONEY_KINDS = [
   [/\/report$/, 'report'],
   [/messages$/, 'trade message', 'the trade chat', '/profile/trades'],
   [/dispute$/, 'dispute', 'Profile › Trades', '/profile/trades'],
+  [/credit$/, 'wallet adjustment', 'the balance in Admin › Users', '/admin?tab=users'],
+  [/goodwill$/, 'goodwill credit', 'the balance in User Lookup', '/csr?tab=lookup'],
   [/withdraw$/, 'withdrawal', 'Wallet › History', '/wallet/history'],
   [/sell$/, 'listing', 'My Stall', '/me/stall'],
   [/buy-orders$/, 'buy order', 'Buy Orders', '/buy-orders'],
@@ -353,7 +357,11 @@ const MONEY_KINDS = [
   [/checkout$/, 'cart checkout', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades'],
   [/./, 'purchase', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades']
 ];
-const kindOf = (q) => MONEY_KINDS.find(([re]) => re.test(q.url));
+const kindOf = (q) => {
+  const [re, name, ...rest] = MONEY_KINDS.find(([r]) => r.test(q.url));
+  const user = STAFF_MONEY.exec(q.url);
+  return [re, user ? `${name} for user #${user[1]}` : name, ...rest];
+};
 const lookFirst = (q) => (kindOf(q)[2] ? `Check ${kindOf(q)[2]} before you try again.` : 'You can send it again: it only counts once.');
 let moneyUser = null;
 let shownUser = null;   // the last account this page showed
@@ -544,7 +552,8 @@ const filedLate = new Map();
 /** Names a write by what it sends. The words themselves are not kept in the browser. */
 export function writeMark(url, body) {
   const text = JSON.stringify(body);
-  if (!TALK_WRITE.test(url)) return url + ' ' + text;
+  // A staff note is about somebody: not kept either.
+  if (!TALK_WRITE.test(url) && !STAFF_MONEY.test(url)) return url + ' ' + text;
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);

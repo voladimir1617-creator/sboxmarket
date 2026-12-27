@@ -20,7 +20,7 @@
 .dk-tag.is-good { color: var(--up); }
 .dk-tag.is-warn { color: var(--warn); }
 .dk-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.dk-row, .dk-actions, .inline-cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dk-row, .dk-actions, .inline-cta-row, .bot-offer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .dk-actions { margin-top: 12px; }
 .dk-dialog .dk-actions { justify-content: flex-end; margin-top: 24px; }
 
@@ -148,19 +148,27 @@
 .stall-book { margin-right: auto; color: var(--ink-3); }
 
 /* items on their way in or out through the bot */
-.stall-held, .stall-returning { margin-bottom: 32px; padding: 20px 22px; border-radius: var(--r-lg); background: var(--bg-1); }
-.stall-held .bot-offer-head, .stall-returning .bot-offer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.stall-held .bot-offer-title, .stall-returning .bot-offer-title { margin-right: auto; font-size: 16px; font-weight: 650; }
-.stall-held .bot-offer-count, .stall-returning .bot-offer-count { margin-left: 8px; color: var(--ink-3); font-weight: 500; }
-.stall-held .bot-offer-tip, .stall-returning .bot-offer-tip { margin-top: 4px; color: var(--ink-3); }
-.stall-held-row, .stall-returning-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-2); }
-:is(.stall-held-row, .stall-returning-row) .bot-offer-name { font-weight: 600; }
-.stall-held-row .bot-offer-price { margin-left: 10px; color: var(--ink-2); }
-:is(.stall-held-row, .stall-returning-row) .bot-offer-msg { color: var(--ink-3); font-size: 13px; }
+.bot-offer-panel { margin-bottom: 32px; padding: 20px 22px; border-radius: var(--r-lg); background: var(--bg-1); }
+.bot-offer-title { margin-right: auto; font-size: 16px; font-weight: 650; }
+.bot-offer-count { margin-left: 8px; color: var(--ink-3); font-weight: 500; }
+.bot-offer-tip { margin-top: 4px; color: var(--ink-3); }
+.bot-offer-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 12px 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-2); }
+.bot-offer-name { font-weight: 600; }
+.bot-offer-price { margin-left: 10px; color: var(--ink-2); }
+.bot-offer-msg, .bot-code-label { color: var(--ink-3); font-size: 13px; }
+.bot-offer-side { display: grid; justify-items: start; gap: 10px; max-width: 240px; }
+.bot-steps { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; color: var(--ink-3); font-size: 13px; }
+.bot-step { display: flex; align-items: center; gap: 6px; }
+.bot-step-dot { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bg-3); font-size: 11px; }
+.bot-step.is-active { color: var(--ink); font-weight: 600; }
+.is-active > .bot-step-dot { background: var(--ink); color: var(--bg); }
+.bot-code { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
+.bot-code-value { font-weight: 700; letter-spacing: .06em; }
+.bot-code-account { color: var(--blue-t); }
 
 .stall-list { display: grid; }
 .stall-list .empty-state-title { color: var(--ink); }
-.dk-chips + .stall-list { margin-top: 12px; }
+.sell-filter-bar:has(+ .stall-list) { margin-bottom: 12px; }
 .item-thumb { width: 56px; flex: none; border-radius: var(--r-md); }
 .stall-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .stall-row .item-thumb { width: 64px; height: 64px; }
@@ -226,7 +234,7 @@
 .stall-share-btn:hover, .cf-rarity-legend-item:hover, .cf-rarity-legend-item.active, .loadout-card-share:hover { background: var(--bg-2); color: var(--ink); }
 .stall-share-btn.is-primary { border-color: var(--blue); background: var(--blue); color: #fff; }
 .stall-share-btn.is-primary:hover { background: var(--blue-d); }
-.stall-share-btn.is-quiet { border-color: transparent; color: var(--ink-3); }
+.stall-share-btn.is-quiet, .stall-review-report { border-color: transparent; color: var(--ink-3); }
 .stall-share-btn.is-blocked { border-color: var(--down); color: var(--down); }
 .stall-away-banner { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; padding: 14px 18px; border-radius: var(--r-md); background: var(--warn-soft); }
 .stall-away-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--warn); }
@@ -259,7 +267,6 @@
 .stall-review-reply { max-width: 72ch; margin: 14px 0 0 28px; color: var(--ink-2); }
 .stall-review-reply-label { color: var(--ink-3); font-size: 13px; font-weight: 600; }
 .stall-review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.stall-review-report { border-color: transparent; color: var(--ink-3); }
 .stall-review-cta-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .stall-review-cta-item { font-weight: 600; }
 .stall-review-form { max-width: 620px; }
@@ -418,6 +425,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .sell-pick-price { margin-top: 8px; }
   .inventory-name { min-height: 28px; }
   .sell-filter-bar .sell-filter-search { flex-basis: 100%; }
+  .bot-offer-side { grid-column: 2; }
   .sell-summary { gap: 4px 20px; }
   .item-panel .price-suggest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
   .item-panel .price-suggest-row > * { justify-content: center; padding: 0; }
@@ -492,12 +500,10 @@ tbody .db-row:hover { background: var(--bg-1); }
   .loadout-loading .skeleton-body { min-height: 84px; }
   .stall-actions > .stall-share-btn { flex: 1 1 auto; padding: 0 10px; }
   /* chips on one line that scrolls, name and sort side by side under it */
-  .stall-filter-chips { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .stall-filter-chips > *, .dk-chips > * { flex: none; }
-  .stall-filter-chips, .stall-types { padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  .stall-filter-chips, .stall-types { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 28px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .stall-filter-row .stall-search { flex: 1 1 120px; width: auto; min-width: 0; }
   .stall-filter-row .sort-select { flex: 0 1 auto; max-width: 52%; text-overflow: ellipsis; }
-  .stall-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .stall-away-text { flex: 1 1 165px; margin: 0; }
   .mystall-sold-hint { flex: 1 0 100%; order: 1; }
   .stall-toolbar > .btn { flex: 1 0 auto; }

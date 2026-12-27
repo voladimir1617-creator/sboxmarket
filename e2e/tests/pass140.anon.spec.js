@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Defect pass 140.
 
@@ -40,19 +41,28 @@ test.describe('pass140 · stall reviews Retry (real jar)', () => {
     await consent(page);
     await noWrites(page);
     let gets = 0;
+    const again = gate();
+    let answered = Promise.resolve();
     await page.route(/\/api\/reviews\/user\/2(\?.*)?$/, (r) => {
       if (r.request().method() !== 'GET') return r.fallback();
       gets += 1;
-      return new Promise((ok) => setTimeout(ok, 700)).then(() => r.fulfill(json({ error: 'boom' }, 500)));
+      return answered.then(() => r.fulfill(json({ error: 'boom' }, 500)));
     });
     await devLogin(page, 3);
+    // The page reads the stall once more when it learns who is signed in, and only
+    // then asks which trades they can review: that read is not the Retry's.
+    const knowsMe = page.waitForResponse(/\/api\/reviews\/eligible\/2/);
     await page.goto(`${base}/stall/2`);
+    await knowsMe;
     const alert = page.getByRole('alert').filter({ hasText: /couldn.t load this seller.s reviews/i });
     await expect(alert).toBeVisible({ timeout: 20_000 });
     const retry = alert.getByRole('button', { name: 'Retry' });
     const before = gets;
+    // Held until the button has been seen busy.
+    answered = again.wait;
     await retry.dblclick();
     await expect(retry).toHaveAttribute('aria-disabled', 'true');
+    again.open();
     await page.waitForTimeout(1500);
     expect(gets - before).toBe(1);
     await expect(retry).not.toHaveAttribute('aria-disabled', 'true');

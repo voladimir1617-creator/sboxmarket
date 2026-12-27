@@ -512,7 +512,7 @@ class TradeServiceSpec extends Specification {
 
         then:
         // Default sanitizer stub echoes input, so the reason arrives as-is.
-        1 * emailService.sendTradeDisputed('bob@example.com', 'Bob', 'Wizard Hat', 'BUYER', 'item not received', 1L)
+        1 * emailService.sendTradeDisputed('bob@example.com', 'Bob', 'Wizard Hat', 'BUYER', 'item not received', 1L, true)
     }
 
     def "dispute skips the email when counterparty email is unverified (batch 567)"() {

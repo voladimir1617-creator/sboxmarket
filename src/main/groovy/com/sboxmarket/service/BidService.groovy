@@ -105,6 +105,7 @@ class BidService {
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) TradeService tradeService
     @Autowired(required = false) com.sboxmarket.repository.WatchlistAlertRepository watchlistAlertRepository
+    @Autowired(required = false) com.sboxmarket.repository.UserBlockRepository userBlockRepository
     @Autowired(required = false) PriceHistoryService priceHistoryService
     @Autowired(required = false) com.sboxmarket.repository.ItemRepository itemRepository
     @Autowired(required = false) com.sboxmarket.service.security.AdminAuthorization adminAuthorization
@@ -569,6 +570,7 @@ class BidService {
                         } catch (Exception e) {
                             log.warn("Auto-bid hold notification failed for ${previousTopId}: ${e.message}")
                         }
+                        emailOutbid(previousTopId, listing)
                         markOthersOutbid(listingId, bid)
                         publishBidEvent(listing, 'bid')
                         return bid
@@ -584,6 +586,7 @@ class BidService {
                         } catch (Exception e) {
                             log.warn("Auto-bid skip notification failed for ${previousTopId}: ${e.message}")
                         }
+                        emailOutbid(previousTopId, listing)
                         // Bot re-raise skipped — B's manual bid stands as
                         // the winner. Demote the prior leader (and any
                         // other still-live rows) to OUTBID so only B's
@@ -677,39 +680,7 @@ class BidService {
                 // ?listing= picks this auction when the item has several.
                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null
             )
-            // Email the displaced bidder — the notification bell may go
-            // unchecked for hours; by the time they see it the auction
-            // might be over. Gated on emailVerified, silent-fail.
-            // Deferred to afterCommit: markOthersOutbid (line 590, AFTER this)
-            // and the tx commit can still roll the new bid back; a synchronous
-            // send would tell the prior leader they were outbid by a bid that
-            // never durably landed. Inline fallback preserves the no-tx test
-            // path. (audit P3)
-            final Long prevId = previousTopId
-            // listing.currentBid, not `amount`: the new bidder's own auto-raise
-            // can have lifted the price above what they submitted.
-            final BigDecimal newTop = listing.currentBid
-            final String itemNameOb = listing.item?.name
-            final String itemUrlOb = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
-            def sendOutbid = {
-                try {
-                    def prev = steamUserRepository.findById(prevId).orElse(null)
-                    if (emailService != null && emailService.canSendTo(prev, 'AUCTIONS')) {
-                        emailService.sendAuctionOutbid(prev.email, prev.displayName,
-                            itemNameOb, newTop, itemUrlOb)
-                    }
-                } catch (Exception e) {
-                    log.warn("Outbid email failed for user ${prevId}: ${e.message}")
-                }
-            }
-            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override void afterCommit() { sendOutbid() }
-                    })
-            } else {
-                sendOutbid()
-            }
+            emailOutbid(previousTopId, listing)
         }
 
         // Demote every other still-live bid on the listing to OUTBID so
@@ -733,6 +704,41 @@ class BidService {
         // that actually reads WINNING (it equals `bid` on every other
         // path), mirroring Branch A which already returns its bot row.
         winningRow
+    }
+
+    private void emailOutbid(Long prevId, Listing listing) {
+        // Email the displaced bidder — the notification bell may go
+        // unchecked for hours; by the time they see it the auction
+        // might be over. Gated on emailVerified, silent-fail.
+        // Deferred to afterCommit: markOthersOutbid (AFTER this)
+        // and the tx commit can still roll the new bid back; a synchronous
+        // send would tell the prior leader they were outbid by a bid that
+        // never durably landed. Inline fallback preserves the no-tx test
+        // path. (audit P3)
+        // listing.currentBid, not `amount`: the new bidder's own auto-raise
+        // can have lifted the price above what they submitted.
+        final BigDecimal newTop = listing.currentBid
+        final String itemNameOb = listing.item?.name
+        final String itemUrlOb = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
+        def sendOutbid = {
+            try {
+                def prev = steamUserRepository.findById(prevId).orElse(null)
+                if (emailService != null && emailService.canSendTo(prev, 'AUCTIONS')) {
+                    emailService.sendAuctionOutbid(prev.email, prev.displayName,
+                        itemNameOb, newTop, itemUrlOb)
+                }
+            } catch (Exception e) {
+                log.warn("Outbid email failed for user ${prevId}: ${e.message}")
+            }
+        }
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override void afterCommit() { sendOutbid() }
+                })
+        } else {
+            sendOutbid()
+        }
     }
 
     /** Server-side cap on the public bid-history payload. A hot auction
@@ -1299,9 +1305,12 @@ class BidService {
             .collect { it.bidderUserId }
             .findAll { it != null }
             .each { recipients.add(it as Long) }
-        if (watchlistAlertRepository != null && listing.item?.id != null) {
+        // Watchers hear only of an auction they can see and bid on: not a
+        // hidden one, not their own, not one from a seller they blocked.
+        if (watchlistAlertRepository != null && listing.item?.id != null && !Boolean.TRUE.equals(listing.hidden)) {
+            def blockers = (listing.sellerUserId != null ? userBlockRepository?.findBlockerIdsForBlocked(listing.sellerUserId) : null) ?: []
             watchlistAlertRepository.findActiveUserIdsForItem(listing.item.id)
-                .findAll { it != null }
+                .findAll { it != null && it != listing.sellerUserId && !blockers.contains(it) }
                 .each { recipients.add(it as Long) }
         }
         // Filter banned accounts — same bug class as batches 314/315.

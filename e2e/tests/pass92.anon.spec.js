@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Defect pass 92.
 
@@ -139,12 +140,14 @@ test.describe('defect pass 92 · b', () => {
   test('admin Disputes load failure is announced and Refresh keeps focus', async ({ page }) => {
     await asAdmin(page);
     let n = 0;
-    await page.route('**/api/admin/disputes', (r) => { n++; return n === 1 ? r.fulfill(json({ error: 'boom' }, 500)) : slow([], 800)(r); });
+    const again = gate();
+    await page.route('**/api/admin/disputes', (r) => { n++; return n === 1 ? r.fulfill(json({ error: 'boom' }, 500)) : again.wait.then(() => r.fulfill(json([]))); });
     await page.goto('/admin?tab=disputes');
     await expect(page.getByRole('alert').filter({ hasText: /Disputes failed to load/ })).toBeVisible({ timeout: 20000 });
     const btn = page.getByRole('button', { name: /^Refresh$/ });
     await btn.click();
     await expect(page.getByRole('button', { name: /^Loading…$/ })).toBeVisible();
+    again.open();
     await expect(page.getByText(/No active chargebacks/)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Refresh$/ })).toBeFocused();
   });

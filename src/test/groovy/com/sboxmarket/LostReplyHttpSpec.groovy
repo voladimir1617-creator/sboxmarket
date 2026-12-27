@@ -100,6 +100,47 @@ class LostReplyHttpSpec extends Specification {
         balance(buyer) == 95G
     }
 
+    @Unroll
+    def "a #role credit sent again under one key pays once, and a new key pays again"() {
+        given:
+        def staff = user(role: role)
+        def target = user()
+        def path = "/api/${where}".toString().replace('ID', String.valueOf(target.id))
+        def k = key()
+
+        when:
+        def first = post(staff, path, [amount: '3.00', note: 'sorry'], k)
+        def check = post(staff, path, [:], k, 1500L)
+        def again = post(staff, path, [amount: '3.00', note: 'sorry'], k)
+
+        then:
+        first.status == 200
+        check.settled && check.text == first.text
+        again.settled && again.text == first.text
+        balance(target) == 103G
+
+        when: 'asked about before it arrived, then it arrives'
+        def late = key()
+        def asked = post(staff, path, [:], late, 1500L)
+        def arrived = post(staff, path, [amount: '3.00', note: 'sorry'], late)
+
+        then:
+        asked.json.code == 'REQUEST_NOT_RECEIVED'
+        arrived.json.code == 'REQUEST_CLOSED'
+        balance(target) == 103G
+
+        when:
+        post(staff, path, [amount: '3.00', note: 'sorry'], key())
+
+        then:
+        balance(target) == 106G
+
+        where:
+        role    | where
+        'ADMIN' | 'admin/users/ID/credit'
+        'CSR'   | 'csr/users/ID/goodwill'
+    }
+
     def "a repeated buy order is one order; a new key is a new one"() {
         given:
         def buyer = user()

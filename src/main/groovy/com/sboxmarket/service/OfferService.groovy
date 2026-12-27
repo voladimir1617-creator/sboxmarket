@@ -2118,7 +2118,10 @@ class OfferService {
                 // A pending SELLER counter leaves its parent COUNTERED;
                 // close it so the thread does not dangle.
                 closeCounteredParent(offer)
-                notifyListingGone(offer, listingsById[offer.listingId] as Listing)
+                def gone = listingsById[offer.listingId] as Listing
+                // The buyer of the item needs no word that it sold to someone else.
+                if (gone?.buyerUserId != null && gone.buyerUserId == offer.buyerUserId) return
+                notifyListingGone(offer, gone)
             } catch (Exception e) {
                 log.warn("sold-listing offer close failed for id=${offer.id}: ${e.message}")
             }
