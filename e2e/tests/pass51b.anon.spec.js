@@ -5,14 +5,14 @@ const json = (body, status = 200) => ({ status, contentType: 'application/json',
 
 // Developer API docs copy: each step names the tab that actually has the control.
 
-test('the account-audit answer sends "Revoke all active keys" to the Developers tab', async ({ page }) => {
+test('the account-audit answer sends key revoking to the Developers tab', async ({ page }) => {
   await page.goto('/help');
   const q = page.getByRole('button', { name: /How do I audit my own account activity\?/ });
   await expect(q).toBeVisible({ timeout: 20_000 });
   await q.click();
   const body = page.locator('body');
-  await expect(body).toContainText("click 'Revoke all active keys' in Profile → Developers");
-  await expect(body).not.toContainText("'Revoke all active keys' on the same tab");
+  await expect(body).toContainText('revoke your keys in Profile → Developers');
+  await expect(body).not.toContainText('Revoke all active keys'); // shown only with two or more keys
 });
 
 test('the API answer says the mint alert goes to a verified email', async ({ page }) => {

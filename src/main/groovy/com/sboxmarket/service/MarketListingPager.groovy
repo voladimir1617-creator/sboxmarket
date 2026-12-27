@@ -49,7 +49,7 @@ class MarketListingPager {
         Long hideSellerId
         /** Not a filter: the front page's picks instead of a page (see showcase()). */
         boolean showcase
-        /** Not a filter: one row per item, for price_desc (see byItem()). */
+        /** Not a filter: one row per item, in the asked order (see byItem()). */
         boolean byItem
 
         boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null || hideSellerId != null }
@@ -142,7 +142,7 @@ class MarketListingPager {
         }
 
         if (quick?.showcase) return showcase(where.toString(), params, limit)
-        if (quick?.byItem && sort == 'price_desc') return byItem(where.toString(), params, offset, limit)
+        if (quick?.byItem) return byItem(ITEM_ORDER[sort] ? sort : 'price_asc', where.toString(), params, freshSince, offset, limit)
 
         boolean usesItem = words || params.category || params.rarity || vsSteam
         // The page is cut on ids alone and only its own rows are read in full:
@@ -173,56 +173,81 @@ class MarketListingPager {
         new Page(items: items, total: total)
     }
 
+    /** Its auction's end; an item or a copy without one comes last. */
+    private static final String ENDS =
+        "CASE WHEN l.listingType = 'AUCTION' AND l.expiresAt IS NOT NULL THEN l.expiresAt ELSE ${Long.MAX_VALUE}L END".toString()
+
+    private static final String CHEAPEST = "$SHOWN_PRICE ASC, l.id ASC".toString()
+
+    /** For one row per item: what an item is placed by, which way, and the
+     *  copy its card shows (the soonest auction, the newest listing, the
+     *  best deal, else the cheapest). */
+    private static final Map<String, Map> ITEM_ORDER = [
+        price_asc  : [key: "MIN($SHOWN_PRICE)".toString(), down: false, copy: CHEAPEST],
+        price_desc : [key: "MIN($SHOWN_PRICE)".toString(), down: true,  copy: CHEAPEST],
+        newest     : [key: 'MAX(l.listedAt)', down: true, copy: "l.listedAt DESC, $TIE".toString()],
+        rarity     : [key: 'MIN(i.supply)', down: false, copy: CHEAPEST],
+        ending_soon: [key: "MIN($ENDS)".toString(), down: false, copy: "$ENDS ASC, $CHEAPEST".toString()],
+        discount   : [key: "MAX($DISCOUNT)".toString(), down: true, copy: "$DISCOUNT DESC, $CHEAPEST".toString()],
+        popularity : [key: 'MAX(i.totalSold)', down: true, copy: CHEAPEST],
+        views      : [key: 'MAX(i.viewCount)', down: true, copy: CHEAPEST]
+    ].asImmutable()
+
     /**
-     * One row per item, its cheapest copy with the number of its copies,
-     * dearest item first. The market shows one card per item: the page of the
-     * 100 dearest listings could hold an item's $50 copy and not its $5 one,
-     * and the card, with its Add to cart, asked $50 until Load more was pressed.
+     * One row per item, the copy its card shows with the number of its copies.
+     * The market shows one card per item: the 100 dearest listings could hold
+     * an item's $50 copy and not its $5 one, and the 100 first listings of the
+     * most traded item were a page of one card.
      *
      * One grouped read, then two for the rows of this page. `offset`, `limit`
-     * and the total count items. A big market's order is remembered for a few
-     * seconds; the prices, the copies and the rows are always read now.
+     * and the total count items. A big market's opening order is remembered for
+     * a few seconds; the prices, the copies and the rows are always read now.
      */
-    private Page byItem(String where, Map<String, Object> params, int offset, int limit) {
-        boolean everything = params.isEmpty()
-        List<Long> known = everything ? itemRanking.get('all') : null
+    private Page byItem(String sort, String where, Map<String, Object> params, long freshSince, int offset, int limit) {
+        boolean opening = params.isEmpty() && sort == 'price_desc'
+        if (sort == 'discount') params.freshSince = freshSince
+        List<Long> known = opening ? itemRanking.get('all') : null
         if (known != null) {
-            def page = itemPage(known, where, params, offset, limit)
+            def page = itemPage(sort, known, where, params, offset, limit)
             // An item that sold out in between left a gap: rank again.
             if (page.items.size() == known.drop(offset).take(limit).size()) return page
         }
+        def order = ITEM_ORDER[sort]
         def grouped = entityManager.createQuery(
-            "SELECT l.item.id, MIN($SHOWN_PRICE), COUNT(l) FROM Listing l JOIN l.item i WHERE $where GROUP BY l.item.id".toString(), Object[])
+            "SELECT i.id, $order.key, MIN($SHOWN_PRICE), COUNT(l) FROM Listing l JOIN l.item i WHERE $where GROUP BY i.id".toString(), Object[])
         bind(grouped, params)
+        int way = order.down ? -1 : 1
         def groups = (grouped.resultList as List<Object[]>)
-            .collect { r -> [id: r[0] as Long, floor: r[1] as BigDecimal, copies: r[2] as long] }
-            .sort { x, y -> y.floor <=> x.floor ?: x.id <=> y.id }
+            .collect { r -> [id: r[0] as Long, key: r[1] as Comparable, floor: r[2] as BigDecimal, copies: r[3] as long] }
+            .sort { x, y -> way * (x.key <=> y.key) ?: x.floor <=> y.floor ?: x.id <=> y.id }
         List<Long> ranked = groups*.id
-        if (everything && isBig(groups)) itemRanking.put('all', ranked)
-        itemPage(ranked, where, params, offset, limit)
+        if (opening && isBig(groups)) itemRanking.put('all', ranked)
+        itemPage(sort, ranked, where, params, offset, limit)
     }
 
-    /** The rows of one page of ranked items, dearest first at this moment's prices. */
-    private Page itemPage(List<Long> ranked, String where, Map<String, Object> params, int offset, int limit) {
+    /** The rows of one page of ranked items; dearest first follows this moment's prices. */
+    private Page itemPage(String sort, List<Long> ranked, String where, Map<String, Object> params, int offset, int limit) {
         def ids = ranked.drop(offset).take(limit)
         if (ids.isEmpty()) return new Page(items: [], total: ranked.size())
-        def levels = entityManager.createQuery(
-            "SELECT i.id, $SHOWN_PRICE, MIN(l.id), COUNT(l) FROM Listing l JOIN l.item i WHERE $where AND i.id IN :ids GROUP BY i.id, $SHOWN_PRICE".toString(), Object[])
-        bind(levels, params)
-        def picks = (levels.setParameter('ids', ids).resultList as List<Object[]>).groupBy { it[0] as Long }
-            .collect { id, rows ->
-                def cheapest = rows.min { it[1] as BigDecimal }
-                [id: id, floor: cheapest[1] as BigDecimal, listing: cheapest[2] as Long, copies: rows.sum { it[3] as long } as Integer]
-            }
-            .sort { x, y -> y.floor <=> x.floor ?: x.id <=> y.id }
+        def picked = entityManager.createQuery("""
+            SELECT i.id, (SELECT l.id FROM Listing l WHERE l.item.id = i.id AND $where ORDER BY ${ITEM_ORDER[sort].copy} LIMIT 1),
+                   (SELECT COUNT(l) FROM Listing l WHERE l.item.id = i.id AND $where)
+            FROM Item i WHERE i.id IN :ids""".toString(), Object[])
+        bind(picked, params)
+        Map<Long, Object[]> picks = (picked.setParameter('ids', ids).resultList as List<Object[]>)
+            .findAll { it[1] != null }.collectEntries { [it[0] as Long, it] }
         if (picks.isEmpty()) return new Page(items: [], total: ranked.size())
         Map<Long, Listing> rows = (entityManager.createQuery(
             'SELECT l FROM Listing l JOIN FETCH l.item i WHERE l.id IN :ids', Listing)
-            .setParameter('ids', picks*.listing).resultList as List<Listing>).collectEntries { [it.id, it] }
-        def items = picks.findResults { p ->
-            def row = rows[p.listing]
-            if (row != null) row.copies = p.copies as Integer
+            .setParameter('ids', picks.values().collect { it[1] as Long }).resultList as List<Listing>).collectEntries { [it.item.id, it] }
+        def items = ids.findResults { id ->
+            def row = rows[id]
+            if (row != null) row.copies = picks[id][2] as Integer
             row
+        }
+        if (sort == 'price_desc') {
+            def shown = { Listing l -> l.listingType == 'AUCTION' && l.currentBid != null ? l.currentBid : l.price }
+            items.sort { x, y -> shown(y) <=> shown(x) ?: x.item.id <=> y.item.id }
         }
         new Page(items: items, total: ranked.size())
     }

@@ -46,6 +46,13 @@ class NotificationController {
         // Omitted / invalid falls through to the original 100-row cap
         // so the full /notifications modal page keeps its rich view.
         int cap = limit != null ? Math.min(Math.max(limit.intValue(), 1), 100) : 100
+        if (viaApiKey(req)) {
+            boolean tickets = keyMayReadTickets(req)
+            return ResponseEntity.ok([
+                items: notificationService.listForApiKey(uid, cap, tickets),
+                unread: notificationService.countUnreadForApiKey(uid, tickets)
+            ])
+        }
         ResponseEntity.ok([
             items: notificationService.listFor(uid, cap),
             unread: notificationService.countUnread(uid)
@@ -61,7 +68,18 @@ class NotificationController {
     @GetMapping('/unread-count')
     ResponseEntity<Map> unreadCount(HttpServletRequest req) {
         def uid = requireUser(req)
-        ResponseEntity.ok([unread: notificationService.countUnread(uid)])
+        ResponseEntity.ok([unread: viaApiKey(req)
+            ? notificationService.countUnreadForApiKey(uid, keyMayReadTickets(req))
+            : notificationService.countUnread(uid)])
+    }
+
+    private static boolean viaApiKey(HttpServletRequest req) {
+        Boolean.TRUE == req.getAttribute('sbox.apiAuth')
+    }
+
+    /** ApiKeyAuthFilter shuts /api/support to read-only keys. */
+    private static boolean keyMayReadTickets(HttpServletRequest req) {
+        req.getAttribute('sbox.apiScope') == 'RW'
     }
 
     @PostMapping("/{id}/read")

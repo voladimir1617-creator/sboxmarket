@@ -904,7 +904,11 @@ class OpenGraphController {
         ['How do I buy something?',
          "Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer; accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid. If it is not sent within 3 days, the purchase cancels and the price goes back to your wallet. Items sold by SkinBox itself go to your Platform Inventory at once: you can sell them again here, but they can't be moved to your Steam inventory."],
         ['What if the item never comes, or is the wrong one?',
-         "If it is not sent within 3 days, the purchase cancels itself and you get the price back. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+         "If it is not sent within 3 days, the purchase cancels itself and you get the price back. Opening a dispute before the item is sent stops the automatic refund: staff then decide. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+        ['What do I need before I buy?',
+         "Sign in through Steam, save your Steam trade URL in Profile → Personal Info, and have enough in your wallet. Money behind an auction bid you are winning can't be spent on something else. Your Steam account must be able to trade: Steam Guard mobile authenticator on, no trade ban. The trade URL is where a seller sends the item, so you need it to buy from another player, bid, make an offer or place a buy order. Items sold by SkinBox itself don't need one."],
+        ['Can I cancel a purchase or a sale?',
+         "As the buyer, you can cancel until the seller accepts: go to Profile → Trades and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."],
         ['Where does a refund go?',
          "A cancelled purchase is refunded to your SkinBox wallet, not to your card. You can spend it, or withdraw it to a bank account or debit card linked through Stripe. Money added by card can be withdrawn 7 days after you added it. A Trade Protection fee is not refunded."],
         ['Is SkinBox part of Steam or s&box?',
@@ -928,7 +932,7 @@ class OpenGraphController {
         ['What is a Stall?',
          "Your Stall is your personal storefront — the list of items you currently have up for sale. Other users can browse it via your profile. You can cancel any listing from My Stall and the item returns to your inventory."],
         ['What are Offers?',
-         "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment."],
+         "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment. An offer nobody answers expires after 7 days."],
         ['Is my money safe?',
          "Deposits go through Stripe. We never store your card details. When you buy from another player your payment is held in escrow until you confirm the item arrived, or until 8 days after it was marked sent if you do nothing. A trade that is not sent within 3 days is refunded automatically. If something is wrong, open a dispute before the 8 days end. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD."]
     ]

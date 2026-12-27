@@ -15,7 +15,8 @@ import spock.lang.Unroll
 /**
  * The market's default page held the 100 dearest listings but shows one card
  * per item: an item asked at $50 and $5 stood there at $50, with Add to cart
- * for that copy, until Load more brought the $5 one.
+ * for that copy, until Load more brought the $5 one. In the other orders 100
+ * copies of the most traded skin were a whole page of one card.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -90,5 +91,73 @@ class MarketByItemDbSpec extends Specification {
             new QuickFilters(byItem: true))
         page.items == []
         page.total == 0
+    }
+
+    private Item item(String name, int sold, long views, BigDecimal steam = null) {
+        def it = new Item(name: "$tag $name", category: 'Hats', rarity: 'Standard', supply: 1, totalSold: sold,
+            viewCount: views, lowestPrice: 1G, isListed: true, iconEmoji: 'x')
+        if (steam != null) it.steamPrice = steam
+        itemRepo.save(it)
+    }
+
+    private Listing copy(Item item, BigDecimal price, long listedAt, Map more = [:]) {
+        def row = listingRepo.save(new Listing([item: item, price: price, sellerName: 's', sellerUserId: 1L,
+            status: 'ACTIVE', listedAt: listedAt] + more))
+        listed << row
+        row
+    }
+
+    @Unroll
+    def "#sort places each item once, by the copy its card shows"() {
+        given: 'a is much traded, b has the deal and the first auction to end, c is the newest and the rarest (supply is what is listed)'
+        long now = System.currentTimeMillis()
+        def a = item('a', 50, 10, 10G)
+        def b = item('b', 5, 90, 10G)
+        def c = item('c', 20, 40)
+        def rows = [
+            a1: copy(a, 9G, now - 9_000), a2: copy(a, 3G, now - 8_000), a3: copy(a, 9G, now - 7_000),
+            aBid: copy(a, 1G, now - 6_000, [listingType: 'AUCTION', currentBid: 2G, bidCount: 1, expiresAt: now + 900_000]),
+            b1: copy(b, 8G, now - 5_000), b2: copy(b, 1G, now - 9_500),
+            bLate: copy(b, 7G, now - 9_600, [listingType: 'AUCTION', expiresAt: now + 800_000]),
+            bSoon: copy(b, 7G, now - 9_700, [listingType: 'AUCTION', expiresAt: now + 100_000]),
+            c1: copy(c, 6G, now - 1_000), c2: copy(c, 5G, now - 9_900)]
+
+        when: 'read two to a page'
+        def pages = [0, 2].collect {
+            listingService.getActiveListingsPage(sort, 'All', 'All', null, null, tag, null, [], it, 2, new QuickFilters(byItem: true))
+        }
+
+        then:
+        pages.collectMany { it.items*.id } == want.collect { rows[it].id }
+        pages.collectMany { it.items*.copies } == want.collect { [a: 4, b: 4, c: 2][it[0]] }
+        pages*.total == [3L, 3L]
+
+        where:
+        sort          | want
+        'price_asc'   | ['b2', 'aBid', 'c2']
+        'price_desc'  | ['c2', 'aBid', 'b2']
+        'newest'      | ['c1', 'b1', 'aBid']
+        'ending_soon' | ['bSoon', 'aBid', 'c2']
+        'discount'    | ['b2', 'a2', 'c2']
+        'popularity'  | ['aBid', 'c2', 'b2']
+        'views'       | ['b2', 'c2', 'aBid']
+        'rarity'      | ['c2', 'b2', 'aBid']
+    }
+
+    def "a kind under a price counts only the copies under it"() {
+        given:
+        def a = item('a', 1, 1)
+        def b = item('b', 9, 1)
+        def cheap = copy(a, 4G, 1L)
+        copy(a, 5G, 2L)
+        copy(a, 6G, 3L)
+        copy(b, 7G, 4L)
+
+        expect:
+        def page = listingService.getActiveListingsPage('popularity', 'Hats', 'All', null, 5G, tag, 'BUY_NOW', [], 0, 100,
+            new QuickFilters(byItem: true))
+        page.items*.id == [cheap.id]
+        page.items*.copies == [2]
+        page.total == 1
     }
 }

@@ -61,6 +61,9 @@ jobs:
       - name: Build fat JAR
         run: ./gradlew bootJar --no-daemon
 
+      - name: Check the faster start (class archive) on Java 17
+        run: bash deploy/test-start-archive.sh build/libs/sboxmarket-*.jar
+
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:

@@ -24,9 +24,34 @@ test('past one page, dearest first shows each skin at its cheapest copy', async 
   await expect(cards.nth(0)).toHaveAttribute('aria-label', /Skin 2.*20/);
   await expect(cards.nth(1)).toHaveAttribute('aria-label', /Skin 1.*\D5\.00/);
   await expect(page.locator('.results-meta')).toHaveText('2 items found · 121 listings');
-  await page.goto(`${JAR}/market?sort=newest`);
-  await expect(page.getByRole('button', { name: /Load more \(100 listings loaded\)/ })).toBeVisible({ timeout: 20_000 });
-  expect(asked.filter(q => q.get('sort') === 'newest').every(q => q.get('group') === null)).toBe(true);
+});
+
+test('past one page, one much traded skin does not fill the page in any order', async ({ page }) => {
+  const asked = [];
+  await page.route(/\/api\/listings\?/, (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    asked.push(q);
+    if (q.get('group') !== 'item') return json(r, Array.from({ length: 100 }, (_, i) => row(i + 1, 1, 5)));
+    // Between the pages a cheaper copy of Skin 100 took over its row.
+    return json(r, Number(q.get('offset') || 0) === 0
+      ? Array.from({ length: 100 }, (_, i) => row(1000 + i, 1 + i, 5, { copies: 3 }))
+      : { items: [row(5000, 100, 4, { copies: 4 }), row(5001, 101, 5, { copies: 3 })], total: 101, limit: 100, offset: 75 });
+  });
+  await page.goto(`${JAR}/market?sort=popularity`);
+  const cards = page.locator('.listing-grid .grid-card-link');
+  await expect(cards).toHaveCount(100, { timeout: 20_000 });
+  // A count of the rows so far says so; the last page makes it whole.
+  const hats = page.locator('.csfloat-subnav-tab', { hasText: 'Hats' }).locator('.filter-count');
+  const standard = page.getByRole('radio', { name: /^Standard/ }).locator('.filter-count');
+  await expect(hats).toHaveText('300+');
+  await expect(standard).toHaveText('300+');
+  await page.getByRole('button', { name: /Load more \(300 listings loaded\)/ }).click();
+  await expect(cards).toHaveCount(101);
+  await expect(page.locator('.results-meta')).toHaveText('101 items found · 304 listings');
+  await expect(hats).toHaveText('304');
+  await expect(standard).toHaveText('304');
+  await expect(cards.nth(99)).toHaveAttribute('aria-label', /Skin 100.*\D4\.00/);
+  expect(asked.filter(q => q.get('offset')).every(q => q.get('group') === 'item' && q.get('sort') === 'popularity')).toBe(true);
 });
 
 test('a cheaper auction bid does not sink the biggest discount', async ({ page }) => {

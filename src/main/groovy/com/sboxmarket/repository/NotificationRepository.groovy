@@ -23,6 +23,20 @@ interface NotificationRepository extends JpaRepository<Notification, Long> {
     @Query("SELECT COUNT(n) FROM Notification n WHERE n.userId = :uid AND n.read = false")
     Long countUnread(@Param("uid") Long uid)
 
+    /** The rows an API key may see. Keys never reach the staff tools, and a
+     *  read-only key never reaches support tickets, but the alerts about both
+     *  carry the same words (a ticket's subject, a dispute's reason). */
+    @Query("""SELECT n FROM Notification n WHERE n.userId = :uid
+              AND (n.path IS NULL OR (n.path NOT LIKE '/admin%' AND n.path NOT LIKE '/csr%'
+                   AND (:support = true OR n.path NOT LIKE '/support%')))
+              ORDER BY n.createdAt DESC""")
+    List<Notification> findForApiKey(@Param("uid") Long uid, @Param("support") boolean support, Pageable page)
+
+    @Query("""SELECT COUNT(n) FROM Notification n WHERE n.userId = :uid AND n.read = false
+              AND (n.path IS NULL OR (n.path NOT LIKE '/admin%' AND n.path NOT LIKE '/csr%'
+                   AND (:support = true OR n.path NOT LIKE '/support%')))""")
+    Long countUnreadForApiKey(@Param("uid") Long uid, @Param("support") boolean support)
+
     /** Total notifications a user owns (read + unread) — the cap gate for
      *  the per-user write-path trim (NotificationService.trimToCapForUser).
      *  Indexed on user_id, so cheap to call per push. */

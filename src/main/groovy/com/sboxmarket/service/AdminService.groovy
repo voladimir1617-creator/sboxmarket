@@ -635,7 +635,7 @@ class AdminService {
                 if (ownerId != null) {
                     notificationService?.push(ownerId, 'DISPUTE_CLEARED',
                         "Withdrawals re-enabled",
-                        "A deposit dispute on your wallet was resolved in your favour. You can now withdraw again.",
+                        "The bank dispute on your deposit is closed. You can withdraw, buy, bid and make offers again.",
                         txId, '/wallet')
                 }
                 // Email the user too (batch 520). The push + bell catch
@@ -943,7 +943,7 @@ class AdminService {
 
         notifyWalletOwner(tx.walletId, 'WITHDRAWAL_REJECTED',
             "Withdrawal rejected — funds returned",
-            reason ?: 'See the Transactions tab for details', tx.id)
+            reason ?: 'See Wallet → History for details', tx.id)
 
         if (emailService != null) {
             try {

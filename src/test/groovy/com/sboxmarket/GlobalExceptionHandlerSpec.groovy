@@ -497,4 +497,32 @@ class GlobalExceptionHandlerSpec extends Specification {
         resp.body.message == 'Request could not be completed'
         !resp.body.message.contains('5.00')
     }
+
+    /** Sent through Spring's own choice of handler: calling the method would
+     *  pass even with the catch-all still answering. */
+    def "a database that is away is a 503 with plain words, not a 500 (#ex.class.simpleName)"() {
+        given:
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+            .standaloneSetup(new AwayController(ex: ex)).setControllerAdvice(handler).build()
+
+        when:
+        def r = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post('/api/away')).andReturn().response
+
+        then:
+        r.status == 503
+        r.getHeader('Retry-After') == '30'
+        r.contentAsString.contains('"code":"DATABASE_AWAY"')
+        !r.contentAsString.contains('5432')
+
+        where:
+        ex << [new org.springframework.transaction.CannotCreateTransactionException('Could not open JPA EntityManager'),
+               new org.springframework.dao.DataAccessResourceFailureException('Connection to db:5432 refused')]
+    }
+
+    @org.springframework.web.bind.annotation.RestController
+    static class AwayController {
+        RuntimeException ex
+        @org.springframework.web.bind.annotation.PostMapping('/api/away')
+        Map away() { throw ex }
+    }
 }

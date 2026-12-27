@@ -44,7 +44,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=542'), import('./csfloat-modals.js'),
+      import('./modals.js?v=543'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -1273,11 +1273,13 @@ function NavOffersBadge() {
     const id = setInterval(() => { if (!document.hidden) load(); }, 45_000);
     const onVis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('online', onVis);
     // The /offers inbox fires this after each accept/reject/counter.
     window.addEventListener('sb:offers-changed', load);
     return () => {
       alive = false; clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', onVis);
       window.removeEventListener('sb:offers-changed', load);
     };
   }, []);
@@ -4956,6 +4958,7 @@ export function App() {
     const id = setInterval(() => { if (!document.hidden) load(); }, 60_000);
     const onVis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('online', onVis);
     // An accept / counter / reject on /offers changes the offer count in
     // this badge; without this it kept the old number until the next poll.
     window.addEventListener('sb:offers-changed', load);
@@ -4963,6 +4966,7 @@ export function App() {
     return () => {
       alive = false; clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('online', onVis);
       window.removeEventListener('sb:offers-changed', load);
       window.removeEventListener('sb:trades-changed', load);
     };
@@ -6917,9 +6921,9 @@ export function App() {
   // filter let the page-2 response of the OLD filter set get appended
   // onto the freshly-loaded NEW filter set, corrupting the grid.
   const loadSeqRef = useRef(0);
-  // Dearest first over more than one page: the 100 dearest listings can hold an
-  // item's $50 copy and not its $5 one, and its card asked $50. Such a market is
-  // read as one row per item, its cheapest copy with `copies`.
+  // Over more than one page: the 100 dearest listings can hold an item's $50 copy
+  // and not its $5 one, and 100 copies of the most traded skin were a page of one
+  // card. Such a market is read as one row per item, with its `copies`.
   const bigMarketRef = useRef(false);
   const byItemRef = useRef(false); // the rows on screen came that way
   const load = useCallback(async (silent = false) => {
@@ -6932,9 +6936,9 @@ export function App() {
     if (!silent) { setLoading(true); setLoadingMore(false); loadSeqRef.current++; }
     const seqAtStart = loadSeqRef.current;
     try {
-      let byItem = marketQuery.sort === 'price_desc' && bigMarketRef.current;
+      let byItem = bigMarketRef.current;
       let data = await fetchListings(byItem ? { ...marketQuery, group: 'item' } : marketQuery);
-      if (!byItem && marketQuery.sort === 'price_desc' && data.length >= 100 && seqAtStart === loadSeqRef.current) {
+      if (!byItem && data.length >= 100 && seqAtStart === loadSeqRef.current) {
         data = await fetchListings({ ...marketQuery, group: 'item' });
         byItem = bigMarketRef.current = true;
       }
@@ -7032,10 +7036,11 @@ export function App() {
         return;
       }
       setListings(prev => {
-        const have = new Set(prev.map(l => l.id));
-        const merged = [...prev];
-        next.forEach(l => { if (l && !have.has(l.id)) merged.push(l); });
-        return merged;
+        // One row per item: a newer row takes its item's place, or the copies count twice.
+        const key = l => byItemRef.current ? l.item?.id : l.id;
+        const merged = new Map(prev.map(l => [key(l), l]));
+        next.forEach(l => { if (l && (byItemRef.current || !merged.has(key(l)))) merged.set(key(l), l); });
+        return [...merged.values()];
       });
       setHasMore(next.length >= 100);
     } catch (e) {
@@ -7574,11 +7579,13 @@ export function App() {
     minDiscountPct, dealsOnly, newOnly, affordableOnly, hideMine]);
   const allRarityCountsRef = useRef(null);
   useEffect(() => {
-    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts };
-  }, [loading, rarityCounts]);
+    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts, more: hasMore };
+  }, [loading, rarityCounts, hasMore]);
   const shownRarityCounts = rarity !== 'All' && allRarityCountsRef.current?.key === rarityPeersKey
     ? { ...allRarityCountsRef.current.counts, [rarity]: rarityCounts[rarity] || 0 }
     : rarityCounts;
+  // With pages still to load a count is only of the rows so far: "626+", as the results line says.
+  const rarityMore = r => shownRarityCounts === rarityCounts || r === rarity ? hasMore : allRarityCountsRef.current.more;
 
   // Representative hero item per category — the highest-priced listing
   // with an image wins so the tile never degrades to a blank poster.
@@ -8692,7 +8699,7 @@ export function App() {
           'aria-pressed': category === c
         }, c,
           // Silent on empty or still-loading buckets; the name stays the category alone.
-          c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c])
+          c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c] + (hasMore ? '+' : ''))
         ))
       )
     ),
@@ -9172,7 +9179,7 @@ export function App() {
               // set), silent on a 0 bucket so the filter doesn't read as
               // broken before any listings load. CSFloat shows counts to
               // signal which buckets are populated.
-              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r])
+              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r] + (rarityMore(r) ? '+' : ''))
             )
           )
           )

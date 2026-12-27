@@ -41,7 +41,7 @@
   <nav class="doc-rail" aria-label="On this page">
     <a href="#authentication">Authentication</a>
     <a href="#scopes">Key scopes</a>
-    <a href="#routes">Routes a key can use</a>
+    <a href="#routes">Main routes a key can use</a>
     <a href="#not-for-keys">Website only</a>
     <a href="#errors">Errors</a>
   </nav>
@@ -71,11 +71,11 @@
       <thead><tr><th>Scope</th><th>What it can do</th></tr></thead>
       <tbody>
         <tr><td><strong>RO</strong> · read-only</td><td>Only <code>GET</code> and <code>HEAD</code> requests: prices, listings, your wallet balance and history, orders, bids, offers, trades and their chat, notifications, and the lists you keep (inventory, cart, watchlist, alerts, saved searches, followed sellers). It can't read your account details (<a href="#not-for-keys">below</a>), and trades come without the other side's trade link. Anything that changes data is refused with <code>RO_<wbr>KEY_<wbr>WRITE_<wbr>FORBIDDEN</code>.</td></tr>
-        <tr><td><strong>RW</strong> · full</td><td>Everything below, including buying, selling, bidding and placing buy orders with your wallet balance. It can also read your account details, such as your email and trade link.</td></tr>
+        <tr><td><strong>RW</strong> · full</td><td>Everything a key can do, including buying, selling, bidding and placing buy orders with your wallet balance. It can also read your account details, such as your email and trade link.</td></tr>
       </tbody>
     </table>
 
-    <h2 id="routes">Routes a key can use</h2>
+    <h2 id="routes">Main routes a key can use</h2>
     <p>The <strong>Key</strong> column is the scope a route needs. Routes marked RO also work with an RW key.</p>
 
     <h3 id="routes-market">Market data</h3>

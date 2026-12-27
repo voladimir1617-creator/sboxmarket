@@ -20,7 +20,7 @@ import org.springframework.web.filter.ForwardedHeaderFilter
  * filter:
  *   - the TCP peer is not a trusted proxy ({@link ClientIpResolver}) →
  *     every forwarded header is dropped, the socket address stands;
- *   - the peer is a trusted proxy → `Forwarded` is dropped and
+ *   - the peer is a trusted proxy → `Forwarded` and `X-Forwarded-Prefix` are dropped and
  *     `X-Forwarded-For` is replaced by ONE address: Cloudflare's
  *     `CF-Connecting-IP` (Cloudflare overwrites any client value), else the
  *     rightmost hop that is not itself a trusted proxy, else the peer.
@@ -59,7 +59,9 @@ class TrustedForwardedHeaderFilter extends ForwardedHeaderFilter {
             return new HeaderOverrideRequest(request, FORWARDED_HEADERS, null)
         }
         String client = clientBehindTrustedProxy(request, peer)
-        return new HeaderOverrideRequest(request, ['forwarded'] as Set, client)
+        // Nothing in front of the site sends a prefix. One a visitor typed was put
+        // before the path, and every filter that looks at the path let it by.
+        return new HeaderOverrideRequest(request, ['forwarded', 'x-forwarded-prefix'] as Set, client)
     }
 
     private String clientBehindTrustedProxy(HttpServletRequest request, String peer) {

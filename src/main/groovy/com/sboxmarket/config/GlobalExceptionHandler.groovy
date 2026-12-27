@@ -349,6 +349,22 @@ class GlobalExceptionHandler {
         tryAgain(req)
     }
 
+    /** The database is away (restarting, moving, out of connections). A 503 makes
+     *  the page say the site is having trouble; a 500 with a reference number
+     *  read as a fault of this one button. */
+    @ExceptionHandler([org.springframework.transaction.CannotCreateTransactionException,
+                       org.springframework.dao.DataAccessResourceFailureException])
+    ResponseEntity<ErrorResponse> handleDatabaseAway(Exception ex, HttpServletRequest req) {
+        log.warn("Database away at ${req.method} ${req.requestURI}: ${ex.message}")
+        def body = new ErrorResponse(
+            code         : 'DATABASE_AWAY',
+            message      : 'SkinBox is having trouble right now. Wait a minute, check whether this went through, and then try again.',
+            path         : verboseErrors ? req.requestURI : null,
+            correlationId: MDC.get("cid")
+        )
+        ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header('Retry-After', '30').body(body)
+    }
+
     /** What the database refused to store. PostgreSQL and H2 report the same
      *  SQL states. Anything else (a missing required value, a broken
      *  reference) is our bug and stays a 500. */

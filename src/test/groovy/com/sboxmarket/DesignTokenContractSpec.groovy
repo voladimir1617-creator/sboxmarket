@@ -257,10 +257,10 @@ class DesignTokenContractSpec extends Specification {
             '/static/css/item.css': ['e2cfe36533cf', '19'],
             '/static/css/sell.css': ['913fe26cf49b', '23'],
             '/static/css/staff.css': ['98ebbd96f83c', '7'],
-            '/static/js/app.js': ['4277f79d569c', '595'],
+            '/static/js/app.js': ['b9f4b1c977fa', '596'],
             '/static/js/cards.js': ['0aa35063e98c', '47'],
-            '/static/js/main.js': ['645c0404abbb', '566'],
-            '/static/js/modals.js': ['3cefabb42e38', '542'],
+            '/static/js/main.js': ['cedf4c60dbb9', '567'],
+            '/static/js/modals.js': ['23ffe0911ff7', '543'],
     ].asImmutable()
 
     /**

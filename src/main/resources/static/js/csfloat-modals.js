@@ -2797,17 +2797,19 @@ export function NotificationsModal({ onClose, me }) {
   // Only the latest reload may land: a slow one started before a delete or
   // mark-read (the bell's reload) brought the old rows back after it.
   const loadSeqRef = useRef(0);
-  const load = useCallback(async () => {
+  // quiet: a background re-read. If it fails the rows stay as they are.
+  const load = useCallback(async (quiet) => {
     const seq = ++loadSeqRef.current;
-    setLoadErr(false);
+    if (quiet !== true) setLoadErr(false);
     try {
       // fetchNotifications never throws — it returns {error:true} on an HTTP
       // error / network drop. Detect that explicitly so the error + Retry UI
       // shows instead of a deceptive "all caught up" empty state.
       const res = await fetchNotifications();
       if (seq !== loadSeqRef.current) return;
-      if (res && res.error) setLoadErr(true);
+      if (res && res.error) { if (quiet !== true) setLoadErr(true); }
       else {
+        setLoadErr(false);
         setData(res);
         // Every mutation on this page reloads through here: let the nav
         // bell, tab title and favicon re-read the count now, not 25s later.
@@ -2819,10 +2821,15 @@ export function NotificationsModal({ onClose, me }) {
       if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
+  const unreadRef = useRef(0); unreadRef.current = data.unread;
   // Rows marked read from the nav bell (opening it, Mark all read, a
   // click) used to stay unread here until a reload.
   useEffect(() => {
-    const onBell = e => { if (e && e.detail && e.detail.from === 'bell') load(); };
+    // A new count that this page already shows is its own change coming back.
+    const onBell = e => {
+      if (e?.detail?.from !== 'bell') return;
+      if (e.detail.unread == null) load(); else if (e.detail.unread !== unreadRef.current) load(true);
+    };
     window.addEventListener('sb:notifications-changed', onBell);
     return () => window.removeEventListener('sb:notifications-changed', onBell);
   }, [load]);

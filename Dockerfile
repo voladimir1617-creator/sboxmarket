@@ -2,8 +2,8 @@
 #   1) builder — compiles the fat JAR with Gradle + JDK 17
 #   2) runtime — runs it on a hardened JRE base image as a non-root user
 #
-# The runtime image is ~210 MB uncompressed (eclipse-temurin:17-jre-jammy) and
-# contains nothing the app doesn't need at runtime — no Gradle, no build deps.
+# The runtime image is eclipse-temurin:17-jre-jammy plus the app (~90 MB) and its
+# class archive (~120 MB, for a faster start). It contains nothing the app doesn't need at runtime — no Gradle, no build deps.
 
 # ── Stage 1: build ─────────────────────────────────────────────────────────
 FROM eclipse-temurin:17-jdk-jammy AS builder
@@ -16,6 +16,10 @@ COPY settings.gradle build.gradle ./
 RUN chmod +x gradlew && ./gradlew --no-daemon dependencies > /dev/null 2>&1 || true
 COPY src src
 RUN ./gradlew --no-daemon bootJar -x test
+# Unpacked: a small skinbox.jar beside lib/. The JVM reads plain jars faster
+# than jars inside a jar, and a class archive (below) works only with them.
+RUN cp build/libs/sboxmarket-*.jar skinbox.jar \
+ && java -Djarmode=tools -jar skinbox.jar extract --destination /work/app
 
 # ── Stage 2: runtime ───────────────────────────────────────────────────────
 FROM eclipse-temurin:17-jre-jammy
@@ -33,9 +37,16 @@ RUN useradd --system --uid 1001 --gid 0 --no-create-home skinbox \
 USER 1001:0
 WORKDIR /opt/skinbox
 
-# Ship the fat JAR with a stable name so the systemd unit / docker CMD don't
-# have to know about the 1.0.0 version suffix.
-COPY --from=builder --chown=1001:0 /work/build/libs/sboxmarket-*.jar /opt/skinbox/skinbox.jar
+# The app's own jar and its libraries, under a stable name so nothing here has
+# to know about the 1.0.0 version suffix.
+COPY --from=builder --chown=1001:0 /work/app/ /opt/skinbox/
+COPY deploy/start-archive.sh /tmp/start-archive.sh
+
+# The class archive that makes a start about a third shorter. Made in this
+# image, by this JVM: it fits no other. Without it the site still starts, only
+# slower, so a failure here is printed and does not stop a deploy.
+RUN sh /tmp/start-archive.sh /opt/skinbox \
+ || echo "WARNING: no class archive in this image; it will start slower"
 
 # 8082, matching application.yml's `server.port: ${SERVER_PORT:8082}`. This
 # said 8080 while the app has always bound 8082, so the HEALTHCHECK below
@@ -65,4 +76,6 @@ ENV SPRING_PROFILES_ACTIVE=prod \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD \
   wget -qO- "http://127.0.0.1:${PORT:-${SERVER_PORT:-8082}}/api/health" | grep -q '"UP"' || exit 1
 
-ENTRYPOINT ["java", "-jar", "/opt/skinbox/skinbox.jar"]
+# The archive is named here and not in JAVA_TOOL_OPTIONS, which hosts replace
+# (render.yaml does). The jar path must stay the one it was made with.
+ENTRYPOINT ["java", "-XX:SharedArchiveFile=/opt/skinbox/app.jsa", "-jar", "/opt/skinbox/skinbox.jar"]
