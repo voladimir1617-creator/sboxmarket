@@ -183,6 +183,27 @@ class PurchaseServiceSpec extends Specification {
         1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', new BigDecimal('50.00'), 5L)
     }
 
+    def "the receipt for an item in our bot's custody says the bot delivers it"() {
+        given:
+        def emailSvc = Mock(com.sboxmarket.service.EmailService) { canSendTo(_, _) >> true }
+        service.emailService = emailSvc
+        service.notificationService = Mock(com.sboxmarket.service.NotificationService)
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) { botDelivers(5L) >> true }
+        walletRepo.findById(1L) >> Optional.of(new Wallet(id: 1L, username: 'steam_111', balance: 200.00G))
+        listingRepo.findById(5L) >> Optional.of(new Listing(id: 5L, item: new Item(id: 10L, name: 'Wizard Hat', lowestPrice: 50.00G),
+            price: 50.00G, status: 'ACTIVE', sellerName: 'Bot', sellerUserId: 500L))
+        steamUserRepo.findById(999L) >> Optional.of(new SteamUser(id: 999L, displayName: 'Alice', email: 'alice@example.com',
+            tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc'))
+        steamUserRepo.findById(500L) >> Optional.of(new SteamUser(id: 500L, displayName: 'Bob', steamId64: '888'))
+        walletRepo.findByUsername('steam_888') >> new Wallet(id: 700L, username: 'steam_888', balance: 0.00G)
+
+        when:
+        service.buy(1L, 999L, 5L)
+
+        then:
+        1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', 50.00G, 5L, true, true)
+    }
+
     def "buy skips the purchase-receipt email when the buyer's email is unverified (batch 571)"() {
         given:
         def buyer = new Wallet(id: 1L, username: 'steam_111', balance: new BigDecimal('200.00'))

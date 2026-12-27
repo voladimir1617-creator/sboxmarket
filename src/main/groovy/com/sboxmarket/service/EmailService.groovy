@@ -35,6 +35,13 @@ import org.springframework.stereotype.Service
 @Slf4j
 class EmailService {
 
+    /** What a buyer is told when our bot already holds the item: no seller has
+     *  to act, no send deadline runs and there is no receipt to confirm. */
+    private static final String BOT_DELIVERY =
+        "Our bot holds the item and sends you the Steam trade offer itself, so you aren't waiting on the seller. " +
+        "You'll get a bell when it's out. Accept it in Steam and the trade completes on its own."
+
+
     @Autowired(required = false)
     JavaMailSender mailSender
 
@@ -834,7 +841,8 @@ This alert cannot be disabled — security-critical events always fire.
      *  know the money's gone and into what. Includes the fill price +
      *  the cap they'd set so they can verify the engine didn't overpay. */
     void sendBuyOrderFilled(String toEmail, String displayName, String itemName,
-                            BigDecimal fillPrice, BigDecimal maxCap, String itemUrl, boolean hasSeller = true) {
+                            BigDecimal fillPrice, BigDecimal maxCap, String itemUrl, boolean hasSeller = true,
+                            boolean botHeld = false) {
         if (!toEmail) return
         def subject = "Buy order filled · ${itemName ?: 'item'}"
         def body = """\
@@ -845,7 +853,7 @@ Your standing buy order for ${itemName ?: 'an item'} just auto-filled.
 Paid:         ${usd(fillPrice)}
 Your cap was: ${usd(maxCap)}
 
-${hasSeller ? """The seller has been notified to send the Steam trade offer. Track the trade here:
+${hasSeller ? """${botHeld ? BOT_DELIVERY : 'The seller has been notified to send the Steam trade offer.'} Track the trade here:
 ${publicUrl}/profile?tab=trades
 
 If anything looks off (wrong price, wrong item) open a dispute from the trade row and staff will review.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
@@ -1107,7 +1115,7 @@ Anti-snipe rules: a bid in the final 30 seconds extends the close by another 30 
      *  (listing.sellerUserId == null): TradeService.open starts that trade in
      *  PENDING_BUYER_CONFIRM, so there is no seller and no send window. */
     void sendAuctionWon(String toEmail, String displayName, String itemName, BigDecimal finalPrice, String itemUrl,
-                        boolean hasSeller) {
+                        boolean hasSeller, boolean botHeld = false) {
         if (!toEmail) return
         def subject = "You won · ${itemName ?: 'auction'}"
         def body = """\
@@ -1115,7 +1123,7 @@ Hi ${displayName ?: 'there'},
 
 You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.
 
-${hasSeller
+${botHeld ? BOT_DELIVERY : hasSeller
     ? "The seller has been notified and has ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} to send the Steam\ntrade offer. If they don't, the trade cancels and you're refunded in full."
     : "This item comes from SkinBox's own stock, so there is no seller to wait on."}
 You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}
@@ -1236,7 +1244,8 @@ If the item doesn't match the listing or something feels off, open a dispute fro
      *  is a seller-side deduction and doesn't belong on a buyer
      *  receipt. */
     void sendPurchaseReceipt(String toEmail, String displayName, String itemName,
-                             String sellerName, BigDecimal price, Long listingId, boolean hasSeller = true) {
+                             String sellerName, BigDecimal price, Long listingId, boolean hasSeller = true,
+                             boolean botHeld = false) {
         if (!toEmail) return
         def subject = "Purchase confirmed · ${itemName ?: 'your item'}"
         def sellerLine = sellerName ? " from ${sellerName}" : ''
@@ -1245,7 +1254,10 @@ Hi ${displayName ?: 'there'},
 
 You purchased ${itemName ?: 'an item'}${sellerLine} for ${usd(price)}.
 
-${hasSeller ? """The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
+${botHeld ? """Your payment is held in escrow until you have the item. ${BOT_DELIVERY}
+
+Track the trade's status any time:
+${publicUrl}/profile?tab=trades""" : hasSeller ? """The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
 
 Track the trade's status any time:
 ${publicUrl}/profile?tab=trades
@@ -1375,7 +1387,8 @@ notifications to stop these.
      *  window (trade.seller-response-days) so the buyer knows when their wallet hold drops if
      *  the seller goes silent. Gated on the TRADES bucket. */
     void sendOfferAccepted(String toEmail, String displayName, String itemName,
-                           BigDecimal amount, Long tradeId, BigDecimal charged = null) {
+                           BigDecimal amount, Long tradeId, BigDecimal charged = null,
+                           boolean botHeld = false) {
         if (!toEmail || amount == null) return
         // The asking price can drop below a waiting offer; the buyer then
         // pays the lower price, and that is what is in escrow.
@@ -1388,9 +1401,9 @@ Your ${usd(amount)} offer on ${itemName ?: 'the listing'} was accepted.
 A trade has been opened${tradeId ? " — #${tradeId}" : ''} and ${usd(paidLess ? charged : amount)} is now in escrow.${paidLess ? '\nThe asking price had dropped below your offer, so you paid the lower price.' : ''}
 
 What happens next:
-  · The item comes to you as a Steam trade offer within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}.
-  · Confirm receipt in Trades (or accept our bot's offer) to complete the trade.
-  · If it isn't sent in time, your wallet is refunded in full automatically.
+${botHeld ? "  · ${BOT_DELIVERY}" : """  · The seller sends you a Steam trade offer within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}.
+  · Accept it in Steam, then confirm receipt in Trades to complete the trade.
+  · If it isn't sent in time, your wallet is refunded in full automatically."""}
 
 Open the trade${tradeId ? " (#${tradeId})" : ''} from:
 ${publicUrl}/profile?tab=trades

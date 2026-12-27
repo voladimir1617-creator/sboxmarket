@@ -461,10 +461,10 @@ function moneyNews(q, res) {
   if (res.error) return { text: `Your ${name} did not go through: ${res.message || res.error}`, kind: 'err' };
   if (TALK_WRITE.test(q.url)) return { text: `Your ${name} was sent. No need to send it again.`, kind: 'ok', href };
   const price = parseFloat(res.price ?? q.amount);
-  const what = res.results ? `${res.successful || 0} bought${res.failed ? `, ${res.failed} not bought` : ''}`
+  const what = res.results ? `${res.successful || 0} bought${res.failed ? `, ${res.failed} not bought` : ''}${res.unknown ? `, ${res.unknown} not confirmed: check ${kindOf(q)[2]} before you try again` : ''}`
     : [res.itemName && `"${res.itemName}"`, price > 0 && `$${price.toFixed(2)}`].filter(Boolean).join(', ');
   return { text: `Your ${name} went through${what ? `: ${what}` : ''}.${res.status === 'OUTBID' ? " You've since been outbid." : ''}`,
-    kind: res.failed || res.status === 'OUTBID' ? 'warn' : 'ok', href: res.tradeOpened === false ? '/sell?source=internal' : href };
+    kind: res.failed || res.unknown || res.status === 'OUTBID' ? 'warn' : 'ok', href: res.tradeOpened === false ? '/sell?source=internal' : href };
 }
 function tellMoney(news) {
   try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: news })); } catch (_) {}

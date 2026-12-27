@@ -107,6 +107,30 @@ test.describe('Stall reviews on an expired session (real jar)', () => {
     await expect(page.getByRole('button', { name: '3 stars' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('a review is kept when the page is closed before the answer comes', async ({ page }) => {
+    await prep(page);
+    await useStaticAssets(page);
+    await page.route(`${JAR}/api/reviews/eligible/1`, (r) => r.fulfill(json([
+      { tradeId: 777, itemName: 'Wizard Hat', price: 13.16, settledAt: Date.now() - 86_400_000, reviewed: false }])));
+    await devLogin(page, 3);
+    await page.goto(`${JAR}/stall/1`);
+    await page.getByRole('button', { name: 'Write review' }).click();
+    await page.getByRole('textbox', { name: /Review comment/ }).fill('Sent just as the page was closed');
+    // The save is never answered.
+    let asked = false;
+    await page.route(`${JAR}/api/reviews`, (r) => { asked = true; });
+    await page.getByRole('button', { name: 'Submit review' }).click();
+    await expect.poll(() => asked).toBe(true);
+    await page.goto('about:blank');
+    await page.goto(`${JAR}/stall/1`);
+    await expect(page.getByRole('textbox', { name: /Review comment/ })).toHaveValue('Sent just as the page was closed');
+    // Cancel means it: the text does not come back.
+    await page.locator('.stall-review-form').getByRole('button', { name: 'Cancel' }).click();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Write review' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /Review comment/ })).toHaveCount(0);
+  });
+
   test('a seller reply posted on an expired session is still typed after signing back in', async ({ page }) => {
     await prep(page);
     await useStaticAssets(page);

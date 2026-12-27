@@ -1785,6 +1785,34 @@ class BidServiceSpec extends Specification {
         listing.buyerUserId == 10L
     }
 
+    def "the winner of an item our bot holds is mailed that the bot delivers it"() {
+        given:
+        def listing = auctionListing(id: 100L, currentBid: 50.00G, currentBidderId: 10L,
+            seller: 99L, expiresAt: System.currentTimeMillis() - 1000L)
+        listingRepository.findExpiredAuctions(_) >> [listing]
+        bidRepository.findByListing(100L) >> [new Bid(id: 1L, listingId: 100L, bidderUserId: 10L, amount: 50.00G, status: 'WINNING')]
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: 'winner', displayName: 'W', email: 'w@example.com'))
+        steamUserRepository.findById(99L) >> Optional.of(new SteamUser(id: 99L, steamId64: 'seller'))
+        walletRepository.findByUsername('steam_winner') >> new com.sboxmarket.model.Wallet(id: 500L, username: 'steam_winner', balance: 500.00G)
+        walletRepository.findByUsername('steam_seller') >> new com.sboxmarket.model.Wallet(id: 501L, username: 'steam_seller', balance: 0.00G)
+        walletRepository.save(_) >> { com.sboxmarket.model.Wallet w -> w }
+        listingRepository.save(_) >> { Listing l -> l }
+        bidRepository.save(_) >> { Bid b -> b }
+        bidRepository.saveAll(_) >> { List<Bid> bs -> bs }
+        def emails = Mock(com.sboxmarket.service.EmailService) { canSendTo(_, _) >> true }
+        service.emailService = emails
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) { botDelivers(100L) >> true }
+
+        when:
+        service.sweepExpired()
+
+        then:
+        1 * emails.sendAuctionWon('w@example.com', 'W', 'Wizard Hat', 50.00G, _, true, true)
+
+        cleanup:
+        service.steamEscrowService = null
+    }
+
     def "settle creates the seller wallet if missing so the auction-win trade opens with a real sellerWalletId (data-consistency audit)"() {
         // Invariant-1 fix: PurchaseService.buy GATES on SELLER_WALLET_MISSING, but
         // settle is sweep-invoked and the winner is ALREADY debited — rejecting

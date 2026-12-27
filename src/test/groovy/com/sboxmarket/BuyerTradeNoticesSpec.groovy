@@ -135,6 +135,35 @@ class BuyerTradeNoticesSpec extends Specification {
             '$49.00 credited to your wallet. You can spend it now and withdraw it after 8 days.', 7L, '/wallet')
     }
 
+    def "a buyer who presses Confirm gets one bell, and it says what happened"() {
+        given:
+        trade('PENDING_BUYER_CONFIRM')
+        def bells = []
+
+        when:
+        service.buyerConfirm(10L, 7L)
+
+        then:
+        _ * notificationService.safePush(10L, *_) >> { args -> bells << args.flatten(); null }
+        bells.size() == 1
+        bells[0][1] == 'REVIEW_REMINDER'
+        bells[0][2] == 'How did the trade go? · Wizard Hat'
+        bells[0][3] == '$50.00 was released to the seller. Leave them a review, it takes 10 seconds.'
+        bells[0][5] == '/stall/20?leaveReview=7'
+    }
+
+    def "a sale the Steam bot closed still explains itself"() {
+        given:
+        trade('PENDING_BUYER_CONFIRM')
+
+        when:
+        service.confirmDeliveryByBot(10L, 7L)
+
+        then:
+        1 * notificationService.safePush(10L, 'TRADE_VERIFIED', 'Trade verified · Wizard Hat',
+            'Steam shows you accepted the offer, so $50.00 was released from escrow to the seller.', 7L, _)
+    }
+
     @spock.lang.Unroll
     def "a button pressed on a page the other side moved on explains a #state trade in plain words"() {
         given:

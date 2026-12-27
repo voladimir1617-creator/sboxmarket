@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -1629,7 +1628,7 @@ class BidService {
             log.warn("totalSold bump failed for item ${listing.item?.id}: ${e.message}")
         }
 
-        transactionRepository.save(new Transaction(
+        def saleTx = new Transaction(
             walletId:        wallet.id,
             type:            'PURCHASE',
             status:          'COMPLETED',
@@ -1638,7 +1637,14 @@ class BidService {
             stripeReference: 'auction',
             description:     "Won auction · ${listing.item?.name}",
             listingId:       listing.id
-        ))
+        )
+        final Long saleTxId = transactionRepository.save(saleTx)?.id ?: saleTx.id
+        final Long soldId = listing.id
+        // A sale whose commit gives no answer: see PurchaseService.buy.
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, listing, listing.sellerUserId != null, false) {
+            listingRepository.findByIdForUpdate(soldId)
+            transactionRepository.existsById(saleTxId)
+        }
 
         Map winnerBell = null
         Map sellerBell = null
@@ -1724,9 +1730,14 @@ class BidService {
                 def itemUrl = listing.item?.id != null
                     ? "/item/${listing.item.id}?listing=${listing.id}".toString()
                     : null
-                emailService.sendAuctionWon(winner.email, winner.displayName,
-                    listing.item?.name, listing.currentBid, itemUrl,
-                    listing.sellerUserId != null)
+                if (steamEscrowService?.botDelivers(listing.id)) {
+                    emailService.sendAuctionWon(winner.email, winner.displayName,
+                        listing.item?.name, listing.currentBid, itemUrl, true, true)
+                } else {
+                    emailService.sendAuctionWon(winner.email, winner.displayName,
+                        listing.item?.name, listing.currentBid, itemUrl,
+                        listing.sellerUserId != null)
+                }
             }
         } catch (Exception e) {
             log.warn("Auction-won email failed for user ${winnerId}: ${e.message}")
@@ -1831,11 +1842,7 @@ class BidService {
      *  once the auction's closed state has committed. */
     private void onceCommitted(Runnable send) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager, send)
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager, send)
         } else {
             send.run()
         }

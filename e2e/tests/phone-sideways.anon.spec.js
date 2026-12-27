@@ -33,6 +33,21 @@ test.describe('phone held sideways', () => {
   });
 });
 
+for (const [width, height] of [[667, 375], [844, 390], [932, 430]]) {
+  test(`the picture and the price stand side by side at ${width}x${height}`, async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    await page.goto('/item/7');
+    const name = page.locator('.modal-name');
+    await expect(name).toBeVisible({ timeout: 20_000 });
+    const pic = await page.locator('.modal-preview').boundingBox();
+    const words = await name.boundingBox();
+    expect(pic && pic.height).toBeLessThanOrEqual(height);
+    expect(words && pic && words.x).toBeGreaterThan((pic?.x || 0) + (pic?.width || 0));
+    expect(words && words.y + words.height).toBeLessThan(height - 127);   // the tab bar and the Buy bar
+    await page.close();
+  });
+}
+
 test.describe('phone upright', () => {
   // The cookie notice stays away from a browser that calls itself headless.
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true,

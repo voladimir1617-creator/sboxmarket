@@ -803,7 +803,10 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
   useEffect(() => {
     const prev = document.activeElement;
     const id = requestAnimationFrame(() => {
-      if (textareaRef.current) {
+      // Already there: on a busy machine this frame can come after the reader
+      // selected the suggested reason, and moving the caret to the end then
+      // left it in front of what they typed.
+      if (textareaRef.current && textareaRef.current !== document.activeElement) {
         textareaRef.current.focus({ preventScroll: true });
         try {
           const t = textareaRef.current;

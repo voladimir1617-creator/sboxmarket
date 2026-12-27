@@ -2154,6 +2154,29 @@ class EmailServiceSpec extends Specification {
         texts[1..2].every { it.contains('Platform Inventory now') && !it.contains('trade offer') }
     }
 
+    def "buyer emails for an item our bot holds say the bot sends it, not the seller"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+        def texts = []
+        mailSender.send(_) >> { MimeMessage msg -> texts << fields(msg).text }
+
+        when:
+        svc.sendPurchaseReceipt('a@example.com', 'A', 'Wizard Hat', 'Bob', 50.00G, 34L, true, true)
+        svc.awaitSmtpForTests()
+        svc.sendBuyOrderFilled('a@example.com', 'A', 'Wizard Hat', 40.00G, 45.00G, null, true, true)
+        svc.awaitSmtpForTests()
+        svc.sendAuctionWon('a@example.com', 'A', 'Wizard Hat', 12.00G, '/item/1', true, true)
+        svc.awaitSmtpForTests()
+        svc.sendOfferAccepted('a@example.com', 'A', 'Wizard Hat', 5.00G, 7L, null, true)
+        svc.awaitSmtpForTests()
+
+        then:
+        texts.size() == 4
+        texts.every { it.contains('Our bot holds the item and sends you the Steam trade offer') }
+        texts.every { it.contains('/profile?tab=trades') || it.contains('Profile → Trades') }
+        texts.every { !(it =~ /(?i)seller (has been notified|sends|marks|doesn't)|within 3 days|3 days to send|Confirm receipt|refunded/) }
+    }
+
     def "template line breaks are joined, lists, quotes and links are not"() {
         expect:
         EmailService.unwrap(body) == expected

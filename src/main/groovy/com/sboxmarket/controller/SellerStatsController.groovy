@@ -194,7 +194,9 @@ class SellerStatsController {
             totalValue:      s.totalValue,
             valueNeeded:     s.valueNeeded,
             ratingAverage:   s.ratingAverage == null ? null
-                : new BigDecimal(s.ratingAverage).setScale(2, java.math.RoundingMode.HALF_UP),
+                : new BigDecimal(s.ratingAverage).setScale(6, java.math.RoundingMode.HALF_UP)
+                    // Under the bar it rounds down: 3.996 must not read as 4.
+                    .setScale(2, s.ratingOk ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.DOWN),
             ratingCount:     s.reviewCount,
             ratingOk:        s.ratingOk,
             thresholdSales:  SellerVerifiedRule.MIN_DELIVERED_TRADES,

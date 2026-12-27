@@ -93,6 +93,15 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     """)
     long countOpenByParticipant(@Param("uid") Long uid)
 
+    /** Trades whose seller still has to send this buyer the item. */
+    @Query("""
+        SELECT COUNT(t) FROM Trade t
+        WHERE t.buyerUserId = :uid
+          AND t.sellerUserId IS NOT NULL
+          AND t.state IN ('PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND')
+    """)
+    long countUnsentToBuyer(@Param("uid") Long uid)
+
     /** Verified trades between a given buyer and seller — drives the
      *  "Leave a review" CTA on the public stall page so a viewer only
      *  sees the prompt for sellers they've actually transacted with. */
@@ -641,12 +650,11 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
      *  and previously looped over them calling the per-seller method,
      *  giving an N+1 with N = 200 on every marketplace grid load.
      *
-     *  Returns `[sellerUserId, sentAt - createdAt]` rows. The caller
-     *  groups by sellerUserId, sorts each bucket, and takes the median
-     *  (same logic as the single-seller path) — no rule change.
+     *  Returns `[sellerUserId, sentAt - createdAt, buyerUserId]` rows; the
+     *  service takes the median with each buyer counted once.
      */
     @Query("""
-        SELECT t.sellerUserId, (t.sentAt - t.createdAt) FROM Trade t
+        SELECT t.sellerUserId, (t.sentAt - t.createdAt), t.buyerUserId FROM Trade t
         WHERE t.sellerUserId IN :sellerIds
           AND t.state        = 'VERIFIED'
           AND t.sentAt IS NOT NULL
@@ -657,13 +665,13 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
 
     /**
      *  Delivery-time samples for the seller "Delivery time" stat: rows of
-     *  `[sellerUserId, deliveredAt - createdAt]` for VERIFIED trades whose
+     *  `[sellerUserId, deliveredAt - createdAt, buyerUserId]` for VERIFIED trades whose
      *  delivery was seen (buyer confirmed, or the bot saw its offer
      *  accepted). Auto-released and staff-released trades have no
      *  deliveredAt and are left out. Served by the V264 partial index.
      */
     @Query("""
-        SELECT t.sellerUserId, (t.deliveredAt - t.createdAt) FROM Trade t
+        SELECT t.sellerUserId, (t.deliveredAt - t.createdAt), t.buyerUserId FROM Trade t
         WHERE t.sellerUserId IN :sellerIds
           AND t.state        = 'VERIFIED'
           AND t.deliveredAt IS NOT NULL

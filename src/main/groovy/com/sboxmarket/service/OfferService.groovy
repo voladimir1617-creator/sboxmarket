@@ -58,6 +58,7 @@ class OfferService {
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
     @Autowired(required = false) ReviewService reviewService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamEscrowService steamEscrowService
     /** Anonymous shop: an offer is not a trade, so a buyer's offer views
      *  must not name an anonymous seller. Absent in hand-built unit specs. */
     @Autowired(required = false) AnonymousShopService anonymousShopService
@@ -447,6 +448,7 @@ class OfferService {
                 @Override void afterCommit() {
                     com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
                         boolean accepted = false
+                        boolean unknown = false
                         try {
                             banGuard.assertNotBanned(sellerId)
                             runInIsolatedTx { acceptOffer(sellerId, saved.id) }
@@ -454,9 +456,18 @@ class OfferService {
                             saved.status = 'ACCEPTED'
                             accepted = true
                         } catch (Exception e) {
-                            log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
+                            // A connection cut at the commit fails the same way
+                            // although the item is sold: ask the row itself.
+                            try {
+                                accepted = inTx { lockedStatus(saved) == 'ACCEPTED' }
+                                if (accepted) saved.status = 'ACCEPTED'
+                            } catch (Exception lookup) {
+                                unknown = true
+                                log.warn("Offer ${saved.id} could not be looked up: ${lookup.message}")
+                            }
+                            if (!accepted) log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
                         }
-                        if (!accepted && notifyPending != null) {
+                        if (!accepted && !unknown && notifyPending != null) {
                             try {
                                 runInIsolatedTx { notifyPending() }
                             } catch (Exception e) {
@@ -971,7 +982,10 @@ class OfferService {
         BigDecimal freeBalance = auctionFundsService != null
             ? auctionFundsService.free(actualWallet, offer.buyerUserId) : actualWallet.balance
         if (freeBalance < toPay) {
-            offer.status = 'EXPIRED'
+            // The seller said yes, so this is an answered offer. EXPIRED would
+            // count against their response rate for the buyer's empty wallet.
+            offer.status = 'CLOSED'
+            offer.updatedAt = System.currentTimeMillis()
             offerRepository.save(offer)
             // P1 bug fix — same dangling-COUNTERED-parent problem as the
             // dead-listing branch above. A SELLER counter being closed
@@ -1009,7 +1023,8 @@ class OfferService {
         // matching `noRollbackFor = [..., ForbiddenException]` above
         // pins the EXPIRED save so the seller's queue actually drains.
         if (banGuard.isBanned(offer.buyerUserId)) {
-            offer.status = 'EXPIRED'
+            // Answered, as in the balance branch above.
+            offer.status = sellerAcceptingOffer ? 'CLOSED' : 'EXPIRED'
             offer.updatedAt = System.currentTimeMillis()
             offerRepository.save(offer)
             closeCounteredParent(offer)
@@ -1179,7 +1194,11 @@ class OfferService {
                 // try-blocks don't get a fresh binding).
                 def buyerForEmail = steamUserRepository.findById(offer.buyerUserId).orElse(null)
                 if (buyerForEmail != null && emailService.canSendTo(buyerForEmail, 'TRADES')) {
-                    if (chargedPrice < offer.amount) {
+                    if (steamEscrowService?.botDelivers(offer.listingId)) {
+                        emailService.sendOfferAccepted(
+                            buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
+                            offer.amount, tradeId, chargedPrice < offer.amount ? chargedPrice : null, true)
+                    } else if (chargedPrice < offer.amount) {
                         emailService.sendOfferAccepted(
                             buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
                             offer.amount, tradeId, chargedPrice)
@@ -1229,7 +1248,9 @@ class OfferService {
         }
 
         log.info("Offer ${offer.id} accepted, listing ${offer.listingId} sold for \$${offer.amount}")
-        [accepted: true, listingId: offer.listingId, finalPrice: chargedPrice]
+        Map answer = [accepted: true, listingId: offer.listingId, finalPrice: chargedPrice]
+        com.sboxmarket.config.SaleWatch.answerWith(answer, sellerAcceptingOffer)
+        answer
     }
 
     @Transactional

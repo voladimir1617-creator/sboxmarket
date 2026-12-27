@@ -496,6 +496,8 @@ class ListingController {
         def rev30    = repo.sumRevenueBySellerSince(userId, since30d) ?: java.math.BigDecimal.ZERO
         def rev7     = repo.sumRevenueBySellerSince(userId, since7d)  ?: java.math.BigDecimal.ZERO
         def soldLife = repo.countSoldBySeller(userId)
+        // Counted here, not yet on the public stall: their trade is still open.
+        def soldOpen = Math.max(0L, soldLife - repo.countFinishedSalesSince(userId, null))
         def sold24   = repo.countSoldBySellerSince(userId, since24h)
         def sold30   = repo.countSoldBySellerSince(userId, since30d)
         def sold7    = repo.countSoldBySellerSince(userId, since7d)
@@ -512,6 +514,7 @@ class ListingController {
             revenue7d:       rev7.setScale(2, java.math.RoundingMode.HALF_UP),
             revenue24h:      rev24.setScale(2, java.math.RoundingMode.HALF_UP),
             soldLifetime:    soldLife,
+            soldOpen:        soldOpen,
             sold30d:         sold30,
             sold7d:          sold7,
             sold24h:         sold24,
@@ -792,7 +795,7 @@ class ListingController {
         if (anonymousShopService?.isAnonymous(userId)) {
             return ResponseEntity.ok().header('Cache-Control', 'public, max-age=60').body([])
         }
-        def rows = listingService.findSoldBySeller(userId,
+        def rows = listingService.findFinishedSalesBySeller(userId,
             org.springframework.data.domain.PageRequest.of(0, lim))
         def out = rows.collect { l ->
             [
@@ -1329,6 +1332,8 @@ class ListingController {
     ResponseEntity<List<Listing>> inventory(HttpServletRequest req) {
         def userId = requireUser(req)
         def rows = listingService.findOwnedBy(userId, 500)
+        // The sell form takes a starting price from the item's floor, never from a bid.
+        com.sboxmarket.service.BidPrices.mark(listingService.listingRepository, rows*.item.unique(false))
         long total = listingService.countOwnedBy(userId)
         ResponseEntity.ok()
             .header("X-Total-Count", String.valueOf(total))
@@ -1372,9 +1377,11 @@ class ListingController {
         // purchase transaction actually charges (2026-09-28 review).
         def result
         try {
-            result = expected != null
-                ? purchaseService.buy(wallet.id, userId, id, expected)
-                : purchaseService.buy(wallet.id, userId, id)
+            result = com.sboxmarket.config.SaleWatch.confirm {
+                expected != null
+                    ? purchaseService.buy(wallet.id, userId, id, expected)
+                    : purchaseService.buy(wallet.id, userId, id)
+            }
         } catch (org.springframework.orm.ObjectOptimisticLockingFailureException lost) {
             throw lostPurchaseRace(id, expected, lost)
         }

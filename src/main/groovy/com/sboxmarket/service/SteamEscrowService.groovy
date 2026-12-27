@@ -1621,6 +1621,12 @@ class SteamEscrowService {
         }
     }
 
+    /** True when our bot, not the seller, sends this listing's item to its
+     *  buyer. The buyer's purchase emails ask it. Never throws. */
+    boolean botDelivers(Long listingId) {
+        listingId != null && botDeliveredListingIds([listingId]).contains(listingId)
+    }
+
     /**
      * Seller-facing custody explanation for a set of held listings, keyed by
      * listing id — what is actually happening to their item, and when it ends.

@@ -7,7 +7,7 @@ import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
   adminCheck, csrCheck, checkoutCart, fetchListingById, fetchPlatformRecentSales, fetchPublicStall, fetchPublicStallSold, fetchReviewsForUser,
-  fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts,
+  fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts, fetchBidHistory,
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=526'), import('./csfloat-modals.js'),
+      import('./modals.js?v=528'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -141,6 +141,18 @@ function loadingPicture(item) {
   const link = document.querySelector('link[data-item-image]');
   const here = /^\/item\/(\d+)\/?$/.exec(location.pathname);
   return link && here && link.dataset.itemImage === here[1] ? { imageUrl: link.href } : null;
+}
+// The bids on the auction an item page opens on: the one its link or market
+// card names, else the first that is not the viewer's own (as ItemModal picks).
+async function firstBids(listings, meRead) {
+  const auctions = listings.filter(l => l && l.listingType === 'AUCTION');
+  if (!auctions.some(l => l.bidCount > 0)) return null;
+  const me = await meRead;
+  if (!me) return null;   // a guest has no line of their own to show
+  const asked = Number(new URLSearchParams(location.search).get('listing')) || window.history.state?.auction;
+  const shown = auctions.find(l => l.id === asked) || auctions.find(l => l.sellerUserId !== me.id) || auctions[0];
+  const rows = shown.bidCount > 0 ? await fetchBidHistory(shown.id).catch(() => null) : null;
+  return rows && { id: shown.id, rows, at: Date.now() };
 }
 // The item page's loading frame: shown while the item loads, and while the
 // item page's own code is still on its way.
@@ -3911,6 +3923,9 @@ export function App() {
   // resolved from the server rather than hardcoded. Mode-neutral wording until
   // the answer lands, so no paint ever asserts something that isn't true.
   const custody = useCustodyCopy();
+  // The opening line keeps the words it was first drawn with (true either way):
+  // the other wording is a line shorter, and swapping it moved the whole page up.
+  const heroSub = useRef(custody.heroSub + ' Sellers pay a flat 2% fee when an item sells.').current;
 
   // Toast state hoisted to the top of App() — earlier in the body, effects
   // at lines ~3986/4660+/4860 fire toasts before showToast is even declared.
@@ -4026,6 +4041,9 @@ export function App() {
   // no filters, so the hero remains stable across the session.
   const [homeFeatured, setHomeFeatured] = useState([]);
   const [homeTotalListings, setHomeTotalListings] = useState(null);
+  // The hero waits for its own read: filled from the market's list first, it
+  // swapped its three items a moment later.
+  const [homePicksRead, setHomePicksRead] = useState(false);
   const fewListings = homeTotalListings != null && homeTotalListings < 10;
   // The Top Deals link shows once the market is known to have one: with none
   // it opened "0 items found".
@@ -4125,7 +4143,8 @@ export function App() {
         if (items && items.length > 0) setHomeFeatured(cheapestPerItem(items));
         if (typeof data.total === 'number') setHomeTotalListings(data.total);
       })
-      .catch(() => { homeReadRef.current = 'idle'; });
+      .catch(() => { homeReadRef.current = 'idle'; })
+      .finally(() => setHomePicksRead(true));
   }, [loadError, routeName]);
   // Batch 812 — grid/table view choice is persisted in localStorage so
   // a user who prefers the table view (wider density, more fields per
@@ -4966,6 +4985,9 @@ export function App() {
   const [stallSearch, setStallSearch] = useState('');
   const stallSearchRef = useRef(null);
   const stallLoadedIdRef = useRef(null);
+  // False from leaving a stall until the next one is read: a quick Back shows
+  // the old copy for a moment before it is cleared and read again.
+  const stallReadRef = useRef(false);
   // Who the stall on screen was read for (null = a guest).
   const stallViewerRef = useRef(null);
   // Retry on a failed stall load re-runs the fetch in place, like the item
@@ -4997,7 +5019,7 @@ export function App() {
   };
   useEffect(() => {
     if (routeName !== 'stall' || !route.params?.id) {
-      stallLoadedIdRef.current = null;
+      stallLoadedIdRef.current = null; stallReadRef.current = false;
       stallRetryBusyRef.current = false; setStallRetryBusy(false);
       setStallData(null); setStallReviews(null); setEligibleTrades([]); setStallSold([]); return;
     }
@@ -5027,6 +5049,7 @@ export function App() {
     // header, listings and reviews while its own load is in flight (or
     // after that load fails). A same-stall refetch (sign-in) keeps them.
     if (stallLoadedIdRef.current !== route.params.id) {
+      stallReadRef.current = false;
       setStallData(null); setStallReviews(null);
     } else if (stallViewerRef.current !== (me?.id ?? null)) {
       // Same stall, another viewer (a sign-out or sign-in, in another tab
@@ -5062,6 +5085,7 @@ export function App() {
       // ({ __notFound: true }) so the render can show a friendly
       // empty-state instead of spinning forever on a bad id.
       stallRetryBusyRef.current = false; setStallRetryBusy(false);
+      stallReadRef.current = true;
       setStallData(stall || { __notFound: true });
       try {
         const currentPrefix = (document.title.match(/^(\([^)]+\)\s+)/) || [, ''])[1];
@@ -5137,10 +5161,11 @@ export function App() {
     return () => document.removeEventListener('click', keep, true);
   }, [routeName]);
   // Only when the stall is first drawn: a later re-read (a follow, a block)
-  // must not jump the page.
+  // must not jump the page. The old copy a quick Back shows first does not
+  // count: it used the kept place up, and the stall itself opened elsewhere.
   const stallDrawnRef = useRef(false);
   useEffect(() => {
-    const drawn = routeName === 'stall' && !!stallData && !stallData.__error && !stallData.__notFound;
+    const drawn = routeName === 'stall' && stallReadRef.current && !!stallData && !stallData.__error && !stallData.__notFound;
     const first = drawn && !stallDrawnRef.current;
     stallDrawnRef.current = drawn;
     if (!first) return;
@@ -5185,6 +5210,8 @@ export function App() {
     if (routeName !== 'stall') return;
     const kept = keptUnsent('sb_review_unsent', v => String(v.seller) === String(route.params?.id)
       && eligibleTrades.some(t => String(t.tradeId) === String(v.tradeId) && !t.reviewed));
+    // Still being sent (the stall was left and opened again): it may well land.
+    if (kept && reviewBusyRef.current && String(reviewPostingRef.current) === String(kept.tradeId)) return;
     if (kept) { setReviewTradeId(kept.tradeId); setReviewStars(kept.stars || 5); setReviewText(kept.text || ''); return; }
     try {
       const qs = new URLSearchParams(window.location.search);
@@ -5239,10 +5266,10 @@ export function App() {
       // Named: the answer can land after another stall opened.
       const who = stallData?.seller?.displayName || '';
       const formSeq = reviewFormSeqRef.current;
+      // Kept before it is sent: a page closed or reloaded before the answer
+      // lost the text when the session turned out to have ended.
+      keepUnsent('sb_review_unsent', { seller: route.params?.id, tradeId: reviewTradeId, stars: reviewStars, text: reviewText });
       const res = await leaveReview(reviewTradeId, reviewStars, reviewText || '');
-      if (res && res.code === 'SESSION_EXPIRED') {
-        keepUnsent('sb_review_unsent', { seller: route.params?.id, tradeId: reviewTradeId, stars: reviewStars, text: reviewText });
-      }
       if (res && !res.error && !res.code) {
         dropUnsent('sb_review_unsent');
         // A review form opened on the stall shown since keeps its draft.
@@ -5681,15 +5708,18 @@ export function App() {
       } else if (res && res.results) {
         const ok = res.successful || 0;
         const fail = res.failed || 0;
-        const failedRows = res.results.filter(r => r.status !== 'OK');
-        const failedIds = new Set(failedRows.map(r => r.listingId));
+        // The server lost its database while this row was saved: it may be paid
+        // for. It stays in the cart, where a second try can't charge it twice.
+        const unknownRows = res.results.filter(r => r.status === 'UNKNOWN');
+        const failedRows = res.results.filter(r => r.status !== 'OK' && r.status !== 'UNKNOWN');
+        const failedIds = new Set([...failedRows, ...unknownRows].map(r => r.listingId));
         // Insufficient-balance is the single most common failure mode on a
         // bulk cart checkout and has a specific remediation — top up your
         // wallet. When every failure is INSUFFICIENT_BALANCE, bounce the
         // user straight to /wallet with the shortfall prefilled so they can
         // fund and retry in one click instead of wondering what went wrong.
         const insufficientCount = failedRows.filter(r => r.code === 'INSUFFICIENT_BALANCE').length;
-        const allInsufficient = fail > 0 && ok === 0 && insufficientCount === fail;
+        const allInsufficient = fail > 0 && ok === 0 && unknownRows.length === 0 && insufficientCount === fail;
         // House items open no trade: without this the buyer landed on
         // Trades with fewer rows than items bought and no word on the rest.
         const boughtIds = new Set(res.results.filter(r => r.status === 'OK').map(r => r.listingId));
@@ -5698,18 +5728,21 @@ export function App() {
         // the reason: "1 failed" alone left the buyer retrying a dead row.
         const gone = failedRows.filter(r => r.code === 'LISTING_NOT_AVAILABLE' || r.code === 'NOT_FOUND');
         const bought = `Bought ${ok} item${ok === 1 ? '' : 's'}${house === 0 ? '' : house === ok ? ' · now in your Platform Inventory (Sell page)' : ` · ${house} now in your Platform Inventory (Sell page)`}`;
-        if (fail === 0) showToast(bought, 'ok');
+        if (fail === 0 && unknownRows.length === 0) showToast(bought, 'ok');
         else {
           // Each row that was not bought, and why. Refused rows cost nothing.
           const why = (r) => r.code === 'PRICE_CHANGED' && r.actual != null ? `its price changed from ${fmt(r.expected)} to ${fmt(r.actual)}`
             : r.code === 'INSUFFICIENT_BALANCE' ? 'there was not enough money left in your wallet'
             : gone.includes(r) ? 'it was sold to someone else or removed'
             : String(r.error || 'something went wrong').replace(/[. ]+$/, '');
-          const lines = failedRows.slice(0, 3).map(r => `"${cart.find(x => x.id === r.listingId)?.name || `Listing #${r.listingId}`}" was not bought: ${why(r)}.`);
+          const named = (r) => `"${cart.find(x => x.id === r.listingId)?.name || `Listing #${r.listingId}`}"`;
+          const lines = failedRows.slice(0, 3).map(r => `${named(r)} was not bought: ${why(r)}.`);
           if (fail > 3) lines.push(`${fail - 3} more were not bought either.`);
+          if (fail > 0) lines.push(`You were not charged for ${fail === 1 ? 'it' : 'them'}.`);
+          if (unknownRows.length > 0) lines.push(`We could not confirm ${unknownRows.slice(0, 3).map(named).join(', ')}${unknownRows.length > 3 ? ` and ${unknownRows.length - 3} more` : ''}, so you may have been charged. Check Trades and your Platform Inventory (Sell page) before you try again.`);
           // Stays until dismissed: money moved, and there is more than one thing to read.
-          showToast(`${ok > 0 ? bought + '. ' : ''}${lines.join(' ')} You were not charged for ${fail === 1 ? 'it' : 'them'}.`, ok > 0 ? 'warn' : 'err',
-            ok > 0 ? { href: house === ok ? '/sell?source=internal' : '/profile/trades', label: 'See what you bought' } : null, true);
+          showToast(`${ok > 0 ? bought + '. ' : ''}${lines.join(' ')}`, ok > 0 ? 'warn' : 'err',
+            ok > 0 || unknownRows.length > 0 ? { href: ok > 0 && house === ok ? '/sell?source=internal' : '/profile/trades', label: ok > 0 ? 'See what you bought' : 'Open Trades' } : null, true);
         }
         setCart(c => c.filter(x => failedIds.has(x.id)));
         // The freshness probe only re-runs when the cart's ids change, and a
@@ -5973,7 +6006,8 @@ export function App() {
       setMeLoaded(true);
     }
   }, []);
-  useEffect(() => { loadMe(); }, [loadMe]);
+  const meReadRef = useRef(null);  // the page's first "who is signed in" read
+  useEffect(() => { meReadRef.current = loadMe().catch(() => null); }, [loadMe]);
 
   // Session heartbeat — checks /api/auth/steam/me every 5 minutes.
   // If the backend session has expired (45-min timeout), clear the
@@ -6842,26 +6876,28 @@ export function App() {
         // it: past a second the page opens and the chart fills in later.
         // undefined = still on its way, null = failed. Back to a scrolled page
         // does wait: a chart landing late would move the reader's place.
+        const pause = new Promise(ok => setTimeout(ok, 1000));
+        // The same second for the bids on the auction the page opens on, and
+        // for who is asking: "You're the top bidder" landing after the panel
+        // pushed the bid form down under the pointer.
+        const bidsRead = firstBids(itemListings, meReadRef.current);
         const history = window.history.state?.itemScroll > 0 ? await historyRead
-          : await Promise.race([historyRead, new Promise(ok => setTimeout(ok, 1000))]);
+          : await Promise.race([historyRead, pause]);
+        const bids = await Promise.race([bidsRead, pause]);
         if (!alive) return;
-        // Resolve the actual item object. Three-layer fallback:
-        //   1. first listing we just fetched (most common — item has
-        //      active listings),
-        //   2. the already-loaded marketplace listings array (cache),
-        //   3. a direct /api/items/{id} probe so an item with zero
-        //      active listings still opens the modal (was a blank
-        //      screen before — /item/{id} for an unlisted-but-real
-        //      item rendered nothing).
-        let item = itemListings[0]?.item ||
-                   listings.find(l => String(l.item?.id) === String(route.params.id))?.item;
+        // The item itself comes from the first listing just read, or from its
+        // own read when none is for sale. The market list may still hold a copy
+        // from before the last one sold, with the old sold count: that row is
+        // used only when the item's own read fails.
+        let item = itemListings[0]?.item;
+        const old = !item && listings.find(l => String(l.item?.id) === String(route.params.id))?.item;
         if (!item) {
-          // NO local catch here. `fetchItem` now returns null ONLY for a
+          // With no such row the failure goes on. `fetchItem` returns null ONLY for a
           // real "not in the catalogue" and THROWS when the lookup could
           // not be made at all; swallowing that back into `item = null`
           // would re-create the exact bug this block is fixing — the fault
           // has to reach the outer catch to become a visible error state.
-          item = await fetchItem(route.params.id);
+          item = await fetchItem(route.params.id).catch(e => { if (old) return old; throw e; });
           if (!alive) return;
         } else {
           // GET /api/items/{id} is what counts an item-page view (the
@@ -6872,7 +6908,7 @@ export function App() {
         }
         if (item) {
           const withHistory = (rows) => ({ history: rows === undefined ? null : rows || [], historyFailed: rows === null });
-          setSelected({ item, listings: itemListings, ...withHistory(history) });
+          setSelected({ item, listings: itemListings, bids: bids || null, ...withHistory(history) });
           if (history === undefined) historyRead.then(rows => {
             if (alive) setSelected(s => (s && s.item?.id === item.id) ? { ...s, ...withHistory(rows) } : s);
           });
@@ -7997,7 +8033,7 @@ export function App() {
           h('h1', { className: 'csfloat-home-hero-title' }, 'Buy & Sell s&box Skins'),
           // Custody is a runtime fact (STEAM_BOT_BASE_URL), not a constant —
           // custodyCopy resolves it so this line can't outlive the config.
-          h('p', { className: 'csfloat-home-hero-sub' }, custody.heroSub + ' Sellers pay a flat 2% fee when an item sells.'),
+          h('p', { className: 'csfloat-home-hero-sub' }, heroSub),
           h('div', { className: 'csfloat-home-hero-actions' },
             h('a', {
               className: 'csfloat-home-hero-cta primary',
@@ -8027,7 +8063,8 @@ export function App() {
             // homeFeatured is captured on first load, so a filter change never
             // blanks the window. An auction's `price` is only its starting bid,
             // so buy-now listings come first.
-            const pool = (((homeFeatured && homeFeatured.length) ? homeFeatured : sensiblyPricedFirst(listings)) || []).filter(l => l && l.item);
+            const waiting = loading || (!homePicksRead && !loadError);
+            const pool = (homeFeatured.length ? homeFeatured : homePicksRead || loadError ? sensiblyPricedFirst(listings) : []).filter(l => l && l.item);
             const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
             return h('div', { className: 'hero-window' },
               ...picks.map((l, i) => h('a', {
@@ -8050,10 +8087,10 @@ export function App() {
               // up, without a name, a price or a link. A young market has one
               // or two listings, or none: then the window holds only those,
               // or our own mark, never blank plates.
-              !loading && picks.length === 0 && h('div', { key: 'hero-mark', className: 'hero-mark', 'aria-hidden': 'true' },
+              !waiting && picks.length === 0 && h('div', { key: 'hero-mark', className: 'hero-mark', 'aria-hidden': 'true' },
                 h('div', { className: 'plate' }, h('div', { className: 'item-poster' }, h('img', { src: '/img/favicon-512.png', alt: '', width: 220, height: 220 })))),
-              ...Array.from({ length: loading ? 3 - picks.length : 0 }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' },
-                h('div', { className: 'plate' }, loading && picks.length === 0 && bootPictures[i] &&
+              ...Array.from({ length: waiting ? 3 - picks.length : 0 }, (_, i) => h('div', { key: 'hero-empty-' + i, className: 'csfloat-home-hero-feature', 'aria-hidden': 'true' },
+                h('div', { className: 'plate' }, waiting && picks.length === 0 && bootPictures[i] &&
                   h(ItemImage, { item: bootPictures[i], alt: '', sizes: HERO_SIZES[i] }))))
             );
           })()
@@ -9721,7 +9758,7 @@ export function App() {
                     const d = fmtDelay(stallData.seller.medianDeliveryMs);
                     return h('div', { className: 'stall-stat', 'data-stat': 'delivery',
                       title: d
-                        ? 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the last 90 days.'
+                        ? 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the last 90 days. Each buyer counts once.'
                         : 'Not measured yet: shown once 3 of this seller\'s trades in the last 90 days were confirmed as received.' },
                       h('div', { className: 'stall-stat-label' }, 'Delivery time'),
                       h('div', { className: 'stall-stat-val' }, d ? '~' + d : '–'));
@@ -11121,6 +11158,7 @@ export function App() {
       // yet" banner and the Personal tab's UNVERIFIED chip read. Refreshing
       // only the wallet left both showing the pre-verification state.
       onRefresh: () => { loadWallet(); loadMe(); },
+      onTopUp: startTopUp,
       initialTab: (() => {
         // CSFloat-1:1: prefer the route-pattern :tab param so /profile/trades
         // works as a deep link. Falls back to ?tab=… for legacy notification
@@ -11135,7 +11173,7 @@ export function App() {
     }),
     routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: load }),
     routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: load, initialTab: route.params?.tab }),
-    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, onRefresh: () => { load(); loadWallet(); }, initialTab: route.params?.tab }),
+    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, onRefresh: () => { load(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
     routeName === 'watchlist'     && h(WatchlistModal,  {
       onClose: () => navigate(paths.market()),
       me,
@@ -11219,6 +11257,7 @@ export function App() {
             listings: selected.listings,
             history: selected.history,
             historyFailed: !!selected.historyFailed,
+            bids: selected.bids,
             me,
             wallet,
             // 2026-05-02 page-mode: /item/:id is a real page (per

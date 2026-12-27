@@ -854,6 +854,11 @@ class ListingService {
         listingRepository.countSoldBySeller(sellerUserId)
     }
 
+    /** Page of finished sales for the public stall's "Recent sales". */
+    List<Listing> findFinishedSalesBySeller(Long sellerUserId, org.springframework.data.domain.Pageable page) {
+        listingRepository.findFinishedSalesBySeller(sellerUserId, page)
+    }
+
     /** Page of recent sold listings for a seller. Drives the MyStall
      *  "Sold items" tab. Caller passes a Pageable with a hard cap. */
     List<Listing> findSoldBySeller(Long sellerUserId, org.springframework.data.domain.Pageable page) {

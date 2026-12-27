@@ -653,6 +653,27 @@ class SellerStatsControllerSpec extends Specification {
         resp.body.ratingAverage == new BigDecimal('3.20')
     }
 
+    def "myVerificationProgress() shows an average under the bar rounded down, never lower than it is"() {
+        given:
+        authedSession(100L)
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 20L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> [([100L, 5L, avg] as Object[])]
+
+        when:
+        def resp = controller.myVerificationProgress(req)
+
+        then:
+        resp.body.ratingOk == ok
+        resp.body.ratingAverage == new BigDecimal(shown)
+
+        where:
+        avg     | ok    | shown
+        3.996d  | false | '3.99'
+        2.3d    | false | '2.30'
+        11.5d/5 | false | '2.30'
+        4.666d  | true  | '4.67'
+    }
+
     def "myVerificationProgress() handles review aggregate exception (treats as zero)"() {
         given:
         authedSession(100L)

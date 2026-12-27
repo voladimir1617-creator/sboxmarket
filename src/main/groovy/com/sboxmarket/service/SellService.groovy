@@ -33,6 +33,13 @@ import org.springframework.transaction.support.TransactionTemplate
 @Slf4j
 class SellService {
 
+    /** A seller has one full day to answer an offer. Unlisting the item before
+     *  that costs nothing; after it the offer counts as ignored in their public
+     *  response rate, so unlisting and listing again cannot hide it.
+     *  OfferRepository.sellerResponsesByBuyer applies the same day. */
+    static final long OFFER_ANSWER_GRACE_MS = 24L * 60L * 60L * 1000L
+
+
     @Autowired ListingRepository listingRepository
     @Autowired ItemRepository itemRepository
     @Autowired TradeRepository tradeRepository
@@ -685,9 +692,17 @@ class SellService {
                     .findAll { it.status == 'PENDING' || it.status == 'COUNTERED' }
                 def itemName = listing.item?.name ?: 'this item'
                 def itemId = listing.item?.id
+                // The public response rate (OfferRepository.sellerResponsesByBuyer)
+                // counts EXPIRED as ignored, CLOSED as answered and leaves
+                // CANCELLED out. A buyer's offer the seller left unanswered for
+                // OFFER_ANSWER_GRACE_MS is ignored, unlisting or not; a younger
+                // one is not held against them. A countered one was answered.
+                long now = System.currentTimeMillis()
                 live.each { o ->
-                    o.status = 'CANCELLED'
-                    o.updatedAt = System.currentTimeMillis()
+                    boolean ignored = o.status == 'PENDING' && o.author != 'SELLER' &&
+                        now - (o.createdAt ?: now) >= OFFER_ANSWER_GRACE_MS
+                    o.status = o.status == 'COUNTERED' ? 'CLOSED' : ignored ? 'EXPIRED' : 'CANCELLED'
+                    o.updatedAt = now
                 }
                 if (!live.isEmpty()) offerRepository.saveAll(live)
                 if (notificationService != null) {

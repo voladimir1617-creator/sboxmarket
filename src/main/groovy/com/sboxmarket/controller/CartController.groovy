@@ -5,6 +5,7 @@ import com.sboxmarket.exception.ForbiddenException
 import com.sboxmarket.exception.InsufficientBalanceException
 import com.sboxmarket.exception.ListingNotAvailableException
 import com.sboxmarket.exception.NotFoundException
+import com.sboxmarket.exception.SaleUnconfirmedException
 import com.sboxmarket.exception.UnauthorizedException
 import com.sboxmarket.model.Wallet
 import com.sboxmarket.repository.SteamUserRepository
@@ -129,9 +130,11 @@ class CartController {
                 // the expected price as the authoritative ceiling, checked
                 // against the row buy() actually charges (same as
                 // ListingController's single buy).
-                def res = expected != null
-                    ? purchaseService.buy(wallet.id, userId, id, expected)
-                    : purchaseService.buy(wallet.id, userId, id)
+                def res = com.sboxmarket.config.SaleWatch.confirm {
+                    expected != null
+                        ? purchaseService.buy(wallet.id, userId, id, expected)
+                        : purchaseService.buy(wallet.id, userId, id)
+                }
                 results << [listingId: id, status: 'OK', newBalance: res.newBalance]
                 successCount++
                 def price = res.listing?.price
@@ -175,6 +178,9 @@ class CartController {
                 results << [listingId: id, status: 'FAILED', code: 'FORBIDDEN', error: e.message]
             } catch (BadRequestException e) {
                 results << [listingId: id, status: 'FAILED', code: e.code ?: 'BAD_REQUEST', error: e.message]
+            } catch (SaleUnconfirmedException e) {
+                log.error("cart checkout row could not be confirmed (listingId=${id})", e)
+                results << [listingId: id, status: 'UNKNOWN', code: e.code, error: e.message]
             } catch (Exception e) {
                 // Anything else is an unexpected internal failure — log it
                 // with the correlation id but don't leak the raw message
@@ -187,9 +193,9 @@ class CartController {
         }
 
         // Nothing was bought: the answer needs no lasting place in LostReplyFilter.
-        // An INTERNAL_ERROR row may still have gone through (the connection can
-        // be lost while the purchase commits), so it doesn't count as nothing.
-        if (successCount == 0 && !results.any { it.code == 'INTERNAL_ERROR' }) {
+        // A row that can't be confirmed, or broke off inside, may have changed
+        // something, so it doesn't count as nothing.
+        if (successCount == 0 && !results.any { it.status == 'UNKNOWN' || it.code == 'INTERNAL_ERROR' }) {
             req.setAttribute(com.sboxmarket.config.LostReplyFilter.NOTHING_DONE, true)
         }
 
@@ -206,7 +212,8 @@ class CartController {
         ResponseEntity.ok([
             total:       ids.size(),
             successful:  successCount,
-            failed:      ids.size() - successCount,
+            failed:      results.count { it.status == 'FAILED' },
+            unknown:     results.count { it.status == 'UNKNOWN' },
             totalSpent:  totalSpent.setScale(2, BigDecimal.ROUND_HALF_UP),
             results:     results
         ])

@@ -9,11 +9,8 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import org.springframework.transaction.support.TransactionTemplate
 
 /**
  * Persists user-facing notifications. Every non-trivial business event in the
@@ -104,19 +101,7 @@ class NotificationService {
      */
     private void deferOrRun(Closure work) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        try {
-                            def tt = new TransactionTemplate(transactionManager)
-                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                            tt.executeWithoutResult { work() }
-                        } catch (Exception e) {
-                            log.warn("Deferred best-effort write failed: ${e.message}")
-                        }
-                    }
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queueWrite(transactionManager, work, true)
         } else {
             work()
         }
@@ -157,6 +142,12 @@ class NotificationService {
      *  worded from it. */
     static boolean actionHasOwnEmail(Long userId) {
         ACTION_BELLS.get()?.get(userId)?.ownEmail == true
+    }
+
+    /** The caller finds out by itself when a commit gave no answer, and rings
+     *  the bells that were dropped with it. */
+    static boolean actionRingsAgain(Long userId) {
+        ACTION_BELLS.get()?.get(userId)?.ringsAgain == true
     }
 
     static Map claimActionBell(Long userId, BigDecimal price = null) {

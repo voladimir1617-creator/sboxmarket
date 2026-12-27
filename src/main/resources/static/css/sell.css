@@ -163,8 +163,8 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .stall-list .empty-state-title { color: var(--ink); }
 .dk-chips + .stall-list { margin-top: 12px; }
 .item-thumb { width: 56px; flex: none; border-radius: var(--r-md); }
-.stall-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.stall-row .item-thumb { width: 76px; }
+.stall-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.stall-row .item-thumb { width: 64px; height: 64px; }
 .stall-row.hidden-listing .item-thumb { opacity: .45; }
 .stall-row .item-name { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .stall-row .item-sub { margin-top: 3px; }
@@ -192,7 +192,7 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .mystall-sold-summary .btn { margin-left: auto; }
 .recent-sales-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 110px; align-items: baseline; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .sold-item, .an-item { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.sold-name, .an-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sold-name, .an-name, .recent-sales-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .recent-sales-price { font-weight: 650; }
 .recent-sales-time { color: var(--ink-3); font-size: 13px; text-align: right; white-space: nowrap; }
 .an-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 104px); align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -240,7 +240,7 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .stall-bio-add { margin-bottom: 28px; }
 .stall-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 24px; padding-top: 24px; border-top: 1px solid var(--line); }
 .stall-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-right: auto; }
-.stall-filter-row .stall-search { width: 230px; min-height: 40px; }
+.stall-filter-row .stall-search { width: 180px; min-height: 40px; }
 .stall-filter-row .sort-select, .stall-reviews-filter .sort-select, .wl-bar .sort-select, .db-controls .sort-select { min-height: 40px; }
 .stall-recent-sales, .stall-reviews, .stall-review-cta { margin-top: 64px; }
 .stall-reviews-head, .stall-review-cta-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 12px; font-size: 22px; font-weight: 680; letter-spacing: -.018em; }
@@ -250,7 +250,6 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .stall-spark > .is-zero { background: none; }
 .stall-recent-sales .recent-sales-row { grid-template-columns: 88px minmax(0, 1fr) auto 90px; }
 .recent-sales-type { color: var(--ink-3); font-size: 13px; }
-.recent-sales-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 a.recent-sales-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .stall-reviews-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
@@ -453,7 +452,6 @@ tbody .db-row:hover { background: var(--bg-1); }
   .seller-payouts-line strong { display: block; }
   .stall-fact-name { width: 100%; }
   .stall-row { grid-template-columns: 64px minmax(0, 1fr); gap: 10px 14px; }
-  .stall-row .item-thumb { width: 64px; }
   .stall-row-actions { grid-column: 1 / -1; justify-content: flex-start; gap: 2px; }
   .stall-row .price-val { min-width: 0; margin: 0 auto 0 0; text-align: left; }
   .stall-row-note { margin-left: 0; }
@@ -470,7 +468,6 @@ tbody .db-row:hover { background: var(--bg-1); }
   .stall-hero { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; }
   .stall-avatar { width: 64px; height: 64px; border-radius: var(--r-lg); }
   .stall-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stall-filter-row .stall-search { width: 100%; }
   .wl-alert-row { padding: 10px 0; }
   .wl-alert-name { flex-basis: 100%; }
   .wl-alert-gap { flex: 1; min-width: 0; text-align: left; }
@@ -479,8 +476,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .loadout-tabs .btn { padding: 0 12px; }
   .db-controls .sort-select, .db-prices { flex: 1 1 auto; }
   .db-controls .db-price { flex: 1; min-width: 0; }
-  .loadout-list, .loadout-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
-  .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
+  .loadout-list, .loadout-loading, .loadout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .loadout-total { width: 100%; margin: 0; }
 
   /* the Database table reads as a list: picture, name, floor, star (account and staff tables keep every cell) */

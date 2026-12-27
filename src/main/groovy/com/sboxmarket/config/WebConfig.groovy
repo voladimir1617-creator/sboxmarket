@@ -447,7 +447,15 @@ class SpaNotFoundController {
                 // The page itself said "index me, I am the front page".
                 .body(spaShellHtml()
                     .replaceFirst(/<meta name="robots"[^>]*>/, '<meta name="robots" content="noindex, nofollow">')
-                    .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, ''))
+                    .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, '')
+                    // Named as the app names it, not as the front page.
+                    .replaceFirst(/\s*<meta property="og:url"[^>]*>/, '')
+                    .replaceFirst(/<title>[^<]*<\/title>/, '<title>Page not found · SkinBox</title>')
+                    .replaceFirst(/<meta name="description"[^>]*>/, '<meta name="description" content="Nothing is at this address. See what is for sale on SkinBox.">')
+                    .replaceFirst(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="Page not found · SkinBox">')
+                    .replaceFirst(/<meta property="og:description"[^>]*>/, '<meta property="og:description" content="Nothing is at this address. See what is for sale on SkinBox.">')
+                    .replaceFirst(/<meta name="twitter:description"[^>]*>/, '<meta name="twitter:description" content="Nothing is at this address. See what is for sale on SkinBox.">')
+                    .replaceFirst(/<meta name="twitter:title"[^>]*>/, '<meta name="twitter:title" content="Page not found · SkinBox">'))
     }
 
     /**

@@ -51,6 +51,7 @@ class BuyOrderService {
     @Autowired @Lazy PurchaseService purchaseService
     @Autowired(required = false) @Lazy SellerMarketPingService sellerMarketPingService
     @Autowired(required = false) @Lazy TradeService tradeService
+    @Autowired(required = false) @Lazy SteamEscrowService steamEscrowService
 
     /** Optional so unit tests that build the service with `new
      *  BuyOrderService(...)` (no Spring context) still work — in that case
@@ -1125,6 +1126,7 @@ class BuyOrderService {
     private static Map fillBellFor(com.sboxmarket.model.Listing listing, BigDecimal cap) {
         [
             ownEmail: true,   // sendBuyOrderFilled, so no purchase receipt as well
+            ringsAgain: true, // fillOne looks the fill up and rings both sides
             title: "Buy order auto-filled · ${listing.item?.name}".toString(),
             lead : { BigDecimal paid -> "Paid ${MoneyText.usd(paid ?: listing.price)} (cap ${MoneyText.usd(cap)})".toString() }
         ]
@@ -1144,6 +1146,9 @@ class BuyOrderService {
                 if (listing?.sellerUserId == null) {
                     emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
                         listing?.item?.name, paid, order.maxPrice, itemUrl, false)
+                } else if (steamEscrowService?.botDelivers(listing.id)) {
+                    emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
+                        listing.item?.name, paid, order.maxPrice, itemUrl, true, true)
                 } else {
                     emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
                         listing.item?.name, paid, order.maxPrice, itemUrl)

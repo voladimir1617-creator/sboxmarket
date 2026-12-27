@@ -45,8 +45,17 @@ class ListingNotAvailableException extends ApiException {
 class OfferNotPendingException extends ApiException {
     OfferNotPendingException(Long offerId, String status) {
         super(HttpStatus.CONFLICT, "OFFER_NOT_PENDING",
-              "Offer ${offerId} is no longer pending (status: ${status})")
+              REASON[status] ?: 'This offer is closed.')
     }
+
+    /** Shown as it stands to whoever pressed the button too late. */
+    private static final Map<String, String> REASON = [
+        ACCEPTED : 'This offer was already accepted.',
+        REJECTED : 'This offer was already declined.',
+        COUNTERED: 'This offer already has a counter-offer.',
+        CANCELLED: 'This offer was cancelled.',
+        EXPIRED  : 'This offer is closed. It ran out of time or the item is no longer for sale.'
+    ]
 }
 
 /** A seller accepted an offer the buyer can't cover. The seller learns that,

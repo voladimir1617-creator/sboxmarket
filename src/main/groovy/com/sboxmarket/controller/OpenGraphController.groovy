@@ -446,8 +446,68 @@ class OpenGraphController {
     }
 
     private static String injectFirstListings(String html, HttpServletRequest req) {
-        int at = !plainVisit(req) || html == null ? -1 : html.indexOf('</head>')
-        at < 0 ? html : html.substring(0, at) + '  ' + FIRST_LISTINGS_LINK + '\n' + html.substring(at)
+        plainVisit(req) ? injectHeadLink(html, FIRST_LISTINGS_LINK) : html
+    }
+
+    private static String injectHeadLink(String html, String link) {
+        int at = html == null || link == null ? -1 : html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + '  ' + link + '\n' + html.substring(at)
+    }
+
+    private static String preloadFetch(String path) {
+        "<link rel=\"preload\" as=\"fetch\" crossorigin=\"anonymous\" href=\"${escape(path)}\">"
+    }
+
+    /** The filters app.js reads from a market address (its ALLOWED_ lists). */
+    static final List<String> MARKET_CATEGORIES = ['Hats', 'Jackets', 'Shirts', 'Pants', 'Gloves', 'Boots', 'Accessories'].asImmutable()
+    static final List<String> MARKET_RARITIES = ['Limited', 'Off-Market', 'Standard'].asImmutable()
+    static final List<String> MARKET_SORTS = ['price_desc', 'price_asc', 'newest', 'rarity', 'discount', 'ending_soon', 'popularity', 'views'].asImmutable()
+
+    /** The address's own filters, without what an ad added. The first of a
+     *  repeated name, as URLSearchParams.get gives it. */
+    private static Map<String, String> addressFilters(HttpServletRequest req) {
+        Map<String, String> found = [:]
+        for (String pair in (req.queryString ?: '').split('&')) {
+            def (key, value) = (pair + '=').split('=', -1)
+            if (!key || found.containsKey(key) || CAMPAIGN_PARAM.matcher(key).matches()) continue
+            try { found[key] = URLDecoder.decode(value, 'UTF-8') }
+            catch (IllegalArgumentException ignored) { found[key] = '%' } // unreadable: matches nothing below
+        }
+        found
+    }
+
+    /** The category a market address is filtered to, spelled as the page spells it, or null. */
+    static String marketCategory(HttpServletRequest req) {
+        String asked = addressFilters(req).category
+        MARKET_CATEGORIES.find { it.equalsIgnoreCase(asked) }
+    }
+
+    /**
+     * The listings read app.js makes for this market address, filter for filter
+     * in the order marketQuery there puts them, so a search or category link
+     * from an ad has its answer on the way before the app's code is in. Null
+     * for anything not certain to match: a guess would be a wasted request.
+     */
+    static String marketReadFor(HttpServletRequest req) {
+        def given = addressFilters(req)
+        if (!['q', 'category', 'rarity', 'sort', 'type', 'min', 'max'].containsAll(given.keySet())) return null
+        def oneOf = { List<String> all, String key -> all.find { it.equalsIgnoreCase(given[key] as String) } }
+        def ask = [sort: 'price_desc']
+        if (given.sort) ask.sort = oneOf(MARKET_SORTS, 'sort')
+        if (given.category) ask.category = oneOf(MARKET_CATEGORIES, 'category')
+        if (given.rarity) ask.rarity = oneOf(MARKET_RARITIES, 'rarity')
+        if (given.type) ask.listingType = oneOf(['BUY_NOW', 'AUCTION'], 'type')
+        for (bound in [['min', 'minPrice'], ['max', 'maxPrice']]) {
+            String raw = given[bound[0]]
+            if (!raw) continue
+            ask[bound[1]] = raw ==~ /\d{1,6}(\.\d{1,2})?/ ? new BigDecimal(raw).stripTrailingZeros().toPlainString() : null
+        }
+        if (given.q) {
+            String words = (given.q as String).replaceAll(/ +/, ' ').trim()
+            ask.search = words ==~ /[\p{L}\p{N}'&. \-]{1,80}/ ? words : null
+        }
+        if (ask.values().any { it == null }) return null
+        '/api/listings?' + ask.collect { k, v -> k + '=' + URLEncoder.encode(v as String, 'UTF-8') }.join('&')
     }
 
     /**
@@ -703,6 +763,8 @@ class OpenGraphController {
         sb.append(',"brand":{"@type":"Brand","name":"SkinBox"}')
         sb.append('}')
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
+        // What the stall page draws, asked for before its code is in (fetchPublicStall).
+        out = injectHeadLink(out, preloadFetch('/api/listings/stall/' + userId))
         out = injectItemSummary(out, pageSummaryHtml("${name}'s Stall", desc, (forSale ?: []).findAll { it.item }.collect { l ->
             boolean auction = l.listingType == 'AUCTION'
             def price = (auction ? (l.currentBid ?: l.price) : l.price)?.setScale(2, BigDecimal.ROUND_HALF_UP)?.toPlainString()
@@ -875,8 +937,13 @@ class OpenGraphController {
         if (template == null) return ResponseEntity.status(404).body('')
         def base = resolveBaseUrl(req)
         def shell = PublicBaseUrl.rebase(template, base)
-        def title = 'Marketplace · SkinBox'
-        def desc = 'Browse every active s&box skin listing — filter by category, rarity, and price. Buy now, bid or make an offer. Your payment is held until the item is yours.'
+        // A category link is named as the page names it (app.js), and shared as
+        // itself; search engines still file every filter under /market.
+        def category = marketCategory(req)
+        def title = category ? "Marketplace: ${category} · SkinBox" : 'Marketplace · SkinBox'
+        def desc = category
+            ? "s&box ${category.toLowerCase()} for sale on SkinBox — filter by rarity and price. Buy now, bid or make an offer. Your payment is held until the item is yours."
+            : 'Browse every active s&box skin listing — filter by category, rarity, and price. Buy now, bid or make an offer. Your payment is held until the item is yours.'
         def url = base + '/market'
 
         def Q = java.util.regex.Matcher.&quoteReplacement
@@ -884,14 +951,15 @@ class OpenGraphController {
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${escape(title)}</title>"))
             .replaceFirst(/<meta property="og:title"[^>]*>/,        Q("<meta property=\"og:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta property="og:description"[^>]*>/,  Q("<meta property=\"og:description\" content=\"${escape(desc)}\">"))
-            .replaceFirst(/<meta property="og:url"[^>]*>/,          Q("<meta property=\"og:url\" content=\"${escape(url)}\">"))
+            .replaceFirst(/<meta property="og:url"[^>]*>/,          Q("<meta property=\"og:url\" content=\"${escape(category ? url + '?category=' + category : url)}\">"))
             .replaceFirst(/<meta property="og:type"[^>]*>/,         Q("<meta property=\"og:type\" content=\"website\">"))
             .replaceFirst(/<link rel="canonical"[^>]*>/,            Q("<link rel=\"canonical\" href=\"${escape(url)}\">"))
             .replaceFirst(/<meta name="twitter:title"[^>]*>/,       Q("<meta name=\"twitter:title\" content=\"${escape(title)}\">"))
             .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${escape(desc)}\">"))
             .replaceFirst(/<meta name="description"[^>]*>/,         Q("<meta name=\"description\" content=\"${escape(desc)}\">"))
 
-        out = injectFirstListings(out, req)
+        String read = marketReadFor(req)
+        if (read) out = injectHeadLink(out, preloadFetch(read))
         // Names only: a price here could be out of date by the time it is read.
         List<List<String>> links = []
         try {
@@ -1145,6 +1213,11 @@ class OpenGraphController {
             .replaceFirst(/\s*<meta property="og:url"[^>]*>/, '')
             .replaceFirst(/<title>[^<]*<\/title>/, Q("<title>${what} · SkinBox</title>"))
             .replaceFirst(/<meta name="description"[^>]*>/, Q("<meta name=\"description\" content=\"${gone}\">"))
+            // A dead link pasted in a chat previewed as the front page.
+            .replaceFirst(/<meta property="og:title"[^>]*>/, Q("<meta property=\"og:title\" content=\"${what} · SkinBox\">"))
+            .replaceFirst(/<meta property="og:description"[^>]*>/, Q("<meta property=\"og:description\" content=\"${gone}\">"))
+            .replaceFirst(/<meta name="twitter:title"[^>]*>/, Q("<meta name=\"twitter:title\" content=\"${what} · SkinBox\">"))
+            .replaceFirst(/<meta name="twitter:description"[^>]*>/, Q("<meta name=\"twitter:description\" content=\"${gone}\">"))
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
                 .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)

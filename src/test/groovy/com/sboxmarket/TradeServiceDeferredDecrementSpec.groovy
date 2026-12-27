@@ -179,9 +179,9 @@ class TradeServiceDeferredDecrementSpec extends Specification {
         and: "decrementTotalSold was NOT invoked inline — it is now deferred to afterCommit"
         0 * itemRepository.decrementTotalSold(_)
 
-        and: "exactly one TransactionSynchronization was registered (the deferred decrement)"
+        and: "exactly the deferred decrement was registered, and the watch that still does it when the commit gives no answer"
         def syncs = TransactionSynchronizationManager.getSynchronizations()
-        syncs.size() == 1
+        syncs*.getClass()*.simpleName.sort() == ['AfterCommitWork', 'SaleWatch']
 
         cleanup:
         TransactionSynchronizationManager.clearSynchronization()

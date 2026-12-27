@@ -750,6 +750,18 @@ function AdminReportedTab() {
   // false = the load failed (shown as an error, never as "the marketplace is clean").
   const load = useCallback(async () => { setRows(null); const r = await adminReportedListings(); setRows(Array.isArray(r) ? r : false); }, []);
   useEffect(() => { load(); }, [load]);
+  // The reload swaps the table for a spinner, so the drawer could not hand
+  // focus back to its row button; land on the first remaining row instead,
+  // once it is drawn, and not if the reader has moved on meanwhile.
+  const refocusRef = React.useRef(false);
+  useEffect(() => {
+    if (rows === null || !refocusRef.current) return;
+    refocusRef.current = false;
+    const a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    (document.querySelector('#admin-tabpanel tr[role="button"]') ||
+      document.getElementById('admin-tab-reported'))?.focus();
+  }, [rows]);
 
   const submitReportAction = async (text) => {
     if (!actionDraft || busy) return;
@@ -778,14 +790,9 @@ function AdminReportedTab() {
         toast(`Dismissed ${row.reportCount} report${row.reportCount === 1 ? '' : 's'} on #${row.id}.`);
       }
       setActionDraft(null);
+      refocusRef.current = true;
       await load();
       window.dispatchEvent(new Event('sb:admin-counts'));
-      // The reload swaps the table for a spinner, so the drawer could not hand
-      // focus back to its row button; land on the first remaining row instead.
-      requestAnimationFrame(() => {
-        (document.querySelector('#admin-tabpanel tr[role="button"]') ||
-          document.getElementById('admin-tab-reported'))?.focus();
-      });
     } finally { setBusy(false); }
   };
   const finder = h(ListingFinder, { key: 'find', gone, onRemove: (row) => setActionDraft({ kind: 'remove', row }) });

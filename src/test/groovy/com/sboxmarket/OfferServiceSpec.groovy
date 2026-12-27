@@ -685,7 +685,29 @@ class OfferServiceSpec extends Specification {
         1 * emailService.sendOfferAccepted('a@example.com', 'Alice', _, new BigDecimal("50"), _, new BigDecimal("40"))
     }
 
-    def "acceptOffer flips offer to EXPIRED when buyer's wallet is short"() {
+    def "the accepted-offer email says our bot delivers an item it holds"() {
+        given:
+        def emailService = Mock(com.sboxmarket.service.EmailService)
+        service.emailService = emailService
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) { botDelivers(100L) >> true }
+        def buyer = new SteamUser(id: 10L, steamId64: '111', email: 'a@example.com', displayName: 'Alice')
+        offerRepository.findById(1L) >> Optional.of(pendingOffer(amount: 40.00G))
+        listingRepository.findById(100L) >> Optional.of(activeListing(price: 50.00G))
+        steamUserRepository.findById(10L) >> Optional.of(buyer)
+        walletRepository.findByUsername('steam_111') >> new Wallet(id: 500L, balance: 500.00G)
+        offerRepository.findPendingForListing(100L) >> []
+        offerRepository.save(_) >> { Offer o -> o }
+        listingRepository.save(_) >> { Listing l -> l }
+        emailService.canSendTo(buyer, 'TRADES') >> true
+
+        when:
+        service.acceptOffer(99L, 1L)
+
+        then:
+        1 * emailService.sendOfferAccepted('a@example.com', 'Alice', _, 40.00G, _, null, true)
+    }
+
+    def "acceptOffer closes the offer as answered when the buyer's wallet is short"() {
         given:
         def offer   = pendingOffer(amount: new BigDecimal("40"))
         def listing = activeListing()
@@ -701,7 +723,7 @@ class OfferServiceSpec extends Specification {
 
         then:
         thrown(InsufficientBalanceException)
-        1 * offerRepository.save({ Offer o -> o.status == 'EXPIRED' })
+        1 * offerRepository.save({ Offer o -> o.status == 'CLOSED' })
         0 * purchaseService.buy(*_)
         // Buyer is pinged so their Offers tab doesn't show a silent
         // EXPIRED label (batch 328). Title mentions the item; body
@@ -742,7 +764,7 @@ class OfferServiceSpec extends Specification {
         0 * purchaseService.buy(*_)
     }
 
-    def "acceptOffer flips offer to EXPIRED when buyer got banned between offer + accept"() {
+    def "acceptOffer closes the offer as answered when buyer got banned between offer + accept"() {
         // P1 bug — pre-fix, if a buyer was banned after their offer
         // landed but before the seller clicked Accept, the seller's
         // accept would invoke purchaseService.buy which calls
@@ -777,7 +799,7 @@ class OfferServiceSpec extends Specification {
         // The EXPIRED transition must persist despite the throw — the
         // matching `noRollbackFor = [..., ForbiddenException]` on
         // acceptOffer is what buys us that durability.
-        1 * offerRepository.save({ Offer o -> o.status == 'EXPIRED' })
+        1 * offerRepository.save({ Offer o -> o.status == 'CLOSED' })
         // PurchaseService never runs — we caught the ban before paying.
         0 * purchaseService.buy(*_)
         // Buyer is pinged so they learn the offer was lost to the ban

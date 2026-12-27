@@ -1,6 +1,7 @@
 package com.sboxmarket.service
 
 import com.sboxmarket.config.PooledTransactionManager
+import com.sboxmarket.config.SaleWatch
 import com.sboxmarket.model.Listing
 import groovy.util.logging.Slf4j
 import jakarta.persistence.PostPersist
@@ -51,6 +52,7 @@ class ListingFloorListener {
         if (queued == null) {
             queued = new Touched(this)
             TransactionSynchronizationManager.registerSynchronization(queued)
+            SaleWatch.queuedLate(queued)
         }
         queued.itemIds << itemId
     }

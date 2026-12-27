@@ -416,7 +416,8 @@ class TradeServiceSpec extends Specification {
         1 * transactionRepository.save({ Transaction tx ->
             tx.type == 'SALE' && tx.amount == new BigDecimal("49.00")
         })
-        1 * notificationService.safePush(10L, 'TRADE_VERIFIED', _, _, _, _)
+        // One bell for the buyer who pressed Confirm: the review one below.
+        0 * notificationService.safePush(10L, 'TRADE_VERIFIED', _, _, _, _)
         1 * notificationService.safePush(20L, 'TRADE_VERIFIED', _, _, _, _)
         // Review-nudge for the buyer — deep-links to the seller's stall so
         // the "Leave a review" CTA is one click away. Only fires when the

@@ -331,6 +331,22 @@ class SteamInventoryControllerSpec extends Specification {
         item.suggestedPrice == new BigDecimal('12.50')
     }
 
+    def "an item up only by auction gives no price to start from: its lowest bid is not one"() {
+        given:
+        def cat = new Item(id: 55L, name: 'Wizard Hat', category: 'Hats', rarity: 'Limited',
+            lowestPrice: new BigDecimal('0.01'), isListed: true)
+        steamInventoryService.fetchInventory('111') >> [asset(assetId: '6001', classId: '600', name: 'Wizard Hat')]
+        itemRepository.findByNamesLowerIn(_) >> [cat]
+        listingRepository.auctionOnlyItemIds([55L]) >> [55L]
+
+        when:
+        def item = (controller.inventory(req).body.items as List<Map>)[0]
+
+        then:
+        item.suggestedPrice == BigDecimal.ZERO
+        item.priceIsBid == true
+    }
+
     def "inventory falls back to inferred category + Standard rarity for an unknown item"() {
         given:
         steamInventoryService.fetchInventory('111') >> [

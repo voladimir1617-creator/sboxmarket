@@ -405,6 +405,22 @@ class BuyOrderServiceSpec extends Specification {
         1 * notificationService.push(20L, 'BUY_ORDER_FILLED', _, _, _, _)
     }
 
+    def "a buy order filled by an item our bot holds is mailed as a bot delivery"() {
+        given:
+        def order = new BuyOrder(id: 1L, buyerUserId: 10L, quantity: 1, status: 'ACTIVE', maxPrice: 60.00G, itemId: 1L)
+        buyOrderRepository.findMatching(_, _, _, _, _) >> [order]
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: '111', email: 'alice@example.com'))
+        walletRepository.findByUsername('steam_111') >> new Wallet(id: 500L, balance: 100.00G)
+        service.emailService = Mock(com.sboxmarket.service.EmailService) { canSendTo(_, _) >> true }
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) { botDelivers(100L) >> true }
+
+        when:
+        service.tryMatch(listingFor(id: 100L, price: 50.00G))
+
+        then:
+        1 * service.emailService.sendBuyOrderFilled('alice@example.com', _, _, _, 60.00G, _, true, true)
+    }
+
     def "tryMatch emails the buyer a BUY_ORDER_FILLED receipt when their email is verified (batch 574)"() {
         given:
         def listing = listingFor(id: 100L, price: new BigDecimal("50"))

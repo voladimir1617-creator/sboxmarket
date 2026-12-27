@@ -527,8 +527,9 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  `lastListedAt` this lets buyers read "listing activity" vs
      *  "sales activity" separately: a seller who lists but never sells
      *  looks different from one who sells routinely. Single indexed
-     *  MAX aggregate, same composite index shape as lastListedAt. */
-    @Query("SELECT MAX(l.soldAt) FROM Listing l WHERE l.sellerUserId = :uid AND l.status IN ('SOLD','RELISTED') AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)")
+     *  MAX aggregate, same composite index shape as lastListedAt. Finished
+     *  sales only, like every other sold figure on the public stall. */
+    @Query("SELECT MAX(l.soldAt) FROM Listing l WHERE l.sellerUserId = :uid AND l.status IN ('SOLD','RELISTED') AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId) AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))")
     Long findLastSoldAtBySeller(@Param("uid") Long uid)
 
     /** Public stall view — same as findActiveBySeller but excludes
@@ -948,8 +949,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     List<Object[]> countActiveByMultipleSellers(@Param("ids") List<Long> sellerUserIds)
 
     /** Recent sale rows by a seller — drives the MyStall "Sold items" tab
-     *  and the optional public stall sales-history view. Page size caps
-     *  client-side dumps. */
+     *  (sales still in escrow included). Page size caps client-side dumps. */
     @Query("""
         SELECT l FROM Listing l JOIN FETCH l.item
         WHERE l.sellerUserId = :uid
@@ -959,6 +959,19 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         ORDER BY l.soldAt DESC
     """)
     List<Listing> findSoldBySeller(@Param("uid") Long uid, org.springframework.data.domain.Pageable page)
+
+    /** The same rows without sales whose trade is still open: the public
+     *  stall's "Recent sales", listing what countFinishedSalesSince counts. */
+    @Query("""
+        SELECT l FROM Listing l JOIN FETCH l.item
+        WHERE l.sellerUserId = :uid
+          AND l.status IN ('SOLD','RELISTED')
+          AND (l.buyerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+          AND l.soldAt IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
+        ORDER BY l.soldAt DESC
+    """)
+    List<Listing> findFinishedSalesBySeller(@Param("uid") Long uid, org.springframework.data.domain.Pageable page)
 
     /** Homepage "Top sellers" rail aggregate. Returns [sellerUserId, count,
      *  different buyers] for sellers with at least `minSold` completed sales,

@@ -520,6 +520,8 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
        read "0 results · page 1 / 1" sitting above the error panel, which
        looks like a contradictory healthy-but-empty result. */
     // role=status so a filter, search or page change reads the new count out.
+    // Its place is kept while the first answer is on its way, or the table jumps down.
+    !loadErr && !loaded && h('div', { className: 'skeleton-line', style: { width: 150, margin: '0 0 17px' } }),
     !loadErr && loaded && (Number(data.total) > 0 || Number(data.indexed) > 0) && h('div', { className: 'db-meta', role: 'status', 'aria-atomic': 'true', ref: metaRef },
       h('strong', null, Number(data.total).toLocaleString()), Number(data.total) === 1 ? ' result · page ' : ' results · page ',
       h('strong', null, page + 1), ' / ', totalPages
@@ -3269,7 +3271,7 @@ export function NotificationsModal({ onClose, me }) {
       /* First load still in flight: skeleton feed rows in the existing
          skeleton classes, laid out like the loaded rows (icon, title, body,
          time), instead of a lone spinner or a flash of "Quiet so far". */
-      ? h('div', { role: 'status', 'aria-label': 'Loading notifications', 'data-testid': 'notifications-skeleton' },
+      ? h('div', { key: 'waiting', role: 'status', 'aria-label': 'Loading notifications', 'data-testid': 'notifications-skeleton' },
           // Stand-ins for the search box and type chips, which show once
           // there are more than a handful of notifications, so the rows
           // land where the skeleton rows were.
@@ -3626,8 +3628,14 @@ export const bidSteps = (p) =>
 // `copyName` ("#42") is given when the item has several auctions: what the
 // panel says about the viewer's bid then names the copy it is about.
 // `buyNow` is the cheapest other copy the viewer could buy outright.
-export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow, phoneBar }) {
-  const [history, setHistory] = useState([]);
+// `bids` is this auction's bid list when the page has just read it: the
+// viewer's "top bidder" or "outbid" line is then there from the first paint
+// instead of pushing the bid form down a moment later.
+export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
+  const known = bids && bids.id === listing?.id && Date.now() - bids.at < 5000 ? bids.rows : null;
+  const [history, setHistory] = useState(known || []);
+  // The first answer is in, good or bad: until then the bids' place is kept.
+  const [histRead, setHistRead] = useState(!!known);
   const [amount, setAmount]   = useState('');
   const [maxAmount, setMax]   = useState('');
   const [busy, setBusy]       = useState(false);
@@ -3708,6 +3716,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   const readHistory = useCallback(async () => {
     const seq = ++histSeq.current.asked;
     const hist = await fetchBidHistory(listing.id);
+    if (mountedRef.current) setHistRead(true);
     // A failed poll keeps the bids already read: emptied, the leader lost
     // the "You're the top bidder" banner until the next good one.
     if (!mountedRef.current || !Array.isArray(hist) || seq < histSeq.current.shown) return;
@@ -4156,6 +4165,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     } finally { setCancellingCap(false); }
   };
 
+  // The bids arrive after the panel: hold their rows' height, so the delivery
+  // and seller lines under it do not jump down.
+  const bidsToCome = !histRead && history.length === 0 ? (view.bidCount || 0) : 0;
+
   return h('div', { className: `auction-panel${viewerIsTop ? ' winning' : ''}${viewerIsLosing ? ' losing' : ''}` },
     // Batch 904 — aria-live on viewer status changes. A sighted user
     // sees the banner flip from "you're top" → "you were outbid" at a
@@ -4281,6 +4294,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         // first render (history still loading) and when no bids
         // exist. Dim coloured when the last bid was >30 min ago so
         // the eye doesn't over-weight a quiet auction.
+        bidsToCome > 0 && h('div', { className: 'auction-bidder', 'aria-hidden': true }, '\u00a0'),
         history.length > 0 && history[0]?.createdAt && (() => {
           const since = now - history[0].createdAt;
           const quiet = since > 30 * 60_000;
@@ -4536,6 +4550,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
             }, busy ? 'Placing…' : 'Place Bid');
           })()
     ),
+    bidsToCome > 0 && h('div', { style: { visibility: 'hidden' }, 'aria-hidden': true, 'data-testid': 'bids-to-come' },
+      h('h3', { className: 'auction-history-title' }, '\u00a0'),
+      Array.from({ length: Math.min(4, bidsToCome) }, (_, i) => h('div', { key: i, className: 'auction-history-row' }, '\u00a0')),
+      bidsToCome > 4 && h('div', { className: 'btn btn-ghost item-more' }, '\u00a0')),
     history.length > 0 && h('div', { className: 'auction-history' },
       h('h3', { className: 'auction-history-title' },
         `Bid history (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),

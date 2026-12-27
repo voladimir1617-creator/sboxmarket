@@ -23,8 +23,8 @@ class TradeServiceDeliveryTimeSpec extends Specification {
 
         then:
         1 * tradeRepository.findRecentDeliveryMsForSellers(_ as Collection, _ as Long) >> [
-            [7L, 1_000L] as Object[], [7L, 9_000L] as Object[], [7L, 5_000L] as Object[],
-            [8L, 1_000L] as Object[], [8L, 2_000L] as Object[], [8L, 3_000L] as Object[], [8L, 4_000L] as Object[],
+            [7L, 1_000L, 1L] as Object[], [7L, 9_000L, 2L] as Object[], [7L, 5_000L, 3L] as Object[],
+            [8L, 1_000L, 4L] as Object[], [8L, 2_000L, 5L] as Object[], [8L, 3_000L, 6L] as Object[], [8L, 4_000L, 7L] as Object[],
         ]
         out[7L] == 5_000L
         out[8L] == 2_500L
@@ -33,8 +33,8 @@ class TradeServiceDeliveryTimeSpec extends Specification {
     def "under three measured deliveries there is no figure, so the page shows a dash"() {
         given:
         tradeRepository.findRecentDeliveryMsForSellers(_, _) >> [
-            [7L, 1_000L] as Object[], [7L, 2_000L] as Object[],
-            [8L, -5L] as Object[], [8L, null] as Object[], [8L, 3_000L] as Object[], [8L, 4_000L] as Object[],
+            [7L, 1_000L, 8L] as Object[], [7L, 2_000L, 9L] as Object[],
+            [8L, -5L, 10L] as Object[], [8L, null, 11L] as Object[], [8L, 3_000L, 12L] as Object[], [8L, 4_000L, 13L] as Object[],
         ]
 
         when:

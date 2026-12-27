@@ -8,10 +8,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.TransactionDefinition
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import org.springframework.transaction.support.TransactionTemplate
 
 import java.text.SimpleDateFormat
 import java.util.concurrent.ConcurrentHashMap
@@ -99,19 +96,7 @@ class PriceHistoryService {
      */
     private void deferOrRun(Closure work) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        try {
-                            def tt = new TransactionTemplate(transactionManager)
-                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                            tt.executeWithoutResult { work() }
-                        } catch (Exception e) {
-                            log.warn("Deferred best-effort write failed: ${e.message}")
-                        }
-                    }
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queueWrite(transactionManager, work)
         } else {
             work()
         }
