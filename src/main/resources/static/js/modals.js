@@ -5958,6 +5958,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
       // so a profile re-read 401s and the row kept saying Enabled. Say so
       // and land on the marketplace, as Sign out everywhere does.
       toast('Two-factor authentication disabled. You were signed out on every device; sign in again to continue.', 'ok');
+      // What this browser keeps goes too, as with Sign out everywhere.
+      window.dispatchEvent(new CustomEvent('sb:forget-account'));
       setTimeout(() => { location.href = '/'; }, 2500);
     } finally { setDisableBusy(false); }
   };
