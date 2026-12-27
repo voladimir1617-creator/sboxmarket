@@ -466,6 +466,8 @@ class GlobalExceptionHandler {
             case 'WITHDRAW_BID_HOLD':
             // A purchase nobody can confirm: says where to look before buying again.
             case 'REQUEST_UNKNOWN':
+            // A dispute that was not saved after its cover was paid.
+            case 'DISPUTE_NOT_SAVED':
             // Late Accept / Mark Sent: says what to do with an offer already out.
             case 'TRADE_SEND_EXPIRED':
             // Trade-URL refusals (ProfileController.setTradeUrl). Each tells the

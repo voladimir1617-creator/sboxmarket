@@ -455,6 +455,25 @@ class TradeProtectionService {
         protection
     }
 
+    /** What a claim on this trade put in the buyer's wallet; null when nothing
+     *  was, or when it can't be seen. In a transaction of its own, as the claim
+     *  itself was: the caller's may not see it yet. */
+    BigDecimal coverPaid(Trade t) {
+        if (transactionManager == null) return null
+        try {
+            def tt = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+            tt.propagationBehavior = Propagation.REQUIRES_NEW.value()
+            return tt.execute {
+                def p = tradeProtectionRepository.findByTradeId(t.id)
+                p?.status == TradeProtection.CLAIMED && t.buyerWalletId != null &&
+                    walletRepository.existsById(t.buyerWalletId) ? p.coverageAmount : null
+            }
+        } catch (Exception e) {
+            log.warn("Trade #{}: could not look up the cover: {}", t.id, e.message)
+            return null
+        }
+    }
+
     /**
      * Reverse a CLAIMED protection payout — staff has released the trade
      * as VALID, overturning the premise the auto-claim was paid on.

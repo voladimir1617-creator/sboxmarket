@@ -88,7 +88,7 @@ async function gridSettled(page) {
 
 /** Dollar amounts visible on the grid, in DOM order, as numbers. */
 async function gridPrices(page) {
-  const raw = await page.locator('.grid-card .grid-price').allInnerTexts();
+  const raw = await page.locator('.listing-grid .grid-card .grid-price').allInnerTexts();
   return raw
     .map((t) => {
       const m = t.match(/([\d,]+\.\d{2})/);
@@ -102,7 +102,7 @@ test.describe('browse and find', () => {
     await page.goto('/market');
     await gridSettled(page);
 
-    const cards = page.locator('.grid-card');
+    const cards = page.locator('.listing-grid .grid-card');
     const n = await cards.count();
     expect(n, 'the seeded catalogue should put rows in the shop window').toBeGreaterThan(0);
 
@@ -146,11 +146,18 @@ test.describe('browse and find', () => {
     // Asserting only that the count changed would pass on a search that
     // returns an arbitrary subset, and asserting on the echoed query would
     // pass on a search that does nothing at all.
-    const names = await page.locator('.grid-card .grid-name').allInnerTexts();
+    const names = await page.locator('.listing-grid .grid-card .grid-name').allInnerTexts();
     expect(names.length, 'a token taken from a real row must return that row').toBeGreaterThan(0);
     for (const nm of names) {
       expect(nm.toLowerCase(), `"${nm}" came back for the search "${token}"`).toContain(token.toLowerCase());
     }
+    // Any other card on the page sits outside the results, in a region that
+    // says what it is ("Popular right now" under a search that found little).
+    const popular = page.getByRole('region', { name: 'Popular right now' });
+    await expect(page.locator('.listing-grid').getByRole('region')).toHaveCount(0);
+    await expect.poll(async () => (await page.locator('.grid-card').count())
+      - (await page.locator('.listing-grid .grid-card').count()) - (await popular.locator('.grid-card').count())).toBe(0);
+    if (await popular.count()) await expect(popular.getByRole('heading', { name: 'Popular right now' })).toBeVisible();
   });
 
   test('a search with no matches reads as empty, not as a fault', async ({ page }) => {

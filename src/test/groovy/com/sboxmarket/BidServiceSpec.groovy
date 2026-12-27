@@ -2316,6 +2316,28 @@ class BidServiceSpec extends Specification {
         1 * notificationService.push(20L, 'AUCTION_LOST', _, _, 100L, { it?.toString()?.endsWith('?listing=100') })
     }
 
+    def "an unsold auction says where the item is: held by the bot #bot"() {
+        given:
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) {
+            isEscrowEnabled() >> true
+            hasCustodyRow(100L) >> bot
+        }
+        def listing = auctionListing(id: 100L, seller: 99L, expiresAt: System.currentTimeMillis() - 1000L)
+        listingRepository.findExpiredAuctions(_) >> [listing]
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        service.sweepExpired()
+
+        then:
+        1 * notificationService.push(99L, 'AUCTION_EXPIRED_NO_BIDS', _, { it.toString().startsWith(says) }, 100L, _)
+
+        where:
+        bot   | says
+        true  | 'Our bot sends the item back to your Steam'
+        false | 'The item is back in your inventory'
+    }
+
     def "settle returns a no-bid auction to the seller's inventory"() {
         // An auction whose timer runs out with zero bids must flip to SOLD
         // with buyerUserId = sellerUserId so the item lands back in the

@@ -209,6 +209,9 @@ class AuditService {
         )
         // Defer the save until after the caller's transaction commits, so a
         // failing save() can't mark the caller's transaction rollback-only.
+        // Not a dispute's: it moves no money, so this row, saved with it, is the
+        // one lasting proof that it was filed when its commit gave no answer.
+        if (eventType == TRADE_DISPUTED) return auditLogRepository.save(entry)
         deferOrRun { auditLogRepository.save(entry) }
         entry
     }

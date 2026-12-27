@@ -1267,12 +1267,13 @@ class TradeService {
         // in its own transaction; left to our commit, a failing version check
         // rolled the dispute back after the buyer had been paid the cover.
         tradeRepository.flush()
-        watchStep(t)
-        com.sboxmarket.config.SaleWatch.answerWith(t,
-            'We could not confirm your dispute, so it may already be open. Check Trades before you try again.')
         // Log the counterparty as the audit subject so admins can search by either side
         def disputeSubject = (actorUserId == t.buyerUserId) ? t.sellerUserId : t.buyerUserId
-        auditService?.log(AuditService.TRADE_DISPUTED, actorUserId, disputeSubject, t.id, "Disputed: ${t.note ?: '(none)'}")
+        def filed = auditService?.log(AuditService.TRADE_DISPUTED, actorUserId, disputeSubject, t.id, "Disputed: ${t.note ?: '(none)'}")
+        // By that row, not by the trade: staff may have ruled before we look.
+        watchStep(t, null, filed?.id)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm your dispute, so it may already be open. Check Trades before you try again.')
         // Notify the counterparty so they know a dispute is live against
         // them — otherwise the only signal was a staff follow-up hours
         // later. Both sides also get it if a staff member escalates,
@@ -1396,6 +1397,15 @@ class TradeService {
                     tradeProtectionService?.autoClaim(t.id, 'Trade disputed by buyer')
                 } catch (Exception e) {
                     log.warn("Protection auto-claim failed for disputed trade ${t.id}: ${e.message}")
+                }
+                // The cover stays paid whatever becomes of our own commit.
+                def paid = tradeProtectionService?.coverPaid(t)
+                if (paid) {
+                    def cover = "Your Trade Protection cover of ${MoneyText.usd(paid)} was paid to your wallet, but "
+                    com.sboxmarket.config.SaleWatch.answerWith(t,
+                        "${cover}we could not confirm your dispute, so it may already be open. Check Trades before you try again.".toString())
+                    com.sboxmarket.config.SaleWatch.ifNotSaved('DISPUTE_NOT_SAVED',
+                        "${cover}your dispute was not saved. File it again so support can settle the trade. The cover is not paid twice.".toString())
                 }
             }
         }
@@ -1875,17 +1885,19 @@ class TradeService {
     }
 
     /** A commit that gives no answer: the bells and the rest are still done if
-     *  this step is there. {@code paidId}: the wallet row it wrote, if any.
+     *  this step is there. {@code paidId}: the wallet row it wrote, if any;
+     *  {@code auditId}: the audit row it saved with itself, if any.
      *  Does nothing when the refund is watched already. */
-    private void watchStep(Trade t, Long paidId = null) {
+    private void watchStep(Trade t, Long paidId = null, Long auditId = null) {
         final Long tradeId = t.id
         final String state = t.state
         final Long at = t.updatedAt
         com.sboxmarket.config.SaleWatch.watch(transactionManager, t, true, false) {
             // The lock first, as in PurchaseService.buy.
             tradeRepository.findByIdForUpdate(tradeId)
-            paidId != null ? transactionRepository.existsById(paidId)
-                           : tradeRepository.existsByIdAndStateAndUpdatedAt(tradeId, state, at)
+            if (paidId != null) return transactionRepository.existsById(paidId)
+            if (auditId != null) return auditLogRepository.existsById(auditId)
+            tradeRepository.existsByIdAndStateAndUpdatedAt(tradeId, state, at)
         }
     }
 

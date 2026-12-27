@@ -17,4 +17,9 @@ class SaleUnconfirmedException extends ApiException {
     SaleUnconfirmedException(String words, Throwable cause) {
         super(HttpStatus.INTERNAL_SERVER_ERROR, 'REQUEST_UNKNOWN', words, cause)
     }
+
+    /** Known not to be saved, but not without effect: {@code words} say what stays. */
+    SaleUnconfirmedException(String code, String words, Throwable cause) {
+        super(HttpStatus.INTERNAL_SERVER_ERROR, code, words, cause)
+    }
 }

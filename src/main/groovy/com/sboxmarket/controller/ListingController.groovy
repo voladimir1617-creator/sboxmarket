@@ -60,6 +60,7 @@ class ListingController {
      *  specs that build the controller by hand, where nothing is masked. */
     @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
     @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
+    @Autowired(required = false) com.sboxmarket.service.AuctionFundsService auctionFundsService
 
     // Batch 659 — canonical enum lists + normaliser live in
     // `com.sboxmarket.util.ListingEnums` (shared with ItemController
@@ -231,13 +232,15 @@ class ListingController {
             .body([items: page, total: result.total, limit: safeLimit, offset: safeOffset])
     }
 
-    /** The signed-in viewer's own balance for the Affordable filter, read here
-     *  so it never travels in an address or a log. Null (no filter) when
-     *  signed out or with nothing to spend, where the button isn't offered. */
+    /** What the signed-in viewer can spend, for the Affordable filter: the
+     *  balance less the money held for auctions they lead (zero when all of it
+     *  is). Read here so it never travels in an address or a log. Null (no
+     *  filter) when signed out or with an empty wallet. */
     private BigDecimal spendableBalance(Long viewer) {
         def user = viewer != null ? steamUserRepository.findById(viewer).orElse(null) : null
-        def balance = user != null ? walletRepository.findByUsername("steam_" + user.steamId64)?.balance : null
-        balance != null && balance > BigDecimal.ZERO ? balance : null
+        def wallet = user != null ? walletRepository.findByUsername("steam_" + user.steamId64) : null
+        if (wallet?.balance == null || wallet.balance <= BigDecimal.ZERO) return null
+        auctionFundsService != null ? auctionFundsService.free(wallet, viewer) : wallet.balance
     }
 
     /**

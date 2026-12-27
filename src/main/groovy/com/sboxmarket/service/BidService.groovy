@@ -1435,7 +1435,7 @@ class BidService {
                     notificationService.push(listing.sellerUserId,
                         'AUCTION_EXPIRED_NO_BIDS',
                         "Auction ended with no bids · ${listing.item?.name ?: 'your auction'}",
-                        "The item is back in your inventory — relist it at a different price or as Buy Now.",
+                        botHeld(listing) ? BACK_TO_STEAM : "The item is back in your inventory — relist it at a different price or as Buy Now.",
                         listing.id,
                         '/sell')
                 } catch (Exception e) {
@@ -1477,7 +1477,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction closed without a valid winner · ${listing.item?.name ?: 'your auction'}",
-                        "The top bidder's account is no longer available. The item is back in your inventory.",
+                        "The top bidder's account is no longer available. ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push failed: ${e.message}")
@@ -1539,7 +1539,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
+                        "${WINNER_COULD_NOT_PAY} ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS (frozen/disputed) push to seller failed: ${e.message}")
@@ -1579,7 +1579,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
+                        "${WINNER_COULD_NOT_PAY} ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push to seller failed: ${e.message}")
@@ -1992,6 +1992,20 @@ class BidService {
                 log.warn("Auction-not-charged email failed for user ${bidderId}: ${e.message}")
             }
         } as Runnable)
+    }
+
+    private static final String BACK_TO_STEAM =
+        'Our bot sends the item back to your Steam with a trade offer. My Stall shows where it is.'
+
+    /** True when our bot took the item in, so it goes back by trade offer. */
+    private boolean botHeld(Listing listing) {
+        try {
+            return steamEscrowService?.escrowEnabled && steamEscrowService.hasCustodyRow(listing.id)
+        } catch (Exception ignore) { return false }
+    }
+
+    private String itemIsWhere(Listing listing) {
+        botHeld(listing) ? BACK_TO_STEAM : 'The item is back in your inventory.'
     }
 
     /** Fire AUCTION_EXPIRED email to the seller (batch 607). Shared by

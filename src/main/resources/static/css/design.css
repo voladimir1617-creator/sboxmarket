@@ -518,7 +518,7 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 
 /* toasts: top right, under the nav, one line of fact */
 .toast-stack { position: fixed; top: calc(var(--nav-h) + 16px); right: 24px; z-index: 300; display: grid; gap: 10px; pointer-events: none; }
-.sale-toast { display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(400px, calc(100vw - 32px)); padding: 13px 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-2); box-shadow: var(--shadow-2); cursor: pointer; pointer-events: auto; animation: rise .2s var(--ease); }
+.sale-toast, .pending-trade-nudge { display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(400px, calc(100vw - 32px)); padding: 13px 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-2); box-shadow: var(--shadow-2); cursor: pointer; pointer-events: auto; animation: rise .2s var(--ease); }
 .site-root > .sale-toast { position: fixed; top: calc(var(--nav-h) + 16px); right: 24px; z-index: 300; }
 .sale-toast-thumb { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--up-soft); color: var(--up); font-size: 13px; font-weight: 700; }
 .sale-toast.err .sale-toast-thumb { background: var(--down-soft); color: var(--down); }
@@ -529,20 +529,21 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-close { flex: none; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); text-align: center; }
 .sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
 /* a site-wide line pushes the nav down; so do the toasts, or they cover it */
-body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
+body:has(.announce-banner) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
 @media (min-width: 761px) { .toast-stack { justify-items: end; } }
 .toast-out { opacity: 0; transition: opacity .18s; }
 
 /* site-wide lines above or under the nav */
-.announce-banner, .pending-trade-nudge { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter))); border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--ink-2); }
-.announce-banner-icon, .pending-trade-nudge-icon { flex: none; color: var(--blue-t); font-weight: 700; }
-.announce-banner-text, .pending-trade-nudge-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.announce-banner-text strong, .pending-trade-nudge-text strong { color: var(--ink); }
+.announce-banner { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter))); border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--ink-2); }
+.announce-banner-icon { flex: none; color: var(--blue-t); font-weight: 700; }
+.announce-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.announce-banner-text strong, .pending-trade-nudge strong { color: var(--ink); }
 .announce-banner-text a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .sev-warn .announce-banner-icon { color: var(--warn); }
 .sev-error { background: var(--down-deep); color: var(--ink); }
 .sev-error .announce-banner-icon { color: var(--down); }
-.pending-trade-nudge-cta { flex: none; color: var(--blue-t); font-weight: 600; }
+.pending-trade-nudge { position: fixed; right: var(--gutter); bottom: calc(var(--lift, 80px) + env(safe-area-inset-bottom, 0px)); z-index: 57; font-size: 13px; cursor: auto; }
+.site-root:has(.cart-tray, .item-buy-bar, .cookie-banner) { --lift: 132px; }
 .pending-trade-nudge-cta:hover { color: var(--ink); }
 .announce-banner-close, .pending-trade-nudge-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-right: -12px; border-radius: var(--r-ctl); color: var(--ink-3); }
 .announce-banner-close:hover, .pending-trade-nudge-close:hover { background: var(--bg-3); color: var(--ink); }
@@ -914,7 +915,7 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
 @media (max-width: 760px) { .listing-grid .skeleton-body { min-height: 0; } }
 
 .just-listed-head { margin: 32px 0 18px; font-size: 22px; }
-.just-listed-track { display: grid; grid-auto-flow: column; grid-auto-columns: 200px; gap: 20px; padding-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
+.just-listed-track { display: grid; grid-auto-flow: column; grid-auto-columns: 199px; gap: 20px; padding-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
 
 /* recent sales */
 .ticker-section { width: 100%; max-width: var(--container); margin: 0 auto; padding: 0 var(--gutter) 72px; }
@@ -1002,9 +1003,9 @@ body:has(.ask) { overflow: hidden; }
   :root input:not(:where([type="checkbox"], [type="radio"], [type="range"])), :root select, .btn, .btn-sm, .results-actions > .btn, .toolbar-refresh, .search-clear, .notif-clear, .user-menu-item, .sort-picker-row, .type-toggle-btn, .nav-icon-btn, .wallet-btn, .steam-btn { min-height: 44px; }
   .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close, .pending-trade-nudge-close { width: 44px; }
   .modal-close, .pending-trade-nudge-close { height: 44px; }
-  .pending-trade-nudge-icon, .pending-trade-nudge-sep { display: none; }
   .pending-trade-nudge-cta { padding-block: 12px; }
-  .pending-trade-nudge-more { display: block; overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  .site-root { --lift: 136px; }
+  .site-root:has(.cart-tray, .item-buy-bar, .cookie-banner) { --lift: 192px; }
   .nav-right { gap: 0; }
   .user-chip { padding-right: 0; }
   .wallet-btn { margin-left: 8px; }
@@ -1049,7 +1050,7 @@ body:has(.ask) { overflow: hidden; }
 /* a phone on its side; typing, the bars give their room to the form */
 @media (max-height: 520px) {
   .nav, .csfloat-subnav { position: relative; top: 0; }
-  .cart-tray, .item-lightbox-cap, body:has(input:focus, textarea:focus) :is(.csfloat-mobile-nav, .item-buy-bar, .app-back-to-top) { display: none; }
+  .cart-tray, .item-lightbox-cap, body:has(input:focus, textarea:focus) :is(.csfloat-mobile-nav, .item-buy-bar, .app-back-to-top, .pending-trade-nudge) { display: none; }
   .item-lightbox { padding: 0; }
   .item-lightbox-frame { width: 100dvh; }
 }

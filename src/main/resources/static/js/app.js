@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote } from './utils.js';
+import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=38';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=39';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=529'), import('./csfloat-modals.js'),
+      import('./modals.js?v=530'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -259,7 +259,8 @@ function LazyStaffPanel({ which, me, onClose }) {
 import { InfoModal, markAuthKnown } from './info-modal.js';
 import { useRoute, navigate, paths, parsePath, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
 
-// ── Pending trade reminder — surfaces a slim banner whenever the signed-in
+// ── Pending trade reminder — surfaces a card in the corner (it
+// arrives after the page, so it must not push it) whenever the signed-in
 // user has a trade sitting in a state where they're the actor and the
 // counterparty has been waiting > 2h. Keeps escrow moving without
 // needing a scheduled email. Polls every 60s.
@@ -403,27 +404,25 @@ function PendingTradeReminder({ me }) {
                : t.state === 'PENDING_SELLER_SEND'   ? 'deliver the item on Steam'
                :                                        'confirm receipt';
   return h('div', { className: 'pending-trade-nudge', role: 'status' },
-    h('span', { className: 'pending-trade-nudge-icon' }, '⇄'),
-    h('div', { className: 'pending-trade-nudge-text' },
+    h('div', null,
       h('strong', null, isSeller ? 'Buyer is waiting on you' : 'Confirm your trade'),
-      h('span', { className: 'pending-trade-nudge-sep' }, ' — '),
-      h('span', { className: 'pending-trade-nudge-more' }, '"', t.itemName || ('Trade #' + t.id), '": ', action,
+      h('div', null, '"', t.itemName || ('Trade #' + t.id), '": ', action,
       // Seller states end in a cancel and buyer refund after the seller
       // response window (TradeService.sellerResponseDays); only the buyer's
       // confirm step ends in an auto-release to the seller.
-      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the payment goes to the seller automatically.')
-    ),
+      isSeller ? ' before the trade is cancelled and the buyer refunded.' : ' before the payment goes to the seller automatically.'),
     h('a', {
-      className: 'pending-trade-nudge-cta',
+      className: 'sale-toast-link pending-trade-nudge-cta',
       // ?highlight= makes the Trades tab clear a saved role / status filter
       // that would hide this trade, and scroll it into view.
       href: '/profile/trades?highlight=' + t.id,
       onClick: () => dismiss(t.id)
-    }, 'Open trade'),
+    }, 'Open trade')),
     h('button', {
       className: 'pending-trade-nudge-close',
       // The last reminder takes this button with it; focus what follows.
-      onClick: (e) => { focusPastOnUnmount(e.currentTarget.closest('.pending-trade-nudge')); dismiss(t.id); },
+      // The card floats, so the page must not jump up to the header.
+      onClick: (e) => { focusPastOnUnmount(e.currentTarget.closest('.pending-trade-nudge'), null, { preventScroll: true }); dismiss(t.id); },
       title: 'Dismiss',
       'aria-label': 'Dismiss reminder'
     }, '✕')
@@ -491,7 +490,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     if (!isOwner) return;
     const kept = keptUnsent('sb_review_reply_unsent', v => v.reviewId === review.id);
     // Not one that turned out to be posted.
-    if (kept && (kept.text || '').trim() !== (review.sellerReply || '')) { setDraft(kept.text || ''); setEditing(true); }
+    if (kept && asStored(kept.text, 300) === (review.sellerReply || '')) dropUnsent('sb_review_reply_unsent');
+    else if (kept) { setDraft(kept.text || ''); setEditing(true); }
   }, [isOwner]);
   // Signed back in without a reload: an error from the expired session is over.
   useEffect(() => { if (me) setErr(''); }, [me?.id]);
@@ -507,6 +507,10 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     const kept = keptUnsent('sb_review_report_unsent', v => v.reviewId === review.id && v.uid === me.id);
     if (kept) setReportDraft(kept.text || '');
   }, [me?.id]);
+  // It turned out to be filed: close the box, unless it holds other words now.
+  useMoneySettled((_, { sb_review_report_unsent: sent }) => {
+    if (sent?.reviewId === review.id && document.querySelector(`#review-report-drawer-${review.id} textarea`)?.value.trim() === sent.text.trim()) setReportDraft(null);
+  });
   // Local mirror so the UI updates optimistically on click; the server
   // returns the authoritative count in the response. We keep local
   // state rather than refetching the whole list every vote because
@@ -2051,7 +2055,8 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     // Signed back in without a reload: an error from the expired session is over.
     setErr('');
     const kept = keptUnsent('sb_stall_bio_unsent', v => String(v.seller) === String(sellerId));
-    if (kept && (kept.text || '').trim() !== (bio || '')) { setDraft(kept.text || ''); setEditing(true); }
+    if (kept && asStored(kept.text, 500, true) === (bio || '')) dropUnsent('sb_stall_bio_unsent');
+    else if (kept) { setDraft(kept.text || ''); setEditing(true); }
   }, [canEdit]);
   // The editor unmounts the focused textarea / Cancel; land focus back on
   // the Edit (or Add a bio) button instead of <body>.
@@ -2071,10 +2076,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
   // It also collapses space runs inside each line and keeps at most one blank line in a row.
   // Zero-width characters at a line's ends go like spaces, and a line of only
   // invisible characters is blank: a pasted trailing U+200B toasted "Bio updated."
-  const bioUnchanged = !!bio && draft.replace(/\r\n?/g, '\n').split('\n').map(l => {
-    const t = l.replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
-    return /^[\s\p{Z}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]*$/u.test(t) ? '' : t;
-  }).join('\n').replace(/\n{3,}/g, '\n\n').trim() === bio;
+  const bioUnchanged = !!bio && asStored(draft, 500, true) === bio;
   const save = async () => {
     if (bioBusyRef.current || bioUnchanged) return;
     bioBusyRef.current = true;
@@ -2840,12 +2842,18 @@ function ContactSellerButton({ seller, me }) {
   // Closing unmounts the focused textarea or button; hand focus back to
   // Contact instead of dropping it on <body>.
   const triggerRef            = useRef(null);
-  const close = () => { dropUnsent('sb_contact_unsent'); setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
+  const close = () => { dropUnsent('sb_contact_unsent', busy && (v => v.seller === seller.id)); setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
   // A message still being sent when the page went away reopens here.
   useEffect(() => {
     const kept = keptUnsent('sb_contact_unsent', v => v.seller === seller.id && v.uid === me.id);
     if (kept) { setBody(kept.text || ''); setOpen(true); }
   }, [seller.id, me.id]);
+  // It turned out to be sent: nothing is left to send again.
+  useMoneySettled((_, { sb_contact_unsent: sent }) => {
+    if (sent?.seller !== seller.id || body !== sent.text) return;
+    setBody('');
+    if (drawerRef.current?.contains(document.activeElement)) close(); else setOpen(false);
+  });
   // Bumped when the drawer opens or closes: a message that answers after
   // Contact closed it must not close the drawer reopened since.
   const openSeqRef = useRef(0);
@@ -3117,7 +3125,7 @@ function RecentlyViewedRail({ watchlist, onToggleStar, currentItemId }) {
       'Recently viewed',
       h('button', {
         className: 'recently-viewed-clear',
-        onClick: () => { localStorage.removeItem('sb_recently_viewed'); setRows([]); }
+        onClick: () => { store('sb_recently_viewed', null); setRows([]); }
       }, 'Clear')
     ),
     h('div', { className: 'recently-viewed-rail' },
@@ -4926,6 +4934,9 @@ export function App() {
     const kept = keptUnsent('sb_report_user_unsent', v => String(v.seller) === String(sid) && v.uid === me.id);
     if (kept) { setReportSellerReason(kept.reason || 'Scam attempt'); setReportSellerContext(kept.context || ''); setReportSellerErr(''); setReportSellerOpen(true); }
   }, [me?.id, stallData?.seller?.id]);
+  useMoneySettled((_, { sb_report_user_unsent: sent }) => {
+    if (sent && String(sent.seller) === String(stallData?.seller?.id) && sent.reason === reportSellerReason && sent.context === reportSellerContext) setReportSellerOpen(false);
+  });
   // Closing the drawer (filed or cancelled) drops a kept report.
   const reportSellerWasOpen = React.useRef(false);
   useEffect(() => {
@@ -5311,8 +5322,8 @@ export function App() {
   };
 
   // privacy mode — hides balance + sensitive amounts across the whole UI
-  const [privacy, setPrivacy] = useState(() => localStorage.getItem('sb_privacy') === '1');
-  useEffect(() => { localStorage.setItem('sb_privacy', privacy ? '1' : '0'); }, [privacy]);
+  const [privacy, setPrivacy] = useState(() => stored('sb_privacy') === '1');
+  useEffect(() => { store('sb_privacy', privacy ? '1' : '0'); }, [privacy]);
   // Cross-tab sync — when the user toggles privacy in tab A (via Ctrl-click
   // on the nav wallet, or from inside WalletModal if we ever expose a
   // toggle there), every other open tab's App needs to re-render so the
@@ -5972,9 +5983,28 @@ export function App() {
   };
 
   // auth load
+  /** Takes out of this browser what belongs to the account that used it last. */
+  const forgetAccount = (id) => {
+    setCart([]);
+    setWatchlist([]);
+    persistSavedSearches([]);
+    setRecentSearches([]);
+    // Alert targets, price snapshots, and what was looked at and searched for too.
+    // The one-time merges are forgotten so that rows added as a guest later are
+    // merged at the next sign-in instead of being overwritten by the server list.
+    ['sb_owner', 'sb_cart', 'sb_watchlist', 'sb_watchlist_alerts', 'sb_watchlist_snap', 'sb_recent_searches', 'sb_recently_viewed',
+      `sb_cart_synced:${id}`, `sb_watchlist_synced:${id}`, `sb_saved_searches_synced:${id}`].forEach(k => store(k, null));
+  };
   const loadMe = useCallback(async () => {
     try {
       const m = await fetchMe();
+      if (m) {
+        // A session that ended by itself leaves its cart, stars and searches
+        // here. Someone else signing in next must not get them.
+        const last = stored('sb_owner');
+        if (last && last !== String(m.id)) forgetAccount(last);
+        store('sb_owner', String(m.id));
+      }
       setMe(m);
       // Tell other open tabs who is signed in now: a tab left open as a
       // guest (or as another account) never re-asked until refocused.
@@ -5991,10 +6021,11 @@ export function App() {
         // link in the first session. One-shot — key is cleared after.
         try {
           const pending = localStorage.getItem('sb_pending_email');
+          // Gone either way: left for later, it went to the next account to sign in.
+          store('sb_pending_email', null);
           if (pending && !m.email) {
             const { setEmail: apiSetEmail } = await import('./api.js');
             await apiSetEmail(pending);
-            localStorage.removeItem('sb_pending_email');
           }
         } catch (e) { console.warn('pending email verify hand-off failed', e); }
       } else {
@@ -6375,28 +6406,9 @@ export function App() {
     // header's Sign in button instead of <body>.
     if (focusInMenu) document.querySelector('.steam-btn')?.focus();
     loadWallet();
-    // Cart + watchlist are per-user signals: the next user to sign in on
-    // this browser shouldn't inherit the previous user's cart contents or
-    // starred items. Wipe both state and the localStorage shadows so the
-    // nav-bar badges drop to 0 immediately after sign-out.
-    setCart([]);
-    setWatchlist([]);
-    try { localStorage.removeItem('sb_cart'); } catch (_) {}
-    try { localStorage.removeItem('sb_watchlist'); } catch (_) {}
-    // Local alert targets and price snapshots belong to this user too.
-    try { localStorage.removeItem('sb_watchlist_alerts'); } catch (_) {}
-    try { localStorage.removeItem('sb_watchlist_snap'); } catch (_) {}
-    // Saved searches are synced to the account too; leaving them here
-    // would merge this user's presets into the next account to sign in.
-    persistSavedSearches([]);
-    // Forget the one-time cart and watchlist merges so rows added as a
-    // guest after this sign-out are merged into the account on the next
-    // sign-in instead of being overwritten by the server list.
-    if (me?.id != null) {
-      try { localStorage.removeItem(`sb_cart_synced:${me.id}`); } catch (_) {}
-      try { localStorage.removeItem(`sb_watchlist_synced:${me.id}`); } catch (_) {}
-      try { localStorage.removeItem(`sb_saved_searches_synced:${me.id}`); } catch (_) {}
-    }
+    // Cart, watchlist and searches are per-user: the next user to sign in on
+    // this browser shouldn't inherit them, and the nav badges drop to 0 now.
+    forgetAccount(me?.id);
     // Any route that only makes sense for a signed-in user would now
     // render the generic sign-in empty state on the current URL. Land
     // the user on the public marketplace instead so the post-logout
@@ -6723,7 +6735,7 @@ export function App() {
           // is ON (sb_notifs absent or not 'false'); a user who muted
           // the toggle sees the grid update silently. Without this
           // check the toggle was a dead switch.
-          const saleToastsOn = localStorage.getItem('sb_notifs') !== 'false';
+          const saleToastsOn = stored('sb_notifs') !== 'false';
           if (soldCount > 0 && saleToastsOn) {
             showToast(`${soldCount} listing${soldCount === 1 ? '' : 's'} just sold`, 'ok');
           }
@@ -6820,13 +6832,13 @@ export function App() {
     }
   }, [loadingMore, hasMore, marketQuery, listings.length]);
   useEffect(() => { load(); }, [load]);
-  // Affordable follows the balance: ask again when a known one changes.
+  // Affordable follows the money free to spend: ask again when a known sum changes.
   const balanceRef = useRef(null);
   useEffect(() => {
     const before = balanceRef.current;
-    balanceRef.current = wallet?.balance ?? null;
+    balanceRef.current = wallet ? spendable(wallet) : null;
     if (affordableOnly && before != null && before !== balanceRef.current) load();
-  }, [wallet?.balance]);
+  }, [wallet?.balance, wallet?.bidsAmount]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
   // browse route, so sold items disappear and price drops appear without
@@ -8834,16 +8846,17 @@ export function App() {
             title: 'Only show listings posted in the last 24 hours',
             'aria-pressed': newOnly
           }, 'New in 24 hours'),
-          // Signed in with a balance only: no wallet, no comparison.
-          me && wallet && parseFloat(wallet.balance) > 0 && h('button', {
+          // Only with money free to spend (or to turn it off): what is held for
+          // auctions you're winning can't buy anything.
+          me && wallet && (spendable(wallet) > 0 || (affordableOnly && parseFloat(wallet.balance) > 0)) && h('button', {
             className: `deals-chip filter-toggle ${affordableOnly ? 'active' : ''}`,
             onClick: () => setAffordableOnly(v => !v),
             // Privacy mode masks the balance here as everywhere else.
             title: privacy
-              ? 'Only show listings you can afford with your current wallet balance'
-              : `Only show listings ≤ your wallet balance (${fmt(wallet.balance)})`,
+              ? 'Only show listings you can afford with the money free in your wallet'
+              : `Only show listings you can afford with the ${fmt(spendable(wallet))} free in your wallet`,
             'aria-pressed': affordableOnly
-          }, 'Under ', privacy ? '$•••••' : fmt(wallet.balance)),
+          }, 'Under ', privacy ? '$•••••' : fmt(spendable(wallet))),
           // Only when the loaded listings hold one of the viewer's own, or
           // it is on: then none is loaded and the button must stay to undo it.
           me && (hideMine || listings.some(l => l?.sellerUserId === me.id)) && h('button', {

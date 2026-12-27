@@ -19,7 +19,7 @@ import {
   fetchNotifications, markAllNotificationsRead, markNotificationsReadBatch, markNotificationRead, clearReadNotifications, deleteNotificationsBatch,
   deleteNotification,
   fetchBidHistory, placeBid, fetchActiveBids,
-  fetchWatchlist, starItem, unstarItem
+  fetchWatchlist, starItem, unstarItem, fetchMyBotCustody
 } from './api.js';
 
 // Literal USD for amounts that sit beside a USD-only input (the buy-order
@@ -1388,7 +1388,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
   // A rename sent on an expired session reopens here after signing back in.
   const keepRenameIfExpired = (res) => {
     if (res && res.code === 'SESSION_EXPIRED') {
-      try { sessionStorage.setItem('sb_loadout_rename_unsent', JSON.stringify({ id: viewing?.loadout?.id, name: renameDraft })); } catch (_) {}
+      try { sessionStorage.setItem('sb_loadout_rename_unsent', JSON.stringify({ id: viewing?.loadout?.id, uid: me?.id, name: renameDraft })); } catch (_) {}
     }
   };
   useEffect(() => {
@@ -1396,7 +1396,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
     if (!l || !me || l.ownerUserId !== me.id) return;
     let kept = null;
     try { kept = JSON.parse(sessionStorage.getItem('sb_loadout_rename_unsent') || 'null'); } catch (_) {}
-    if (kept && kept.id === l.id) { setRenameDraft(kept.name || ''); setRenaming(true); }
+    if (kept && kept.id === l.id && kept.uid === me.id) { setRenameDraft(kept.name || ''); setRenaming(true); }
   }, [viewing?.loadout?.id, me?.id]);
   useEffect(() => {
     if (wasCreatingRef.current && !creating) {
@@ -1412,7 +1412,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
     if (!me) return;
     let kept = null;
     try { kept = JSON.parse(sessionStorage.getItem('sb_loadout_create_unsent') || 'null'); } catch (_) {}
-    if (kept && kept.name) { setNewName(kept.name); setCreating(true); }
+    if (kept && kept.name && kept.uid === me.id) { setNewName(kept.name); setCreating(true); }
   }, [me?.id]);
 
   // Deep-link: /loadout/:id lands here with `loadoutId` set. Jump
@@ -1666,7 +1666,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
     // returns INVALID_PARAMETER / RATE_LIMITED via `code` so a rate-
     // limited create looked silent. Aligned with handleLockSlot pattern.
     if (created && (created.error || created.code)) {
-      if (created.code === 'SESSION_EXPIRED') { try { sessionStorage.setItem('sb_loadout_create_unsent', JSON.stringify({ name: newName })); } catch (_) {} }
+      if (created.code === 'SESSION_EXPIRED') { try { sessionStorage.setItem('sb_loadout_create_unsent', JSON.stringify({ uid: me?.id, name: newName })); } catch (_) {} }
       toast(failedWrite(`create loadout "${savedLoadoutName(trimmed)}"`, created), 'err');
       return;
     }
@@ -3567,7 +3567,7 @@ const fmtTime = (ms) => {
   const h_ = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (d > 0) return `${d}d ${h_}h ${m}m`;
+  if (d > 0) return `${d}d${h_ ? ` ${h_}h` : ''}${m ? ` ${m}m` : ''}`;
   return `${String(h_).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
 };
 
@@ -4078,6 +4078,23 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   const cancelled = view.status === 'CANCELLED' ||
     (auctionClosed && auctionHadBids && !wonRow && history.length > 0 && history.every(b => b.status === 'CANCELLED'));
   const isSeller = !!me && view.sellerUserId != null && me.id === view.sellerUserId;
+  // An unsold item our bot held goes back by Steam trade offer; any other is in
+  // the seller's inventory. Nothing is said until the server has answered.
+  const unsold = ended && !settling && !cancelled && isSeller && !wonRow;
+  const [wentBack, setWentBack] = useState('');
+  useEffect(() => {
+    setWentBack('');
+    if (!unsold) return;
+    let alive = true;
+    fetchMyBotCustody().then(c => {
+      if (!alive || !c) return;
+      const back = c.returning.find(r => r.listingId === listing.id);
+      setWentBack(back ? back.message
+        : c.heldListingIds.includes(listing.id) ? 'Our bot sends the item back to your Steam with a trade offer.'
+        : 'The item is back in your inventory.');
+    });
+    return () => { alive = false; };
+  }, [unsold, listing.id]);
   // The viewer led but could not be charged, so a lower bid won, or nobody.
   const ownLost = Math.max(0, ...history.filter(b => me && b.bidderUserId === me.id && b.status === 'LOST').map(b => parseFloat(b.amount) || 0));
   const ownBidFailed = auctionClosed && !cancelled && ownLost > 0 &&
@@ -4237,12 +4254,12 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
           : !auctionHadBids
           ? h('span', null,
               h('strong', null, 'Auction ended with no bids'),
-              house ? '.' : isSeller ? ' — the item is back in your inventory.' : ' — the item is back in the seller\'s inventory.')
+              house ? '.' : isSeller ? '. ' + wentBack : ' — the item goes back to the seller.')
           : !wonRow
             ? h('span', null,
                 h('strong', null, 'Auction closed without a sale'),
                 ownBidFailed ? ` — your ${fmt(ownLost)} bid couldn't be charged to your wallet.`
-                  : ' — the top bid couldn\'t be completed, so ' + (house ? 'nobody was charged.' : isSeller ? 'the item is back in your inventory.' : 'the item went back to the seller.'))
+                  : ' — the top bid couldn\'t be completed, so ' + (house || isSeller ? 'nobody was charged. ' + wentBack : 'the item goes back to the seller.'))
           : viewerWon
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),

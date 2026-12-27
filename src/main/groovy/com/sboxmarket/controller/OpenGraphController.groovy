@@ -46,6 +46,7 @@ class OpenGraphController {
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
     @Autowired(required = false) com.sboxmarket.service.LoadoutService loadoutService
     @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
+    @Autowired(required = false) com.sboxmarket.service.SteamEscrowService steamEscrowService
 
     @Value('${app.public-url:http://localhost:8080}')
     String publicUrl
@@ -815,6 +816,24 @@ class OpenGraphController {
          "Deposits go through Stripe, the same processor used by millions of websites. We never store card details — only the amount and a Stripe reference. When you buy from another player your payment is held in escrow until you confirm the item arrived. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD."]
     ]
 
+    /** What differs while our bot holds players' items (the same words FaqModal
+     *  uses, utils.js custodyCopy): question to [words above, words instead]. */
+    private static final Map<String, List<String>> FAQ_BOT = [
+        'How do I buy something?': [
+         'as a Steam trade offer; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid.',
+         'as a Steam trade offer from the seller or from our escrow bot; accept it on Steam. If the seller sent it, press Confirm on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.'],
+        'How do I run an auction as a seller?': [
+         'The item returns to your inventory automatically.',
+         'If our bot holds the item, it sends it back to your Steam with a trade offer; otherwise the item returns to your inventory automatically.'],
+        'Is my money safe?': [
+         'until you confirm the item arrived.',
+         'until you confirm the item arrived, or our bot sees its Steam offer accepted.']
+    ]
+
+    static List<List<String>> faqPairs(boolean bot) {
+        bot ? FAQ_PAIRS.collect { p -> FAQ_BOT[p[0]] ? [p[0], p[1].replace(FAQ_BOT[p[0]][0], FAQ_BOT[p[0]][1])] : p } : FAQ_PAIRS
+    }
+
     /**
      * /market is the canonical marketplace route — `/search` is a back-compat
      * alias the SPA routes to the same component. Without this handler, both
@@ -1006,7 +1025,7 @@ class OpenGraphController {
         // no upper bound — we ship all of them.
         def sb = new StringBuilder()
         sb.append('{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[')
-        FAQ_PAIRS.eachWithIndex { pair, i ->
+        faqPairs(steamEscrowService?.escrowEnabled ? true : false).eachWithIndex { pair, i ->
             if (i > 0) sb.append(',')
             sb.append('{"@type":"Question","name":"').append(jsonEscape(pair[0])).append('"')
             sb.append(',"acceptedAnswer":{"@type":"Answer","text":"').append(jsonEscape(pair[1])).append('"}}')

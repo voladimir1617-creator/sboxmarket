@@ -68,7 +68,7 @@ test.describe('phone', () => {
     await expect(bar).toContainText('$1.00');
     await page.getByTestId('auction-copies').getByRole('button', { name: '#42' }).click();
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-    await expect(bar).toContainText('#42: Current bid · 3d 0h 0m left');
+    await expect(bar).toContainText('#42: Current bid · 3d left');
     await expect(bar).toContainText('$2.50');
     await bar.getByRole('button', { name: 'Go to bid' }).click();
     const field = page.getByLabel('Bid amount in US dollars');

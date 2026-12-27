@@ -63,11 +63,12 @@
 /* one primary action per row */
 .acct-main .buy-btn, .buyorder-form .buy-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s; }
 .acct-main .buy-btn:hover { background: var(--blue-d); }
+@media (pointer: coarse) { .acct-main .buy-btn { min-height: 44px; } }
 
 /* tables */
 .acct-main .db-table { margin-top: 18px; }
-.acct-main .db-table th { padding: 0 20px 10px 0; border-bottom: 1px solid var(--line); color: var(--ink-3); font-size: 13px; white-space: nowrap; }
-.acct-main .db-table td { padding: 14px 20px 14px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.acct-main .db-table th { padding: 0 12px 10px 0; border-bottom: 1px solid var(--line); color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+.acct-main .db-table td { padding: 14px 12px 14px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .acct-main .db-table .right { text-align: right; }
 .acct-main .db-table .center { text-align: center; }
 .acct-main .db-table th:last-child, .acct-main .db-table td:last-child { padding-right: 0; }
@@ -78,12 +79,12 @@
 .profile-stats, .wallet-activity-grid, .stall-rollup { display: flex; flex-wrap: wrap; gap: 20px 0; }
 .profile-stat, .wallet-activity-tile, .admin-stat { flex: 1 1 130px; padding: 2px 20px; border-left: 1px solid var(--line); }
 .profile-stat:first-child, .wallet-activity-tile:first-child, .admin-stat:first-child { padding-left: 0; border-left: 0; }
-.profile-stat { flex-basis: 100px; padding-inline: 14px; }
+.profile-stat { position: relative; flex-basis: 100px; padding-inline: 14px; }
 .profile-stat-label { white-space: nowrap; }
 .profile-stat-label, .wallet-activity-label, .admin-stat-label { color: var(--ink-3); font-size: 13px; }
 .profile-stat-val, .wallet-activity-amt, .admin-stat-val { margin-top: 4px; font-size: 22px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; }
 .wallet-activity-sub { margin-top: 3px; color: var(--ink-3); font-size: 13px; }
-.profile-stat .wallet-activity-sub { position: absolute; white-space: nowrap; }
+.profile-stat .wallet-activity-sub { position: absolute; line-height: 1.2; }
 .is-zero .wallet-activity-amt { color: var(--ink-4); }
 .admin-stat-val.green, .profile-stat-val.green { color: var(--up); }
 
@@ -94,10 +95,9 @@
 .profile-avatar > * { width: 100%; height: 100%; }
 .profile-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 24px; font-weight: 680; letter-spacing: -.018em; line-height: 1.2; overflow-wrap: anywhere; }
 .profile-id { margin-top: 5px; color: var(--ink-3); }
-
 .profile-link { display: inline-flex; align-items: center; gap: 5px; color: var(--blue-t); font-weight: 550; }
 .profile-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.profile-stats { position: relative; margin-top: 30px; padding: 22px 44px 34px 0; border-block: 1px solid var(--line); }
+.profile-stats { position: relative; margin-top: 30px; padding: 22px 44px 38px 0; border-block: 1px solid var(--line); }
 .profile-earnings-toggle { position: absolute; right: 0; top: 14px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-ctl); color: var(--ink-3); }
 .profile-earnings-toggle:hover { background: var(--bg-2); color: var(--ink); }
 .standing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: baseline; margin-top: 24px; }
@@ -293,14 +293,14 @@ a.trade-party:hover { color: var(--ink); }
 .offer-counter-form { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .offer-counter-form .price-input { width: 140px; }
 .offer-counter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.offer-reply { display: flex; flex-direction: column; gap: 8px; width: 280px; }
-.offer-reply-row { display: flex; align-items: center; gap: 8px; }
-.offer-reply-row.is-end { justify-content: flex-end; }
-.offer-reply-row > input { flex: 1; min-width: 0; }
+.offer-reply { display: flex; flex-direction: column; gap: 8px; width: 230px; }
+.offer-row:has(.offer-reply) { align-items: flex-start; }
+.offer-reply-row { display: flex; justify-content: flex-end; gap: 8px; }
 .offer-reply textarea { width: 100%; min-height: 92px; resize: vertical; }
 .buyorder-main { flex: 1 1 0; min-width: 0; }
 .acct-thumb { flex: none; width: 48px; border-radius: var(--r-md); }
-.acct-item-cell > * { display: inline-block; vertical-align: middle; }
+.acct-item-cell, .acct-item-cell + .center { white-space: nowrap; }
+.acct-item-cell > * { display: inline-block; max-width: calc(100% - 52px); vertical-align: middle; white-space: normal; }
 .acct-item-cell > .acct-thumb { width: 40px; margin-right: 12px; }
 /* the price ends every row */
 .buyorder-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; }
@@ -419,13 +419,13 @@ a.trade-party:hover { color: var(--ink); }
   .trade-actions, .trade-protection-none { padding-left: 0; }
   .trade-side { display: flex; align-items: baseline; gap: 14px; text-align: left; }
 
-  .acct-main .btn-sm, .acct-main .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip, .notif-standin { min-height: 44px; }
+  .acct-main .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip, .notif-standin { min-height: 44px; }
   .acct-link, .profile-tab { justify-content: center; min-width: 44px; }
   .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }
 
   .profile-link { min-height: 44px; }
   .offer-reply { flex: 1 0 100%; }
-  .offer-reply-row.is-end > .btn { flex: 1; }
+  .offer-reply-row > * { flex: 1; }
   .wallet-tx-filter-chip { min-width: 44px; }
   /* the money history: chips on their own strip, month and search under it */
   .acct-main .wallet-tx-tools { flex-wrap: wrap; gap: 10px; overflow: visible; }
@@ -440,7 +440,7 @@ a.trade-party:hover { color: var(--ink); }
   .standing { grid-template-columns: minmax(0, 1fr); }
   .notif-standin { height: 44px; }
   .stripe-badge { min-height: 44px; align-items: center; margin-block: -9px; }
-  /* links set in running lines: the room to tap is larger than the word */
+  /* links in running text: room to tap */
   a.trade-name, a.trade-party { margin-block: -11px; padding-block: 11px; }
   .trade-counterparty-link, .acct-rowlink, .offer-row .item-name, .toggle-switch { position: relative; }
   .trade-counterparty-link::before, .acct-rowlink::before, .offer-row a.item-name::before { content: ''; position: absolute; inset: -11px -4px; }
@@ -449,7 +449,6 @@ a.trade-party:hover { color: var(--ink); }
   .trade-side { align-items: center; margin-block: -8px; }
   .trade-counterparty-url { gap: 0 6px; }
   .trade-counterparty-label { flex: 1 0 100%; }
-  .offer-row .item-sub > span { display: inline-block; white-space: nowrap; }
   /* the step that is yours fills the row, the rest share the next one */
   .trade-actions > .buy-btn { flex: 1 0 100%; min-height: 48px; }
   .trade-actions > .btn { flex: 1 1 auto; }

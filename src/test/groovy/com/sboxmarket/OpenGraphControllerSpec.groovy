@@ -543,6 +543,24 @@ class OpenGraphControllerSpec extends Specification {
         !body.contains('extends the close by 30 seconds')
     }
 
+    def "the FAQ search data tells a buyer to press Confirm only when the seller sent the item"() {
+        given:
+        controller.steamEscrowService = bot == null ? null : Stub(com.sboxmarket.service.SteamEscrowService) { isEscrowEnabled() >> bot }
+
+        when:
+        def body = controller.faqPage(req()).body as String
+
+        then:
+        body.contains('accept it on Steam, then press Confirm on the trade') == !bot
+        body.contains('If the seller sent it, press Confirm on the trade') == (bot == true)
+        body.contains('if our bot sent it, the trade completes on its own') == (bot == true)
+        body.contains('it sends it back to your Steam with a trade offer') == (bot == true)
+        body.contains('or our bot sees its Steam offer accepted') == (bot == true)
+
+        where:
+        bot << [null, false, true]
+    }
+
     // ── /loadout/{id} ────────────────────────────────────────────
 
     def "loadoutPage rewrites OG tags with the loadout's name, owner, and total value"() {

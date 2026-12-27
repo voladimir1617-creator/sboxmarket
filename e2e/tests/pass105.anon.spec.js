@@ -159,11 +159,15 @@ test.describe('pass 105: sub-tab state survives a reload', () => {
     await page.goto('/help');
     const box = page.getByRole('searchbox', { name: 'Search frequently asked questions' });
     await box.fill('refund', { timeout: 20_000 });
+    // A reload sent within a millisecond of the address change can still load
+    // the old address: a busy Chromium does it on an empty page too.
+    await expect(page).toHaveURL(/\/help\?q=refund$/);
     await page.reload();
     const again = page.getByRole('searchbox', { name: 'Search frequently asked questions' });
     await expect(again).toHaveValue('refund', { timeout: 20_000 });
     // Clearing it clears the URL too, so the next reload starts empty.
     await again.fill('');
+    await expect(page).toHaveURL(/\/help$/);
     await page.reload();
     await expect(page.getByRole('searchbox', { name: 'Search frequently asked questions' })).toHaveValue('', { timeout: 20_000 });
   });

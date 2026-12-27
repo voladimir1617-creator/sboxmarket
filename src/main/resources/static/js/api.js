@@ -1,6 +1,6 @@
 // Centralised fetch helpers. Every call the frontend makes lives here so
 // request shaping, error handling and the API base path are in one spot.
-import { API, noteServerClock } from './utils.js';
+import { API, noteServerClock, markOut, dropSent } from './utils.js';
 
 // ── Service-health broadcast ──────────────────────────────────
 // `sb:service-unavailable` / `sb:service-restored` drive the top-of-app
@@ -467,6 +467,7 @@ function moneyNews(q, res) {
     kind: res.failed || res.unknown || res.status === 'OUTBID' ? 'warn' : 'ok', href: res.tradeOpened === false ? '/sell?source=internal' : href };
 }
 function tellMoney(news) {
+  if (news.what) dropSent(news.what, writeMark);
   try { window.dispatchEvent(new CustomEvent('sb:money-settled', { detail: news })); } catch (_) {}
 }
 const newsOf = (q, res) => ({ ...moneyNews(q, res),
@@ -516,6 +517,11 @@ window.addEventListener('online', () => { recheckMs = 5000; recheckMoney(); });
 window.addEventListener('sb:service-restored', () => { if (Date.now() - lastAsked > 3000) recheckMoney(); });
 window.addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith(MONEY_KEY) || !e.newValue) return;
+  // Told in another tab: this one may be the one that kept the text.
+  try {
+    const was = JSON.parse(e.oldValue || 'null')?.news;
+    if (was?.what && JSON.parse(e.newValue).told) dropSent(was.what, writeMark);
+  } catch (_) {}
   tellNews();
   // Another tab has lost one: be ready to take over if that tab is closed.
   clearTimeout(recheckTimer);
@@ -550,6 +556,7 @@ async function writeMoney(url, opts) {
   // The two-step code changes every 30 s; the withdrawal is the same one.
   delete body.totpCode;
   const what = writeMark(url, body);
+  markOut(what);
   const talk = TALK_WRITE.test(url);
   // The page is starting over as another account and hasn't said so yet: a
   // press now was meant for the one it showed before.

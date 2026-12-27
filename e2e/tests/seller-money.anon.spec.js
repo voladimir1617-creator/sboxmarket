@@ -79,8 +79,11 @@ test('an offer shows the payout, a counter its payout and range, and Accept the 
   await page.route('**/api/offers/41/accept', (r) => r.fulfill(json({ finalPrice: 80 })));
   await page.goto('/offers');
   await expect(page.getByTestId('offer-net')).toHaveText('You receive $78.40', { timeout: 20_000 });
+  const priceAt = () => page.locator('.offer-amt').evaluate((e) => Math.round(e.getBoundingClientRect().right));
+  const before = await priceAt();
   await page.getByRole('button', { name: 'Counter', exact: true }).click();
   await expect(page.getByTestId('counter-net')).toContainText('You receive $88.20');
+  expect(await priceAt(), 'the price stays where it was beside the open form').toBe(before);
   await page.getByRole('textbox', { name: 'Counter-offer amount' }).fill('120');
   await expect(page.getByTestId('counter-net')).toHaveText('Enter more than $80.00, up to your $100.00 price.');
   await page.getByRole('button', { name: 'Cancel counter' }).click();

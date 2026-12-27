@@ -37,6 +37,7 @@ class SaleWatch implements TransactionSynchronization {
         boolean trade
         boolean sellerAsks
         String words
+        List<String> ifNot
     }
     private static final ThreadLocal<Outcome> ASKING = new ThreadLocal<>()
 
@@ -97,6 +98,12 @@ class SaleWatch implements TransactionSynchronization {
         watch.words = words
     }
 
+    /** For a step that has already moved money in a transaction of its own: what
+     *  the caller is told when the step itself turns out not to be saved. */
+    static void ifNotSaved(String code, String words) {
+        ASKING.get()?.ifNot = [code, words]
+    }
+
     /** Work first queued while the commit itself writes the last rows out, too
      *  late for {@link #beforeCompletion} to see. */
     static void queuedLate(TransactionSynchronization work) {
@@ -117,6 +124,7 @@ class SaleWatch implements TransactionSynchronization {
             if (outcome.landed) return (T) outcome.result
             if (outcome.unknown && outcome.words) throw new SaleUnconfirmedException(outcome.words, e)
             if (outcome.unknown) throw new SaleUnconfirmedException(outcome.trade, e, outcome.sellerAsks)
+            if (outcome.ifNot) throw new SaleUnconfirmedException(outcome.ifNot[0], outcome.ifNot[1], e)
             throw e
         } finally {
             ASKING.remove()

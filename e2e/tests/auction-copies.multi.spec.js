@@ -93,11 +93,11 @@ test('only the visitor moves the panel, and each copy keeps its own clock and st
   await expect(chosen(page)).toContainText('#41');
   await expect(panel(page)).not.toContainText('You were outbid');
   await expect(copy(42)).toContainText('Outbid');
-  await expect(copy(42)).toContainText('3d 0h 0m');
+  await expect(copy(42)).toContainText(/3d(?! 0h)/);
   await expect(copy(41)).toContainText('01:59');
   await copy(42).click();
   await expect(panel(page)).toContainText('You were outbid on #42');
-  await expect(panel(page).locator('.auction-timer')).toHaveText('3d 0h 0m');
+  await expect(panel(page).locator('.auction-timer')).toHaveText('3d');
   await expect(page).toHaveURL(/\/item\/5\?listing=42$/);
   state.listings.reverse();
   await page.reload();

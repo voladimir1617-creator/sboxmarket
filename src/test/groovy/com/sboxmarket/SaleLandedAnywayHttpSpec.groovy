@@ -49,6 +49,8 @@ class SaleLandedAnywayHttpSpec extends Specification {
     static class Cut {
         static final ThreadLocal<String> NEXT = new ThreadLocal<>()
         static final ThreadLocal<Boolean> DOWN = new ThreadLocal<>()
+        /** How many such commits to let through first. */
+        static final ThreadLocal<Integer> SKIP = new ThreadLocal<>()
         /** What another thread does between the cut and the first look. */
         static final ThreadLocal<Closure> THEN = new ThreadLocal<>()
 
@@ -56,7 +58,9 @@ class SaleLandedAnywayHttpSpec extends Specification {
             boolean sale = false
             Proxy.newProxyInstance(Cut.classLoader, [Connection] as Class[], { p, m, args ->
                 if (m.name == 'prepareStatement' && args[0].toString().toLowerCase() =~ /^(insert into transactions|update trades) /) sale = true
-                if (m.name == 'commit' && sale && NEXT.get()) {
+                if (m.name == 'commit' && sale && NEXT.get() && SKIP.get()) {
+                    SKIP.set(SKIP.get() - 1)
+                } else if (m.name == 'commit' && sale && NEXT.get()) {
                     def how = NEXT.get()
                     NEXT.remove()
                     if (how == 'gone') real.rollback() else real.commit()
@@ -113,7 +117,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
         buyer = user(); seller = user(); copy = listing()
     }
 
-    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove(); Cut.THEN.remove() }
+    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove(); Cut.THEN.remove(); Cut.SKIP.remove() }
 
     private SteamUser user() {
         def n = SEQ.getAndIncrement()
@@ -578,6 +582,105 @@ class SaleLandedAnywayHttpSpec extends Specification {
         'protection'    | 'PENDING_SELLER_ACCEPT' | 'you may have been charged for it'
         'admin/release' | 'DISPUTED'              | 'the seller may already have been paid'
         'admin/cancel'  | 'DISPUTED'              | 'the trade may already be cancelled and the buyer refunded'
+    }
+
+    @Unroll
+    def "a dispute staff rule on (#ruling) before its lost commit is looked up is still filed, and rings"() {
+        given:
+        def admin = staff()
+        def t = openTrade('PENDING_BUYER_CONFIRM')
+        def ruled = null
+
+        when:
+        Cut.THEN.set({ ruled = post("/api/admin/trades/${t.id}/${ruling}", [reason: 'x'], null, null, null, admin) })
+        def r = step('dispute', t, 'landed')
+
+        then:
+        ruled.status == 200
+        tradeRepo.findById(t.id).get().state == state
+        r.status == 200
+        bells(seller).count('TRADE_DISPUTED') == 1
+        bells(admin).count('TRADE_DISPUTED') == 1
+
+        where:
+        ruling    | state
+        'cancel'  | 'CANCELLED'
+        'release' | 'VERIFIED'
+    }
+
+    def "a dispute that was lost is not taken for the one the seller filed meanwhile"() {
+        given:
+        def t = openTrade('PENDING_BUYER_CONFIRM')
+        def other = null
+
+        when:
+        Cut.THEN.set({ other = post("/api/trades/${t.id}/dispute", [reason: 'y'], null, null, null, seller) })
+        def r = step('dispute', t, 'gone')
+
+        then:
+        other.status == 200
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        bells(seller).count('TRADE_DISPUTED') == 0
+        bells(buyer).count('TRADE_DISPUTED') == 1
+    }
+
+    private Trade covered() {
+        buy(null)
+        def t = tradeRepo.findAll().find { it.listingId == copy.id }
+        assert step('protection', t, null).status == 200
+        t = tradeRepo.findById(t.id).get()
+        t.state = 'PENDING_BUYER_CONFIRM'
+        tradeRepo.save(t)
+    }
+
+    def "a protected dispute that was lost after the cover was paid says so, and filing again pays nothing more"() {
+        given:
+        def t = covered()
+        def before = balance()
+
+        when: 'the cover is paid, then the dispute itself is lost'
+        Cut.SKIP.set(1)
+        def r = step('dispute', t, 'gone')
+
+        then:
+        balance() == before + 5G
+        tradeRepo.findById(t.id).get().state == 'PENDING_BUYER_CONFIRM'
+        r.status == 500
+        r.json.code == 'DISPUTE_NOT_SAVED'
+        r.json.message == 'Your Trade Protection cover of $5.00 was paid to your wallet, but your dispute was not saved. File it again so support can settle the trade. The cover is not paid twice.'
+        bells(seller).count('TRADE_DISPUTED') == 0
+
+        when:
+        def again = step('dispute', t, null)
+
+        then:
+        again.status == 200
+        again.json.state == 'DISPUTED'
+        balance() == before + 5G
+        bells(seller).count('TRADE_DISPUTED') == 1
+    }
+
+    @Unroll
+    def "a protected dispute whose own commit was #cut tells about the cover only when needed"() {
+        given:
+        def t = covered()
+        def before = balance()
+
+        when:
+        Cut.SKIP.set(1)
+        def r = step('dispute', t, cut)
+
+        then:
+        balance() == before + 5G
+        tradeRepo.findById(t.id).get().state == 'DISPUTED'
+        r.status == status
+        r.json.message == words
+
+        where:
+        cut      | status | words
+        'landed' | 200    | null
+        'down'   | 500    | 'Your Trade Protection cover of $5.00 was paid to your wallet, but we could not confirm your dispute, so it may already be open. Check Trades before you try again.'
     }
 
     // ── What else waits for the commit ──
