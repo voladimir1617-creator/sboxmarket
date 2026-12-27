@@ -522,16 +522,6 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query("SELECT MAX(l.listedAt) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE' AND (l.hidden IS NULL OR l.hidden = false)")
     Long findLastListedAtBySeller(@Param("uid") Long uid)
 
-    /** Most-recent soldAt timestamp for the seller — drives the stall
-     *  hero "Last sold Xh ago" chip (batch 1047). Together with
-     *  `lastListedAt` this lets buyers read "listing activity" vs
-     *  "sales activity" separately: a seller who lists but never sells
-     *  looks different from one who sells routinely. Single indexed
-     *  MAX aggregate, same composite index shape as lastListedAt. Finished
-     *  sales only, like every other sold figure on the public stall. */
-    @Query("SELECT MAX(l.soldAt) FROM Listing l WHERE l.sellerUserId = :uid AND l.status IN ('SOLD','RELISTED') AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId) AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))")
-    Long findLastSoldAtBySeller(@Param("uid") Long uid)
-
     /** Public stall view — same as findActiveBySeller but excludes
      *  stall-privacy / Away-mode rows. Moved from a Groovy post-filter
      *  in ListingController.publicStall into the JPQL WHERE so the
@@ -876,6 +866,48 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
     """)
     long countFinishedSalesSince(@Param("uid") Long uid, @Param("since") Long since)
+
+    /** Every sold figure of the public stall in one pass, by the rule of
+     *  countFinishedSalesSince: [lifetime, last 24h, last 7d, last 30d,
+     *  newest soldAt or null]. Asked one by one, each read all the sales. */
+    @Query("""
+        SELECT COUNT(l),
+               COUNT(CASE WHEN l.soldAt >= :day THEN 1 END),
+               COUNT(CASE WHEN l.soldAt >= :week THEN 1 END),
+               COUNT(CASE WHEN l.soldAt >= :month THEN 1 END),
+               MAX(l.soldAt)
+        FROM Listing l
+        WHERE l.sellerUserId = :uid
+          AND l.status IN ('SOLD','RELISTED')
+          AND (l.buyerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
+    """)
+    List<Object[]> finishedSalesSummary(@Param("uid") Long uid, @Param("day") Long day,
+                                        @Param("week") Long week, @Param("month") Long month)
+
+    /** The seller's own My Stall earnings in one pass, by the rules of
+     *  countSoldBySeller(Since) and sumRevenueBySeller(Since): [sold, 24h, 7d,
+     *  30d, revenue, 24h, 7d, 30d]. A sum over nothing is null. */
+    @Query("""
+        SELECT COUNT(*),
+               COUNT(CASE WHEN s.soldAt >= :day THEN 1 END),
+               COUNT(CASE WHEN s.soldAt >= :week THEN 1 END),
+               COUNT(CASE WHEN s.soldAt >= :month THEN 1 END),
+               SUM(s.amount),
+               SUM(CASE WHEN s.soldAt >= :day THEN s.amount END),
+               SUM(CASE WHEN s.soldAt >= :week THEN s.amount END),
+               SUM(CASE WHEN s.soldAt >= :month THEN s.amount END)
+        FROM (
+            SELECT l.soldAt AS soldAt,
+                   CASE WHEN l.listingType = 'AUCTION' AND l.currentBid IS NOT NULL THEN l.currentBid ELSE l.price END AS amount
+            FROM Listing l
+            WHERE l.sellerUserId = :uid
+              AND l.status IN ('SOLD','RELISTED')
+              AND (l.buyerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+        ) s
+    """)
+    List<Object[]> earningsSummary(@Param("uid") Long uid, @Param("day") Long day,
+                                   @Param("week") Long week, @Param("month") Long month)
 
     /** Bulk last-N-days sold count grouped by item id. Powers the
      *  per-item demand chip on the seller's MyStall analytics tab.

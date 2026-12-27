@@ -84,6 +84,8 @@ class TradeProtectionService {
     /** Same property and default as TradeService.sellerResponseDays. */
     @org.springframework.beans.factory.annotation.Value('${trade.seller-response-days:3}') long sellerResponseDays
 
+    /** Null when the service is built with `new` in a unit test. */
+    @Autowired(required = false) org.springframework.transaction.PlatformTransactionManager transactionManager
     @Autowired(required = false) AuctionFundsService auctionFundsService
     @Autowired TradeProtectionRepository tradeProtectionRepository
     @Autowired TradeRepository tradeRepository
@@ -245,7 +247,7 @@ class TradeProtectionService {
         auctionFundsService?.assertFree(wallet, buyerUserId, fee)
         wallet.balance = wallet.balance - fee
         walletRepository.save(wallet)
-        transactionRepository.save(new Transaction(
+        def paid = new Transaction(
             walletId:        wallet.id,
             type:            'PURCHASE',
             status:          'COMPLETED',
@@ -254,7 +256,8 @@ class TradeProtectionService {
             stripeReference: 'trade_protection',
             description:     "Trade Protection on ${trade.itemName ?: ('trade #' + tradeId)}",
             listingId:       trade.listingId
-        ))
+        )
+        final Long paidId = transactionRepository.save(paid)?.id ?: paid.id
         // Book the premium as platform revenue. The debit above is only half
         // an entry — it takes money OUT of the buyer's wallet and, before
         // this posting existed, put it nowhere: the second uncounted revenue
@@ -275,6 +278,13 @@ class TradeProtectionService {
             updatedAt:      now
         )
         tradeProtectionRepository.save(protection)
+        // A commit that gives no answer: see PurchaseService.buy.
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, protection, true, false) {
+            tradeRepository.findByIdForUpdate(tradeId)
+            transactionRepository.existsById(paidId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(protection,
+            'We could not confirm the protection, so you may have been charged for it. Check Trades before you try again.')
 
         notificationService?.safePush(buyerUserId, 'TRADE_PROTECTED',
             "Protection added · ${trade.itemName ?: 'your trade'}",

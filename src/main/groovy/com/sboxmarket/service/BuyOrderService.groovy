@@ -381,6 +381,7 @@ class BuyOrderService {
                 def bought = null
                 NotificationService.withActionBells([(locked.buyerUserId): bell]) {
                     bought = purchaseService.buy(walletId, locked.buyerUserId, listing.id, locked.maxPrice)
+                    result.saleTxId = bought instanceof Map ? bought.transactionId as Long : null
                     markFill(locked.id, bought)
                 }
                 // The price buy() read: the seller may have changed it since the
@@ -398,7 +399,7 @@ class BuyOrderService {
             // Everything was written and only the commit failed: it may have
             // gone through. The bells wait for a good commit, so none was sent.
             log.warn("Buy order ${order.id}: no answer to the commit of listing ${listing.id}: ${e.message}")
-            result.bought = fillLanded(order, listing.id)
+            result.bought = fillLanded(order, listing.id, result.saleTxId as Long)
             result.unsure = !result.bought
             if (result.unsure) result.order = order   // the other copy counts a fill that may be undone
             (result.bell as Map).used = false
@@ -410,13 +411,16 @@ class BuyOrderService {
         result
     }
 
-    /** Whether this order's purchase of the listing is in the database. */
-    private boolean fillLanded(BuyOrder order, Long listingId) {
+    /** Whether this very purchase is in the database. That the buyer owns the
+     *  listing says nothing: they may have pressed Buy Now on it meanwhile. */
+    private boolean fillLanded(BuyOrder order, Long listingId, Long saleTxId) {
+        if (saleTxId == null || transactionRepository == null) return false
         boolean landed = false
         try {
             runInIsolatedTx {
-                def now = listingRepository?.findById(listingId)?.orElse(null)
-                landed = now?.status == 'SOLD' && now.buyerUserId == order.buyerUserId
+                // The lock first, as in PurchaseService.buy.
+                listingRepository?.findByIdForUpdate(listingId)
+                landed = transactionRepository.existsById(saleTxId)
             }
         } catch (Exception e) {
             log.warn("Buy order ${order.id}: could not check listing ${listingId}: ${e.message}")

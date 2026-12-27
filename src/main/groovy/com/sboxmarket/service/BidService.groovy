@@ -1699,11 +1699,11 @@ class BidService {
 
         if (!winnerBell?.used) notificationService.push(winnerId, 'AUCTION_WON',
             "You won · ${listing.item?.name}",
-            "Final bid ${MoneyText.usd(listing.currentBid)}", listing.id,
+            "Final bid ${MoneyText.usd(listing.currentBid)}${listing.sellerUserId == null ? '. It is in your Platform Inventory now' : ''}", listing.id,
             // A house auction (no seller) opens no trade: the item lands in
             // the winner's Platform Inventory, same as PurchaseService's
             // ITEM_PURCHASED for a house listing. The Trades tab was empty.
-            listing.sellerUserId != null ? '/profile?tab=trades' : '/sell')
+            listing.sellerUserId != null ? '/profile?tab=trades' : '/sell?source=internal')
         // Ping the seller too (batch 397). Previously the auction closing
         // successfully was a silent event on the seller side — they'd
         // discover it only by noticing a new row on their Trades tab. The
@@ -1714,7 +1714,8 @@ class BidService {
             try {
                 notificationService.push(listing.sellerUserId, 'AUCTION_SOLD',
                     "Auction sold · ${listing.item?.name ?: 'your auction'}",
-                    "Won for ${MoneyText.usd(listing.currentBid)} — send the Steam trade offer to the winner.",
+                    "Won for ${MoneyText.usd(listing.currentBid)}${steamEscrowService?.botDelivers(listing.id)
+                        ? '. Our bot holds the item and sends it to the winner.' : ' — send the Steam trade offer to the winner.'}",
                     listing.id,
                     '/profile?tab=trades')
             } catch (Exception e) {

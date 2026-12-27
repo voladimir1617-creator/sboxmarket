@@ -4246,7 +4246,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
           : viewerWon
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),
-                'Paid ', fmt(wonRow.amount), house ? '. The item is in your Platform Inventory.' : ' — open Profile → Trades to confirm.')
+                'Paid ', fmt(wonRow.amount), house ? '. The item is in your Platform Inventory.' : '. The item comes as a Steam trade offer. Follow it in Profile → Trades.')
           : ownBidFailed
             ? h('span', null,
                 h('strong', null, 'You didn\'t win. '),
@@ -4254,7 +4254,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
           : isSeller
             ? h('span', null,
                 h('strong', null, 'Your auction sold for ', fmt(wonRow.amount), '. '),
-                'Open Profile → Trades to send the item.')
+                'Profile → Trades shows what happens next.')
             : h('span', null,
                 h('strong', null, 'Auction ended. '),
                 'Another bidder won at ' + fmt(wonRow.amount) + '.')

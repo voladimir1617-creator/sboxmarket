@@ -813,7 +813,9 @@ body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) 
 .csfloat-subnav-tab.active { color: var(--ink); border-color: var(--ink); }
 .csfloat-subnav-tab:focus-visible { outline-offset: -3px; }
 
-.layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 44px; width: 100%; min-height: 100dvh; max-width: var(--container); margin: 0 auto; padding: 28px var(--gutter) 88px; }
+.layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 44px; width: 100%; max-width: var(--container); margin: 0 auto; padding: 28px var(--gutter) 88px; }
+/* keeps the footer off the screen until Recent sales fills in below */
+.layout:not(:has(~ .ticker-section)) { min-height: 100dvh; }
 .layout > .toolbar, .layout > .main { grid-column: 2; min-width: 0; }
 
 /* filters: a column beside the grid, a bottom sheet on small screens */
@@ -1063,11 +1065,10 @@ body:has(.ask) { overflow: hidden; }
   .hero-window > :not(:first-child) .csfloat-home-hero-feature-name { display: none; }
   .full-page-mode > .modal-backdrop > .modal { padding-top: 16px; }
 }
-/* database on a tablet: search on its own line, every filter on the next */
+/* database on a tablet: two full lines, so the order reads whole */
 .db-row .accent { white-space: nowrap; }
 @media (min-width: 761px) and (max-width: 1010px) {
-  .modal .db-controls { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
-  .modal .db-controls .db-price { width: 78px; }
-  .db-controls > :first-child { grid-column: 1 / -1; }
+  .modal .db-controls > :first-child { flex-basis: 50%; }
+  .db-controls > :nth-child(4) { flex-grow: 1; }
 }
 @media (max-width: 379px) { .nav-icon-btn { width: 40px; } .nav-inner { gap: 4px; } }

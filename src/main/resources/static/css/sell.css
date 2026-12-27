@@ -208,7 +208,7 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .seller-verified { color: var(--up); }
 .stall-steam { color: var(--ink-3); }
 .stall-steam:hover { color: var(--ink); }
-.stall-stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 16px; margin-top: 18px; }
+.stall-stat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 16px; max-width: 760px; margin-top: 18px; }
 .stall-stat-label { color: var(--ink-3); font-size: 13px; }
 .stall-stat-val { font-size: 16px; font-weight: 650; }
 .stall-stat-val[data-online] { color: var(--up); }

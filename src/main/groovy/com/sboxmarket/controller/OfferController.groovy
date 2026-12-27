@@ -102,6 +102,7 @@ class OfferController {
                 .orElseThrow { new UnauthorizedException("Unknown user") }
         def offer = offerService.makeOffer(uid, user.displayName ?: "Player",
             body.listingId, body.amount, body.message)
+        refuseUnknown(offer)
         // Batch 881 — include itemName so the frontend toast can render
         // "Offered $X on '<item>'" instead of a generic "Offer sent".
         // expiresAt lets the toast name the real response window
@@ -162,7 +163,15 @@ class OfferController {
         def amount = parseAmount(body?.amount)
         def message = body?.message as String
         def raised = offerService.buyerRaise(uid, id, amount, message)
+        refuseUnknown(raised)
         ResponseEntity.ok([id: raised.id, parentOfferId: raised.parentOfferId, amount: raised.amount, status: raised.status])
+    }
+
+    /** "Pending" would be a guess: the seller's automatic accept may have sold it. */
+    private static void refuseUnknown(Offer offer) {
+        if (!offer.saleUnknown) return
+        throw new com.sboxmarket.exception.SaleUnconfirmedException(
+            'Your offer was high enough to be accepted at once, but we could not confirm the sale, so you may have been charged. Check Trades and Offers before you try again.', null)
     }
 
     /** Defensive parse for counter-offer body.amount so a missing or

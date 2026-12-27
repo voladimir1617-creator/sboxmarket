@@ -791,15 +791,6 @@ class ListingService {
         listingRepository.findLastListedAtBySeller(sellerUserId)
     }
 
-    /** Most-recent soldAt across the seller's sold listings. Null when
-     *  they have no sale history. Feeds the stall-hero "Last sold" chip
-     *  (batch 1047) so buyers can read sales activity independently
-     *  from listing activity. */
-    Long lastSoldAtBySeller(Long sellerUserId) {
-        if (sellerUserId == null) return null
-        listingRepository.findLastSoldAtBySeller(sellerUserId)
-    }
-
     /** "More from this seller" feed for the item-detail modal — visible
      *  active listings from the same seller, excluding the item the
      *  user is currently looking at. Empty list for system listings
@@ -843,10 +834,20 @@ class ListingService {
             org.springframework.data.domain.PageRequest.of(0, cap))
     }
 
-    /** Finished sales for the public stall: lifetime when `sinceMs` is null.
-     *  Sales still in escrow are left out. */
-    long countFinishedSales(Long sellerUserId, Long sinceMs = null) {
-        listingRepository.countFinishedSalesSince(sellerUserId, sinceMs)
+    private final com.sboxmarket.util.SellerFigureCache<Map> finishedSales = new com.sboxmarket.util.SellerFigureCache<>()
+
+    /** Finished sales for the public stall: `total`, `last24h`, `last7d`,
+     *  `last30d` and `lastSoldAt` (null without sales). Sales still in escrow
+     *  are left out. A big seller's are up to 30 s old (SellerFigureCache). */
+    Map finishedSalesOf(Long sellerUserId) {
+        def known = finishedSales.get(sellerUserId)
+        if (known != null) return known
+        long now = System.currentTimeMillis(), day = 24L * 60L * 60L * 1000L
+        def r = listingRepository.finishedSalesSummary(sellerUserId, now - day, now - 7L * day, now - 30L * day)[0]
+        def out = [total: r[0] as Long, last24h: r[1] as Long, last7d: r[2] as Long, last30d: r[3] as Long,
+                   lastSoldAt: r[4] as Long]
+        finishedSales.put(sellerUserId, out, out.total)
+        out
     }
 
     /** Lifetime sold count for the seller's own My Stall, escrow included. */
@@ -868,13 +869,21 @@ class ListingService {
     /** Top sellers — [{userId, soldCount, buyerCount}], most different buyers
      *  first. Rows arrive in that order, so dropping those under the buyer
      *  floor here loses nobody who should be in the page. Callers hydrate
-     *  user + rating data. */
+     *  user + rating data. Once the page stands for many sales it is up to
+     *  30 s old (SellerFigureCache): this reads every sale ever made. */
     List<Map> topSellers(long minSold, int limit) {
+        String key = "$minSold/$limit"
+        def known = topSellerRows.get(key)
+        if (known != null) return known
         def rows = listingRepository.topSellers(
             minSold, org.springframework.data.domain.PageRequest.of(0, limit))
-        rows.findAll { r -> (r[2] as Long) >= SellerVerifiedRule.MIN_BUYERS }
+        def out = rows.findAll { r -> (r[2] as Long) >= SellerVerifiedRule.MIN_BUYERS }
             .collect { r -> [userId: r[0] as Long, soldCount: r[1] as Long, buyerCount: r[2] as Long] }
+        topSellerRows.put(key, out, (out.sum { it.soldCount } ?: 0L) as long)
+        out
     }
+
+    private final com.sboxmarket.util.SellerFigureCache<List<Map>> topSellerRows = new com.sboxmarket.util.SellerFigureCache<>()
 
     /** Top deals — active BUY_NOW listings sorted by deepest %
      *  discount vs catalogue steamPrice. Caller gets a cap'd page. */

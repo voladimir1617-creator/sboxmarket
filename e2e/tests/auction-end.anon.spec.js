@@ -98,3 +98,13 @@ test('the note for an opened auction names a price only when it sold', async ({ 
   await expect(note).toContainText('was cancelled.');
   await expect(note).not.toContainText('$20');
 });
+
+test('the result does not tell a winner to confirm, or a seller to send, what our bot may deliver', async ({ page }) => {
+  await open(page, 3, ended(), [bid(1, 3, 20, 'WON')]);
+  await expect(says(page)).toContainText('The item comes as a Steam trade offer. Follow it in Profile → Trades.');
+  await expect(says(page)).not.toContainText('to confirm');
+  await page.unrouteAll();
+  await open(page, 9, ended(), [bid(1, null, 20, 'WON')]);
+  await expect(says(page)).toContainText('Your auction sold for $20.00. Profile → Trades shows what happens next.');
+  await expect(says(page)).not.toContainText('to send the item');
+});

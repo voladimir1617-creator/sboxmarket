@@ -19,6 +19,9 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     @Query("SELECT t FROM Trade t WHERE t.id = :id")
     Trade findByIdForUpdate(@Param("id") Long id)
 
+    /** Whether this very step is in the database: the state and the time it wrote. */
+    boolean existsByIdAndStateAndUpdatedAt(Long id, String state, Long updatedAt)
+
     @Query("SELECT t FROM Trade t WHERE t.buyerUserId = :uid ORDER BY t.createdAt DESC")
     List<Trade> findByBuyer(@Param("uid") Long uid)
 
@@ -468,14 +471,18 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     /** Delivered sales behind the ✓ Verified seller badge (SellerVerifiedRule):
      *  `[sellerUserId, trades, different buyers, total price]` in one GROUP BY.
      *  A cancelled or refunded trade is never VERIFIED and self-trades are
-     *  left out. Sellers with none are absent. Empty input is the caller's
+     *  left out. Grouped per buyer first: counting DISTINCT buyers over every
+     *  trade sorts them all. Sellers with none are absent. Empty input is the caller's
      *  responsibility. Served by idx_trades_seller. */
     @Query("""
-        SELECT t.sellerUserId, COUNT(t), COUNT(DISTINCT t.buyerUserId), SUM(t.price) FROM Trade t
-        WHERE t.sellerUserId IN :uids
-          AND t.state        = 'VERIFIED'
-          AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
-        GROUP BY t.sellerUserId
+        SELECT p.seller, SUM(p.n), COUNT(p.buyer), SUM(p.total) FROM (
+            SELECT t.sellerUserId AS seller, t.buyerUserId AS buyer, COUNT(t) AS n, SUM(t.price) AS total FROM Trade t
+            WHERE t.sellerUserId IN :uids
+              AND t.state        = 'VERIFIED'
+              AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
+            GROUP BY t.sellerUserId, t.buyerUserId
+        ) p
+        GROUP BY p.seller
     """)
     List<Object[]> deliveredTotalsBySeller(@Param("uids") Collection<Long> sellerUserIds)
 

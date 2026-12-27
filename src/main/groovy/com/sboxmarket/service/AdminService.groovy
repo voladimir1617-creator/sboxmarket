@@ -3048,7 +3048,10 @@ class AdminService {
         // filter. forceCancelTrade is symmetric: its audit row stays here
         // because TradeService.cancel doesn't write TRADE_FORCE_CANCELLED
         // (cancel is the shared user/admin path).
-        [id: released.id, state: released.state]
+        def answer = [id: released.id, state: released.state]
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the seller may already have been paid. Reload the trade before you try again.')
+        answer
     }
 
     /**
@@ -3091,7 +3094,10 @@ class AdminService {
         // under the wrong account's audit filter.
         auditService?.log(AuditService.TRADE_FORCE_CANCELLED, adminUserId, cancelled.sellerUserId, cancelled.id,
             "Force-cancelled trade #${cancelled.id}: ${reason ?: '(no reason)'}")
-        [id: cancelled.id, state: cancelled.state]
+        def answer = [id: cancelled.id, state: cancelled.state]
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the trade may already be cancelled and the buyer refunded. Reload the trade before you try again.')
+        answer
     }
 
     private void notifyWalletOwner(Long walletId, String kind, String title, String body, Long refId, String path = '/wallet') {

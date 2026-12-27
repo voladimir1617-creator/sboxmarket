@@ -463,6 +463,7 @@ class OfferService {
                                 if (accepted) saved.status = 'ACCEPTED'
                             } catch (Exception lookup) {
                                 unknown = true
+                                saved.saleUnknown = true
                                 log.warn("Offer ${saved.id} could not be looked up: ${lookup.message}")
                             }
                             if (!accepted) log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
@@ -1884,12 +1885,30 @@ class OfferService {
      * Buyers read this alongside the response-time chip: a 95% / 2h
      * seller is a pro, a 20% / 2h seller is cherry-picking.
      */
-    Double responseRatePct(Long sellerUserId) {
-        if (sellerUserId == null) return null
+    Double responseRatePct(Long sellerUserId) { responseRate(sellerUserId).pct as Double }
+
+    /** The rate above as `pct`, and how many `offers` it was worked out from. */
+    private Map responseRate(Long sellerUserId) {
+        if (sellerUserId == null) return [pct: null, offers: 0L]
         def perBuyer = offerRepository.sellerResponsesByBuyer(sellerUserId) ?: []
-        if (perBuyer.size() < MIN_RESPONSE_BUYERS) return null
-        if ((perBuyer.sum { it[1] as long } as long) < 5L) return null
-        (perBuyer.sum { (it[2] as double) / (it[1] as double) } as double) / perBuyer.size() * 100.0d
+        long offers = (perBuyer.sum { it[1] as long } ?: 0L) as long
+        Double pct = perBuyer.size() < MIN_RESPONSE_BUYERS || offers < 5L ? null :
+            (perBuyer.sum { (it[2] as double) / (it[1] as double) } as double) / perBuyer.size() * 100.0d
+        [pct: pct, offers: offers]
+    }
+
+    private final com.sboxmarket.util.SellerFigureCache<Map> responseFigures = new com.sboxmarket.util.SellerFigureCache<>()
+
+    /** Both public response figures for the stall: `ratePct`
+     *  ({@link #responseRatePct}) and `typicalMs` ({@link #typicalResponseMs}).
+     *  A seller with very many offers gets them up to 30 s old (SellerFigureCache). */
+    Map responseFiguresOf(Long sellerUserId) {
+        def known = responseFigures.get(sellerUserId)
+        if (known != null) return known
+        def rate = responseRate(sellerUserId)
+        def out = [ratePct: rate.pct, typicalMs: typicalResponseMs(sellerUserId)]
+        responseFigures.put(sellerUserId, out, rate.offers as long)
+        out
     }
 
     /**

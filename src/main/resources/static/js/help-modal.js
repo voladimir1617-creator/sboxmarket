@@ -208,7 +208,8 @@ const STEPS = [
   { icon: 'account_balance_wallet', title: 'Top up your wallet', body: 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment. Test mode: no real money moves yet.' },
   { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Tap an item to see every listing of it.' },
   { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.' },
-  { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once.' },
+  { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once.',
+    bot: 'From another player: it comes as a Steam trade offer, from them or from our bot. Accept it on Steam. If the seller sent it, press Confirm on the trade to release payment. If our bot sent it, the trade completes on its own. From SkinBox itself: it lands in your Platform Inventory at once.' },
   { icon: 'verified',     title: 'Trade safely', body: 'Only accept offers that show up on your Trades page, and check the item before you confirm. If something looks wrong, open a dispute or a support ticket.' },
 ];
 
@@ -405,7 +406,7 @@ export function HelpModal({ onClose }) {
         h('div', { className: 'help-step-num' }, i + 1),
         h('div', null,
           h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-          h('div', { className: 'help-step-body' }, testModeCopy(s.body)))
+          h('div', { className: 'help-step-body' }, testModeCopy((mode === 'bot' && s.bot) || s.body)))
       ))
     )),
 

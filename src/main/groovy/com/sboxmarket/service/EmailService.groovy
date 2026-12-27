@@ -1112,8 +1112,8 @@ Anti-snipe rules: a bid in the final 30 seconds extends the close by another 30 
     }
 
     /** {@code hasSeller} is false for an auction of SkinBox's own stock
-     *  (listing.sellerUserId == null): TradeService.open starts that trade in
-     *  PENDING_BUYER_CONFIRM, so there is no seller and no send window. */
+     *  (listing.sellerUserId == null): no trade opens and the item is in the
+     *  winner's Platform Inventory at once. */
     void sendAuctionWon(String toEmail, String displayName, String itemName, BigDecimal finalPrice, String itemUrl,
                         boolean hasSeller, boolean botHeld = false) {
         if (!toEmail) return
@@ -1125,8 +1125,8 @@ You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.
 
 ${botHeld ? BOT_DELIVERY : hasSeller
     ? "The seller has been notified and has ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} to send the Steam\ntrade offer. If they don't, the trade cancels and you're refunded in full."
-    : "This item comes from SkinBox's own stock, so there is no seller to wait on."}
-You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}
+    : "This item comes from SkinBox's own stock, so there is no seller to wait on. It is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
+${botHeld || hasSeller ? "You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}" : itemUrl ? 'The item: ' + absUrl(itemUrl) : ''}
 
 — The SkinBox team
 """.stripIndent()

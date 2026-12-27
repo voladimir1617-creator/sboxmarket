@@ -152,3 +152,78 @@ test('an ended auction with no bids and no other copy says so once', async ({ pa
   await page.reload();
   await expect(page.getByTestId('ended-link-note')).toContainText('The listings here are other copies.');
 });
+
+async function itemPage(page, wallet, thread = [], listing = copy) {
+  await signedIn(page, wallet);
+  await page.route('**/api/items/5', (r) => r.fulfill(json(item)));
+  await page.route('**/api/listings/item/5*', (r) => r.fulfill(json([listing])));
+  await page.route('**/api/offers/thread/70', (r) => r.fulfill(json(thread)));
+  await page.goto('/item/5');
+}
+
+test('the item page counts money held by bids as not there', async ({ page }) => {
+  await itemPage(page, { balance: 70, bidsAmount: 60.8 });
+  await expect(page.locator('.item-note.is-bad')).toHaveText(
+    /Balance \$70\.00 \(\$60\.80 held for auctions you're winning\), \$10\.80 short of this price\./, { timeout: 20_000 });
+});
+
+for (const [who, buyer, seller, words] of [
+  ['seller', 2, 1, "You accepted, but the buyer's payment didn't go through"],
+  ['buyer', 1, 8, "The offer was accepted, but your payment didn't go through"],
+  ['anyone else', null, 8, null],
+]) {
+  test(`the item page's offer thread says why an unpaid offer closed, to ${who}`, async ({ page }) => {
+    const thread = ENDED.map((o) => ({ ...o, buyerUserId: buyer, sellerUserId: seller }));
+    await itemPage(page, { balance: 100 }, thread, { ...copy, sellerUserId: seller });
+    await expect(page.locator('.item-offer-bubble')).toHaveCount(3, { timeout: 20_000 });
+    await expect(page.getByTestId('offer-closed-why')).toHaveCount(words ? 1 : 0);
+    if (words) await expect(page.locator('.item-offer-bubble').first().getByTestId('offer-closed-why')).toContainText(words);
+  });
+}
+
+test('the star bars say what they count when the average counts otherwise', async ({ page }) => {
+  await signedIn(page);
+  const rows = [5, 5, 5, 1].map((rating, i) => ({ id: 900 + i, rating, comment: 'ok', fromDisplayName: 'A', createdAt: Date.now() }));
+  await page.route(/\/api\/reviews\/user\/1(\?.*)?$/, (r) => r.fulfill(json(rows)));
+  let summary = { count: 4, average: 3, averageRaw: 3, histogram: [3, 0, 0, 0, 1] };
+  await page.route('**/api/reviews/user/1/summary', (r) => r.fulfill(json(summary)));
+  await page.route(/\/api\/listings\/stall\/8(\?.*)?$/, (r) => r.fulfill(json({ seller: { id: 8, displayName: 'eve' }, listings: [], count: 0, rating: summary })));
+  const said = page.getByText('The bars count every review. The average counts each buyer once.');
+  for (const url of ['/profile/reviews', '/stall/8']) {
+    await page.goto(url);
+    await expect(said).toBeVisible({ timeout: 20_000 });
+  }
+  summary = { count: 4, average: 4, averageRaw: 4, histogram: [3, 0, 0, 0, 1] };
+  await page.goto('/profile/reviews');
+  await expect(page.locator('.rating-breakdown')).toBeVisible({ timeout: 20_000 });
+  await expect(said).toHaveCount(0);
+});
+
+test('help says who sends the item and when there is nothing to confirm', async ({ page }) => {
+  for (const [custodial, yes, no] of [
+    [true, 'If our bot sent it, the trade completes on its own', null],
+    [false, 'they send you a Steam trade offer', 'our bot sent it'],
+  ]) {
+    await page.unrouteAll();
+    await signedIn(page);
+    await page.route('**/api/custody', (r) => r.fulfill(json({ custodial })));
+    await page.goto('/help');
+    const step = page.locator('.help-step', { hasText: 'Receive the item' });
+    await expect(step).toContainText(yes, { timeout: 20_000 });
+    if (no) await expect(step).not.toContainText(no);
+  }
+});
+
+test('a cart of SkinBox items is not said to wait on a seller', async ({ page }) => {
+  await signedIn(page);
+  const house = { ...copy, sellerUserId: null, sellerName: null };
+  await page.route(/\/api\/cart(\?.*)?$/, (r) => r.fulfill(json([{ ...house, listingId: 70, listing: house }])));
+  await page.route(/\/api\/listings\/70(\?.*)?$/, (r) => r.fulfill(json(house)));
+  await page.addInitScript((l) => { try { localStorage.setItem('sb_cart', JSON.stringify([l])); } catch (_) {} },
+    { id: 70, listingId: 70, name: 'Red Hat', price: 20, sellerUserId: null, itemId: 5, item });
+  await page.goto('/cart');
+  await page.getByRole('button', { name: /checkout|buy/i }).first().click({ timeout: 20_000 });
+  const box = page.getByRole('dialog', { name: 'Confirm purchase' });
+  await expect(box).toContainText('Platform Inventory');
+  await expect(box).not.toContainText(/until each|seller delivers/);
+});

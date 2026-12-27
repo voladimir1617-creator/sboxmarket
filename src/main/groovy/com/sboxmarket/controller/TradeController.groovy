@@ -1,5 +1,6 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.config.SaleWatch
 import com.sboxmarket.exception.BadRequestException
 import com.sboxmarket.exception.UnauthorizedException
 import com.sboxmarket.model.Trade
@@ -157,13 +158,15 @@ class TradeController {
 
     @PostMapping("/{id}/confirm")
     ResponseEntity<Trade> confirm(@PathVariable Long id, HttpServletRequest req) {
-        ResponseEntity.ok(tradeService.buyerConfirm(requireUser(req), id))
+        def uid = requireUser(req)
+        ResponseEntity.ok(SaleWatch.confirm { tradeService.buyerConfirm(uid, id) })
     }
 
     @PostMapping("/{id}/dispute")
     ResponseEntity<Trade> dispute(@PathVariable Long id, @RequestBody(required = false) Map body, HttpServletRequest req) {
         def reason = capReason(body?.reason as String)
-        ResponseEntity.ok(tradeService.dispute(requireUser(req), id, reason))
+        def uid = requireUser(req)
+        ResponseEntity.ok(SaleWatch.confirm { tradeService.dispute(uid, id, reason) })
     }
 
     // ── Trade chat ───────────────────────────────────────────────────
@@ -190,7 +193,8 @@ class TradeController {
     @PostMapping("/{id}/cancel")
     ResponseEntity<Trade> cancel(@PathVariable Long id, @RequestBody(required = false) Map body, HttpServletRequest req) {
         def reason = capReason(body?.reason as String)
-        ResponseEntity.ok(tradeService.cancel(requireUser(req), id, reason))
+        def uid = requireUser(req)
+        ResponseEntity.ok(SaleWatch.confirm { tradeService.cancel(uid, id, reason) })
     }
 
     private static String capReason(String raw) {

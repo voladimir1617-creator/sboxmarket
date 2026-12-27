@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=528'), import('./csfloat-modals.js'),
+      import('./modals.js?v=529'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -468,13 +468,6 @@ function StaffAccessDeniedModal({ what, onClose }) {
 // textarea. 300-char cap mirrors the service-layer sanitiser.
 // Stall review ids with a reply or delete in flight; busy lags a re-render.
 const stallReviewInFlight = new Set();
-// Text sent on an expired session is kept for the tab: signing back in is a
-// full Steam redirect, and the signed-out stall unmounts the form anyway.
-function keepUnsent(key, val) { try { sessionStorage.setItem(key, JSON.stringify(val)); } catch (_) {} }
-function keptUnsent(key, match) {
-  try { const v = JSON.parse(sessionStorage.getItem(key) || 'null'); return v && match(v) ? v : null; } catch (_) { return null; }
-}
-function dropUnsent(key) { try { sessionStorage.removeItem(key); } catch (_) {} }
 // Market toolbar Refresh in flight.
 const refreshInFlight = new Set();
 function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
@@ -497,7 +490,8 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   useEffect(() => {
     if (!isOwner) return;
     const kept = keptUnsent('sb_review_reply_unsent', v => v.reviewId === review.id);
-    if (kept) { setDraft(kept.text || ''); setEditing(true); }
+    // Not one that turned out to be posted.
+    if (kept && (kept.text || '').trim() !== (review.sellerReply || '')) { setDraft(kept.text || ''); setEditing(true); }
   }, [isOwner]);
   // Signed back in without a reload: an error from the expired session is over.
   useEffect(() => { if (me) setErr(''); }, [me?.id]);
@@ -510,7 +504,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
   const [reportDraft, setReportDraft]           = useState(null);
   useEffect(() => {
     if (!me || isAuthor || isOwner) return;
-    const kept = keptUnsent('sb_review_report_unsent', v => v.reviewId === review.id);
+    const kept = keptUnsent('sb_review_report_unsent', v => v.reviewId === review.id && v.uid === me.id);
     if (kept) setReportDraft(kept.text || '');
   }, [me?.id]);
   // Local mirror so the UI updates optimistically on click; the server
@@ -592,10 +586,9 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
     stallReviewInFlight.add(review.id);
     setBusy(true); setErr('');
     try {
-      const res = await replyToReview(review.id, clear ? '' : (draft || '').trim());
-      if (res && res.code === 'SESSION_EXPIRED' && !clear) keepUnsent('sb_review_reply_unsent', { reviewId: review.id, text: draft });
+      const res = clear ? await replyToReview(review.id, '')
+        : await sendKept('sb_review_reply_unsent', { reviewId: review.id, text: draft }, () => replyToReview(review.id, (draft || '').trim()));
       if (res && (res.error || res.code)) { setErr(res.message || res.error); return; }
-      dropUnsent('sb_review_reply_unsent');
       // Remove reply goes away with the reply; keep focus on the row's Reply.
       if (clear) replyBtnRef.current?.focus();
       setEditing(false);
@@ -777,12 +770,11 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
           try {
             const excerpt = Array.from(review.comment || '').slice(0, 300).join('');
             const { createSupportTicket } = await import('./api.js');
-            const res = await createSupportTicket({
+            const res = await sendKept('sb_review_report_unsent', { reviewId: review.id, uid: me.id, text: reason }, () => createSupportTicket({
               category: 'ACCOUNT',
               subject:  `Report review #${review.id}`,
               body:     `Review ${review.id} (${review.rating}★) by ${review.fromDisplayName || 'anonymous'}:\n\n> ${excerpt.split('\n').join('\n> ')}\n\nReporter's note:\n\n${reason}`
-            });
-            if (res && res.code === 'SESSION_EXPIRED') keepUnsent('sb_review_report_unsent', { reviewId: review.id, text: reason });
+            }));
             if (res && (res.error || res.code)) {
               try {
                 window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
@@ -792,7 +784,6 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
               } catch (_) {}
               return;
             }
-            dropUnsent('sb_review_report_unsent');
             setReportDraft(null);
             try {
               window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
@@ -990,7 +981,8 @@ export function RatingBreakdown({ summary }) {
     ? summary.histogram
     : [0, 0, 0, 0, 0];
   const max = Math.max(1, ...buckets);
-  return h('div', { className: 'rating-breakdown', title: 'Each buyer counts once in the average, however many reviews they leave.' },
+  const note = ratingBarsNote(summary);
+  return h('div', { className: 'rating-breakdown' },
     buckets.map((n, i) => {
       const stars = 5 - i;
       const pct = Math.round((n / max) * 100);
@@ -1006,7 +998,8 @@ export function RatingBreakdown({ summary }) {
         h('span', { className: 'rating-breakdown-count', 'aria-hidden': 'true' }, n),
         h('span', { className: 'visually-hidden' }, `${stars} star${stars === 1 ? '' : 's'}: ${n} review${n === 1 ? '' : 's'}`)
       );
-    })
+    }),
+    note && h('div', { className: 'dk-hint' }, note)
   );
 }
 
@@ -1984,32 +1977,38 @@ function NearestNames({ q }) {
     rows.map(i => h('a', { key: i.id, className: 'btn btn-ghost', href: paths.item(i.id) }, i.name)));
 }
 
-// "Popular right now" under a search that found nothing, so the shopper
+// "Popular right now" under a search that found little or nothing, so the shopper
 // has somewhere to go next. Same feed as HottestRail (/api/listings/
 // hottest: recent sales, topped up with most-watched then most-viewed
 // items), so the head makes no "last 7d" or count claim — "popular"
-// is true of every signal that fills it. Fetches once per mount and
-// renders nothing when the feed is empty or fails.
-function PopularNowRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas, meId }) {
-  const [rows, setRows] = useState([]);
+// is true of every signal that fills it. Fetches once per mount, holds its
+// place meanwhile so Recent sales below stays put, and renders nothing when
+// the feed is empty or fails. `skip`: item ids already on screen above it.
+function PopularNowRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas, meId, skip }) {
+  const [feed, setFeed] = useState(null);
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const r = await fetch('/api/listings/hottest?limit=8', { credentials: 'same-origin' });
-        if (!alive || !r.ok) return;
-        const data = await r.json();
-        if (alive) setRows(Array.isArray(data) ? data.filter(l => l && l.item) : []);
-      } catch (_) {}
+        const data = r.ok ? await r.json() : [];
+        if (alive) setFeed(Array.isArray(data) ? data.filter(l => l && l.item) : []);
+      } catch (_) { if (alive) setFeed([]); }
     })();
     return () => { alive = false; };
   }, []);
-  if (!rows || rows.length === 0) return null;
+  const rows = feed && feed.filter(l => !skip || !skip.includes(l.item.id));
+  if (rows && rows.length === 0) return null;
   return h('section', { className: 'just-listed-rail', 'aria-label': 'Popular right now', 'data-testid': 'market-empty-popular' },
     h('h2', { className: 'just-listed-head' },
       h('span', null, 'Popular right now')
     ),
     h('div', { className: 'just-listed-track' },
+      !rows ? Array.from({ length: 8 }).map((_, i) => h('div', { key: 'sk-' + i, className: 'skeleton-card', 'aria-hidden': 'true' },
+        h('div', { className: 'skeleton-thumb' }),
+        h('div', { className: 'skeleton-body', style: { minHeight: 111 } },
+          h('div', { className: 'skeleton-line med' }),
+          h('div', { className: 'skeleton-line short' })))) :
       rows.map(l => h('div', { key: 'pop-' + l.id, className: 'just-listed-card-wrap' },
         h(GridCard, {
           listing: l,
@@ -2052,7 +2051,7 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     // Signed back in without a reload: an error from the expired session is over.
     setErr('');
     const kept = keptUnsent('sb_stall_bio_unsent', v => String(v.seller) === String(sellerId));
-    if (kept) { setDraft(kept.text || ''); setEditing(true); }
+    if (kept && (kept.text || '').trim() !== (bio || '')) { setDraft(kept.text || ''); setEditing(true); }
   }, [canEdit]);
   // The editor unmounts the focused textarea / Cancel; land focus back on
   // the Edit (or Add a bio) button instead of <body>.
@@ -2091,13 +2090,11 @@ function StallBioBlock({ bio, canEdit, onSaved, sellerId }) {
     setBusy(true); setErr('');
     try {
       const { setStallBio } = await import('./api.js');
-      const res = await setStallBio(draft);
+      const res = await sendKept('sb_stall_bio_unsent', { seller: sellerId, text: draft }, () => setStallBio(draft));
       if (res && (res.error || res.code)) {
-        if (res.code === 'SESSION_EXPIRED') keepUnsent('sb_stall_bio_unsent', { seller: sellerId, text: draft });
         setErr(res.message || res.error || 'Could not save');
         return;
       }
-      dropUnsent('sb_stall_bio_unsent');
       refocusRef.current = true;
       setEditing(false);
       onSaved && onSaved(res);
@@ -2833,7 +2830,7 @@ function FollowSellerButton({ sellerId, sellerName, showToast, onCountChange }) 
 // on the textarea, Ctrl+Enter or button to submit, Esc to close.
 // Seller ids with a Contact ticket being sent.
 const contactInFlight = new Set();
-function ContactSellerButton({ seller }) {
+function ContactSellerButton({ seller, me }) {
   const [open, setOpen]       = useState(false);
   const [body, setBody]       = useState('');
   const bodyRef = useRef(body); bodyRef.current = body;
@@ -2843,7 +2840,12 @@ function ContactSellerButton({ seller }) {
   // Closing unmounts the focused textarea or button; hand focus back to
   // Contact instead of dropping it on <body>.
   const triggerRef            = useRef(null);
-  const close = () => { setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
+  const close = () => { dropUnsent('sb_contact_unsent'); setOpen(false); requestAnimationFrame(() => triggerRef.current?.focus()); };
+  // A message still being sent when the page went away reopens here.
+  useEffect(() => {
+    const kept = keptUnsent('sb_contact_unsent', v => v.seller === seller.id && v.uid === me.id);
+    if (kept) { setBody(kept.text || ''); setOpen(true); }
+  }, [seller.id, me.id]);
   // Bumped when the drawer opens or closes: a message that answers after
   // Contact closed it must not close the drawer reopened since.
   const openSeqRef = useRef(0);
@@ -2883,11 +2885,11 @@ function ContactSellerButton({ seller }) {
     const seq = openSeqRef.current;
     try {
       const { createSupportTicket } = await import('./api.js');
-      const res = await createSupportTicket({
+      const res = await sendKept('sb_contact_unsent', { seller: seller.id, uid: me.id, text: body }, () => createSupportTicket({
         category: 'ACCOUNT',
         subject:  `Contact seller · @${sellerShownName(seller.displayName) || seller.id}`,
         body:     stallPrefix + trimmed
-      });
+      }));
       if (res && (res.error || res.code)) {
         try {
           window.dispatchEvent(new CustomEvent('sb:toast', { detail: {
@@ -2914,7 +2916,7 @@ function ContactSellerButton({ seller }) {
     h('button', {
       ref: triggerRef,
       className: 'stall-share-btn',
-      onClick: () => setOpen(v => !v),
+      onClick: () => (open ? close() : setOpen(true)),
       'aria-haspopup': 'dialog',
       'aria-expanded': open,
       'aria-controls': 'contact-seller-drawer',
@@ -4899,10 +4901,9 @@ export function App() {
     reportSellerBusyRef.current = true;
     try {
       const { reportUser } = await import('./api.js');
-      const res = await reportUser(stallData.seller.id, reportSellerReason, reportSellerContext || '');
-      if (res && res.code === 'SESSION_EXPIRED') {
-        keepUnsent('sb_report_user_unsent', { seller: stallData.seller.id, reason: reportSellerReason, context: reportSellerContext });
-      }
+      const res = await sendKept('sb_report_user_unsent',
+        { seller: stallData.seller.id, uid: me?.id, reason: reportSellerReason, context: reportSellerContext },
+        () => reportUser(stallData.seller.id, reportSellerReason, reportSellerContext || ''));
       if (res && (res.error || res.code)) {
         setReportSellerErr(res.message || res.error || 'Could not file report');
         return;
@@ -4922,7 +4923,7 @@ export function App() {
   useEffect(() => {
     const sid = stallData?.seller?.id;
     if (!me || sid == null || me.id === sid) return;
-    const kept = keptUnsent('sb_report_user_unsent', v => String(v.seller) === String(sid));
+    const kept = keptUnsent('sb_report_user_unsent', v => String(v.seller) === String(sid) && v.uid === me.id);
     if (kept) { setReportSellerReason(kept.reason || 'Scam attempt'); setReportSellerContext(kept.context || ''); setReportSellerErr(''); setReportSellerOpen(true); }
   }, [me?.id, stallData?.seller?.id]);
   // Closing the drawer (filed or cancelled) drops a kept report.
@@ -9428,6 +9429,16 @@ export function App() {
                         )
                       )
                     ),
+                // One to three results leave most of the page bare.
+                !hasMore && !loadError && dedupedListings.length <= 3 && h(PopularNowRail, {
+                  skip: dedupedListings.map(l => l.item.id),
+                  watchlist,
+                  onToggleStar: toggleStar,
+                  onOpen: openModal,
+                  onAddToCart: addToCart,
+                  cartHas: (id) => cart.some(c => c.id === id),
+                  meId: me?.id
+                }),
                 // Load-more button — shown when the initial fetch hit the
                 // server cap of 100 listings, meaning there may be more.
                 // Clicking fetches offset=listings.length with the same
@@ -9843,7 +9854,7 @@ export function App() {
                                 : avg >= 4.0 ? 'Good'
                                 : avg >= 3.0 ? 'Mixed'
                                 :              'Poor';
-                  return h('div', { className: 'stall-rating', title: `Average rating across ${stallData.rating.count} review${stallData.rating.count === 1 ? '' : 's'}` },
+                  return h('div', { className: 'stall-rating', title: 'Each buyer counts once in the average, however many reviews they leave.' },
                     // Read as "4.0 out of 5 stars": with the stars hidden the
                     // bare "4.0" gave no scale.
                     h('span', { className: 'stall-rating-stars', role: 'img', 'aria-label': `${avg.toFixed(1)} out of 5 stars` }, '★'.repeat(Math.round(avg)) + '☆'.repeat(5 - Math.round(avg))),
@@ -9865,7 +9876,7 @@ export function App() {
               // someone else's stall (can't contact yourself).
               h('div', { className: 'stall-actions' },
               me && me.id !== stallData.seller.id &&
-                h(ContactSellerButton, { seller: stallData.seller }),
+                h(ContactSellerButton, { seller: stallData.seller, me }),
               // Share button copies the canonical stall URL to the clipboard.
               // Useful for sellers promoting their stall on Discord / Steam
               // groups — CSFloat has the same affordance and users expect it.
@@ -10697,7 +10708,9 @@ export function App() {
                       : priceMoved
                         ? h('div', { className: 'cart-flag is-warn' },
                             `Price changed from ${privacy ? '$•••••' : fmt(it.price)}`)
-                        : cartItems[String(it.itemId)] && h('div', { className: 'cart-id' }, steamPriceNote(cartItems[String(it.itemId)]))
+                        // Only when there is something to say: "No Steam price yet" on row after row said nothing.
+                          : cartItems[String(it.itemId)] && !/^No Steam/.test(steamPriceNote(cartItems[String(it.itemId)]))
+                            && h('div', { className: 'cart-id' }, steamPriceNote(cartItems[String(it.itemId)]))
                   ),
                   h('div', { className: 'cart-price' },
                     privacy ? '$•••••' : fmt(newPrice != null ? newPrice : it.price)
@@ -10933,7 +10946,10 @@ export function App() {
         h('div', { className: 'cart-confirm-head' },
           h('div', { className: 'cart-confirm-title', id: 'cart-confirm-title' }, 'Confirm purchase'),
           h('div', { className: 'cart-confirm-sub' },
-            `Buying ${cart.length} item${cart.length === 1 ? '' : 's'} · funds held in escrow until each seller delivers.`,
+            // SkinBox's own items (sellerUserId null) open no trade and hold nothing.
+            `Buying ${cart.length} item${cart.length === 1 ? '' : 's'} · `, cart.every(it => it.sellerUserId === null)
+              ? 'added to your Platform Inventory at once.' : cart.some(it => it.sellerUserId === null)
+                ? 'money for player items is held in escrow until they are delivered.' : 'funds held in escrow until each item is delivered.',
             // Batch 804 — multi-seller chip. Tells the buyer how many
             // distinct sellers they're about to contract with. Every
             // seller item is its own trade and its own Steam offer, so

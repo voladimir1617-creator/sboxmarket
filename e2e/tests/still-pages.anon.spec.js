@@ -43,6 +43,47 @@ for (const vp of SIZES) {
       expect(await top(footer)).toBeGreaterThanOrEqual(vp.height);
     });
 
+    test(`few results are followed by popular items and Recent sales, with no hole at ${vp.width}px`, async ({ page }) => {
+      await signedIn(page);
+      const sale = { listingId: 90, itemId: 6, itemName: 'Sold Hat', category: 'Hats', rarity: 'Standard', price: 3, soldAt: Date.now() - 60_000 };
+      const other = { ...row, id: 72, item: { ...item, id: 7, name: 'Popular Hat' } };
+      await page.route('**/api/listings/recent-sales*', (r) => r.fulfill(json([sale])));
+      const popular = await hold(page, '**/api/listings/hottest*', [row, other]);
+      await page.route(/\/api\/listings(\?|$)/, (r) => r.fulfill(json([row])));
+      await page.goto('/market?q=still');
+      const sales = page.locator('.ticker-section');
+      const rail = page.locator('.just-listed-rail');
+      await expect(sales).toBeVisible({ timeout: 20_000 });
+      await expect(rail.locator('.skeleton-card').first()).toBeAttached();
+      const before = await top(sales);
+      popular();
+      await expect(rail.getByText('Popular Hat').first()).toBeVisible();
+      // The item found is not repeated under itself.
+      await expect(rail.getByText('Still Hat')).toHaveCount(0);
+      expect(Math.abs(await top(sales) - before)).toBeLessThanOrEqual(10);
+      const end = await rail.evaluate((e) => e.getBoundingClientRect().bottom + window.scrollY);
+      expect(await top(sales) - end).toBeLessThanOrEqual(100);
+    });
+
+    test(`the offers stay put when their status filters arrive at ${vp.width}px`, async ({ page }) => {
+      await signedIn(page);
+      const offers = ['PENDING', 'ACCEPTED', 'REJECTED', 'COUNTERED', 'CANCELLED', 'EXPIRED'].map((status, i) => ({ id: i + 1, status,
+        amount: 4, askingPrice: 5, listingId: 70 + i, itemId: 5, itemName: `Offer Hat ${i}`, sellerName: 'sam', sellerUserId: 9, buyerUserId: 1, author: 'USER', createdAt: Date.now() - i * 1000 }));
+      await page.route('**/api/offers/incoming*', (r) => r.fulfill(json([])));
+      const answer = await hold(page, '**/api/offers/outgoing*', offers);
+      await page.goto('/offers/outgoing');
+      const panel = page.locator('#offers-modal-panel-outgoing');
+      await expect(page.getByTestId('offers-skeleton')).toBeVisible({ timeout: 20_000 });
+      const before = await top(panel);
+      answer();
+      await expect(page.getByText('Offer Hat 0')).toBeVisible();
+      expect(Math.abs(await top(panel) - before)).toBeLessThanOrEqual(1);
+      // One line of filters, none for a status with no offers.
+      const chips = page.getByRole('group', { name: 'Offer status' }).getByRole('button');
+      await expect(chips).toHaveCount(7);
+      expect(new Set(await chips.evaluateAll((c) => c.map((e) => Math.round(e.getBoundingClientRect().top)))).size).toBe(1);
+    });
+
     test(`the account page stays put when its spinner gives way at ${vp.width}px`, async ({ page }) => {
       await signedIn(page);
       const answer = await hold(page, '**/api/trades', []);
@@ -107,5 +148,28 @@ for (const [status, line] of [['WINNING', "You're the top bidder"], ['OUTBID', '
     await page.goto('/item/5?listing=71');
     await expect(page.locator('.auction-panel')).toContainText(line, { timeout: 20_000 });
     expect(await page.evaluate(() => window.__bare)).toBe(0);
+  });
+}
+
+for (const vp of [{ width: 820, height: 1180 }, { width: 844, height: 390 }]) {
+  test(`the database sort box shows its longest choice whole at ${vp.width}x${vp.height}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: vp, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await signedIn(page);
+    await page.route('**/api/database*', (r) => r.fulfill(json({ items: [item], total: 1, indexed: 39 })));
+    await page.goto('/db');
+    const sort = page.getByLabel('Sort catalogue by');
+    await expect(sort).toBeVisible({ timeout: 20_000 });
+    // A copy left to its own width is as wide as its longest choice.
+    const [has, needs] = await sort.evaluate((s) => {
+      const c = s.cloneNode(true);
+      c.style.cssText = 'position:absolute;width:max-content;max-width:none;min-width:0';
+      s.parentElement.append(c);
+      const w = c.getBoundingClientRect().width;
+      c.remove();
+      return [s.getBoundingClientRect().width, w];
+    });
+    expect(has).toBeGreaterThanOrEqual(needs - 1);
+    await ctx.close();
   });
 }

@@ -1175,11 +1175,12 @@ class BidServiceSpec extends Specification {
 
         then:
         listing.status == 'SOLD'
-        1 * notificationService.push(10L, 'AUCTION_WON', 'You won · Wizard Hat', _, 100L, path)
+        1 * notificationService.push(10L, 'AUCTION_WON', 'You won · Wizard Hat',
+            { it.contains('in your Platform Inventory now') == (seller == null) }, 100L, path)
 
         where:
         seller | path
-        null   | '/sell'
+        null   | '/sell?source=internal'
         99L    | '/profile?tab=trades'
     }
 
@@ -1808,6 +1809,8 @@ class BidServiceSpec extends Specification {
 
         then:
         1 * emails.sendAuctionWon('w@example.com', 'W', 'Wizard Hat', 50.00G, _, true, true)
+        1 * notificationService.push(99L, 'AUCTION_SOLD', _,
+            { it.contains('Our bot holds the item and sends it to the winner') && !it.contains('send the Steam trade offer') }, 100L, _)
 
         cleanup:
         service.steamEscrowService = null

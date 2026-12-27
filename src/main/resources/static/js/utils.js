@@ -264,6 +264,7 @@ export const custodyCopy = (mode = _custody) => {
     heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours, and the seller is paid only after delivery.',
     shortLabel:'escrow-protected',
     offerFrom: ' from the seller or from our escrow bot',
+    buyerStep: 'accept it on Steam. If the seller sent it, press Confirm on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.',
     deliverySub: 'You confirm it arrived, or our bot sees the offer accepted.'
   };
   if (mode === 'NON_CUSTODIAL') return {
@@ -275,6 +276,7 @@ export const custodyCopy = (mode = _custody) => {
     heroSub:   'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery.',
     shortLabel:'non-custodial',
     offerFrom: ' from the seller',
+    buyerStep: 'accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid.',
     deliverySub: 'You confirm the item arrived.'
   };
   // Mode-neutral: says how trades are protected without claiming who holds
@@ -286,6 +288,7 @@ export const custodyCopy = (mode = _custody) => {
     heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours, and the seller is paid only after delivery.',
     shortLabel:'escrowed',
     offerFrom: '',
+    buyerStep: 'accept it on Steam, then follow the trade in Profile → Trades.',
     deliverySub: 'The item is confirmed as yours.'
   };
 };
@@ -688,6 +691,44 @@ export function unsentText(now, sent) {
   if (now === sent) return '';
   const rest = now.startsWith(sent) ? now.slice(sent.length) : '';
   return /^\s/.test(rest) ? rest.trimStart() : now;
+}
+
+// ── Text being sent, kept for the tab ─────────────────────────
+// Saved before it goes out: a page closed or reloaded before the answer, or a
+// session that turned out to have ended, lost what was typed. The form drops
+// it when it is closed; sendKept drops it once the server has taken it.
+const unsentOut = new Set();
+export function keepUnsent(key, val) { try { sessionStorage.setItem(key, JSON.stringify(val)); } catch (_) {} }
+/** What `key` holds if `match` takes it. Nothing while it is still on its way:
+ *  the form opened again meanwhile would send it twice. */
+export function keptUnsent(key, match) {
+  try {
+    const raw = sessionStorage.getItem(key), v = JSON.parse(raw || 'null');
+    return v && !unsentOut.has(raw) && match(v) ? v : null;
+  } catch (_) { return null; }
+}
+export function dropUnsent(key) {
+  try { if (!unsentOut.has(sessionStorage.getItem(key))) sessionStorage.removeItem(key); } catch (_) {}
+}
+export async function sendKept(key, val, send) {
+  const raw = JSON.stringify(val);
+  keepUnsent(key, val);
+  unsentOut.add(raw);
+  let res;
+  try { res = await send(); } finally { unsentOut.delete(raw); }
+  // Only its own: another text may have been kept under this key since.
+  try { if (!(res && (res.error || res.code)) && sessionStorage.getItem(key) === raw) sessionStorage.removeItem(key); } catch (_) {}
+  return res;
+}
+
+// Said under the star bars when they and the average tell different stories.
+export function ratingBarsNote(summary) {
+  const bars = summary && Array.isArray(summary.histogram) ? summary.histogram : [];
+  const n = bars.reduce((a, b) => a + b, 0);
+  if (!n || summary.average == null) return null;
+  const mean = bars.reduce((a, b, i) => a + b * (5 - i), 0) / n;
+  return Math.abs(mean - (summary.averageRaw ?? summary.average)) < 0.051 ? null
+    : 'The bars count every review. The average counts each buyer once.';
 }
 
 // Runs `read` every 15 s while the page is in view, and at once on coming back

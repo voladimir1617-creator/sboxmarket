@@ -101,4 +101,10 @@ class Offer {
      *  half-life threshold yet. Added in V47 / batch 499. */
     @Column(name = 'seller_nudged_at')
     Long sellerNudgedAt
+
+    /** The offer was to be accepted at once and it can't be seen whether it was,
+     *  so the buyer may have been charged. Not stored, never sent out. */
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    boolean saleUnknown = false
 }
