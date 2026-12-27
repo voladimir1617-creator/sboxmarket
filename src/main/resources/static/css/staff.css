@@ -85,6 +85,7 @@
 .cell-tags .tag { margin: 2px var(--s-4) 2px 0; }
 .cell-state { white-space: nowrap; font-weight: 600; }
 .row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.row-actions .btn-danger { margin-left: var(--s-10); }
 .staff-shell .withdraw-urgent { margin-left: 6px; color: var(--warn); font-weight: 600; }
 .staff-shell .wallet-tx-status { font-size: var(--t-13); font-weight: 600; }
 .staff-shell .expand-cell { padding-bottom: var(--s-20); }
@@ -185,9 +186,16 @@
   .staff-shell .profile-tab { flex: none; min-height: 40px; }
 }
 @media (max-width: 960px) {
-  /* the right edge glows until the last column shows (the cover moves with the table) */
-  .staff-shell .db-table { display: block; overflow-x: auto; background: linear-gradient(270deg, var(--bg) 40%, transparent) 100% 0 / 60px 100% no-repeat local, linear-gradient(270deg, var(--line-2), transparent) 100% 0 / 28px 100% no-repeat; }
-  .staff-shell .db-table td:nth-child(2) { min-width: 130px; }
+  /* a row reads as a block: name first, then its figures with their column names, then what to do */
+  .staff-shell .db-table, .staff-shell .db-table tbody { display: block; }
+  .staff-shell thead { display: none; }
+  .staff-shell .db-table tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: var(--s-8) var(--s-12); padding: var(--s-14) 0; border-bottom: 1px solid var(--line); }
+  .staff-shell .db-table td { grid-column: 1 / -1; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .staff-shell td[data-label] { grid-column: auto; }
+  .staff-shell td[data-label]::before { content: attr(data-label); display: block; color: var(--ink-3); font-size: var(--t-12); font-weight: 400; }
+  .staff-shell td:empty { display: none; }
+  .row-actions { flex-wrap: wrap; justify-content: flex-start; gap: var(--s-10); }
+  .row-actions .btn-danger { margin: 0; }
 }
 @media (max-width: 760px) {
   .staff-shell .btn-sm, .staff-shell .offer-tab, .staff-shell .wallet-tx-filter-chip, .staff-bar .price-input, .staff-bar .sort-select, .staff-bar .staff-narrow { min-height: 40px; }

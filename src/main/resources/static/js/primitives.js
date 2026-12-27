@@ -58,6 +58,8 @@ const LINE_ICON_PATHS = {
   pause:  ['M8.5 5v14', 'M15.5 5v14'],
   play:   ['M7.5 4.5v15l12-7.5-12-7.5Z'],
   close:  ['M6 6l12 12', 'M18 6 6 18'],
+  up:     ['M12 20V5', 'm6 11 6-6 6 6'],
+  down:   ['M12 4v15', 'm6 13 6 6 6-6'],
   download: ['M12 4v11', 'm7 10.5 5 5 5-5', 'M5 20h14'],
 };
 /** What every CSV download button reads. */

@@ -34,8 +34,8 @@ import { API, noteServerClock } from './utils.js';
 export function isOutageStatus(status) {
   return Number.isFinite(status) && status >= 500 && status <= 599;
 }
-function sbDispatch(name) {
-  try { window.dispatchEvent(new CustomEvent(name)); } catch (_) {}
+function sbDispatch(name, detail) {
+  try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch (_) {}
 }
 function noteApiStatus(status) {
   if (isOutageStatus(status)) sbDispatch('sb:service-unavailable');
@@ -62,6 +62,12 @@ function retryRefusedRead(r, signal, again) {
     if (signal) signal.addEventListener('abort', () => { clearTimeout(id); resolve(r); }, { once: true });
   });
 }
+
+// POSTs the page sends by itself to draw hearts, carts and saved searches.
+const LOOKUP_POST = /\/api\/(?:watchlist|cart|saved-searches)\/bulk$/;
+/** Set while the page starts over because the browser changed accounts, until
+ *  it has said so: 'press' when something pressed was refused, else 'lookup'. */
+export const ACCOUNT_SWITCHED_KEY = 'sb_account_switched';
 
 // ── CSRF interceptor ──────────────────────────────────────────
 // The server plants an `sbox_csrf` double-submit cookie on every response.
@@ -98,7 +104,7 @@ function retryRefusedRead(r, signal, again) {
     const newToken = async (r) => {
       if (r.status === 409) {
         // Nothing was sent: everything on screen belongs to the other account.
-        if ((await r.clone().json().catch(() => null))?.code === 'ACCOUNT_SWITCHED') sbDispatch('sb:account-switched');
+        if ((await r.clone().json().catch(() => null))?.code === 'ACCOUNT_SWITCHED') sbDispatch('sb:account-switched', LOOKUP_POST.test(url) && !pressing.size ? 'lookup' : 'press');
         return r;
       }
       if (r.status !== 403) return r;
@@ -347,6 +353,7 @@ const MONEY_KINDS = [
 ];
 const kindOf = (q) => MONEY_KINDS.find(([re]) => re.test(q.url));
 let moneyUser = null;
+let shownUser = null;   // the last account this page showed
 // One localStorage entry per question, so two tabs never overwrite each other's.
 // It says what was sent, never the two-step code, and moves on in this order:
 //   on its way -> `lost` (the reply never came) -> `news` (the answer, not yet
@@ -519,6 +526,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 export function setMoneyUser(id) {
   if (moneyUser !== (id ?? null)) filedLate.clear();
   moneyUser = id ?? null;
+  shownUser = moneyUser ?? shownUser;
   recheckMoney();
 }
 // Tickets, reports and disputes this page was told were filed after all: the
@@ -543,6 +551,15 @@ async function writeMoney(url, opts) {
   delete body.totpCode;
   const what = writeMark(url, body);
   const talk = TALK_WRITE.test(url);
+  // The page is starting over as another account and hasn't said so yet: a
+  // press now was meant for the one it showed before.
+  const otherAccount = { code: 'ACCOUNT_SWITCHED', error: 'This browser is now signed in to another account, so nothing was sent.' };
+  try {
+    if (sessionStorage.getItem(ACCOUNT_SWITCHED_KEY)) {
+      sessionStorage.setItem(ACCOUNT_SWITCHED_KEY, 'press');
+      return otherAccount;
+    }
+  } catch (_) {}
   const late = filedLate.get(what);
   if (late && Date.now() - late.at < SERVER_KEEPS_MS) { filedLate.delete(what); return late.res; }
   // Pressed before the page knew who is signed in: find out, don't guess.
@@ -551,6 +568,10 @@ async function writeMoney(url, opts) {
     return { code: 'NETWORK_ERROR', error: "We can't reach SkinBox right now, so nothing was sent. Try again in a moment." };
   }
   if (uid === null) return writeJsonOnce(url, opts);
+  if (shownUser !== null && uid !== shownUser) {
+    sbDispatch('sb:account-switched', 'press');
+    return otherAccount;
+  }
   // The same thing still on its way from another tab isn't lost, and asking now
   // could stop it. Wait to see how it ends.
   for (let i = 0; ; i++) {
@@ -1943,7 +1964,8 @@ export async function adminStats() {
 }
 export async function adminWithdrawals(status = 'PENDING') {
   const data = await safeJson(`${API}/admin/withdrawals?status=${encodeURIComponent(status)}`);
-  return Array.isArray(data) ? data : [];
+  // null = the load failed; the queue must not read that as empty.
+  return Array.isArray(data) ? data : null;
 }
 export async function adminApproveWithdrawal(id, payoutRef) {
   return writeJson(`${API}/admin/withdrawals/${id}/approve`, {
@@ -2242,7 +2264,7 @@ export async function adminSimulateListings(count = 20) {
   });
 }
 export async function adminClearSimulated() {
-  return writeJson(`${API}/admin/simulate/clear`, {
+  return writeJson(`${API}/admin/simulate/clear?confirm=true`, {
     method: 'POST', credentials: 'same-origin'
   });
 }

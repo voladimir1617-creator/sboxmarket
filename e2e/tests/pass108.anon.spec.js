@@ -140,7 +140,7 @@ test.describe('CSR ticket queue', () => {
     await page.getByRole('button', { name: /Open ticket #5/ }).click();
     await page.getByRole('textbox', { name: 'Reply as CSR' }).fill('On it');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText(/WAITING_USER/)).toBeVisible();
+    await expect(page.getByText(/· Waiting on user ·/)).toBeVisible();
     await page.getByRole('button', { name: '← Tickets' }).click();
     await expect(page.getByText('Queue is clear.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Waiting on us', exact: true })).toBeFocused();

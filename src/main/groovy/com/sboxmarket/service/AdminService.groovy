@@ -1029,6 +1029,11 @@ class AdminService {
             // Escape LIKE wildcards to match the query's ESCAPE '\\' clause.
             def likeQ = search.trim().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
             def hits = steamUserRepository.searchByNameOrSteamId(likeQ, page)
+            // A bare number is a user id too, and hides among the Steam ids that contain it.
+            if (search.trim() ==~ /\d{1,15}/) {
+                def byNumber = steamUserRepository.findById(search.trim() as Long)?.orElse(null)
+                if (byNumber != null) hits = [byNumber] + hits.findAll { it.id != byNumber.id }
+            }
             // Apply the role / banned chips to search hits too, so the CSV
             // export of a filtered search matches what the screen shows.
             def wantRole = (role == null || role.isBlank()) ? null : role.trim().toUpperCase()
@@ -1123,6 +1128,7 @@ class AdminService {
         // the banned seller's auctions only gets one ping per auction.
         def auctionListings = active.findAll { it.listingType == 'AUCTION' }
         auctionListings.each { listing ->
+            bidService?.announceCancelled(listing)
             try {
                 def bids = bidRepository.findByListing(listing.id)
                 def uniqueBidders = new LinkedHashSet<Long>()
@@ -1805,6 +1811,7 @@ class AdminService {
                 "Offer cancelled · ${it.itemName ?: 'listing'}", 'The buyer closed their account.', it.id, '/offers')
         }
         closedListings.findAll { it.listingType == 'AUCTION' }.each { listing ->
+            bidService?.announceCancelled(listing)
             def live = (bidRepository.findByListing(listing.id) ?: []).findAll { it.status in ['WINNING', 'OUTBID'] }
             if (live.isEmpty()) return
             live.each { it.status = 'CANCELLED' }
@@ -2571,6 +2578,7 @@ class AdminService {
         } catch (Exception e) {
             log.warn("Admin force-cancel offer cleanup failed for listing ${listingId}: ${e.message}")
         }
+        bidService?.announceCancelled(listing)
         // Mirror of SellService.cancelListing's auction-bidder fanout —
         // admin force-cancels should surface the same courtesy notification
         // so bidders aren't left wondering why their bid disappeared.

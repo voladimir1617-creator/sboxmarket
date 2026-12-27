@@ -132,8 +132,8 @@ class DatabaseController {
         // return a mysteriously empty grid. The order-insensitive
         // swap (min > max) also normalizes for a user who fat-fingers
         // the pair.
-        BigDecimal minP = (minPrice != null && minPrice >= BigDecimal.ZERO && minPrice <= new BigDecimal("100000")) ? minPrice : null
-        BigDecimal maxP = (maxPrice != null && maxPrice >= BigDecimal.ZERO && maxPrice <= new BigDecimal("100000")) ? maxPrice : null
+        BigDecimal minP = (com.sboxmarket.util.MoneyParse.isSane(minPrice) && minPrice >= BigDecimal.ZERO && minPrice <= new BigDecimal("100000")) ? minPrice : null
+        BigDecimal maxP = (com.sboxmarket.util.MoneyParse.isSane(maxPrice) && maxPrice >= BigDecimal.ZERO && maxPrice <= new BigDecimal("100000")) ? maxPrice : null
         if (minP != null && maxP != null && minP > maxP) { def swap = minP; minP = maxP; maxP = swap }
 
         // More than one plain word ("hat wizard", "hoodies"): match each word,

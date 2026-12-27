@@ -212,6 +212,11 @@ class SteamAuthController {
         // to `//evil.com` after the redirect lands.
         if (s.contains('://')) return '/'
         if (s.contains('\\')) return '/'
+        // Dot segments and doubled slashes in the path: `/.//evil.com` was
+        // sent on as the path `//evil.com`, and `/..//x` made the redirect
+        // itself throw, leaving a blank page after a good sign-in.
+        String path = s.split(/[?#]/, 2)[0]
+        if (path.contains('//') || path.split('/').any { it == '.' || it == '..' }) return '/'
         return s
     }
 

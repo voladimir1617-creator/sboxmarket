@@ -223,13 +223,13 @@ test.describe('question box', () => {
     await page.getByRole('button', { name: 'Adjust wallet for dave' }).click({ timeout: 20_000 });
     const form = page.getByRole('dialog', { name: 'Adjust wallet for dave' });
     const amount = form.getByRole('textbox', { name: /^Amount/ });
+    await form.getByRole('textbox', { name: /^Note/ }).fill('chargeback');
     await amount.fill('0');
     await form.getByRole('button', { name: 'Review adjustment' }).click();
     await expect(form.getByRole('alert')).toHaveText('Amount must be non-zero');
     await amount.fill('-5');
-    await form.getByRole('textbox', { name: /^Note/ }).fill('chargeback');
     await form.getByRole('button', { name: 'Review adjustment' }).click();
-    expect(await questionText(page)).toMatch(/^DEBIT \$5\.00 USD from dave's wallet\?/);
+    expect(await questionText(page)).toMatch(/^DEBIT \$5\.00 USD from the wallet of dave \(#5\)\?/);
     expect(posts).toEqual([]);
     await question(page).getByRole('button', { name: 'Debit $5.00 USD' }).click();
     await expect.poll(() => posts.length).toBe(1);

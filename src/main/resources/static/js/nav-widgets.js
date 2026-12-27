@@ -1,5 +1,5 @@
 // Top-right nav icons: notification bell + theme picker.
-import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite } from './utils.js';
+import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite, walletChanged } from './utils.js';
 import { fetchNotifications, fetchUnreadNotificationCount, markAllNotificationsRead, markNotificationRead, markNotificationsReadBatch } from './api.js';
 import { navigate, paths } from './router.js';
 import { useBackToClose } from './dialog-a11y.js';
@@ -68,9 +68,8 @@ function readMuted() {
 }
 
 // Map server `kind` → icon glyph for the dropdown.
-// Batch 1068 — editorial text markers only. Mirrors the csfloat-modals.js
-// kindIcon map so the nav bell preview and the full notifications feed
-// use identical glyphs per kind.
+// Batch 1068 — editorial text markers only. The bell and the Notifications
+// page both read this one map.
 const KIND_ICONS = {
   // Trades
   ITEM_PURCHASED:    '⇄',
@@ -78,15 +77,19 @@ const KIND_ICONS = {
   TRADE_CANCELLED:   '✕',
   TRADE_DISPUTED:    '⚠',
   TRADE_REQUESTED:   '⇄',
-  TRADE_MESSAGE:     '"',
+  TRADE_MESSAGE:     '✉',
   TRADE_ACCEPTED:    '✓',
   TRADE_SENT:        '→',
   TRADE_OPENED:      '⇄',
   TRADE_SLOW_SELLER: '…',
   TRADE_SELLER_NUDGE: '!',
+  TRADE_PROTECTED:   '✓',
+  TRADE_PROTECTION_CLAIMED: '↩',
+  TRADE_PROTECTION_REVERSED: '−',
   // Wallet
   WITHDRAWAL_REJECTED: '✕',
   WITHDRAWAL_COMPLETE: '$',
+  PAYOUTS_ENABLED:   '✓',
   DEPOSIT_COMPLETE:  '$',
   DEPOSIT_EXPIRED:   '—',
   REFUND_ISSUED:     '↩',
@@ -104,9 +107,11 @@ const KIND_ICONS = {
   ACCOUNT_BANNED:    '⚠',
   ACCOUNT_UNBANNED:  '↩',
   TWOFA_RESET:       '!',
+  SECURITY_ALERT:    '⚠',
   // Staff
   SUPPORT_REPLY:     '✉',
   TICKET_AUTO_RESOLVED: '—',
+  TICKET_CLOSED:     '—',
   LISTING_REMOVED:   '⚠',
   REPORT_ACTIONED:   '⚠',
   REPORT_REVIEWED:   '◦',
@@ -126,11 +131,12 @@ const KIND_ICONS = {
   AUCTION_SOLD:      '$',
   AUCTION_LOST:      '✕',
   AUCTION_OUTBID:    '↑',
+  AUCTION_LEADING:   '✓',
   AUCTION_ENDING:    '◐',
   AUCTION_CANCELLED: '✕',
   AUCTION_EXPIRED_NO_BIDS: '—',
   // Offers
-  OFFER_RECEIVED:    '"',
+  OFFER_RECEIVED:    '⇆',
   OFFER_ACCEPTED:    '✓',
   OFFER_REJECTED:    '✕',
   OFFER_COUNTERED:   '⇄',
@@ -146,12 +152,17 @@ const KIND_ICONS = {
   LISTING_UNDERCUT:  '↓',
   WELCOME:           '★',
   ADMIN_BROADCAST:   '!',
-  ADMIN_MESSAGE:     '"',
+  ADMIN_MESSAGE:     '✉',
   LOADOUT_DELETED:   '✕',
   PRICE_DROPPED:     '↓',
   NEW_LISTING_FROM_SELLER: '+',
   WATCHLIST_PRICE_DROP: '↓',
 };
+export const kindIcon = (kind) => KIND_ICONS[kind] || '•';
+
+// Notices that come with a change of the reader's own balance or of the money
+// held on their bids.
+const MOVES_MONEY = /^(ITEM_PURCHASED|BUY_ORDER_FILLED|OFFER_ACCEPTED|TRADE_(OPENED|VERIFIED|CANCELLED|PROTECTED|PROTECTION_\w+)|AUCTION_(WON|SOLD|LOST|OUTBID|LEADING|CANCELLED)|DEPOSIT_COMPLETE|WITHDRAWAL_\w+|REFUND_ISSUED|CHARGEBACK_OPENED|DISPUTE_CLEARED|ADMIN_CREDIT|ADMIN_DEBIT|CSR_CREDIT)$/;
 
 // Autoplay-policy gesture gate (batch 1079). Chrome refuses to start or
 // resume an AudioContext before the document has received a user-
@@ -290,6 +301,18 @@ export function NotificationBell({ me }) {
   // Only the latest full read may land: an older, slower one (a poll) put
   // back rows and a badge that a newer read had already moved past.
   const loadSeqRef = React.useRef(0);
+  // What the server had at the last read: its unread count and, once rows were
+  // read, the newest id. A new row that moved money (a standing buy order that
+  // filled, a refund) refreshes the balance and the pages that follow it.
+  const seenRef = React.useRef({ unread: null, id: null });
+  useEffect(() => { seenRef.current = { unread: null, id: null }; }, [me?.id]);
+  const noteNews = useCallback((rows, count) => {
+    const { unread: before, id } = seenRef.current;
+    const news = id != null ? rows.filter(n => n.id > id)
+      : before != null && count > before ? rows.slice(0, count - before) : [];
+    seenRef.current = { unread: count, id: rows.reduce((top, n) => Math.max(top, n.id), id || 0) };
+    if (news.some(n => MOVES_MONEY.test(n.kind || ''))) walletChanged();
+  }, []);
   // quiet: the count changed because of a mute, not a new notification, so
   // it becomes the ding's new baseline (un-muting a type dinged for old rows).
   const loadFull = useCallback(async (quiet) => {
@@ -307,6 +330,8 @@ export function NotificationBell({ me }) {
     // badge and flashing "all caught up".
     if (data?.error) { if (seq === loadSeqRef.current) setFullState('error'); return null; }
     const all = Array.isArray(data?.items) ? data.items : [];
+    // Muted rows count here: a muted type still moves money.
+    noteNews(all, Number.isFinite(data?.unread) ? data.unread : all.filter(n => !n.read).length);
     const visible = muted.size > 0 ? all.filter(n => !muted.has(kindBucket(n.kind))) : all;
     // Superseded: the newer read sets the rows and badge (the caller may still use these).
     if (seq !== loadSeqRef.current) return visible;
@@ -325,7 +350,7 @@ export function NotificationBell({ me }) {
     if (quiet === true && lastUnreadRef.current !== -1) lastUnreadRef.current = next;
     setUnread(next);
     return visible;
-  }, [me]);
+  }, [me, noteNews]);
 
   // Cheap unread-only poll (batch 1011) — hits `/api/notifications/unread-count`
   // instead of pulling 100 rows every 25 seconds. Falls through to the
@@ -339,9 +364,14 @@ export function NotificationBell({ me }) {
     if (muted.size > 0) { await loadFull(quiet); return; }
     const n = await fetchUnreadNotificationCount();
     if (n == null) return;
+    // More than last time: read the rows once to see what they are.
+    const { unread: before } = seenRef.current;
+    if (before != null && n > before) {
+      fetchNotifications(12).then(d => { if (!d?.error && Array.isArray(d?.items)) noteNews(d.items, n); });
+    } else seenRef.current.unread = n;
     if (quiet === true && lastUnreadRef.current !== -1) lastUnreadRef.current = n;
     setUnread(n);
-  }, [me, loadFull]);
+  }, [me, loadFull, noteNews]);
 
   // Kept for backwards-compat with the close-handler + mark-read paths
   // below — `load` historically meant "refresh everything". Route it
@@ -827,7 +857,7 @@ export function NotificationBell({ me }) {
                 }
               }
             },
-              h('div', { className: 'notif-icon' }, KIND_ICONS[n.kind] || '•'),
+              h('div', { className: 'notif-icon' }, kindIcon(n.kind)),
               // A long link or code in the text wraps instead of running past the row's edge.
               h('div', { className: 'notif-text' },
                 h('div', { className: 'notif-title' }, n.title),

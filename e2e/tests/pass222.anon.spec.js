@@ -58,8 +58,8 @@ test.describe('pass222 · front page after a failed first read (real jar, writes
     await expect(retry).toBeVisible({ timeout: 20_000 });
     down = false;
     await retry.click();
-    await expect(page.getByTestId('home-market-empty')).toHaveText('Marketplace is empty');
-    await expect(page.locator('.csfloat-home-metric-num').first()).toHaveText('0');
+    await expect(page.getByTestId('home-market-empty')).toHaveText('Be the first to sell on SkinBox');
+    await expect(page.locator('.csfloat-home-metric-num').first()).toHaveText('Free');
   });
 });
 

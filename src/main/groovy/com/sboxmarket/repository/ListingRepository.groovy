@@ -907,11 +907,14 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  Drives the verified-seller badge on marketplace cards (batch 296) —
      *  O(1) per deduped seller-id instead of N×COUNT queries. Sellers with
      *  zero sales are omitted by Postgres' GROUP BY (no empty groups), so
-     *  callers should treat missing ids as 0. */
+     *  callers should treat missing ids as 0. A sale whose trade is still
+     *  open is left out: seller search ranks by this, and purchases that a
+     *  second account makes and then cancels cost nothing. */
     @Query("""
         SELECT l.sellerUserId, COUNT(l) FROM Listing l
         WHERE l.sellerUserId IN :ids AND l.status IN ('SOLD','RELISTED')
           AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
         GROUP BY l.sellerUserId
     """)
     List<Object[]> countSoldByMultipleSellers(@Param("ids") List<Long> sellerUserIds)
@@ -948,13 +951,15 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  tuples for sellers with at least `minSold` completed sales, sorted
      *  by count DESC. Caller enriches with display name, avatar, rating
      *  summary. The threshold filter stays in SQL so we don't pull every
-     *  seller into memory — only those who cleared the bar make it out. */
+     *  seller into memory — only those who cleared the bar make it out.
+     *  A sale whose trade is still open does not count yet. */
     @Query("""
         SELECT l.sellerUserId, COUNT(l)
         FROM Listing l
         WHERE l.status IN ('SOLD','RELISTED')
           AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
           AND l.sellerUserId IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
         GROUP BY l.sellerUserId
         HAVING COUNT(l) >= :minSold
         ORDER BY COUNT(l) DESC

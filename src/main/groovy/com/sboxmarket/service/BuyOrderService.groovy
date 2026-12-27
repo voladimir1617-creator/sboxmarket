@@ -303,6 +303,9 @@ class BuyOrderService {
         // What this loop may still spend: read once, then lowered by each fill.
         // buy() checks the real balance; this only ends the loop early.
         def available = null
+        // A fill whose end is not known: no figure then, rather than one that
+        // is too low. The page goes by the order itself.
+        boolean unsure = false
         for (Listing listing : candidates) {
             if (order.quantity <= 0 || order.status != 'ACTIVE') break
             if (listing.sellerUserId != null && listing.sellerUserId == order.buyerUserId) continue
@@ -332,16 +335,18 @@ class BuyOrderService {
             try {
                 def fill = fillOne(order, wallet.id, listing)
                 order = fill.order as BuyOrder
+                if (fill.unsure) unsure = true
                 if (!fill.bought) continue
                 available = available - (fill.paid as BigDecimal)
                 asked.boughtNow = (asked.boughtNow ?: 0) + 1
                 asked.paidNow = (asked.paidNow ?: BigDecimal.ZERO) + (fill.paid as BigDecimal)
-                announceFill(order, listing, fill.bell as Map)
+                announceFill(order, listing, fill)
                 log.info("Buy order ${order.id} auto-filled by EXISTING listing ${listing.id}")
             } catch (Exception e) {
                 log.warn("Buy order ${order.id} initial-fill attempt against listing ${listing.id} failed: ${e.message}")
             }
         }
+        if (unsure) asked.boughtNow = asked.paidNow = null
     }
 
     /**
@@ -350,51 +355,81 @@ class BuyOrderService {
      * at all. The count used to be written by the caller afterwards, so a
      * connection lost in between left a paid order open to buy again.
      *
-     * Returns the order as read under the lock, whether it bought, and the
-     * wording of the buyer's bell. Must not be called with the order's row
-     * locked by the caller.
+     * Returns the order as read under the lock, whether it bought, what was
+     * paid and the wording of the buyer's bell; `unsure` when the connection
+     * dropped at the commit and the purchase can't be seen either. Must not
+     * be called with the order's row locked by the caller.
      */
     private Map fillOne(BuyOrder order, Long walletId, Listing listing) {
         def result = [order: order, bought: false]
-        runInIsolatedTx {
-            // The order in hand when the lock query is unconfigured (a Mock
-            // repo in a unit test).
-            def locked = findFreshForUpdate(order.id) ?: order
-            result.order = locked
-            if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) return
-            // Never above the ceiling, which the buyer may just have lowered.
-            if (listing.price == null || listing.price > locked.maxPrice) return
-            // One bell for the fill: the purchase's own trade bell
-            // (trade id + amount) carries the buy-order wording.
-            Map bell = fillBellFor(listing, locked.maxPrice)
-            def bought = null
-            NotificationService.withActionBells([(locked.buyerUserId): bell]) {
-                bought = purchaseService.buy(walletId, locked.buyerUserId, listing.id, locked.maxPrice)
-                markFill(locked.id, bought)
+        try {
+            runInIsolatedTx {
+                // The order in hand when the lock query is unconfigured (a Mock
+                // repo in a unit test).
+                def locked = findFreshForUpdate(order.id) ?: order
+                result.order = locked
+                if (locked.status != 'ACTIVE' || locked.quantity <= 0 || pastIdleLimit(locked)) return
+                // Never above the ceiling, which the buyer may just have lowered.
+                if (listing.price == null || listing.price > locked.maxPrice) return
+                // One bell for the fill: the purchase's own trade bell
+                // (trade id + amount) carries the buy-order wording.
+                // It words the price when it is claimed inside buy(), which reads
+                // the listing again: the seller may just have changed it.
+                Map bell = fillBellFor(listing, locked.maxPrice)
+                def bought = null
+                NotificationService.withActionBells([(locked.buyerUserId): bell]) {
+                    bought = purchaseService.buy(walletId, locked.buyerUserId, listing.id, locked.maxPrice)
+                    markFill(locked.id, bought)
+                }
+                // The price buy() read: the seller may have changed it since the
+                // candidates were listed.
+                result.paid = (bought instanceof Map ? bought.listing?.price as BigDecimal : null) ?: listing.price
+                locked.quantity = Math.max(0, locked.quantity - 1)
+                locked.updatedAt = System.currentTimeMillis()
+                if (locked.quantity == 0) locked.status = 'FILLED'
+                buyOrderRepository.save(locked)
+                result.bell = bell
+                result.bought = true
             }
-            // The price buy() read: the seller may have changed it since the
-            // candidates were listed.
-            result.paid = (bought instanceof Map ? bought.listing?.price as BigDecimal : null) ?: listing.price
-            locked.quantity = Math.max(0, locked.quantity - 1)
-            locked.updatedAt = System.currentTimeMillis()
-            if (locked.quantity == 0) locked.status = 'FILLED'
-            buyOrderRepository.save(locked)
-            result.bell = bell
-            result.bought = true
+        } catch (Exception e) {
+            if (!result.bought) throw e
+            // Everything was written and only the commit failed: it may have
+            // gone through. The bells wait for a good commit, so none was sent.
+            log.warn("Buy order ${order.id}: no answer to the commit of listing ${listing.id}: ${e.message}")
+            result.bought = fillLanded(order, listing.id)
+            result.unsure = !result.bought
+            if (result.unsure) result.order = order   // the other copy counts a fill that may be undone
+            (result.bell as Map).used = false
         }
         result
     }
 
-    private void announceFill(BuyOrder order, Listing listing, Map bell) {
+    /** Whether this order's purchase of the listing is in the database. */
+    private boolean fillLanded(BuyOrder order, Long listingId) {
+        boolean landed = false
+        try {
+            runInIsolatedTx {
+                def now = listingRepository?.findById(listingId)?.orElse(null)
+                landed = now?.status == 'SOLD' && now.buyerUserId == order.buyerUserId
+            }
+        } catch (Exception e) {
+            log.warn("Buy order ${order.id}: could not check listing ${listingId}: ${e.message}")
+        }
+        landed
+    }
+
+    private void announceFill(BuyOrder order, Listing listing, Map fill) {
+        Map bell = fill.bell as Map
+        BigDecimal paid = fill.paid as BigDecimal
         if (!bell.used) notificationService.push(
             order.buyerUserId,
             'BUY_ORDER_FILLED',
             bell.title as String,
-            bell.lead as String,
+            (bell.lead instanceof Closure ? (bell.lead as Closure).call(paid) : bell.lead) as String,
             listing.id,
             '/profile?tab=buyorders'
         )
-        fireBuyOrderFilledEmail(order, listing)
+        fireBuyOrderFilledEmail(order, listing, paid)
     }
 
     /** Display cap on the Profile → Buy Orders tab. 300 matches the
@@ -1035,7 +1070,7 @@ class BuyOrderService {
                 // can't be filled twice.
                 def fill = fillOne(order, wallet.id, listing)
                 if (!fill.bought) continue
-                announceFill(fill.order as BuyOrder, listing, fill.bell as Map)
+                announceFill(fill.order as BuyOrder, listing, fill)
                 log.info("Buy order ${order.id} auto-filled by listing ${listing.id}")
                 return // listing is now sold; stop iterating
             } catch (Exception e) {
@@ -1085,7 +1120,7 @@ class BuyOrderService {
     private static Map fillBellFor(com.sboxmarket.model.Listing listing, BigDecimal cap) {
         [
             title: "Buy order auto-filled · ${listing.item?.name}".toString(),
-            lead : "Paid ${MoneyText.usd(listing.price)} (cap ${MoneyText.usd(cap)})".toString()
+            lead : { BigDecimal paid -> "Paid ${MoneyText.usd(paid ?: listing.price)} (cap ${MoneyText.usd(cap)})".toString() }
         ]
     }
 
@@ -1094,14 +1129,14 @@ class BuyOrderService {
      *  tryMatch on order create). Same opt-in + bucket-mute gate as
      *  every other transactional email. Silent-fail so a flaky SMTP
      *  relay doesn't roll back the auto-fill. */
-    private void fireBuyOrderFilledEmail(BuyOrder order, com.sboxmarket.model.Listing listing) {
+    private void fireBuyOrderFilledEmail(BuyOrder order, com.sboxmarket.model.Listing listing, BigDecimal paid) {
         if (emailService == null || order?.buyerUserId == null) return
         try {
             def buyer = steamUserRepository.findById(order.buyerUserId).orElse(null)
             if (emailService.canSendTo(buyer, 'TRADES')) {
                 def itemUrl = listing?.item?.id != null ? "/item/${listing.item.id}".toString() : null
                 emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
-                    listing?.item?.name, listing?.price, order.maxPrice, itemUrl)
+                    listing?.item?.name, paid, order.maxPrice, itemUrl)
             }
         } catch (Exception e) {
             log.warn("BUY_ORDER_FILLED email failed for buyer ${order?.buyerUserId}: ${e.message}")

@@ -166,6 +166,11 @@ class SteamAuthControllerSpec extends Specification {
         // Backslash + scheme-smuggling guards.
         '/\\evil.com'                    | '/'
         '/foo://bar'                     | '/'
+        // Dot segments and doubled slashes in the path.
+        '/.//evil.com'                   | '/'
+        '/..//evil.com'                  | '/'
+        '/sell/../../x'                  | '/'
+        '/market?q=a//b..c'              | '/market?q=a//b..c'
         // Length cap (NEXT_MAX_LEN = 200).
         ('/' + ('a' * 250))              | '/'
     }

@@ -183,6 +183,15 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
         names.any { String n -> safeProperty(n)?.toLowerCase() in words }
     }
 
+    /** `https://Host/path` → `https://host`; null when it is not an address. */
+    private static String originOf(String url) {
+        try {
+            URI u = new URI(url?.trim() ?: '')
+            if (!u.scheme || !u.host) return null
+            (u.scheme + '://' + u.host + (u.port > 0 && u.port != 443 ? ':' + u.port : '')).toLowerCase()
+        } catch (URISyntaxException ignored) { null }
+    }
+
     /**
      * Pure check — returns a list of human-readable violation strings, one
      * per problem, in a stable order. Empty list == config is production-safe.
@@ -330,6 +339,28 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
             }
         }
 
+        // One site, one address. The session cookie belongs to one host, so a
+        // sign-in or a payment that comes back to another one (a www. twin, the
+        // domain before a move) arrives signed out; http drops the cookie.
+        String site = originOf(publicUrl)
+        if (publicUrl?.trim() && !publicUrl.contains('localhost') && !publicUrl.contains('127.0.0.1')) {
+            if (!site?.startsWith('https://')) {
+                violations.add("APP_PUBLIC_URL must be a full https address such as https://example.com (got '${publicUrl}') — refusing to start".toString())
+            } else {
+                for (String var : ['STEAM_REALM', 'STEAM_RETURN_URL', 'STRIPE_SUCCESS_URL', 'STRIPE_CANCEL_URL']) {
+                    String v = safeProperty(var)
+                    if (v && !v.contains('localhost') && !v.contains('127.0.0.1') && originOf(v) != site) {
+                        violations.add("${var} ('${v}') is not on the site address ${site} (APP_PUBLIC_URL) — refusing to start (people would come back signed out)".toString())
+                    }
+                }
+                String cors = safeProperty('CORS_ALLOWED_ORIGINS')
+                if (cors && !cors.contains('*') && !cors.contains('localhost') && !cors.contains('127.0.0.1') &&
+                        !cors.split(',').any { originOf(it) == site }) {
+                    violations.add("CORS_ALLOWED_ORIGINS does not include the site address ${site} (APP_PUBLIC_URL) — refusing to start".toString())
+                }
+            }
+        }
+
         // Template placeholders (deploy/skinbox.env.example ships CHANGE_ME in
         // each of these). A forgeable unsubscribe secret also forges Steam
         // delivery codes, a CHANGE_ME admin list leaves the site with no admin,
@@ -392,7 +423,10 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
     }
 
     @Override
-    int getOrder() { Ordered.LOWEST_PRECEDENCE }
+    /** Before H2CredentialGuard: that one reads the datasource settings, and
+     *  with one of them unset it died on "Could not resolve placeholder"
+     *  before this class could list everything that is missing. */
+    int getOrder() { Ordered.LOWEST_PRECEDENCE - 1 }
 
     /**
      * Runs once the configuration is loaded and profiles are known, before the

@@ -994,6 +994,28 @@ class BackupFreshnessIsReportedSpec extends Specification {
         BackupFreshnessReporter.class.isAnnotationPresent(Component)
     }
 
+    def "a Postgres server is told once to back up its own database, never sent after the H2 job"() {
+        given:
+        def logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(BackupFreshnessReporter)
+        def lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>()
+        lines.start()
+        logger.addAppender(lines)
+        def reporter = new BackupFreshnessReporter(datasourceUrl: 'jdbc:postgresql://db:5432/skinbox',
+            configuredStatusPath: '', configuredMaxAgeMinutes: 0L)
+
+        when:
+        reporter.reportOnStartup()
+        reporter.reportOnSchedule()
+
+        then:
+        lines.list.size() == 1
+        lines.list[0].formattedMessage.contains('daily backups')
+        !lines.list[0].formattedMessage.contains('STALE')
+
+        cleanup:
+        logger.detachAppender(lines)
+    }
+
     def "the freshness check runs on a SCHEDULE, not only at boot"() {
         // THE load-bearing annotation. A boot-only check fires when the app
         // restarts; this app is deliberately long-lived (the watchdog keeps it

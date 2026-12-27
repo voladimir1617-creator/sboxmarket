@@ -260,6 +260,8 @@ test('a page showing one account never orders as the account signed in since', a
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const page = await context.newPage();
   const login = (id) => context.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/robots.txt`);
+  // The page's own lookups answered here, so the press is what the server refuses.
+  await page.route('**/api/*/bulk', (r) => r.fulfill({ contentType: 'application/json', body: '{}' }));
   await login(3);
   await page.goto(`${JAR}/market`);
   await signedIn(page);
@@ -270,6 +272,35 @@ test('a page showing one account never orders as the account signed in since', a
   await expect(page.locator('.sale-toast').filter({ hasText: `now signed in as ${now.displayName}` })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.sale-toast')).toContainText('was not sent');
   expect((await activeOrders(page, 0.09)).length).toBe(0);
+  await context.close();
+});
+
+test('a press while the page starts over as another account is not sent either', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  const login = (id) => context.request.get(`${JAR}/api/auth/steam/dev-login?userId=${id}&next=/robots.txt`);
+  // The page's own lookups arrive after the switch, so they are what is refused first.
+  let release;
+  const switched = new Promise((ok) => { release = ok; });
+  await page.route('**/api/*/bulk', async (r) => { await switched; await r.continue().catch(() => {}); });
+  // Until the page is told who is signed in, it can't say so.
+  let reloaded = false, tell;
+  const told = new Promise((ok) => { tell = ok; });
+  await page.route('**/api/auth/steam/me', async (r) => { if (reloaded) await told; await r.continue().catch(() => {}); });
+  await login(3);
+  await page.goto(`${JAR}/market`);
+  await signedIn(page);
+  await login(4);
+  reloaded = true;
+  const again = page.waitForEvent('load');
+  release();
+  await again;
+  const press = page.evaluate(async () => (await import('/js/api.js')).createBuyOrder({ itemId: 33, maxPrice: 0.11, quantity: 1 }));
+  await page.waitForTimeout(300);
+  tell();
+  expect((await press).code).toBe('ACCOUNT_SWITCHED');
+  await expect(page.locator('.sale-toast').filter({ hasText: 'now signed in as' })).toBeVisible({ timeout: 15_000 });
+  expect((await activeOrders(page, 0.11)).length).toBe(0);
   await context.close();
 });
 

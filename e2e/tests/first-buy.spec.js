@@ -202,11 +202,17 @@ test('an item added just before the page was left is still in the cart, and is s
   const l = (await (await page.request.get('/api/listings?sort=price_asc')).json()).find((r) => r.listingType === 'BUY_NOW' && r.sellerUserId !== 1);
   await page.evaluate(async () => { await (await import('/js/api.js')).clearServerCart(); localStorage.setItem('sb_cart', '[]'); });
   await page.goto(`/item/${l.item.id}`);
+  // Every try from the item page is lost, however often it asks again; only
+  // the next page gets through.
   let lost = 0;
-  await page.route(/\/api\/cart\/\d+$/, (r) => { lost++; return r.abort(); });
+  await page.route(/\/api\/cart\/\d+$/, (r) => {
+    if (new URL(r.request().frame().url()).pathname === '/cart') return r.fallback();
+    lost++;
+    return r.abort();
+  });
   await page.locator('.item-rail-actions-cart').first().click();
-  await expect.poll(() => lost).toBe(1);
-  await page.unroute(/\/api\/cart\/\d+$/);
+  await expect.poll(() => lost).toBeGreaterThan(0);
+  expect(await (await page.request.get('/api/cart')).json()).toHaveLength(0);
   const again = page.waitForResponse((r) => /\/api\/cart\/\d+$/.test(r.url()) && r.request().method() === 'POST');
   await page.goto('/cart');
   expect((await again).ok()).toBe(true);
