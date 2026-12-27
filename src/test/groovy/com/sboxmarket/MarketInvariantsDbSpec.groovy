@@ -198,11 +198,12 @@ class MarketInvariantsDbSpec extends Specification {
     }
 
     def "a sale nobody answered in time does not count against the seller's response rate"() {
-        given: "five answered offers, then one listing sold by Buy Now with an offer waiting"
+        given: "five answered offers from three buyers, then one listing sold by Buy Now with an offer waiting"
         def seller = user('s'); def buyer = user('b')
+        def bidders = [buyer, user('b'), user('b')]
         5.times {
             def x = row(seller, item(), '20')
-            def o = offerService.makeOffer(buyer.id, 'b', x.id, 10G)
+            def o = offerService.makeOffer(bidders[it % 3].id, 'b', x.id, 10G)
             offerService.rejectOffer(seller.id, o.id)
         }
         def l = row(seller, item(), '20'); def loser = user('l')

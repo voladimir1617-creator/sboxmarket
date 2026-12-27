@@ -45,6 +45,7 @@ class ListingController {
     @Autowired(required = false) com.sboxmarket.service.NotificationService notificationService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
+    @Autowired(required = false) com.sboxmarket.repository.ReviewRepository reviewRepository
     @Autowired(required = false) com.sboxmarket.service.security.AdminAuthorization adminAuthorization
     @Autowired(required = false) com.sboxmarket.service.security.BanGuard banGuard
     // Bot-escrow custody, for explaining WHY a held listing is held (and when
@@ -979,28 +980,23 @@ class ListingController {
                 l.sellerReviewCount  = (s.count as Number)?.intValue()
             }
         }
-        decorateWithSellerVerified(rows, sellerIds, summaries)
+        decorateWithSellerVerified(rows, sellerIds)
     }
 
     /** Same ✓ rule as the stall and /api/sellers/verified
-     *  (SellerVerifiedRule): 10+ delivered trades and (no reviews or an
-     *  average of 4.0+). One GROUP BY for the whole page. */
-    private void decorateWithSellerVerified(List<Listing> rows, Set<Long> sellerIds, Map summaries) {
+     *  (SellerVerifiedRule), two GROUP BY queries for the whole page. */
+    private void decorateWithSellerVerified(List<Listing> rows, Set<Long> sellerIds) {
         if (tradeRepository == null || sellerIds == null || sellerIds.isEmpty()) return
-        Map<Long, Long> delivered
+        Map<Long, SellerVerifiedRule.Standing> standings
         try {
-            delivered = SellerVerifiedRule.deliveredTradesBySeller(tradeRepository, sellerIds)
+            standings = SellerVerifiedRule.standings(tradeRepository, reviewRepository, sellerIds)
         } catch (Exception e) {
             log.debug("seller delivered-trade decoration failed: ${e.message}")
             return
         }
         rows.each { l ->
             if (l.sellerUserId == null) return
-            def s = summaries ? summaries[l.sellerUserId] : null
-            long reviews = s?.count != null ? (s.count as Number).longValue() : 0L
-            Double avg = s?.averageRaw != null ? (s.averageRaw as Double)
-                       : (s?.average != null ? (s.average as Double) : null)
-            l.sellerVerified = SellerVerifiedRule.isVerified(delivered[l.sellerUserId] ?: 0L, reviews, avg)
+            l.sellerVerified = (standings[l.sellerUserId] ?: SellerVerifiedRule.NONE).verified
         }
     }
 
@@ -1044,9 +1040,9 @@ class ListingController {
             : steamUserRepository.findAllById(sellerIds).collectEntries { [(it.id): it] }
         def summariesById = (reviewService != null && !sellerIds.isEmpty())
             ? (reviewService.summariesForUsers(sellerIds) ?: [:]) : [:]
-        Map<Long, Long> deliveredById = [:]
+        Map<Long, SellerVerifiedRule.Standing> standings = [:]
         try {
-            deliveredById = SellerVerifiedRule.deliveredTradesBySeller(tradeRepository, sellerIds)
+            standings = SellerVerifiedRule.standings(tradeRepository, reviewRepository, sellerIds)
         } catch (Exception e) {
             log.debug("top-sellers delivered-trade lookup failed: ${e.message}")
         }
@@ -1064,13 +1060,10 @@ class ListingController {
                 displayName: user.displayName,
                 avatarUrl:   user.avatarUrl,
                 soldCount:   r.soldCount,
+                buyerCount:  r.buyerCount,
                 joinedAt:    user.createdAt,
                 rating:      ratingSummary,
-                verified:    SellerVerifiedRule.isVerified(
-                                 deliveredById[user.id] ?: 0L,
-                                 ((ratingSummary.count ?: 0) as Number).longValue(),
-                                 (ratingSummary.averageRaw ?: ratingSummary.average) == null ? null
-                                     : ((ratingSummary.averageRaw ?: ratingSummary.average) as Double))
+                verified:    (standings[user.id] ?: SellerVerifiedRule.NONE).verified
             ]
         }.findAll { it != null }
         // Public aggregate — no viewer-specific data. 2-min cache:
@@ -1169,27 +1162,19 @@ class ListingController {
             legacyAllHidden
         long awayCount = legacyAllHidden ? totalActive : awayHidden
         def ratingSummary = reviewService?.summaryForUser(userId) ?: [count: 0, average: null]
-        def soldCount = listingService.countSoldBySeller(userId)
+        def soldCount = listingService.countFinishedSales(userId)
         // Last-24h / 7d / 30d sold counts. Batch 534 shipped 30d; batch
         // 875 extends to 24h + 7d so the stall hero can render a
         // graduated freshness indicator: "just made a sale" >
         // "active this week" > "30d-activity" > "dormant."
         def now = System.currentTimeMillis()
-        def soldLast24h = listingService.countSoldBySellerSince(
+        def soldLast24h = listingService.countFinishedSales(
             userId, now - (24L * 60L * 60L * 1000L))
-        def soldLast7d  = listingService.countSoldBySellerSince(
+        def soldLast7d  = listingService.countFinishedSales(
             userId, now - (7L  * 24L * 60L * 60L * 1000L))
-        def soldLast30d = listingService.countSoldBySellerSince(
+        def soldLast30d = listingService.countFinishedSales(
             userId, now - (30L * 24L * 60L * 60L * 1000L))
-        // Verified — SellerVerifiedRule: 10+ DELIVERED trades AND (no ratings
-        // OR avg >= 4.0). `soldCount` above counts listings marked SOLD at
-        // purchase, which includes sales later cancelled/refunded, so it
-        // no longer decides the badge.
-        def verifiedAvg = ratingSummary.averageRaw ?: ratingSummary.average
-        def verified = SellerVerifiedRule.isVerified(
-            SellerVerifiedRule.deliveredTrades(tradeRepository, userId),
-            ((ratingSummary.count ?: 0) as Number).longValue(),
-            verifiedAvg == null ? null : (verifiedAvg as Double))
+        def verified = SellerVerifiedRule.standing(tradeRepository, reviewRepository, userId).verified
         // Public follower count — cheap indexed COUNT. Silently zero
         // when the feature isn't wired in the current profile.
         def followerCount = sellerFollowService?.countFollowers(userId) ?: 0L

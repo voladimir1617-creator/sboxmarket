@@ -91,6 +91,9 @@ class StallAnalyticsHttpSpec extends Specification {
             listingType:   "BUY_NOW",
             rarityScore:   new BigDecimal("0.7")
         ))
+        // Saving a listing refreshes these from the item's real listings; the
+        // figures below are made up so each column is told apart.
+        itemRepository.updateFloor(item.id, new BigDecimal("9.99"), true, 1000)
 
         session = new MockHttpSession()
         session.setAttribute(SteamAuthController.SESSION_USER_ID, seller.id)

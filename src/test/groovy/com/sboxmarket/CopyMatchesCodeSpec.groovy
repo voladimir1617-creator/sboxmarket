@@ -6,8 +6,8 @@ import spock.lang.Unroll
 
 /**
  * Visitor-facing copy has to say what the code does:
- *  - the Verified badge is granted at 10+ sales with a 4★+ average OR no
- *    reviews yet (SellerStatsController), so no line may say 4+ stars alone;
+ *  - the Verified badge is granted at 10+ sales, worth enough and to enough
+ *    buyers, with a 4★+ average OR no reviews yet (SellerVerifiedRule), so no line may say 4+ stars alone;
  *  - the Stripe reference is shown under Wallet → History, not on Trades;
  *  - a listing turns SOLD at purchase (PurchaseService), so "marked sold"
  *    never means the buyer confirmed receipt;

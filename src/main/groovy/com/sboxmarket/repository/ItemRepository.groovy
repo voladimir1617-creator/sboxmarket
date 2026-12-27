@@ -189,11 +189,11 @@ interface ItemRepository extends JpaRepository<Item, Long>, JpaSpecificationExec
     int updateFloor(@Param("itemId") Long itemId, @Param("price") BigDecimal price,
                     @Param("listed") Boolean listed, @Param("supply") Integer supply)
 
-    @Modifying
-    @org.springframework.transaction.annotation.Transactional
-    @Query("UPDATE Item i SET i.lowestPrice = :price, i.isListed = :listed WHERE i.id = :itemId")
-    int updateFloorPrice(@Param("itemId") Long itemId, @Param("price") BigDecimal price,
-                         @Param("listed") Boolean listed)
+    /** The item with its row locked, so its floor is refreshed by one writer
+     *  at a time. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Item i WHERE i.id = :itemId")
+    Item lockForFloor(@Param("itemId") Long itemId)
 
     /** Listed items with no Steam price, or one older than the cutoff. Items
      *  Steam does not sell are left out: there is nothing to refresh. */

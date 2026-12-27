@@ -27,19 +27,19 @@ class OfferResponseRateClosedCounterSpec extends Specification {
         given:
         def repo = ctx.getBean(OfferRepository)
         long seller = 8_000_000_000L + (System.nanoTime() % 1_000_000_000L)
-        def seed = { String status ->
-            repo.save(new Offer(listingId: 1L, buyerUserId: 42L, sellerUserId: seller,
+        def seed = { String status, long buyer ->
+            repo.save(new Offer(listingId: 1L, buyerUserId: buyer, sellerUserId: seller,
                 amount: new BigDecimal('5.00'), askingPrice: new BigDecimal('6.00'),
                 status: status, author: 'USER'))
         }
-        // Four countered threads that finished, one offer left to expire.
-        4.times { seed('CLOSED') }
-        seed('EXPIRED')
+        // Four countered threads that finished, and one buyer's second offer left to expire.
+        (41L..44L).each { seed('CLOSED', it) }
+        seed('EXPIRED', 44L)
         def service = new OfferService(offerRepository: repo)
 
         expect:
-        repo.countSellerEngagedTotal(seller) == 5L
-        repo.countSellerResponded(seller) == 4L
-        service.responseRatePct(seller) == 80.0d
+        repo.sellerResponsesByBuyer(seller).collect { it as List }.sort { it[0] } ==
+            [[41L, 1L, 1L], [42L, 1L, 1L], [43L, 1L, 1L], [44L, 2L, 1L]]
+        service.responseRatePct(seller) == 87.5d
     }
 }

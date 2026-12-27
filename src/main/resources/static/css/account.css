@@ -55,7 +55,7 @@
 .acct-main .offer-tabs > .offer-tab { background: none; }
 .offer-tabs > .offer-tab.active, .wallet-tab.active { border-color: var(--ink); color: var(--ink); }
 .wallet-tx-filter-row, .profile-reviews-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.acct-main .price-input, .acct-main .sell-filter-search { min-height: 38px; font-size: 14px; }
+.acct-main .price-input, .acct-main .sell-filter-search { min-height: 38px; }
 .acct-main .sort-select { min-height: 38px; }
 .acct-main .date-range-filter input { min-height: 38px; width: auto; }
 
@@ -420,7 +420,6 @@ a.trade-party:hover { color: var(--ink); }
   .trade-actions, .trade-protection-none { padding-left: 0; }
   .trade-side { display: flex; align-items: baseline; gap: 14px; text-align: left; }
 
-  .acct-main .price-input, .acct-main .sell-filter-search { font-size: 16px; }
   .acct-main .btn-sm, .acct-main .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip { min-height: 44px; }
   .acct-link, .profile-tab { justify-content: center; min-width: 44px; }
   .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }

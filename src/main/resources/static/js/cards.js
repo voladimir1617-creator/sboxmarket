@@ -5,9 +5,9 @@ import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, hig
 import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
 import { navigate } from './router.js';
 
-// The ✓ rule the server applies (ListingController.decorateWithSellerVerified,
-// the stall and the Help Center say the same), shown wherever the mark is.
-export const VERIFIED_SELLER_RULE = 'Verified seller: 10+ completed sales, rated 4★ or higher (or no reviews yet)';
+// The ✓ rule the server applies (SellerVerifiedRule; the Help Center says the
+// same), shown wherever the mark is.
+export const VERIFIED_SELLER_RULE = 'Verified seller: 10+ completed sales worth $50+ in total, to 5+ different buyers, rated 4★ or higher with each buyer counted once (or no reviews yet)';
 
 // ── Countdown — shared 1s ticker so cards + item modal stay in sync ──
 function formatRemaining(ms) {
@@ -407,7 +407,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
           const isOnline = listing.sellerLastSeenAt
             ? (Date.now() - Number(listing.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
             : false;
-          // The server applies the stall's ✓ rule (10+ sales, rating 4+ or none).
+          // The server applies the stall's ✓ rule (SellerVerifiedRule).
           const isVerified = listing.sellerVerified === true;
           const listedAgo = !isAuction && listing.listedAt ? 'Listed ' + timeAgo(listing.listedAt).replace(/^Just now$/, 'just now') : null;
           // Presence is the signal, absence is silent: real markets never

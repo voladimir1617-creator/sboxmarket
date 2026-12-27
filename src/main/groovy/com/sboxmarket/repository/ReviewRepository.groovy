@@ -64,8 +64,14 @@ interface ReviewRepository extends JpaRepository<Review, Long> {
                                     @Param('since') Long sinceMs,
                                     @Param('maxLen') int maxLen)
 
-    /** Aggregate stats — avoids loading all rows when we only need average + count. */
-    @Query("SELECT COUNT(r), AVG(r.rating) FROM Review r WHERE r.toUserId = :uid")
+    /** [reviews, avg] of one user, each reviewer counted once as in
+     *  {@link #aggregateForUsers}. Without reviews both are null. */
+    @Query("""
+        SELECT SUM(p.n), AVG(p.stars) FROM (
+            SELECT COUNT(r) AS n, AVG(r.rating) AS stars FROM Review r
+            WHERE r.toUserId = :uid GROUP BY r.fromUserId
+        ) p
+    """)
     List<Object[]> aggregateForUser(@Param("uid") Long uid)
 
     /** Per-star histogram for a user — [[rating, count], ...] with one
@@ -79,14 +85,17 @@ interface ReviewRepository extends JpaRepository<Review, Long> {
     """)
     List<Object[]> histogramForUser(@Param("uid") Long uid)
 
-    /** Bulk aggregate — [uid, count, avg] for every seller in the input
-     *  list. Single GROUP BY query powers the verified-seller badge
-     *  decoration on marketplace cards (batch 296). Sellers with no
-     *  reviews are absent from the result — treat missing as count=0. */
+    /** [uid, reviews, avg] behind every rating shown and SellerVerifiedRule.
+     *  Each reviewer counts once towards the average (their own reviews are
+     *  averaged first): one buyer leaving eleven five-star reviews weighs as
+     *  much as one buyer leaving one. Users with no reviews are absent. */
     @Query("""
-        SELECT r.toUserId, COUNT(r), AVG(r.rating) FROM Review r
-        WHERE r.toUserId IN :ids
-        GROUP BY r.toUserId
+        SELECT p.uid, SUM(p.n), AVG(p.stars) FROM (
+            SELECT r.toUserId AS uid, COUNT(r) AS n, AVG(r.rating) AS stars FROM Review r
+            WHERE r.toUserId IN :ids
+            GROUP BY r.toUserId, r.fromUserId
+        ) p
+        GROUP BY p.uid
     """)
-    List<Object[]> aggregateForUsers(@Param("ids") List<Long> userIds)
+    List<Object[]> aggregateForUsers(@Param("ids") Collection<Long> userIds)
 }

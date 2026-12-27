@@ -190,11 +190,11 @@ button.inventory-name:hover { text-decoration: underline; text-underline-offset:
 .mystall-sold-label { color: var(--ink); font-weight: 600; }
 .mystall-sold-total { color: var(--ink); font-weight: 700; }
 .mystall-sold-summary .btn { margin-left: auto; }
-.recent-sales-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 110px; align-items: center; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.recent-sales-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 110px; align-items: baseline; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .sold-item, .an-item { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .sold-name, .an-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .recent-sales-price { font-weight: 650; }
-.recent-sales-time { color: var(--ink-3); font-size: 13px; text-align: right; }
+.recent-sales-time { color: var(--ink-3); font-size: 13px; text-align: right; white-space: nowrap; }
 .an-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 104px); align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .an-row.an-head { color: var(--ink-3); font-size: 13px; }
 .an-item > :last-child { min-width: 0; }

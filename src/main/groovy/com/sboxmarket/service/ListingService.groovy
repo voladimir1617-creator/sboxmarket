@@ -843,17 +843,15 @@ class ListingService {
             org.springframework.data.domain.PageRequest.of(0, cap))
     }
 
-    /** Lifetime sold count for a seller — feeds the verified badge
-     *  threshold and the stall-hero "sales" stat. */
-    long countSoldBySeller(Long sellerUserId) {
-        listingRepository.countSoldBySeller(sellerUserId)
+    /** Finished sales for the public stall: lifetime when `sinceMs` is null.
+     *  Sales still in escrow are left out. */
+    long countFinishedSales(Long sellerUserId, Long sinceMs = null) {
+        listingRepository.countFinishedSalesSince(sellerUserId, sinceMs)
     }
 
-    /** Last-N-days sold count (batch 534). Drives the "N sold last 30d"
-     *  activity chip on the public stall hero so buyers can tell if the
-     *  seller is actively moving inventory vs. sitting on old listings. */
-    long countSoldBySellerSince(Long sellerUserId, long sinceMs) {
-        listingRepository.countSoldBySellerSince(sellerUserId, sinceMs)
+    /** Lifetime sold count for the seller's own My Stall, escrow included. */
+    long countSoldBySeller(Long sellerUserId) {
+        listingRepository.countSoldBySeller(sellerUserId)
     }
 
     /** Page of recent sold listings for a seller. Drives the MyStall
@@ -862,13 +860,15 @@ class ListingService {
         listingRepository.findSoldBySeller(sellerUserId, page)
     }
 
-    /** Top sellers — [{userId, soldCount}] sorted by soldCount DESC,
-     *  filtered by `minSold` at the SQL level so we don't haul every
-     *  seller into Groovy memory. Callers hydrate user + rating data. */
+    /** Top sellers — [{userId, soldCount, buyerCount}], most different buyers
+     *  first. Rows arrive in that order, so dropping those under the buyer
+     *  floor here loses nobody who should be in the page. Callers hydrate
+     *  user + rating data. */
     List<Map> topSellers(long minSold, int limit) {
         def rows = listingRepository.topSellers(
             minSold, org.springframework.data.domain.PageRequest.of(0, limit))
-        rows.collect { r -> [userId: r[0] as Long, soldCount: r[1] as Long] }
+        rows.findAll { r -> (r[2] as Long) >= SellerVerifiedRule.MIN_BUYERS }
+            .collect { r -> [userId: r[0] as Long, soldCount: r[1] as Long, buyerCount: r[2] as Long] }
     }
 
     /** Top deals — active BUY_NOW listings sorted by deepest %

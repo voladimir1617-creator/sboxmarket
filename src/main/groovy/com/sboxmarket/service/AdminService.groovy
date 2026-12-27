@@ -646,12 +646,7 @@ class AdminService {
             long lifetimeDisputes = 0L
             if (wallet != null) {
                 try {
-                    def allTx = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id,
-                        org.springframework.data.domain.PageRequest.of(0, 500))
-                    lifetimeDisputes = allTx.count { t ->
-                        t.type == 'DEPOSIT' &&
-                        (t.status == 'DISPUTED' || (t.description ?: '').contains('DISPUTE_CLEARED'))
-                    } as long
+                    lifetimeDisputes = WalletSignals.lifetimeDisputes(transactionRepository, wallet.id)
                 } catch (Exception ignored) { /* fall through */ }
             }
             [
@@ -728,12 +723,7 @@ class AdminService {
                 long active = transactionRepository.countActiveDisputedDeposits(wid)
                 long lifetime = 0L
                 try {
-                    def allTx = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wid,
-                        org.springframework.data.domain.PageRequest.of(0, 500))
-                    lifetime = allTx.count { t ->
-                        t.type == 'DEPOSIT' &&
-                        (t.status == 'DISPUTED' || (t.description ?: '').contains('DISPUTE_CLEARED'))
-                    } as long
+                    lifetime = WalletSignals.lifetimeDisputes(transactionRepository, wid)
                 } catch (Exception ignored) { /* fall through */ }
                 [active, lifetime]
             }
@@ -938,11 +928,8 @@ class AdminService {
         if (wallet != null) {
             try {
                 def tx = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id,
-                    org.springframework.data.domain.PageRequest.of(0, 500))
-                lifetimeDisputes = tx.count { t ->
-                    t.type == 'DEPOSIT' &&
-                    (t.status == 'DISPUTED' || (t.description ?: '').contains('DISPUTE_CLEARED'))
-                } as long
+                    org.springframework.data.domain.PageRequest.of(0, WalletSignals.SCAN))
+                lifetimeDisputes = WalletSignals.lifetimeDisputes(transactionRepository, wallet.id, tx)
                 pendingWithdraw = tx.findAll { t ->
                     (t.type == 'WITHDRAW' || t.type == 'WITHDRAWAL') && t.status == 'PENDING'
                 }.inject(BigDecimal.ZERO) { acc, t -> acc + (t.amount ?: BigDecimal.ZERO) }
@@ -2769,8 +2756,7 @@ class AdminService {
         Map<Long, List> walletSignalsByUser = [:]
         rows.collect { t ->
             def user = userById[t.userId]
-            // lifetimeDisputes — scan last 500 tx for DEPOSIT + DISPUTED
-            // or DISPUTE_CLEARED marker. Null-safe for users without a
+            // lifetimeDisputes: see WalletSignals. Null-safe for users without a
             // wallet yet (shouldn't happen post-signup but belt-and-braces).
             def signals = user == null || !(user.id in worthReading) ? [0L, false] : walletSignalsByUser.computeIfAbsent(user.id) { Long uid ->
                 long lifetimeDisputes = 0L
@@ -2779,12 +2765,7 @@ class AdminService {
                     def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
                     if (wallet != null) {
                         walletFrozen = Boolean.TRUE.equals(wallet.frozen)
-                        def allTx = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id,
-                            org.springframework.data.domain.PageRequest.of(0, 500))
-                        lifetimeDisputes = allTx.count { tx ->
-                            tx.type == 'DEPOSIT' &&
-                            (tx.status == 'DISPUTED' || (tx.description ?: '').contains('DISPUTE_CLEARED'))
-                        } as long
+                        lifetimeDisputes = WalletSignals.lifetimeDisputes(transactionRepository, wallet.id)
                     }
                 } catch (Exception ignored) { /* fall through */ }
                 [lifetimeDisputes, walletFrozen]
@@ -2962,12 +2943,7 @@ class AdminService {
                 if (u != null) {
                     def w = walletRepository.findByUsername("steam_${u.steamId64}")
                     if (w != null) {
-                        def tx = transactionRepository.findByWalletIdOrderByCreatedAtDesc(w.id,
-                            org.springframework.data.domain.PageRequest.of(0, 500))
-                        total = tx.count { t ->
-                            t.type == 'DEPOSIT' &&
-                            (t.status == 'DISPUTED' || (t.description ?: '').contains('DISPUTE_CLEARED'))
-                        } as long
+                        total = WalletSignals.lifetimeDisputes(transactionRepository, w.id)
                     }
                 }
             } catch (Exception ignored) { /* fall through */ }

@@ -155,6 +155,10 @@ class NotificationService {
     /** The caller's wording for this recipient's bell, or null. One-shot.
      *  `price` is what was really charged: a `lead` given as a closure is
      *  worded from it. */
+    static boolean actionHasOwnEmail(Long userId) {
+        ACTION_BELLS.get()?.get(userId)?.ownEmail == true
+    }
+
     static Map claimActionBell(Long userId, BigDecimal price = null) {
         if (userId == null) return null
         def bell = ACTION_BELLS.get()?.get(userId)

@@ -830,8 +830,8 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     List<Listing> findRecentSalesForItem(@Param("itemId") Long itemId, org.springframework.data.domain.Pageable page)
 
-    /** Count of completed sales by a seller — drives the "verified seller"
-     *  badge threshold and the lifetime sales stat on the stall hero. */
+    /** Every sale by a seller, those still in escrow included: the seller's own
+     *  My Stall figures. What other people see is countFinishedSalesSince. */
     @Query("SELECT COUNT(l) FROM Listing l WHERE l.sellerUserId = :uid AND l.status IN ('SOLD','RELISTED') AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)")
     long countSoldBySeller(@Param("uid") Long uid)
 
@@ -862,6 +862,19 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND l.soldAt >= :since
     """)
     long countSoldBySellerSince(@Param("uid") Long uid, @Param("since") Long since)
+
+    /** Sales since a cutoff whose trade is finished, for the public stall. A
+     *  sale still in escrow is left out, as in countSoldByMultipleSellers: a
+     *  second account can buy, lift the figure and cancel for nothing. */
+    @Query("""
+        SELECT COUNT(l) FROM Listing l
+        WHERE l.sellerUserId = :uid
+          AND l.status IN ('SOLD','RELISTED')
+          AND (l.buyerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
+          AND (:since IS NULL OR l.soldAt >= :since)
+          AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
+    """)
+    long countFinishedSalesSince(@Param("uid") Long uid, @Param("since") Long since)
 
     /** Bulk last-N-days sold count grouped by item id. Powers the
      *  per-item demand chip on the seller's MyStall analytics tab.
@@ -904,7 +917,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     BigDecimal sumRevenueBySellerSince(@Param("uid") Long uid, @Param("since") Long since)
 
     /** Bulk sold-count aggregate for many sellers in a single GROUP BY query.
-     *  Drives the verified-seller badge on marketplace cards (batch 296) —
+     *  Drives the "N sold" figure in seller search —
      *  O(1) per deduped seller-id instead of N×COUNT queries. Sellers with
      *  zero sales are omitted by Postgres' GROUP BY (no empty groups), so
      *  callers should treat missing ids as 0. A sale whose trade is still
@@ -947,14 +960,14 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     List<Listing> findSoldBySeller(@Param("uid") Long uid, org.springframework.data.domain.Pageable page)
 
-    /** Homepage "Top sellers" rail aggregate. Returns [sellerUserId, count]
-     *  tuples for sellers with at least `minSold` completed sales, sorted
-     *  by count DESC. Caller enriches with display name, avatar, rating
+    /** Homepage "Top sellers" rail aggregate. Returns [sellerUserId, count,
+     *  different buyers] for sellers with at least `minSold` completed sales,
+     *  most different buyers first, then by count. Caller enriches with display name, avatar, rating
      *  summary. The threshold filter stays in SQL so we don't pull every
      *  seller into memory — only those who cleared the bar make it out.
      *  A sale whose trade is still open does not count yet. */
     @Query("""
-        SELECT l.sellerUserId, COUNT(l)
+        SELECT l.sellerUserId, COUNT(l), COUNT(DISTINCT l.buyerUserId)
         FROM Listing l
         WHERE l.status IN ('SOLD','RELISTED')
           AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL OR l.buyerUserId <> l.sellerUserId)
@@ -962,7 +975,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
           AND NOT EXISTS (SELECT 1 FROM Trade t WHERE t.listingId = l.id AND t.state NOT IN ('VERIFIED','CANCELLED'))
         GROUP BY l.sellerUserId
         HAVING COUNT(l) >= :minSold
-        ORDER BY COUNT(l) DESC
+        ORDER BY COUNT(DISTINCT l.buyerUserId) DESC, COUNT(l) DESC
     """)
     List<Object[]> topSellers(@Param("minSold") long minSold, org.springframework.data.domain.Pageable page)
 

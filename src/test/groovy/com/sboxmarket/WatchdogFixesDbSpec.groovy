@@ -37,6 +37,9 @@ class WatchdogFixesDbSpec extends Specification {
     def setup() {
         item = itemRepository.save(new Item(name: "Owned Hat ${buyer}", category: 'Hats', rarity: 'Standard',
             supply: 1, lowestPrice: 2.00G, isListed: true))
+        // The copy for sale that makes $2.00 the item's price.
+        listingIds << listingRepository.save(new Listing(item: item, price: 2.00G, sellerName: 'Alice',
+            sellerUserId: buyer + 2, status: 'ACTIVE')).id
     }
 
     def cleanup() {

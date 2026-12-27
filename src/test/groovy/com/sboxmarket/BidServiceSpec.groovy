@@ -2409,4 +2409,40 @@ class BidServiceSpec extends Specification {
         row.itemName == 'Wizard Hat'
         row.itemImageUrl == 'https://img.test/hat.png'
     }
+
+    @spock.lang.Unroll
+    def "a top bidder who can't be charged gets one bell and one email, the seller no reason (#why)"() {
+        given:
+        def mail = Mock(com.sboxmarket.service.EmailService) { canSendTo(_, 'AUCTIONS') >> true }
+        service.emailService = mail
+        def listing = auctionListing(id: 100L, currentBid: 50G, currentBidderId: 10L,
+            seller: 99L, expiresAt: System.currentTimeMillis() - 1000L)
+        listingRepository.findExpiredAuctions(_) >> [listing]
+        def rows = [new Bid(id: 1L, listingId: 100L, bidderUserId: 10L, amount: 50G, status: 'WINNING')]
+        if (rival) rows << new Bid(id: 2L, listingId: 100L, bidderUserId: 20L, amount: 40G, status: 'OUTBID')
+        bidRepository.findByListing(100L) >> rows
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: 'top', email: 'top@x.test', displayName: 'Top'))
+        steamUserRepository.findById(20L) >> Optional.of(new SteamUser(id: 20L, steamId64: 'next', email: 'next@x.test'))
+        steamUserRepository.findById(99L) >> Optional.of(new SteamUser(id: 99L, steamId64: 'sell', email: 'sell@x.test'))
+        walletRepository.findByUsername('steam_top') >> new com.sboxmarket.model.Wallet(id: 500L, balance: balance, frozen: frozen)
+        walletRepository.findByUsername('steam_next') >> new com.sboxmarket.model.Wallet(id: 600L, balance: 500G)
+        listingRepository.save(_) >> { Listing l -> l }
+        def told = []
+
+        when:
+        service.sweepExpired()
+
+        then:
+        1 * notificationService.push(10L, 'AUCTION_LOST', "Auction lost — ${why}", *_)
+        1 * mail.sendAuctionNotCharged('top@x.test', 'Top', _, 50G, why, _)
+        (rival ? 0 : 1) * notificationService.push(99L, 'AUCTION_EXPIRED_NO_BIDS', _, _, _, '/sell') >> { told << it[3] }
+        (rival ? 0 : 1) * mail.sendAuctionExpired('sell@x.test', _, _, _, 100L) >> { told << it[3] }
+        told.every { !(it =~ /(?i)frozen|staff|balance|dispute|claim/) }
+
+        where:
+        why                    | balance | frozen | rival
+        'wallet frozen'        | 500G    | true   | false
+        'insufficient balance' | 10G     | false  | false
+        'wallet frozen'        | 500G    | true   | true
+    }
 }

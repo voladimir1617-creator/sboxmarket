@@ -456,29 +456,19 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     """)
     List<Object[]> countVerifiedByBuyerIds(@Param("uids") Collection<Long> buyerUserIds)
 
-    /** Delivered (VERIFIED) trades as the seller — the count behind the
-     *  ✓ Verified seller badge (see SellerVerifiedRule). Self-trades never
-     *  count. A cancelled or refunded trade is never VERIFIED, so it does
-     *  not count even though its listing was marked SOLD at purchase. */
+    /** Delivered sales behind the ✓ Verified seller badge (SellerVerifiedRule):
+     *  `[sellerUserId, trades, different buyers, total price]` in one GROUP BY.
+     *  A cancelled or refunded trade is never VERIFIED and self-trades are
+     *  left out. Sellers with none are absent. Empty input is the caller's
+     *  responsibility. Served by idx_trades_seller. */
     @Query("""
-        SELECT COUNT(t) FROM Trade t
-        WHERE t.sellerUserId = :uid
-          AND t.state        = 'VERIFIED'
-          AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
-    """)
-    long countVerifiedBySeller(@Param("uid") Long uid)
-
-    /** Bulk variant of {@link #countVerifiedBySeller}: `[sellerUserId, count]`
-     *  rows in one GROUP BY. Sellers with none are absent; read as 0. Empty
-     *  input is the caller's responsibility. */
-    @Query("""
-        SELECT t.sellerUserId, COUNT(t) FROM Trade t
+        SELECT t.sellerUserId, COUNT(t), COUNT(DISTINCT t.buyerUserId), SUM(t.price) FROM Trade t
         WHERE t.sellerUserId IN :uids
           AND t.state        = 'VERIFIED'
           AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
         GROUP BY t.sellerUserId
     """)
-    List<Object[]> countVerifiedBySellerIds(@Param("uids") Collection<Long> sellerUserIds)
+    List<Object[]> deliveredTotalsBySeller(@Param("uids") Collection<Long> sellerUserIds)
 
     /** Count-only version of findUnreviewedByBuyer — drives the
      *  /api/profile/pending-actions avatar badge so we don't hydrate a
@@ -571,8 +561,11 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     /**
      * "Top sellers this week" aggregation — drives the homepage
      * leaderboard rail per CSFloat Manual §4. Counts VERIFIED trades
-     * per seller since the cutoff, returns the top N by sale count.
-     * Projects (sellerUserId, saleCount, totalRevenue) so the frontend
+     * per seller since the cutoff, returns the top N by how many DIFFERENT
+     * buyers they sold to, then by sale count: ranked by count alone, one
+     * second account buying one-cent items put its owner first. Self-trades
+     * are left out.
+     * Projects (sellerUserId, saleCount, buyerCount, totalRevenue) so the frontend
      * can surface volume alongside count without a second round-trip.
      *
      * One indexed scan over `(state, updatedAt)` — cheap enough to call
@@ -582,13 +575,15 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     @Query("""
         SELECT t.sellerUserId AS sellerUserId,
                COUNT(t)       AS saleCount,
+               COUNT(DISTINCT t.buyerUserId) AS buyerCount,
                SUM(t.price)   AS totalRevenue
           FROM Trade t
          WHERE t.state        = 'VERIFIED'
            AND t.settledAt   >= :since
            AND t.sellerUserId IS NOT NULL
+           AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
          GROUP BY t.sellerUserId
-         ORDER BY COUNT(t) DESC
+         ORDER BY COUNT(DISTINCT t.buyerUserId) DESC, COUNT(t) DESC
     """)
     List<Map<String, Object>> findTopSellersSince(@Param("since") Long since,
                                                    org.springframework.data.domain.Pageable page)
@@ -685,7 +680,8 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
      * cancellations that were the seller's: they cancelled it, or they never
      * accepted/sent it inside the response window. A buyer backing out, a
      * staff ruling and rows cancelled before `cancelled_by` existed (NULL)
-     * are not the seller's failure and are not counted either way. Served by
+     * are not the seller's failure and are not counted either way. Trades
+     * with themselves are left out. Served by
      * idx_trades_seller.
      */
     @Query("""
@@ -695,6 +691,7 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
                          AND t.cancelledBy IN ('SELLER', 'SELLER_TIMEOUT') THEN 1 ELSE 0 END)
         FROM Trade t
         WHERE t.sellerUserId IN :sellerIds
+          AND (t.buyerUserId IS NULL OR t.buyerUserId <> t.sellerUserId)
         GROUP BY t.sellerUserId
     """)
     List<Object[]> tradeRecordForSellers(@Param("sellerIds") Collection<Long> sellerIds)

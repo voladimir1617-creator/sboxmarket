@@ -49,7 +49,6 @@ class SellService {
     @Autowired(required = false) NotificationService notificationService
     @Autowired(required = false) WatchlistAlertService watchlistAlertService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
-    @Autowired(required = false) ListingFloorRefreshService listingFloorRefreshService
     // Bot-escrow custody — on cancel, if the item is held by the bot, send it
     // back to the seller. Optional/gated: no-op when the bot is unconfigured.
     @Autowired(required = false) SteamEscrowService steamEscrowService
@@ -474,13 +473,6 @@ class SellService {
         listingService?.hideIfSellerAway(fresh)
         def saved = listingRepository.save(fresh)
         log.info("User $sellerUserId relisted item ${owned.item.name} as ${resolvedType} listing ${saved.id} for \$${newPrice}")
-        // A cheaper copy moves the item's floor now, not at the next sweep.
-        // Registered before the buy-order match below, so if that match
-        // buys this copy, its own refresh runs after and has the last word.
-        final Long _floorItemId = owned.item?.id
-        if (_floorItemId != null && listingFloorRefreshService != null) {
-            deferOrRun { listingFloorRefreshService.refreshItem(_floorItemId) }
-        }
 
         // Try to auto-fulfil any standing buy order that matches this fresh
         // listing — DEFERRED to afterCommit (wave 60 follow-up). Failures
@@ -539,6 +531,7 @@ class SellService {
         // committed floor, so it is deferred like the floor refresh above
         // (registered after it, so it runs after it): inside the relist tx
         // it would only ever see the old floor and never fire.
+        final Long _floorItemId = owned.item?.id
         if (_floorItemId != null && watchlistAlertService != null) {
             deferOrRun { watchlistAlertService.sweepForItem(_floorItemId) }
         }
@@ -822,10 +815,6 @@ class SellService {
             listing.status = SteamEscrowService.STATUS_CANCELLED
             listingRepository.save(listing)
             bidService?.announceCancelled(listing)
-            final Long _cancelledItemId = listing.item?.id
-            if (_cancelledItemId != null && listingFloorRefreshService != null) {
-                deferOrRun { listingFloorRefreshService.refreshItem(_cancelledItemId) }
-            }
             return
         }
 
@@ -839,9 +828,5 @@ class SellService {
         listing.soldAt = System.currentTimeMillis()
         listingRepository.save(listing)
         bidService?.announceCancelled(listing)
-        final Long _floorItemId = listing.item?.id
-        if (_floorItemId != null && listingFloorRefreshService != null) {
-            deferOrRun { listingFloorRefreshService.refreshItem(_floorItemId) }
-        }
     }
 }

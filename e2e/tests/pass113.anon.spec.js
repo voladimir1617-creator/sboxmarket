@@ -352,7 +352,7 @@ test.describe('Item price history with no sales (stubbed)', () => {
     await page.goto('/item/1');
     const all = page.getByRole('button', { name: /ALL/ });
     await all.scrollIntoViewIfNeeded();
-    await expect(page.getByText(/Not enough sales in this range to chart yet/)).toBeVisible();
+    await expect(page.getByText(/Not enough sales to chart yet/)).toBeVisible();
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     for (const r of ['7D', '1M', '3M', '1Y']) {
       await expect(page.getByRole('button', { name: `${r} (insufficient history)` })).toBeDisabled();

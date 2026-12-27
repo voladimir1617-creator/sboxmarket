@@ -2109,4 +2109,61 @@ class EmailServiceSpec extends Specification {
         then:
         0 * mailSender.send(_)
     }
+
+    def "a bidder who could not be charged is told why, and that nothing was taken"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com', publicUrl: 'https://skinbox.market')
+        String text = null
+
+        when:
+        svc.sendAuctionNotCharged('a@example.com', 'Alice', 'Wizard Hat', 42.00G, problem, '/item/12?listing=34')
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send(_) >> { MimeMessage msg -> text = fields(msg).text }
+        text.contains("Reason: ${problem}")
+        text.contains('$42.00 (USD)')
+        text.contains('No money was taken')
+        text.contains('https://skinbox.market/item/12?listing=34')
+        text.contains('https://skinbox.market/wallet') == topUp
+        text.contains('kind=AUCTIONS')
+
+        where:
+        problem                | topUp
+        'insufficient balance' | true
+        'wallet frozen'        | false
+    }
+
+    def "sale and purchase emails say what happens with a bot-held item and with house stock"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+        def texts = []
+        mailSender.send(_) >> { MimeMessage msg -> texts << fields(msg).text }
+
+        when:
+        svc.sendTradeOpened('a@example.com', 'A', 'Wizard Hat', 'Bob', 50.00G, 9L, 3L, true)
+        svc.awaitSmtpForTests()
+        svc.sendPurchaseReceipt('a@example.com', 'A', 'Wizard Hat', null, 50.00G, 34L, false)
+        svc.awaitSmtpForTests()
+        svc.sendBuyOrderFilled('a@example.com', 'A', 'Wizard Hat', 40.00G, 45.00G, null, false)
+        svc.awaitSmtpForTests()
+
+        then:
+        texts[0].contains('nothing to send')
+        !texts[0].contains('auto-cancel')
+        texts[1..2].every { it.contains('Platform Inventory now') && !it.contains('trade offer') }
+    }
+
+    def "template line breaks are joined, lists, quotes and links are not"() {
+        expect:
+        EmailService.unwrap(body) == expected
+
+        where:
+        body                                                                             || expected
+        'The buyer confirmed receipt of Wizard Hat and funds have\nbeen released.'       || 'The buyer confirmed receipt of Wizard Hat and funds have been released.'
+        '  1. Open Profile, Personal and Sign out everywhere to revoke every\n     live session.\n  2. Next' || '  1. Open Profile, Personal and Sign out everywhere to revoke every live session.\n  2. Next'
+        '> a quoted line that is long enough to look like a wrap\nnext'                   || '> a quoted line that is long enough to look like a wrap\nnext'
+        'Follow the trade and answer the buyer from this page\nhttps://x.test/a'          || 'Follow the trade and answer the buyer from this page\nhttps://x.test/a'
+        'Paid:  $40.00\nYour cap was: $45.00\n\nBye'                                       || 'Paid:  $40.00\nYour cap was: $45.00\n\nBye'
+    }
 }

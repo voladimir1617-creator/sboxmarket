@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText } from './utils.js';
+import { h, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, bidTag, itemBidTag, unsentText } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=36';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=38';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=524'), import('./csfloat-modals.js'),
+      import('./modals.js?v=526'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -167,6 +167,16 @@ function itemPageSkeleton({ item } = {}) {
         h('div', { className: 'item-panel', 'aria-hidden': true },
           ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
             h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
+}
+// A sheet's buttons lie right over the phone tab bar. The second tap of a
+// double tap on "Add $6.81" or Cancel reached the bar once the sheet had gone,
+// and opened the watchlist instead of the wallet.
+let _sheetTapAt = -1e4;
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('[role="dialog"][aria-modal="true"], dialog')) _sheetTapAt = performance.now();
+}, true);
+function dropEchoTap(e) {
+  if (performance.now() - _sheetTapAt < 500) { e.preventDefault(); e.stopPropagation(); }
 }
 const HelpModal = lazyRouteModal('HelpModal', pageSkeleton, helpMods);
 const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton);
@@ -968,7 +978,7 @@ export function RatingBreakdown({ summary }) {
     ? summary.histogram
     : [0, 0, 0, 0, 0];
   const max = Math.max(1, ...buckets);
-  return h('div', { className: 'rating-breakdown' },
+  return h('div', { className: 'rating-breakdown', title: 'Each buyer counts once in the average, however many reviews they leave.' },
     buckets.map((n, i) => {
       const stars = 5 - i;
       const pct = Math.round((n / max) * 100);
@@ -1542,8 +1552,8 @@ function AuctionsEndingSoonRail({ watchlist, onToggleStar, onOpen }) {
   );
 }
 
-// ── Top sellers rail — aggregate the highest-volume sellers by completed
-// sales count and surface them for social proof. Anon-friendly (public
+// ── Top sellers rail — the sellers with completed sales to the most
+// different buyers this week, surfaced for social proof. Anon-friendly (public
 // endpoint), hides when the platform has no sellers meeting the threshold.
 // 5-minute poll is plenty — the aggregate shifts on the hours-to-days
 // scale, not seconds.
@@ -1576,7 +1586,7 @@ function TopSellersRail() {
         key: 'ts-' + s.sellerUserId,
         href: paths.stall(s.sellerUserId),
         className: 'top-seller-card',
-        title: `#${idx + 1} this week — ${s.saleCount} sale${s.saleCount === 1 ? '' : 's'} totalling ${fmt(s.totalRevenue || 0)}`
+        title: `#${idx + 1} this week — ${s.saleCount} sale${s.saleCount === 1 ? '' : 's'} to ${s.buyerCount} different buyers totalling ${fmt(s.totalRevenue || 0)}`
       },
         // Rank ribbon for #1-3 — simple gold/silver/bronze dot with the
         // ordinal. Past rank 3 we drop the ribbon to keep the rail from
@@ -1604,7 +1614,8 @@ function TopSellersRail() {
             s.displayName || 'Player'
           ),
           h('div', { className: 'top-seller-meta' },
-            `${s.saleCount} sale${s.saleCount === 1 ? '' : 's'}`,
+            // Ranked by different buyers, so say that figure first.
+            `${s.buyerCount} buyers · ${s.saleCount} sales`,
             (s.rating && s.rating.count > 0) && ' · ',
             (s.rating && s.rating.count > 0) && h('span', {
               role: 'img',
@@ -9619,14 +9630,10 @@ export function App() {
                 // Named without its "↗ Steam" link, like the item page's rails.
                 h('h2', { className: 'stall-name', 'aria-label': (sellerShownName(stallData.seller.displayName) || 'Player') + (stallData.seller.verified ? ', Verified' : '') },
                   sellerShownName(stallData.seller.displayName) || 'Player',
-                  // Verified trust badge — 10+ completed sales AND either
-                  // no reviews OR 4+ star average. Backend computes it so
-                  // the threshold is uniform across every surface.
+                  // Verified trust badge, decided by the server's one rule.
                   stallData.seller.verified && h('span', {
                     className: 'seller-verified',
-                    // The badge counts delivered trades; soldCount also counts sales
-                    // still in escrow, so it overstated "completed".
-                    title: `Verified seller · ${stallData.seller.completedTrades ?? stallData.seller.soldCount}+ completed sales`
+                    title: VERIFIED_SELLER_RULE
                   }, 'Verified'),
                   // Batch 726 — small "↗ Steam" link opens the seller's
                   // Steam community profile in a new tab. Trust signal
@@ -10409,7 +10416,7 @@ export function App() {
                     h('span', null,
                       stallData.seller.verified
                         ? h('strong', null, VERIFIED_SELLER_RULE)
-                        // soldCount counts sales still waiting on delivery; "completed" is the trade record.
+                        // "completed" is the trade record; soldCount is only the fallback.
                         : ((n => n > 0
                             ? `${n} completed sale${n === 1 ? '' : 's'} so far, building toward Verified`
                             : 'New seller, no completed sales yet')(stallData.seller.completedTrades ?? stallData.seller.soldCount)))
@@ -10930,7 +10937,7 @@ export function App() {
             h('span', null, anySeller
               ? h('span', null,
                   h('strong', null, 'Delivery is not instant. '),
-                  'Your wallet is charged now and the item comes to you as a Steam trade offer, from the seller or from our escrow bot. ',
+                  'Your wallet is charged now and the item comes to you as a Steam trade offer' + custodyCopy().offerFrom + '. ',
                   'Your money stays in escrow until the item is yours — and if it is never sent, ',
                   'the purchase cancels itself and you are refunded in full.',
                   // A mixed cart: the house items do not wait on anyone, and
@@ -11427,7 +11434,7 @@ export function App() {
         if (tabKey === 'market')  return MARKET_ROUTES.has(routeName);
         return false;
       };
-      return h('nav', { className: 'csfloat-mobile-nav', 'aria-label': 'Mobile navigation' },
+      return h('nav', { className: 'csfloat-mobile-nav', 'aria-label': 'Mobile navigation', onClickCapture: dropEchoTap },
         tabs.map(t => {
           const active = isActive(t.key);
           return h('a', {

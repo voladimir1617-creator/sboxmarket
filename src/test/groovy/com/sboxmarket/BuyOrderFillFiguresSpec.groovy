@@ -14,6 +14,7 @@ import com.sboxmarket.service.BuyOrderService
 import com.sboxmarket.service.NotificationService
 import com.sboxmarket.service.PurchaseService
 import com.sboxmarket.service.TextSanitizer
+import com.sboxmarket.service.TradeService
 import com.sboxmarket.service.security.BanGuard
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionStatus
@@ -35,9 +36,10 @@ class BuyOrderFillFiguresSpec extends Specification {
         getTransaction(_) >> Stub(TransactionStatus)
         commit(_) >> { if (++commits == dropAt) throw new TransactionSystemException('connection lost') }
     }
+    TradeService trades = Mock()
     BuyOrderService service = new BuyOrderService(buyOrderRepository: orders, itemRepository: Mock(ItemRepository),
         walletRepository: wallets, steamUserRepository: users, notificationService: bells, listingRepository: listings,
-        textSanitizer: Mock(TextSanitizer), purchaseService: purchases, banGuard: Mock(BanGuard), transactionManager: tm)
+        textSanitizer: Mock(TextSanitizer), purchaseService: purchases, banGuard: Mock(BanGuard), transactionManager: tm, tradeService: trades)
 
     BuyOrder order = new BuyOrder(id: 7L, buyerUserId: 1L, itemId: 3L, maxPrice: 8.00G, quantity: 3, originalQuantity: 3)
     List<Listing> copies = [listing(10L, 7.42G), listing(11L, 7.50G)]
@@ -70,6 +72,10 @@ class BuyOrderFillFiguresSpec extends Specification {
         order.paidNow == 15.22G
         1 * bells.push(1L, 'BUY_ORDER_FILLED', _, 'Paid $7.72 (cap $8.00)', 10L, _)
         1 * bells.push(1L, 'BUY_ORDER_FILLED', _, 'Paid $7.50 (cap $8.00)', 11L, _)
+
+        and: "the seller's own bell died with the commit of the first copy only"
+        1 * trades.ringSaleAgain(10L)
+        0 * trades.ringSaleAgain(11L)
     }
 
     def "a fill whose end can't be read leaves the total out instead of too low"() {
@@ -84,5 +90,6 @@ class BuyOrderFillFiguresSpec extends Specification {
         order.boughtNow == null
         order.paidNow == null
         0 * bells.push(_, _, _, _, 10L, _)
+        0 * trades.ringSaleAgain(10L)
     }
 }

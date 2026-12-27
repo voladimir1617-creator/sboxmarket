@@ -26,6 +26,14 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     """)
     List<String> walletsWithDisputedDeposits(@Param('usernames') Collection<String> usernames)
 
+    /** The same test, counted for one wallet over its whole life. */
+    @Query("""
+        SELECT COUNT(t) FROM Transaction t
+        WHERE t.walletId = :wid
+          AND t.type = 'DEPOSIT' AND (t.status = 'DISPUTED' OR t.description LIKE '%DISPUTE!_CLEARED%' ESCAPE '!')
+    """)
+    long countEverDisputedDeposits(@Param('wid') Long walletId)
+
     /**
      * The USER-side row carrying this Stripe id (deposit, withdrawal, refund).
      * Treasury rows are excluded: PlatformLedgerService books the processor

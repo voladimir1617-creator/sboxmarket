@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 
 // Footer and seller-check pass (2026-10-14).
 
-const RULE = 'Verified seller: 10+ completed sales, rated 4★ or higher (or no reviews yet)';
+const RULE = 'Verified seller: 10+ completed sales worth $50+ in total, to 5+ different buyers, rated 4★ or higher with each buyer counted once (or no reviews yet)';
 
 // With no payment processor wired the footer's last line names none, so the
 // "POWERED BY" eyebrow that headed it ("POWERED BY All prices in USD") is gone.

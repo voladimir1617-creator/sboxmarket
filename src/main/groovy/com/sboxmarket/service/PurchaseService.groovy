@@ -48,7 +48,6 @@ class PurchaseService {
     @Autowired(required = false) TradeService tradeService
     @Autowired(required = false) PriceHistoryService priceHistoryService
     @Autowired(required = false) ItemRepository itemRepository
-    @Autowired(required = false) ListingFloorRefreshService listingFloorRefreshService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy OfferService offerService
@@ -318,10 +317,6 @@ class PurchaseService {
         if (_itemIdForBump != null && itemRepository != null) {
             deferOrRun { itemRepository.incrementTotalSold(_itemIdForBump) }
         }
-        // The sold copy leaves the floor now, not at the next 60s sweep.
-        if (_itemIdForBump != null && listingFloorRefreshService != null) {
-            deferOrRun { listingFloorRefreshService.refreshItem(_itemIdForBump) }
-        }
 
         // Record transaction on buyer side
         // The listing is gone: every offer still open on it is dead. After
@@ -411,7 +406,10 @@ class PurchaseService {
             // notification opt-in + TRADES bucket unmuted). Silent-fail
             // on any error — the bell push already went out.
             try {
-                if (emailService != null && steamUserRepository != null) {
+                // One email per purchase: an accepted offer and a filled buy
+                // order send their own.
+                if (emailService != null && steamUserRepository != null
+                        && !NotificationService.actionHasOwnEmail(buyerUserId)) {
                     def buyer = steamUserRepository.findById(buyerUserId).orElse(null)
                     if (emailService.canSendTo(buyer, 'TRADES')) {
                         def sellerName = null
@@ -421,8 +419,13 @@ class PurchaseService {
                                     .orElse(null)?.displayName
                             } catch (Exception ignore) { /* fall through */ }
                         }
-                        emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
-                            listing.item?.name, sellerName, listing.price, listing.id)
+                        if (listing.sellerUserId == null) {
+                            emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
+                                listing.item?.name, null, listing.price, listing.id, false)
+                        } else {
+                            emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
+                                listing.item?.name, sellerName, listing.price, listing.id)
+                        }
                     }
                 }
             } catch (Exception e) {

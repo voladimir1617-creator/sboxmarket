@@ -507,7 +507,7 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
   // path string is `NaN,NaN …` and the whole chart renders blank.
   const series = data
     .map((d, i) => ({ price: parseFloat(d && d.price), label: d && d.dayLabel,
-                      volume: Math.max(0, parseInt(d && d.volume, 10) || 0) }))
+                      volume: Math.max(0, parseInt(d && d.volume, 10) || 0), at: Number(d && d.recordedAt) }))
     .filter(d => Number.isFinite(d.price));
   // Need at least two real points to draw a line.
   if (series.length < 2) return null;
@@ -521,7 +521,7 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
   // clipped at the SVG edge. Small inline sparklines (cards, bid chart,
   // notification feed) pass no `showAxes`, so they keep the full band and
   // gain zero axis chrome.
-  const axisH = showAxes ? 16 : 0;
+  const axisH = showAxes ? 22 : 0;
   // Volume bars (item-page chart only, `showVolume`): each history row's
   // `volume` is the number of SkinBox sales recorded that day (Steam-sync
   // rows write 0), drawn as bars in a strip under the line with their own
@@ -532,8 +532,12 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
   const padTop = H * 0.09, bandH = H * 0.82 - axisH - volH;
   const lineFloor = volH > 0 ? H - axisH - volH : H;
 
+  // Days sit where they fall in time: rows exist only for days with a sale, so
+  // even spacing drew a two-month gap as wide as one day.
+  const t0 = series[0].at, span = series[series.length - 1].at - t0;
+  const timed = span > 0 && series.every((d, i) => Number.isFinite(d.at) && (i === 0 || d.at >= series[i - 1].at));
   const pts = series.map((d, i) => {
-    const x = (i / (series.length - 1)) * W;
+    const x = (timed ? (d.at - t0) / span : i / (series.length - 1)) * W;
     // A flat series (every sale at one price) sits mid-band; at the floor
     // it ran along the bottom edge under the min label.
     const frac = max === min ? 0.5 : (d.price - min) / range;
@@ -544,9 +548,10 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
   const area = `0,${lineFloor} ${polyline} ${W},${lineFloor}`;
   // Bars are centred on their point and clamped inside the viewBox so the
   // first and last days aren't cut in half at the edges.
-  const barW = Math.max(2, Math.min(18, (W / series.length) * 0.6));
+  const minGap = Math.min(...pts.slice(1).map((p, i) => p.x - pts[i].x));
+  const barW = Math.max(2, Math.min(18, minGap * 0.6));
   // The tick sits at the top of the strip, the bars top out just below it.
-  const volTop = H - axisH - volH, volBand = volH - 15;
+  const volTop = H - axisH - volH, volBand = volH - 20;
   const bars = volH > 0 ? pts.filter(p => p.volume > 0).map(p => {
     const bh = Math.max(1.5, (p.volume / maxVol) * volBand);
     const x = Math.min(W - barW, Math.max(0, p.x - barW / 2));
@@ -573,19 +578,20 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
   // still renders muted, not default black.
   const AXIS_FILL = 'rgb(158,167,177)';
   const dateLabel = (p) => (p && p.label) ? p.label : '';
-  // The middle tick sits under its own point (an even count has no point
-  // at W/2), and a two-point line has no middle day, so it gets none: it
-  // used to repeat the first date in the centre.
-  const midPt = pts.length >= 3 ? pts[Math.floor((pts.length - 1) / 2)] : null;
+  // The middle tick sits under the point nearest the centre, and is left out
+  // when that point is so far off that its date would run into an outer one.
+  const midNear = pts.slice(1, -1).reduce((a, p) => (a && Math.abs(a.x - W / 2) <= Math.abs(p.x - W / 2) ? a : p), null);
+  const midPt = midNear && Math.abs(midNear.x - W / 2) < W * 0.18 ? midNear : null;
   const xTicks = showAxes ? [
     { x: 0,     anchor: 'start',  text: dateLabel(pts[0]) },
     midPt && { x: midPt.x, anchor: 'middle', text: dateLabel(midPt) },
     { x: W,     anchor: 'end',    text: dateLabel(pts[pts.length - 1]) }
   ].filter(t => t && t.text) : [];
 
+  // A finger slid along the line reads it like a mouse does.
   const onMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width * W;
+    const relX = ((e.touches ? e.touches[0] : e).clientX - rect.left) / rect.width * W;
     // Find nearest data point
     let nearest = 0;
     let best = Infinity;
@@ -639,7 +645,11 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
       viewBox: `0 0 ${W} ${H}`,
       preserveAspectRatio: 'none',
       onMouseMove: onMove,
-      onMouseLeave: () => setHover(null),
+      onTouchStart: onMove,
+      onTouchMove: onMove,
+      // After a tap the day stays up to be read, until the chart loses focus.
+      onMouseLeave: showAxes ? undefined : () => setHover(null),
+      onPointerLeave: showAxes ? (e) => { if (e.pointerType === 'mouse') setHover(null); } : undefined,
       tabIndex: showAxes ? 0 : undefined,
       onKeyDown: showAxes ? onKey : undefined,
       onFocus: showAxes ? () => setHover(cur => (cur === null ? pts.length - 1 : cur)) : undefined,
@@ -716,7 +726,7 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
       // One price label is enough when the high and low are the same.
       showAxes && max !== min && h('text', {
         className: 'axis-tick',
-        x: 4, y: padTop + bandH + 11,
+        x: 4, y: padTop + bandH + 13,
         'text-anchor': 'start',
         fill: AXIS_FILL, fontSize: 10
       }, fmt(min)),
@@ -730,11 +740,10 @@ export function Sparkline({ data, color, height, showAxes, showVolume }) {
         fill: colorSafe, stroke: 'var(--bg)', strokeWidth: 2
       })
     ),
-    // Centred on the point, except near either edge, where it is pinned to
-    // that side so it never hangs off the chart (on a phone the first and
-    // last days' tooltips ran off the screen).
+    // Beside the crosshair, on the side with more room, so it hides neither
+    // the day it reads nor what stands under the chart.
     hoverPt && h('div', {
-      className: 'sparkline-tooltip' + (hoverPt.x < W * 0.15 ? ' is-start' : hoverPt.x > W * 0.85 ? ' is-end' : ''),
+      className: 'sparkline-tooltip' + (hoverPt.x > W / 2 ? ' is-end' : ''),
       style: { left: `${(hoverPt.x / W) * 100}%` },
       // Announces the day the arrow keys land on.
       role: showAxes ? 'status' : undefined

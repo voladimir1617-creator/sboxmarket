@@ -47,11 +47,13 @@ class SellerStatsController {
     private static final long TOP_CACHE_MS = 60_000L
 
     /**
-     * GET /api/sellers/top — top N sellers by VERIFIED trade count
-     * over the rolling `days` window. Defaults: 7 days, 5 results.
+     * GET /api/sellers/top — top N sellers by how many different buyers
+     * completed a trade with them over the rolling `days` window, then by
+     * trade count. Sellers under SellerVerifiedRule.MIN_BUYERS different
+     * buyers are left out. Defaults: 7 days, 5 results.
      *
      * Response:
-     *   [{ sellerUserId, displayName, avatarUrl, saleCount, totalRevenue,
+     *   [{ sellerUserId, displayName, avatarUrl, saleCount, buyerCount, totalRevenue,
      *      rating: { average, count } | null }]
      *
      * Public endpoint — no auth required. Safe to call from anonymous
@@ -79,7 +81,9 @@ class SellerStatsController {
         def since = System.currentTimeMillis() - (win * 24L * 60L * 60L * 1000L)
         // Over-fetch: banned sellers are dropped below, and the rail should
         // still fill `lim` cards when one of the top sellers is banned.
+        // Ordered by different buyers, so this filter never hides a better row.
         def rows  = tradeRepository.findTopSellersSince(since, PageRequest.of(0, lim + 10))
+            .findAll { ((it.buyerCount ?: 0L) as Long) >= SellerVerifiedRule.MIN_BUYERS }
         if (rows.isEmpty()) {
             topCache.set([ key: cacheKey, at: System.currentTimeMillis(), payload: [] ])
             return ResponseEntity.ok()
@@ -126,6 +130,7 @@ class SellerStatsController {
                 displayName:  u?.displayName,
                 avatarUrl:    u?.avatarUrl,
                 saleCount:    (row.saleCount ?: 0L) as Long,
+                buyerCount:   row.buyerCount as Long,
                 totalRevenue: row.totalRevenue != null ? (row.totalRevenue as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO,
                 rating:       ratings[sellerId]
             ]
@@ -142,9 +147,7 @@ class SellerStatsController {
     /**
      * GET /api/sellers/verified?ids=1,2,3 — bulk "is this seller verified"
      * lookup for the marketplace grid. Drives the ✓ badge on GridCard
-     * next to the seller name. Verified rule mirrors the stall hero:
-     *   10+ delivered (VERIFIED) trades AND (no reviews OR avg rating >= 4.0)
-     *   — see SellerVerifiedRule.
+     * next to the seller name. The rule is SellerVerifiedRule.
      *
      * Response: `{1: true, 5: true}` — only verified ids are emitted so
      * a sparsely-verified grid stays tight on the wire. Missing ids =
@@ -162,14 +165,16 @@ class SellerStatsController {
      *     verified: false,
      *     soldCount: 7,
      *     salesNeeded: 3,
+     *     buyerCount: 2, buyersNeeded: 3,
+     *     totalValue: 41.50, valueNeeded: 8.50,
      *     ratingAverage: 4.5, ratingCount: 2,
      *     ratingOk: true,
-     *     thresholdSales: 10,
+     *     thresholdSales: 10, thresholdBuyers: 5, thresholdValue: 50.00,
      *     thresholdRating: 4.0
      *   }
      *
-     * Signed-in only (401 for anon). Cheap: one sold-count + one rating
-     * aggregate, both against indexed columns.
+     * ratingAverage is the one the badge uses: each buyer counts once.
+     * Signed-in only (401 for anon). Cheap: two indexed aggregates.
      */
     @GetMapping('/me/verification-progress')
     ResponseEntity<Map> myVerificationProgress(jakarta.servlet.http.HttpServletRequest req) {
@@ -177,40 +182,24 @@ class SellerStatsController {
         if (uid == null) {
             throw new com.sboxmarket.exception.UnauthorizedException()
         }
-        // Progress counts what the badge counts: delivered (VERIFIED) trades
-        // as the seller, not listings marked SOLD. Field name kept for the UI.
-        long soldCount = SellerVerifiedRule.deliveredTrades(tradeRepository, uid)
-        long ratingCount = 0L
-        BigDecimal ratingAvg = null
-        Double ratingRaw = null
-        if (reviewRepository != null) {
-            try {
-                def agg = reviewRepository.aggregateForUser(uid)
-                if (agg != null && !agg.isEmpty()) {
-                    def row = agg[0]
-                    ratingCount = (row[0] ?: 0L) as Long
-                    if (ratingCount > 0 && row[1] != null) {
-                        ratingRaw = (row[1] as Number).doubleValue()
-                        ratingAvg = (row[1] as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP)
-                    }
-                }
-            } catch (Exception e) {
-                log.debug("aggregateForUser(${uid}) failed: ${e.message}")
-            }
-        }
-        // Judge the unrounded average, like /verified and the badge do: a
-        // 3.996 average rounds to 4.00 and used to show "verified" here
-        // while the seller's listings carried no badge.
-        boolean ratingOk = SellerVerifiedRule.ratingOk(ratingCount, ratingRaw)
-        boolean verified = SellerVerifiedRule.isVerified(soldCount, ratingCount, ratingRaw)
+        // Progress is the badge's own arithmetic, judged on the unrounded
+        // average: 3.996 rounds to 4.00 but carries no badge.
+        def s = SellerVerifiedRule.standing(tradeRepository, reviewRepository, uid)
         ResponseEntity.ok([
-            verified:        verified,
-            soldCount:       soldCount,
-            salesNeeded:     SellerVerifiedRule.tradesNeeded(soldCount),
-            ratingAverage:   ratingAvg,
-            ratingCount:     ratingCount,
-            ratingOk:        ratingOk,
+            verified:        s.verified,
+            soldCount:       s.deliveredTrades,
+            salesNeeded:     s.tradesNeeded,
+            buyerCount:      s.buyers,
+            buyersNeeded:    s.buyersNeeded,
+            totalValue:      s.totalValue,
+            valueNeeded:     s.valueNeeded,
+            ratingAverage:   s.ratingAverage == null ? null
+                : new BigDecimal(s.ratingAverage).setScale(2, java.math.RoundingMode.HALF_UP),
+            ratingCount:     s.reviewCount,
+            ratingOk:        s.ratingOk,
             thresholdSales:  SellerVerifiedRule.MIN_DELIVERED_TRADES,
+            thresholdBuyers: SellerVerifiedRule.MIN_BUYERS,
+            thresholdValue:  SellerVerifiedRule.MIN_TOTAL_VALUE,
             thresholdRating: SellerVerifiedRule.MIN_RATING
         ])
     }
@@ -233,9 +222,7 @@ class SellerStatsController {
      *
      * Batch 668: attached the `verified` flag so the UI can render the
      * ✓ badge directly in the search dropdown without a second round-trip
-     * to `/api/sellers/verified`. Same thresholds used everywhere else:
-     * 10+ delivered trades AND (no reviews yet OR avgRating >= 4.0) — see
-     * SellerVerifiedRule.
+     * to `/api/sellers/verified`. Same rule as everywhere: SellerVerifiedRule.
      */
     @GetMapping('/search')
     ResponseEntity<List<Map>> search(@RequestParam(required = false) String q,
@@ -270,11 +257,11 @@ class SellerStatsController {
         Map<Long, Long> soldBy = [:]
         Map<Long, Long> activeBy = [:]
         Map<Long, Map> ratingBy = [:]
-        // The ✓ flag counts delivered trades (SellerVerifiedRule); soldCount
+        // The ✓ flag and the ranking come from SellerVerifiedRule; soldCount
         // stays the listing-based "N sold" figure the dropdown shows.
-        Map<Long, Long> deliveredBy = [:]
+        Map<Long, SellerVerifiedRule.Standing> standings = [:]
         try {
-            deliveredBy = SellerVerifiedRule.deliveredTradesBySeller(tradeRepository, ids)
+            standings = SellerVerifiedRule.standings(tradeRepository, reviewRepository, ids)
         } catch (Exception e) {
             log.debug("search delivered-trade lookup failed: ${e.message}")
         }
@@ -304,7 +291,7 @@ class SellerStatsController {
             def rating = ratingBy[id]
             long rCount = (rating?.count ?: 0L) as long
             double rAvg = (rating?.avg ?: 0.0d) as double
-            boolean verified = SellerVerifiedRule.isVerified(deliveredBy[id] ?: 0L, rCount, rating?.avg as Double)
+            boolean verified = (standings[id] ?: SellerVerifiedRule.NONE).verified
             [
                 sellerUserId:    id,
                 displayName:     r[1],
@@ -324,10 +311,13 @@ class SellerStatsController {
         // see the verified / highest-selling Bob at the top, not
         // whichever Bob happens to sort first alphabetically. Stable
         // secondary sort by display name keeps the ordering deterministic
-        // when sold counts tie.
+        // when sold counts tie. Different buyers come before the sold count,
+        // which one second account can push up by itself.
         out = out.sort(false) { a, b ->
             def vc = (b.verified ? 1 : 0) <=> (a.verified ? 1 : 0)
             if (vc != 0) return vc
+            def bc = (standings[b.sellerUserId]?.buyers ?: 0L) <=> (standings[a.sellerUserId]?.buyers ?: 0L)
+            if (bc != 0) return bc
             def sc = (b.soldCount as long) <=> (a.soldCount as long)
             if (sc != 0) return sc
             def ac = (b.activeListings as long) <=> (a.activeListings as long)
@@ -441,28 +431,9 @@ class SellerStatsController {
         if (parsed.isEmpty()) return ResponseEntity.ok([:] as Map<Long, Boolean>)
         if (parsed.size() > 200) parsed = parsed.take(200)
 
-        // Bulk delivered-trade count for all ids in one GROUP BY.
-        Map<Long, Long> soldBy = SellerVerifiedRule.deliveredTradesBySeller(tradeRepository, parsed)
-        // Bulk rating aggregate.
-        Map<Long, Map> ratingBy = [:]
-        if (reviewRepository != null) {
-            try {
-                reviewRepository.aggregateForUsers(parsed).each { row ->
-                    def uid = row[0] as Long
-                    def count = (row[1] ?: 0L) as Long
-                    def avg = row[2] != null ? (row[2] as BigDecimal).doubleValue() : null
-                    ratingBy[uid] = [count: count, avg: avg]
-                }
-            } catch (Exception e) {
-                log.debug("aggregateForUsers failed: ${e.message}")
-            }
-        }
+        def standings = SellerVerifiedRule.standings(tradeRepository, reviewRepository, parsed)
         Map<Long, Boolean> out = [:]
-        parsed.each { uid ->
-            def rating = ratingBy[uid]
-            long count = (rating?.count ?: 0L) as long
-            if (SellerVerifiedRule.isVerified(soldBy[uid] ?: 0L, count, rating?.avg as Double)) out[uid] = true
-        }
+        parsed.each { uid -> if (standings[uid]?.verified) out[uid] = true }
         // Batch 756 — 2-minute public browser cache. Verified status
         // changes slowly (only when a seller crosses the sold-count
         // threshold or their rating dips below 4.0), and the grid's

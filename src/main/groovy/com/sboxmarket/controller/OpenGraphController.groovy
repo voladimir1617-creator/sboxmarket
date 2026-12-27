@@ -236,7 +236,7 @@ class OpenGraphController {
         }
         out = out.replace('</head>',
             "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n</head>")
-        out = injectPicturePreload(out, itemId, item.imageUrl)
+        out = injectPageCode(injectItemOpening(injectPicturePreload(out, itemId, item.imageUrl), item.imageUrl))
         out = injectItemSummary(out, itemSummaryHtml(name, lowest, stock.copies as Long, url, auctionOnly))
 
         ResponseEntity.ok()
@@ -325,6 +325,51 @@ class OpenGraphController {
         at < 0 ? html : html.substring(0, at) + link + '  ' + html.substring(at)
     }
 
+    /**
+     * Put the item page's own frame, with its picture, where the grey lines
+     * were: the picture used to wait for all of the app's code to run. The same
+     * markup as itemPageSkeleton in app.js, which then takes over in place. No
+     * name and no price: the app draws its frame without them.
+     */
+    static String injectItemOpening(String html, String imageUrl) {
+        String hero = heroImageUrl(imageUrl)
+        if (html == null || hero == null) return html
+        def skel = { String k -> "<div class=\"item-skel item-skel-${k}\"></div>" }
+        String img = "<img class=\"item-img\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"${escape(hero)}\">"
+        replaceBootLines(html, '<div class="full-page-mode"><div class="modal-backdrop page-mode"><div class="modal item-page">' +
+            skel('crumb') + "<div class=\"item-layout\"><div class=\"plate modal-preview\">${img}</div>" +
+            '<div class="item-panel">' + ['tag', 'name', 'price', 'button', 'block', 'block'].collect(skel).join('') +
+            '</div></div></div></div></div>')
+    }
+
+    /** The boot skeleton's grey lines give way to {@code opening}. */
+    private static String replaceBootLines(String html, String opening) {
+        int from = html.indexOf('<div class="boot-skel-main">')
+        int to = from < 0 ? -1 : html.indexOf('</div>\n    </div>\n  </div>', from)
+        if (to < 0) return html
+        (html.substring(0, from) + opening + html.substring(to + '</div>'.length()))
+            .replace('<div id="root">', '<div id="root" class="boot-front">')
+    }
+
+    /** The files app.js loads for an item page (loadRouteMods). Left to app.js
+     *  they were only asked for once all of it had arrived and run. Their
+     *  addresses are read from app.js as shipped (minified: other quotes), so
+     *  they are always the ones it uses. */
+    static final List<String> PAGE_CODE = ['modals.js', 'csfloat-modals.js', 'account-nav.js', 'trade-protection.js', 'seller-payouts.js'].asImmutable()
+    @Lazy
+    static volatile String pageCodeLinks = {
+        String app = OpenGraphController.getResource('/static/js/app.js')?.getText('UTF-8') ?: ''
+        PAGE_CODE.collect { f ->
+            def m = app =~ /["'`]\.\/(${java.util.regex.Pattern.quote(f)}(?:\?v=\w+)?)["'`]/
+            m.find() ? "  <link rel=\"modulepreload\" fetchpriority=\"low\" href=\"/js/${m.group(1)}\">\n" : ''
+        }.join('')
+    }()
+
+    static String injectPageCode(String html) {
+        int at = html == null ? -1 : html.indexOf('</head>')
+        at < 0 ? html : html.substring(0, at) + pageCodeLinks + html.substring(at)
+    }
+
     /** The first page of the market, asked for from the page head: app.js reads
      *  exactly this address when nothing is filtered, but only after all of its
      *  code has arrived. A visit with filters in its address asks for something
@@ -366,10 +411,6 @@ class OpenGraphController {
      */
     static String injectFrontPageOpening(String html, List<String> pictures) {
         if (html == null) return html
-        String open = '<div class="boot-skel-main">'
-        int from = html.indexOf(open)
-        int to = from < 0 ? -1 : html.indexOf('</div>\n    </div>\n  </div>', from)
-        if (to < 0) return html
         def tiles = (0..2).collect { i ->
             String img = i < pictures.size() ? heroTileImage(pictures[i], HERO_SIZES[i]) : ''
             // On a phone the two small ones sit below the first screen. Fetched
@@ -387,8 +428,8 @@ class OpenGraphController {
             "<a class=\"csfloat-home-hero-cta primary\" href=\"/market\">${icon}Marketplace</a>" +
             "<a class=\"csfloat-home-hero-cta secondary\" href=\"/sell\">${icon}Sell skins</a>" +
             "</div></div><div class=\"csfloat-home-hero-art\"><div class=\"hero-window\">${tiles}</div></div></div></section>"
-        (html.substring(0, from) + opening + html.substring(to + '</div>'.length()))
-            .replace('<div id="root">', '<div id="root" class="boot-front">')
+        if (!html.contains('<div class="boot-skel-main">')) return html
+        replaceBootLines(html, opening)
             .replace('<div class="boot-skel" aria-hidden="true">', '<div class="boot-skel">')
             .replace('<div class="nav"><div class="nav-inner">', '<div class="nav" aria-hidden="true"><div class="nav-inner">')
     }

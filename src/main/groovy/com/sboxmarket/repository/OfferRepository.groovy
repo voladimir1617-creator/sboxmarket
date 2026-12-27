@@ -260,33 +260,30 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
     """)
     List<Offer> findRecentSellerResponses(@Param("uid") Long sellerUserId, Pageable pageable)
 
-    /** Offers a seller engaged with — union of resolved responses
+    /** Per buyer: [buyerUserId, offers the seller resolved or let expire,
+     *  offers the seller resolved]. One row per buyer so the public "response
+     *  rate" can count each buyer once: a second account whose offers are
+     *  answered in seconds, or a rival's left to lapse, weighs as one.
+     *
+     *  Offers a seller engaged with — union of resolved responses
      *  (accept / reject / counter) and expired rows (the seller never
-     *  answered within the auto-decline window). Denominator for the
-     *  public "response rate" chip. CANCELLED is excluded because that
+     *  answered within the auto-decline window). CANCELLED is excluded because that
      *  is a buyer-side withdrawal, not a seller-controlled outcome.
      *  CLOSED is a COUNTERED offer whose counter thread ended: the seller
      *  answered it, so it stays in both counts instead of dropping out. */
     @Query("""
-        SELECT COUNT(o) FROM Offer o
+        SELECT o.buyerUserId, COUNT(o),
+               SUM(CASE WHEN o.status = 'EXPIRED' THEN 0 ELSE 1 END)
+        FROM Offer o
         WHERE o.sellerUserId = :uid
           AND o.author = 'USER'
           AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED','EXPIRED')
           AND NOT (o.status = 'EXPIRED' AND EXISTS (
                 SELECT l.id FROM Listing l
                  WHERE l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt))
+        GROUP BY o.buyerUserId
     """)
-    long countSellerEngagedTotal(@Param("uid") Long sellerUserId)
-
-    /** Subset of {@link #countSellerEngagedTotal} that the seller
-     *  actively resolved. Numerator for the response rate chip. */
-    @Query("""
-        SELECT COUNT(o) FROM Offer o
-        WHERE o.sellerUserId = :uid
-          AND o.author = 'USER'
-          AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED')
-    """)
-    long countSellerResponded(@Param("uid") Long sellerUserId)
+    List<Object[]> sellerResponsesByBuyer(@Param("uid") Long sellerUserId)
 
     /** Per-listing aggregate of the PENDING buyer offers for a seller —
      *  top amount, count, and newest timestamp. Drives the MyStall

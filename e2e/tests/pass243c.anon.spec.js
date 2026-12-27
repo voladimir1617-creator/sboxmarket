@@ -57,7 +57,7 @@ test.describe('pass243c · support New Ticket (real jar, writes stubbed)', () =>
     await page.keyboard.type(' plus more');
     // The message on screen is the one being filed.
     await expect(body).toHaveValue('First line');
-    expect(posted && posted.body).toBe('First line');
+    await expect.poll(() => posted?.body).toBe('First line');
     // Once the server answers the form can be edited again.
     await expect(page.getByRole('button', { name: 'Submit Ticket' })).toBeVisible({ timeout: 8000 });
     await body.press('End');

@@ -760,7 +760,6 @@ class TradeService {
         def buyerName  = buyer?.displayName  ?: 'a buyer'
         def sellerName = seller?.displayName ?: 'the seller'
         def priceStr   = "${MoneyText.usd(price)}"
-        def netStr     = "${MoneyText.usd(price - trade.feeAmount)}"
         // Batch 631: safePush — a bell failure must not roll back the
         // escrow + money-held step. Both sides get the bell via safePush.
         // A caller (offer accept, buy-order fill, auction close) may hand in
@@ -776,13 +775,7 @@ class TradeService {
                 : "${priceStr} held in escrow until the trade settles.") as String),
             trade.id, '/profile?tab=trades')
         if (sellerUserId != null) {
-            def sellerBell = notificationService != null ? NotificationService.claimActionBell(sellerUserId) : null
-            notificationService?.safePush(sellerUserId, 'TRADE_REQUESTED',
-                (sellerBell?.title ?: "New sale · ${itemName}") as String,
-                NotificationService.joinActionBody(sellerBell, (botHeld
-                    ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid ${netStr} after the fee when the buyer accepts."
-                    : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid ${netStr} after the fee when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
-                trade.id, '/profile?tab=trades')
+            pushSaleBell(trade, buyerName, botHeld)
             // New-sale email (batch 564). The in-app bell push is great for
             // users actively on the site, but most sellers aren't in-app
             // when a sale lands — they check email. A single transactional
@@ -793,14 +786,40 @@ class TradeService {
             // an SMTP hiccup never rolls back the trade open.
             try {
                 if (emailService != null && emailService.canSendTo(seller, 'TRADES')) {
-                    emailService.sendTradeOpened(seller.email, seller.displayName,
-                        itemName, buyerName, price, trade.id, sellerResponseDays)
+                    if (botHeld) {
+                        emailService.sendTradeOpened(seller.email, seller.displayName,
+                            itemName, buyerName, price, trade.id, sellerResponseDays, true)
+                    } else {
+                        emailService.sendTradeOpened(seller.email, seller.displayName,
+                            itemName, buyerName, price, trade.id, sellerResponseDays)
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Trade-opened email failed for seller ${sellerUserId}: ${e.message}")
             }
         }
         trade
+    }
+
+    private void pushSaleBell(Trade t, String buyerName, boolean botHeld) {
+        def sellerBell = notificationService != null ? NotificationService.claimActionBell(t.sellerUserId) : null
+        String priceStr = MoneyText.usd(t.price)
+        String netStr = MoneyText.usd(t.price - t.feeAmount)
+        notificationService?.safePush(t.sellerUserId, 'TRADE_REQUESTED',
+            (sellerBell?.title ?: "New sale · ${t.itemName}") as String,
+            NotificationService.joinActionBody(sellerBell, (botHeld
+                ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid ${netStr} after the fee when the buyer accepts."
+                : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid ${netStr} after the fee when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
+            t.id, '/profile?tab=trades')
+    }
+
+    /** The seller's sale bell for a purchase that is in the database but whose
+     *  commit never answered: the bell waited for that answer and was dropped. */
+    void ringSaleAgain(Long listingId) {
+        def t = tradeRepository.findByListingId(listingId)
+        if (t?.sellerUserId == null) return
+        def buyer = steamUserRepository?.findById(t.buyerUserId)?.orElse(null)
+        pushSaleBell(t, buyer?.displayName ?: 'a buyer', t.state == 'PENDING_SELLER_SEND')
     }
 
     // ── Transitions ──────────────────────────────────────────────────

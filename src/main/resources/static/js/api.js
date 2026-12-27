@@ -768,7 +768,7 @@ export async function fetchListings(params = {}) {
 export async function fetchHistory(itemId) {
   // The endpoint always returns 200 with a (possibly empty) list for any
   // id, so there's no 404 to mute here.
-  const data = await safeJson(`${API}/items/${itemId}/history`);
+  const data = await safeJson(`${API}/items/${itemId}/history`, { cache: 'no-cache' });
   // null = load failed, so the chart can say so instead of "not enough sales".
   return Array.isArray(data) ? data : null;
 }
@@ -776,7 +776,7 @@ export async function fetchHistory(itemId) {
 /** Public marketplace rollup — { volume24h, activeListings, floorPrice }.
  *  Drives the public trust-signal strip under the homepage hero. */
 export async function fetchMarketStats() {
-  return (await safeJson(`${API}/listings/stats`)) || null;
+  return (await safeJson(`${API}/listings/stats`, { cache: 'no-cache' })) || null;
 }
 
 /** Single item lookup used by WatchlistModal to surface starred items
@@ -812,12 +812,12 @@ export async function fetchItemsByIds(ids) {
     : [];
   if (list.length === 0) return [];
   const csv = list.map(x => encodeURIComponent(x)).join(',');
-  const data = await safeJson(`${API}/items/batch?ids=${csv}`);
+  const data = await safeJson(`${API}/items/batch?ids=${csv}`, { cache: 'no-cache' });
   return Array.isArray(data) ? data : [];
 }
 
 export async function fetchSimilar(itemId) {
-  const data = await safeJson(`${API}/items/${itemId}/similar`);
+  const data = await safeJson(`${API}/items/${itemId}/similar`, { cache: 'no-cache' });
   return Array.isArray(data) ? data : null;  // null = load failed
 }
 
@@ -830,7 +830,7 @@ export async function fetchSimilar(itemId) {
 /** Null when the call fails, so the item page can tell "no sales" from
  *  "could not ask"; the page supplies its own zeros for display. */
 export async function fetchItemVelocity(itemId) {
-  return safeJson(`${API}/items/${itemId}/velocity`);
+  return safeJson(`${API}/items/${itemId}/velocity`, { cache: 'no-cache' });
 }
 
 /** Buy a listing by id. Optional `expectedPrice` pins what the user
@@ -1797,7 +1797,9 @@ export async function fetchDatabase(params = {}) {
     if (v !== null && v !== undefined && v !== '') q.append(k, v);
   });
   try {
-    const r = await fetch(`${API}/database?${q}`);
+    // Checked with the server each time, like the item page's figures below: a
+    // kept answer still counted a copy the reader had just bought.
+    const r = await fetch(`${API}/database?${q}`, { cache: 'no-cache' });
     // `error: true` — the same contract fetchNotifications() above already
     // uses, and its consumer already reads (`if (res && res.error)`).
     //
@@ -2407,7 +2409,7 @@ export async function deleteReview(reviewId) {
  *  week" homepage rail per CSFloat Manual §4. Rolling window is more
  *  honest social proof than the all-time leaderboard (which is frozen
  *  in a few veteran sellers forever). Response is a list of
- *  { sellerUserId, displayName, avatarUrl, saleCount, totalRevenue,
+ *  { sellerUserId, displayName, avatarUrl, saleCount, buyerCount, totalRevenue,
  *    rating: {average, count} | null }. Capped server-side. */
 export async function fetchTopSellers(days = 7, limit = 8) {
   const d = Math.max(1, Math.min(parseInt(days, 10) || 7, 90));
@@ -2417,7 +2419,7 @@ export async function fetchTopSellers(days = 7, limit = 8) {
 }
 /** Signed-in seller's progress toward the Verified Seller badge.
  *  Returns {verified, soldCount, salesNeeded, ratingAverage, ratingCount,
- *  ratingOk, thresholdSales, thresholdRating}. 401 for anon. */
+ *  ratingOk, buyerCount, buyersNeeded, totalValue, valueNeeded, threshold*}. 401 for anon. */
 export async function fetchMyVerificationProgress() {
   return safeJson(`${API}/sellers/me/verification-progress`);
 }
@@ -2535,7 +2537,7 @@ export async function fetchAuctionsEndingSoon(withinMs) {
  *  "Show more" on the strip for a deeper-history view. */
 export async function fetchRecentSales(itemId, limit) {
   const qs = limit ? `?limit=${limit}` : '';
-  const data = await safeJson(`${API}/items/${itemId}/recent-sales${qs}`);
+  const data = await safeJson(`${API}/items/${itemId}/recent-sales${qs}`, { cache: 'no-cache' });
   return Array.isArray(data) ? data : null;  // null = load failed; callers keep what they show
 }
 /** Aggregate buy-order signals for an item: count of ACTIVE orders

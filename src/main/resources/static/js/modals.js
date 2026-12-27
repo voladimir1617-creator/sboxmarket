@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, useLiveRead, useLiveThread } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=36';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=38';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -273,6 +273,13 @@ function historyWithinDays(rows, days, withAnchor) {
   return rows.slice(withAnchor && idx > 0 ? idx - 1 : idx);
 }
 
+/** The rows a range draws. The last price from before the range only stands in
+ *  when the range has a single day of its own: it can be months older. */
+function historyForChart(rows, days) {
+  const own = historyWithinDays(rows, days, false);
+  return own.length >= 2 ? own : historyWithinDays(rows, days, true);
+}
+
 // Chart range buttons (7D / 1M / 3M / 1Y / ALL). A range is worth offering
 // only when the history spans longer than the range below it (`needs` days)
 // and its window holds at least two points to draw. History gets a row only
@@ -452,11 +459,11 @@ function SteamHistory({ item, chartRange, narrow }) {
     }))
     .filter(r => r.price != null), [rows]);
   const range = CHART_RANGES.find(r => r.id === chartRange);
-  const shown = range?.days ? historyWithinDays(points, range.days, true) : points;
+  const shown = range?.days ? historyForChart(points, range.days) : points;
   if (points.length < 2) return null;
   return h('div', { className: 'steam-history', 'data-testid': 'steam-history' },
     h('h3', null, asksOnly ? 'Steam asking price' : 'Steam Market price'),
-    h('div', { className: 'item-sub' }, `${asksOnly ? 'The lowest ask on each day we checked Steam; no sale seen.' : 'One point for each day we checked Steam.'} ${steamPriceNote(item)}.`),
+    h('div', { className: 'item-sub' }, `${asksOnly ? 'The lowest ask on each day we checked Steam; no sale seen.' : 'One point for each day we checked Steam.'}${/^No Steam/.test(steamPriceNote(item)) ? '' : ` ${steamPriceNote(item)}.`}`),
     shown.length >= 2
       ? h(Sparkline, { data: shown, color: 'var(--ink-3)', showAxes: true, height: narrow ? 240 : 130 })
       : h('div', { className: 'chart-empty' }, 'Steam was checked fewer than two times in this range.'));
@@ -483,6 +490,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // sweep runs, so it counts as no price, as the Listing price box does.
   const floorPrice = cheapestBuyNow ? parseFloat(cheapestBuyNow.price)
     : (listings.length > 0 ? parseFloat(item?.lowestPrice) : 0);
+  // What the price can be judged by: a running bid is not a price yet, and
+  // "below its 30-day low" would be true of nearly every young auction.
+  const askPrice = cheapestBuyNow ? floorPrice : 0;
   const [offerOpen, setOfferOpen] = useState(false);
   useReturnFocus(offerOpen);
   // The listing the offer drawer bargains on. null = the cheapest buy-now
@@ -844,6 +854,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const dropKeptReport = () => { try { sessionStorage.removeItem('sb_report_listing_unsent'); } catch (_) {} };
   // Image lightbox open state (clickable magnifier, /item page-mode only).
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomNear, setZoomNear] = useState(false);   // twice the size, moved around in its frame
+  const zoomFrame = useRef(null);
+  useEffect(() => { if (!zoomOpen) setZoomNear(false); }, [zoomOpen]);
   // Lightbox a11y: the trap/Escape/initial+restore-focus is handled by the
   // shared useDialogA11y hook (called below near the other dialog traps) so the
   // aria-modal image dialog no longer lets Tab escape to the page behind it.
@@ -1069,7 +1082,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // Bulk verified-seller lookup — single round-trip keyed on the same
     // sellerUserId set we just fetched ratings for. Decorates each
     // Active Listings row with a ✓ Verified chip when the seller cleared
-    // the trust threshold (10+ sales, 4+ star avg or no reviews).
+    // the trust threshold (SellerVerifiedRule).
     (async () => {
       try {
         const { fetchVerifiedSellers } = await import('./api.js');
@@ -1138,7 +1151,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const slicedHistory = useMemo(() => {
     if (!history || history.length === 0) return history;
     const days = { '7D': 7, '30D': 30, '90D': 90, '365D': 365 }[chartRange];
-    return days ? historyWithinDays(history, days, true) : history;
+    return days ? historyForChart(history, days) : history;
   }, [history, chartRange]);
   const [offerAmt, setOfferAmt]   = useState('');
   const [offerErr, setOfferErr]   = useState('');
@@ -1207,9 +1220,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // finite check and computed (0 - base)/base = a fake "-100.0%" crash pill.
   // Require a positive live floor so the pill hides (→ "no data") when nothing
   // is currently listed, matching the Listing-price "Not listed" treatment.
-  const hasChange30dData = change30dBase != null && floorPrice > 0;
+  const hasChange30dData = change30dBase != null && askPrice > 0;
   const change30d = change30dBase != null
-    ? (floorPrice - change30dBase).toFixed(2)
+    ? (askPrice - change30dBase).toFixed(2)
     : '0.00';
   const changePct = change30dBase != null
     ? ((change30d / change30dBase) * 100).toFixed(1)
@@ -1268,6 +1281,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // Image lightbox a11y — trap focus + Escape + restore-focus while the
   // full-size zoom dialog is open (item page-mode only). (audit P3)
   useDialogA11y(lightboxRef, () => setZoomOpen(false), isPageMode && zoomOpen);
+  // Put the spot under (x, y) in view: the frame's edges reach the picture's.
+  const lookAt = (x, y) => {
+    const f = zoomFrame.current;
+    if (!f) return;
+    const r = f.getBoundingClientRect();
+    f.scrollLeft = (f.scrollWidth - f.clientWidth) * (x - r.left) / r.width;
+    f.scrollTop = (f.scrollHeight - f.clientHeight) * (y - r.top) / r.height;
+  };
+  const toggleNear = (e) => {
+    const r = zoomFrame.current.getBoundingClientRect();
+    const x = e ? e.clientX : r.left + r.width / 2, y = e ? e.clientY : r.top + r.height / 2;
+    setZoomNear(v => !v);
+    requestAnimationFrame(() => lookAt(x, y));
+  };
   // Buy-confirm dialog a11y — its own ref + close callback so Escape,
   // focus-trap and restore-focus work independently of the item panel's
   // trap. Busy-guarded so a click during the purchase POST can't tear
@@ -1958,14 +1985,13 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                             title: `View ${l.sellerName}'s stall`
                           }, l.sellerName)
                         : h('span', { className: 'modal-seller-name' }, l.sellerName),
-                      // 10+ completed sales AND (no ratings OR avg >= 4),
-                      // computed server-side (/api/sellers/verified).
+                      // Computed server-side by SellerVerifiedRule (/api/sellers/verified).
                       !!l.sellerUserId && sellerVerified[l.sellerUserId]
                         && h('span', { className: 'verified-chip', title: VERIFIED_SELLER_RULE }, 'Verified'),
                       // Read "Rated 4.5 out of 5 from 3 reviews", not "black star 4.5 (3)".
                       rating && rating.count > 0 && h('span', { className: 'modal-seller-rating', role: 'img', 'aria-label': `Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} review${rating.count === 1 ? '' : 's'}`, title: `${rating.count} review${rating.count === 1 ? '' : 's'}` },
                         '★ ', rating.average.toFixed(1),
-                        h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count})`)
+                        h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count.toLocaleString()})`)
                       )
                     ),
                     h('div', { className: 'listing-meta' },
@@ -2184,13 +2210,13 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 h('span', { className: 'modal-demand-chip-num' },
                   `${trendUp ? '+' : ''}${fmt(change30d)} (${trendUp ? '+' : ''}${changePct}%)`),
                 ' in 30 days'),
-              priceExtremes && priceExtremes.low30d != null && floorPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
-                const floor = floorPrice;
+              priceExtremes && priceExtremes.low30d != null && askPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
+                const floor = askPrice;
                 const { low30d, high30d } = priceExtremes;
                 const span = high30d - low30d;
                 if (floor < low30d) {
                   return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor ${fmt(floor)} is below the 30-day low of ${fmt(low30d)}.` },
-                    'Below 30D low');
+                    'Below its 30-day low');
                 }
                 const pct = (floor - low30d) / span;
                 if (pct <= 0.25) {
@@ -2225,21 +2251,21 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 h('div', { className: 'modal-demand-chip' },
                   'No sales on SkinBox in 30 days'
                 ),
-              parseFloat(velocity.volumeLast30d) > 0 &&
+              velocity.soldLast30d > 1 && parseFloat(velocity.volumeLast30d) > 0 &&
                 h('div', { className: 'modal-demand-chip' },
                   h('span', { className: 'modal-demand-chip-num' }, fmt(velocity.volumeLast30d)),
-                  ' volume · 30d'
+                  ' spent in 30 days'
                 ),
               priceExtremes && priceExtremes.low30d != null &&
                 h('div', { className: 'modal-demand-chip' },
-                  '30D range · ',
+                  '30-day range · ',
                   h('span', { className: 'modal-demand-chip-num' },
                     `${fmt(priceExtremes.low30d)} – ${fmt(priceExtremes.high30d)}`)
                 ),
               priceExtremes && priceExtremes.low30d != null && priceExtremes.allTimeLow < priceExtremes.low30d &&
                 h('div', { className: 'modal-demand-chip signal-up' },
                   // The history endpoint returns about a year, so "all-time" overstated it.
-                  '1Y low · ',
+                  'Lowest in a year · ',
                   h('span', { className: 'modal-demand-chip-num' }, fmt(priceExtremes.allTimeLow))
                 )
             ),
@@ -2254,7 +2280,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     // Listed items only gain history from sales, so "next sync" never came.
                     historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
                       : !history ? 'Loading price history…'
-                      : 'Not enough sales in this range to chart yet.')
+                      : 'Not enough sales to chart yet.')
             ),
             // The series is SkinBox sales only; Steam's figure is stated beside it.
             item.steamPrice != null && h('div', { className: 'chart-source' },
@@ -2291,9 +2317,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     ? (() => {
                         const orders = buyOrderRows.reduce((n, l) => n + (Number(l.orders) || 0), 0);
                         const wanted = buyOrderRows.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
-                        return `${orders} ${orders === 1 ? 'order' : 'orders'} · ${wanted} wanted · buyers not shown`;
+                        return `${orders.toLocaleString()} ${orders === 1 ? 'order' : 'orders'} · ${wanted.toLocaleString()} wanted · buyers not shown`;
                       })()
-                    : 'Best price first · buyers not shown'),
+                    : null),
               buyOrderRows === null
                 ? h('div', { className: 'item-sub', role: 'status' }, 'Loading…')
                 : buyOrderRows === false
@@ -2331,9 +2357,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                           const mine = myBuyOrder && parseFloat(myBuyOrder.maxPrice) === parseFloat(r.price);
                           return h('tr', { key: String(r.price) },
                             h('td', null, fmt(r.price)),
-                            h('td', null, Number(r.quantity) || 0),
+                            h('td', null, (Number(r.quantity) || 0).toLocaleString()),
                             h('td', null,
-                              Number(r.orders) || 0,
+                              (Number(r.orders) || 0).toLocaleString(),
                               mine && h('span', { className: 'is-blue' }, ' · incl. yours'))
                           );
                         })
@@ -2371,20 +2397,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   : prices[mid];
                 const lo = prices[0];
                 const hi = prices[prices.length - 1];
-                const floor = floorPrice || 0;
+                const floor = askPrice;
                 let deltaChip = null;
                 if (floor > 0 && median > 0) {
                   const pct = Math.round(((floor - median) / median) * 100);
                   if (pct <= -5) {
                     deltaChip = h('span', {
                       className: 'is-up',
-                      title: `Current floor (${fmt(floor)}) is ${Math.abs(pct)}% below the median clearing price — likely a deal.`
-                    }, ` · floor ${pct}% vs median`);
+                      title: `The cheapest listing (${fmt(floor)}) is ${-pct}% below the median sale.`
+                    }, ` · cheapest now ${-pct}% below median`);
                   } else if (pct >= 5) {
                     deltaChip = h('span', {
                       className: 'is-down',
-                      title: `Current floor (${fmt(floor)}) is ${pct}% above the median clearing price — you may want to make an offer or wait.`
-                    }, ` · floor +${pct}% vs median`);
+                      title: `The cheapest listing (${fmt(floor)}) is ${pct}% above the median sale. You can make an offer or wait.`
+                    }, ` · cheapest now ${pct}% above median`);
                   }
                 }
                 return h('div', { className: 'item-sub' },
@@ -2840,10 +2866,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         onClick: (e) => { e.stopPropagation(); setZoomOpen(false); },
         'aria-label': 'Close full-size image'
       }, '✕'),
-      h('div', { className: 'item-lightbox-frame', onClick: (e) => e.stopPropagation() },
+      h('div', { className: 'item-lightbox-frame' + (zoomNear ? ' is-near' : ''), ref: zoomFrame,
+        onClick: (e) => { e.stopPropagation(); toggleNear(e); },
+        // A mouse moves the picture by moving over it; a finger drags it.
+        onMouseMove: (e) => { if (zoomNear) lookAt(e.clientX, e.clientY); } },
         h(ItemImage, { item, variant: 'hero' })
       ),
-      h('div', { className: 'item-lightbox-cap' }, item?.name || 'Item')
+      h('div', { className: 'item-lightbox-cap' }, item?.name || 'Item'),
+      h('button', { type: 'button', className: 'btn btn-sm',
+        onClick: (e) => { e.stopPropagation(); toggleNear(null); } }, zoomNear ? 'Zoom out' : 'Zoom in')
     ),
     // CSFloat-1:1 — Buy Now confirm step. Reuses the cart checkout's
     // `cart-confirm-*` styling so the single-item dialog matches the
@@ -9145,7 +9176,7 @@ function ProfileTradesTab({ me, privacy }) {
                 h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No trades yet'),
                 h('div', { className: 'empty-state-sub' },
-                  "Every Buy Now purchase and every auction you win lands here. Browse the marketplace to get started."),
+                  "What you buy or win from another player lands here. Items from SkinBox itself go straight to your Platform Inventory. Browse the marketplace to get started."),
                 h('div', { className: 'modal-actions' },
                   h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
                   h('a', { className: 'btn btn-ghost', href: '/sell' }, 'Sell an item')
@@ -11401,7 +11432,7 @@ function ProfileReviewsTab({ me }) {
     mode === 'received' && (summary?.count || 0) > 0 && h('div', { className: 'profile-reviews-head' },
       h('div', { className: 'profile-reviews-avg', role: 'img', 'aria-label': `Rated ${Number(summary.average || 0).toFixed(1)} out of 5 from ${summary.count} review${summary.count === 1 ? '' : 's'}` }, avgLabel)
     ),
-    mode === 'received' && (summary?.count || 0) >= 3 && h('div', { className: 'rating-breakdown', style: { marginBottom: 14 } },
+    mode === 'received' && (summary?.count || 0) >= 3 && h('div', { className: 'rating-breakdown', title: 'Each buyer counts once in the average, however many reviews they leave.', style: { marginBottom: 14 } },
       buckets.map((n, i) => {
         const stars = 5 - i;
         const pct = Math.round((n / maxBucket) * 100);
@@ -16139,18 +16170,25 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // threshold so there's no guessing.
     tab === 'analytics' && verify && verify.soldCount > 0 && h('div', {
       className: 'stall-fact',
-      title: 'Verified sellers get a ✓ badge on every listing they own. ' +
-             'Requirements: 10+ completed sales AND a rating of 4★ or higher (or no reviews yet).'
+      title: 'Verified sellers get a ✓ badge on every listing they own. ' + VERIFIED_SELLER_RULE + '.'
     },
       h('span', { className: 'stall-fact-name' }, verify.verified ? 'Verified seller' : 'Verified progress'),
       !verify.verified && verify.salesNeeded > 0 && h('span', null,
         h('strong', null, verify.salesNeeded),
         ' more sale' + (verify.salesNeeded === 1 ? '' : 's') + ' to go (' + verify.soldCount + ' of ' + verify.thresholdSales + ')'
       ),
+      !verify.verified && verify.buyersNeeded > 0 && h('span', null,
+        h('strong', null, verify.buyersNeeded),
+        ' more buyer' + (verify.buyersNeeded === 1 ? '' : 's') + ' to go (' + verify.buyerCount + ' of ' + verify.thresholdBuyers + ' different buyers)'
+      ),
+      !verify.verified && verify.valueNeeded > 0 && h('span', null,
+        h('strong', null, fmt(verify.valueNeeded)),
+        ' more in sales to go (' + fmt(verify.totalValue) + ' of ' + fmt(verify.thresholdValue) + ')'
+      ),
       // The rating gate applies at any sales count, so say so even while
       // sales are still short.
       !verify.verified && !verify.ratingOk && h('span', null,
-        verify.salesNeeded > 0 ? 'lift your rating to ' : 'Lift your rating to ',
+        verify.salesNeeded > 0 || verify.buyersNeeded > 0 || verify.valueNeeded > 0 ? 'lift your rating to ' : 'Lift your rating to ',
         h('strong', { className: 'dk-warn' }, verify.thresholdRating + '★'),
         ' · currently ',
         h('strong', null,

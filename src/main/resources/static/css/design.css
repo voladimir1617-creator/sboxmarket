@@ -72,7 +72,6 @@
   /* chips lying on a plate, and the backdrop behind overlays */
   --chip: rgba(14, 15, 17, .88);
   --scrim: rgba(5, 6, 7, .74);
-  --scrim-deep: rgba(5, 6, 7, .92);
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .35);
   --shadow-2: 0 12px 32px rgba(0, 0, 0, .45);
@@ -81,7 +80,7 @@
   --nav-h: 68px;
   --sub-h: 52px;
   --container: 1400px;
-  --gutter: 32px;
+  --gutter: max(32px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
 
   --font-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: var(--font-sans);
@@ -290,9 +289,8 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 
 /* chart read-out */
 .sparkline-wrap { position: relative; }
-.sparkline-tooltip { position: absolute; z-index: 2; padding: 8px 11px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-2); box-shadow: var(--shadow-2); font-size: 12px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
-.sparkline-tooltip.is-start { transform: none; }
-.sparkline-tooltip.is-end { transform: translateX(-100%); }
+.sparkline-tooltip { position: absolute; top: 0; margin-inline: 12px; z-index: 2; padding: 8px 11px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-2); box-shadow: var(--shadow-2); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.sparkline-tooltip.is-end { transform: translateX(calc(-100% - 24px)); }
 .sparkline-tt-price { font-weight: 700; }
 .sparkline-tt-date { color: var(--ink-3); }
 .axis-tick { fill: var(--ink-3); font-size: 11px; }
@@ -515,8 +513,8 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 }
 
 /* the item picture at full size, on its plate */
-.item-lightbox { position: fixed; inset: 0; z-index: 210; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 64px 20px 40px; background: var(--scrim-deep); cursor: zoom-out; animation: fade .15s; }
-.item-lightbox-frame { position: relative; width: min(86vw, calc(100vh - 170px), 860px); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-xl); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); cursor: default; }
+.item-lightbox { position: fixed; inset: 0; z-index: 210; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 64px 0 24px; background: var(--bg); cursor: zoom-out; animation: fade .15s; }
+.item-lightbox-frame { position: relative; width: min(100vw, 100dvh - 190px, 1000px); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-xl); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); cursor: zoom-in; }
 .item-lightbox-frame .item-img { width: 100%; height: 100%; object-fit: contain; }
 .item-lightbox-close { position: fixed; top: 18px; right: 18px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--bg-3); color: var(--ink); }
 .item-lightbox-cap { font-size: 16px; font-weight: 600; }
@@ -711,7 +709,7 @@ body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) 
 .csfloat-home-metric-label { color: var(--ink-3); }
 
 .csfloat-home-rail-inner { display: flex; align-items: baseline; gap: 14px 28px; padding-top: 88px; }
-.csfloat-home-rail-title, .csfloat-home-journey-title, .csfloat-home-faq-title { font-size: clamp(28px, 3vw, 42px); font-weight: 700; font-stretch: 110%; line-height: 1.08; letter-spacing: -.026em; }
+.csfloat-home-rail-title, .csfloat-home-journey-title, .csfloat-home-faq-title, .is-lead .csfloat-home-tile-title { font-size: clamp(28px, 3vw, 42px); font-weight: 700; font-stretch: 110%; line-height: 1.08; letter-spacing: -.026em; }
 .csfloat-home-rail-tabs { display: flex; gap: 24px; margin-left: auto; overflow-x: auto; scrollbar-width: none; }
 .csfloat-home-rail-tab { color: var(--ink-3); font-size: 15px; font-weight: 550; white-space: nowrap; transition: color .15s; }
 .csfloat-home-rail-tab:hover { color: var(--ink); }
@@ -731,7 +729,6 @@ body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) 
 .csfloat-home-tile:not(.is-lead) { display: flex; flex-direction: column; justify-content: center; }
 .csfloat-home-tile.is-lead { grid-row: 1 / 3; display: flex; align-items: center; gap: 48px; padding: 0; }
 .csfloat-home-tile-title { font-size: 22px; font-weight: 680; letter-spacing: -.016em; }
-.is-lead .csfloat-home-tile-title { font-size: clamp(28px, 3vw, 42px); font-weight: 700; font-stretch: 110%; line-height: 1.08; letter-spacing: -.026em; }
 .csfloat-home-tile-copy { flex: 1 1 0; }
 .csfloat-home-tile-blurb { max-width: 40ch; margin-top: 10px; color: var(--ink-3); font-size: 15px; }
 .is-lead .csfloat-home-tile-blurb { margin-top: 16px; font-size: 16px; }
@@ -1004,15 +1001,10 @@ body:has(.ask) { overflow: hidden; }
 @media (max-width: 760px) {
   .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
   .ask-panel { padding: 26px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
-  .ask-panel input, .ask-panel textarea { font-size: 16px; }
   .ask-actions { display: grid; justify-content: stretch; }
   .ask-actions > .btn { min-height: 48px; font-size: 15px; white-space: normal; }
-}
 
-/* ── Phones: thumbs, keyboard, sheets ── */
-@media (max-width: 760px) {
-  /* iOS zooms the whole page into any field under 16px */
-  :root input, :root select, :root textarea, .search-wrap .search-input { font-size: 16px; }
+  /* ── Phones: thumbs, keyboard, sheets ── */
   :root input:not(:where([type="checkbox"], [type="radio"], [type="range"])), :root select, .btn, .btn-sm, .results-actions > .btn, .toolbar-refresh, .search-clear, .notif-clear, .user-menu-item, .sort-picker-row, .type-toggle-btn, .nav-icon-btn, .wallet-btn, .steam-btn { min-height: 44px; }
   .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close, .pending-trade-nudge-close { width: 44px; }
   .modal-close, .pending-trade-nudge-close { height: 44px; }
@@ -1039,6 +1031,8 @@ body:has(.ask) { overflow: hidden; }
   .cart-confirm-panel { --pad: 18px; width: 100%; max-width: none; max-height: 90dvh; padding-top: 24px; border-width: 1px 0 0; border-radius: 20px 20px 0 0; overscroll-behavior: contain; }
   .cart-confirm-actions > .btn, .dlg-actions > .btn, .cart-confirm-panel .dk-actions > .btn, .report-actions > .btn { flex: 1 1 auto; min-height: 48px; }
 }
+/* iOS zooms the whole page into any field under 16px, on its side too */
+@media (max-width: 760px), (pointer: coarse) { :root input, :root select, :root textarea, .search-wrap .search-input { font-size: 16px; } }
 /* tablets: same thumbs, wider page */
 @media (pointer: coarse) {
   .btn, .btn-sm, .nav-icon-btn, .toolbar-refresh { min-width: 44px; min-height: 44px; }
@@ -1048,10 +1042,6 @@ body:has(.ask) { overflow: hidden; }
 }
 /* the tall picture followed its square shape and ate the gap */
 @media (min-width: 481px) and (max-width: 860px) { .hero-window > :first-child .plate { aspect-ratio: auto; } .hero-window > :first-child .item-img { object-fit: cover; } }
-/* typing with the keyboard up: the bars give their room to the form */
-@media (max-width: 760px) and (max-height: 520px) {
-  body:has(input:focus, textarea:focus) :is(.csfloat-mobile-nav, .cart-tray, .item-buy-bar, .app-back-to-top) { display: none; }
-}
 /* phones and short windows: the cart bar is an edge of the screen, not a card over the cards */
 @media (max-width: 760px), (max-height: 720px) {
   .cart-tray { left: 0; bottom: 0; width: 100%; padding: 8px max(var(--gutter), 50vw - 300px); border-width: 1px 0 0; border-radius: 0; background: var(--bg-1); box-shadow: none; transform: none; }
@@ -1064,9 +1054,12 @@ body:has(.ask) { overflow: hidden; }
   .site-root:has(.cart-tray) .app-back-to-top { bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
 }
 /* short window (laptop at 200%): the bars scroll away with the page */
+/* a phone on its side; typing, the bars give their room to the form */
 @media (max-height: 520px) {
   .nav, .csfloat-subnav { position: relative; top: 0; }
-  .cart-tray { display: none; }
+  .cart-tray, .item-lightbox-cap, body:has(input:focus, textarea:focus) :is(.csfloat-mobile-nav, .item-buy-bar, .app-back-to-top) { display: none; }
+  .item-lightbox { padding: 0; }
+  .item-lightbox-frame { width: 100dvh; }
 }
 /* database on a tablet: search on its own line, every filter on the next */
 .db-row .accent { white-space: nowrap; }

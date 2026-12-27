@@ -765,6 +765,44 @@ class OpenGraphControllerSpec extends Specification {
         url << [null, '', '/img/x.png', 'javascript:alert(1)', 'http://cdn.example/x.png']
     }
 
+    def "the item page opens with its picture in the app's own loading frame, and nothing that can go out of date"() {
+        given:
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Odd Hat', lowestPrice: 77.31G,
+            imageUrl: 'https://cdn.example/x"><script>'))
+        def js = new File('src/main/resources/static/js/app.js').getText('UTF-8')
+        controller.template = new File('src/main/resources/static/index.html').getText('UTF-8')
+
+        when:
+        def html = controller.itemPage('7', req()).body
+        def root = html.substring(html.indexOf('<div id="root"'), html.indexOf('<noscript', html.indexOf('<div id="root"')))
+
+        then:
+        root.startsWith('<div id="root" class="boot-front">')
+        root.contains('src="https://cdn.example/x&quot;&gt;&lt;script&gt;"')
+        !root.contains('boot-skel-main')
+        !root.contains('77.31')
+        !root.contains('Odd Hat')
+        root.count('<div') == root.count('</div>')
+
+        and: 'the same grey shapes app.js draws, so nothing moves when it takes over'
+        js.contains("['tag', 'name', 'price', 'button', 'block', 'block'].map(")
+        (root =~ /item-skel-(\w+)/).collect { it[1] } == ['crumb', 'tag', 'name', 'price', 'button', 'block', 'block']
+    }
+
+    def "the item page asks for its own code from the head, at the addresses app.js uses"() {
+        given:
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Hat', lowestPrice: 4.00G))
+        def js = OpenGraphController.getResource('/static/js/app.js').getText('UTF-8')
+        def token = (js =~ /modals\.js\?v=(\d+)/)[0][1]
+
+        when:
+        def html = controller.itemPage('7', req()).body
+
+        then:
+        html.contains("<link rel=\"modulepreload\" fetchpriority=\"low\" href=\"/js/modals.js?v=${token}\">")
+        html.count('<link rel="modulepreload" fetchpriority="low"') == OpenGraphController.PAGE_CODE.size()
+    }
+
     def "the server and the app agree on the big picture's size"() {
         given:
         def js = new File('src/main/resources/static/js/primitives.js').getText('UTF-8')

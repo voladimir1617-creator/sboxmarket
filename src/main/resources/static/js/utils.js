@@ -268,11 +268,10 @@ export const custodyCopy = (mode = _custody) => {
   };
   if (mode === 'NON_CUSTODIAL') return {
     known:    true,
-    // No bot holds sellers' skins in this mode, but SkinBox still sells
-    // its own stock (listings with no seller), so a no-custody claim
-    // was false here too. Say what every trade shares: escrow.
+    // SkinBox may also sell its own stock (listings with no seller), or have
+    // none: claim neither. Say what every trade shares: escrow.
     tileTitle: 'Escrowed Trades',
-    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send theirs by Steam trade, SkinBox stock is delivered on the spot.',
+    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid only after delivery.',
     heroSub:   'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery.',
     shortLabel:'non-custodial',
     offerFrom: ' from the seller',
@@ -499,7 +498,9 @@ export const timeAgo = (ms) => {
   // entry — risked the broken label.
   const t = Number(ms);
   if (!Number.isFinite(t) || t <= 0) return '';
-  const diff = Date.now() - t;
+  // The stamps are the server's, so its clock tells their age: a device a day
+  // slow called every old Steam price "just now".
+  const diff = serverNow() - t;
   if (diff < 60000) return 'Just now';
   if (diff < 3600000) return Math.floor(diff / 60000) + 'm ago';
   if (diff < 86400000) return Math.floor(diff / 3600000) + 'h ago';
