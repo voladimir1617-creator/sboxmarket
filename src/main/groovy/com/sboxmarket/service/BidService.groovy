@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -1484,7 +1483,7 @@ class BidService {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push failed: ${e.message}")
                 }
                 fireAuctionExpiredEmail(listing,
-                    "The top bidder's account was banned or deleted before settlement — no trade was opened.")
+                    "The top bidder's account is no longer available, so no trade was opened.")
             }
             return
         }
@@ -1535,20 +1534,17 @@ class BidService {
             } catch (Exception e) {
                 log.warn("AUCTION_LOST (frozen/disputed) push to winner failed: ${e.message}")
             }
+            fireNotChargedEmail(listing, winnerId, listing.currentBid, winnerReason - 'Auction lost — ')
             if (listing.sellerUserId != null) {
-                String sellerBody = frozen
-                    ? "The top bidder's wallet was frozen by staff before settlement. The item is back in your inventory."
-                    : (disputed ? "The top bidder has an unresolved deposit dispute. The item is back in your inventory."
-                                : "The top bidder has a protection claim under review. The item is back in your inventory.")
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        sellerBody,
+                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS (frozen/disputed) push to seller failed: ${e.message}")
                 }
-                fireAuctionExpiredEmail(listing, sellerBody)
+                fireAuctionExpiredEmail(listing, WINNER_COULD_NOT_PAY)
             }
             return
         }
@@ -1578,17 +1574,17 @@ class BidService {
             } catch (Exception e) {
                 log.warn("AUCTION_LOST push to winner failed: ${e.message}")
             }
+            fireNotChargedEmail(listing, winnerId, listing.currentBid, 'insufficient balance')
             if (listing.sellerUserId != null) {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        "The top bidder's balance dropped below their bid. The item is back in your inventory.",
+                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push to seller failed: ${e.message}")
                 }
-                fireAuctionExpiredEmail(listing,
-                    "The winning bidder's wallet balance dropped below their bid between bid-time and settle-time — no trade was opened.")
+                fireAuctionExpiredEmail(listing, WINNER_COULD_NOT_PAY)
             }
             return
         }
@@ -1632,7 +1628,7 @@ class BidService {
             log.warn("totalSold bump failed for item ${listing.item?.id}: ${e.message}")
         }
 
-        transactionRepository.save(new Transaction(
+        def saleTx = new Transaction(
             walletId:        wallet.id,
             type:            'PURCHASE',
             status:          'COMPLETED',
@@ -1641,7 +1637,14 @@ class BidService {
             stripeReference: 'auction',
             description:     "Won auction · ${listing.item?.name}",
             listingId:       listing.id
-        ))
+        )
+        final Long saleTxId = transactionRepository.save(saleTx)?.id ?: saleTx.id
+        final Long soldId = listing.id
+        // A sale whose commit gives no answer: see PurchaseService.buy.
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, listing, listing.sellerUserId != null, false) {
+            listingRepository.findByIdForUpdate(soldId)
+            transactionRepository.existsById(saleTxId)
+        }
 
         Map winnerBell = null
         Map sellerBell = null
@@ -1727,9 +1730,14 @@ class BidService {
                 def itemUrl = listing.item?.id != null
                     ? "/item/${listing.item.id}?listing=${listing.id}".toString()
                     : null
-                emailService.sendAuctionWon(winner.email, winner.displayName,
-                    listing.item?.name, listing.currentBid, itemUrl,
-                    listing.sellerUserId != null)
+                if (steamEscrowService?.botDelivers(listing.id)) {
+                    emailService.sendAuctionWon(winner.email, winner.displayName,
+                        listing.item?.name, listing.currentBid, itemUrl, true, true)
+                } else {
+                    emailService.sendAuctionWon(winner.email, winner.displayName,
+                        listing.item?.name, listing.currentBid, itemUrl,
+                        listing.sellerUserId != null)
+                }
             }
         } catch (Exception e) {
             log.warn("Auction-won email failed for user ${winnerId}: ${e.message}")
@@ -1827,14 +1835,14 @@ class BidService {
                 log.warn("Escrow return-to-seller failed for auction ${listingId}: ${e.message}")
             }
         } as Runnable
-        // A Steam offer cannot be rolled back, so it goes out only once the
-        // auction's closed state has committed.
+        onceCommitted(send)
+    }
+
+    /** A Steam offer or an email cannot be rolled back, so it goes out only
+     *  once the auction's closed state has committed. */
+    private void onceCommitted(Runnable send) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager, send)
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager, send)
         } else {
             send.run()
         }
@@ -1880,6 +1888,7 @@ class BidService {
         bidRepository.saveAll(failedRows)
         next.status = 'WINNING'
         bidRepository.save(next)
+        BigDecimal failedBid = listing.currentBid
         log.info("Auction ${listing.id}: bidder ${failedId} can't pay \$${listing.currentBid} (${problem}); " +
                  "passing to ${next.bidderUserId} at \$${next.amount}")
         listing.currentBid        = next.amount
@@ -1892,6 +1901,7 @@ class BidService {
         } catch (Exception e) {
             log.warn("AUCTION_LOST (passed to next bidder) push failed for user ${failedId}: ${e.message}")
         }
+        fireNotChargedEmail(listing, failedId, failedBid, problem)
     }
 
     private void closeOutLiveBids(Listing listing, Long winnerId) {
@@ -1958,6 +1968,29 @@ class BidService {
         } catch (Exception e) {
             log.warn("markOthersOutbid failed for listing ${listingId}: ${e.message}")
         }
+    }
+
+    /** What a seller is told whenever the top bidder can't be charged. Why
+     *  (a freeze, a dispute, a claim, an empty wallet) is the bidder's own
+     *  business, so every case reads the same. */
+    private static final String WINNER_COULD_NOT_PAY = "The top bidder couldn't complete the payment, so no trade was opened."
+
+    /** Email twin of the AUCTION_LOST bell of a top bidder who couldn't be
+     *  charged. A banned or deleted account gets none: the ban has its own. */
+    private void fireNotChargedEmail(Listing listing, Long bidderId, BigDecimal bid, String problem) {
+        if (emailService == null || problem == 'account unavailable') return
+        String itemName = listing.item?.name
+        String url = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
+        onceCommitted({
+            try {
+                def user = steamUserRepository.findById(bidderId)?.orElse(null)
+                if (emailService.canSendTo(user, 'AUCTIONS')) {
+                    emailService.sendAuctionNotCharged(user.email, user.displayName, itemName, bid, problem, url)
+                }
+            } catch (Exception e) {
+                log.warn("Auction-not-charged email failed for user ${bidderId}: ${e.message}")
+            }
+        } as Runnable)
     }
 
     /** Fire AUCTION_EXPIRED email to the seller (batch 607). Shared by

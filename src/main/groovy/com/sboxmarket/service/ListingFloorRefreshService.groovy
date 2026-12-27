@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 /**
  * Recomputes every catalogue item's denormalised `lowestPrice` from the
@@ -46,11 +47,12 @@ import org.springframework.stereotype.Service
 @Slf4j
 class ListingFloorRefreshService {
 
-    /** Run every 60s, starting 30s after boot so Flyway + Hibernate
-     *  finish before the first sweep fires. fixedDelay (not fixedRate)
+    /** Run every 60s, starting 5s after boot (Flyway + Hibernate are done
+     *  before any schedule starts), so figures left wrong by a stop are put
+     *  right before many visitors read them. fixedDelay (not fixedRate)
      *  so a slow run can never stack with the next tick. */
     static final long REFRESH_INTERVAL_MS = 60L * 1000L
-    static final long INITIAL_DELAY_MS    = 30L * 1000L
+    static final long INITIAL_DELAY_MS    = 5L * 1000L
 
     @Autowired ItemRepository itemRepository
     @Autowired ListingRepository listingRepository
@@ -208,17 +210,26 @@ class ListingFloorRefreshService {
 
     /**
      * Re-read ONE item's floor right now. The 60s sweep above is the safety
-     * net; this is for the write paths that change what is on sale (a buy,
-     * a relist, a take-down), so the item page and the buy-order form do not
-     * spend up to a minute quoting a copy that has already sold. Callers run
-     * it after their own commit, in its own transaction.
+     * net; {@link ListingFloorListener} calls this after every commit that
+     * saved a listing, so no page spends up to a minute quoting a copy that
+     * has already sold.
+     *
+     * The item row is locked before the listings are read, so of two sales
+     * at once the later refresh always sees both: the earlier one could
+     * otherwise write its older figures last.
      */
+    @Transactional
     void refreshItem(Long itemId) {
         if (itemId == null) return
-        def item = itemRepository.findById(itemId).orElse(null)
+        def item = itemRepository.lockForFloor(itemId)
         if (item == null) return
-        def floor = listingRepository.minPriceForItem(itemId)
-        itemRepository.updateFloorPrice(itemId, floor ?: BigDecimal.ZERO,
-            floor != null && floor > BigDecimal.ZERO)
+        BigDecimal floor = listingRepository.minPriceForItem(itemId) ?: BigDecimal.ZERO
+        boolean listed = floor > BigDecimal.ZERO
+        int supply = (int) listingRepository.countActiveForItem(itemId)
+        // Most saved listings (a view, a report, a bid on an item with a Buy
+        // Now copy) move none of the three.
+        if (item.lowestPrice != null && floor.compareTo(item.lowestPrice) == 0 &&
+            item.isListed == listed && item.supply == supply) return
+        itemRepository.updateFloor(itemId, floor, listed, supply)
     }
 }

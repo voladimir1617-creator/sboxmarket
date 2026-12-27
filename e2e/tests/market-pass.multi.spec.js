@@ -459,7 +459,9 @@ test('everyone\'s history adds up: notifications, trades and wallet rows', async
     expect(boxes[i].content, `bell row ${i} fits its text`).toBeLessThanOrEqual(boxes[i].h + 1);
     if (i > 0) expect(boxes[i].top).toBeGreaterThanOrEqual(boxes[i - 1].top + boxes[i - 1].h - 1);
   }
-  await ap.getByRole('button', { name: /^Mark all .*read$/i }).first().click();
+  // Opening the bell reads the twelve rows it shows; with one left over the
+  // button says "Mark 1 unread notification read".
+  await ap.getByRole('button', { name: /^Mark (all|1 unread) .*read$/i }).first().click();
   await expect.poll(async () => {
     const c = (await H.call(atlas, 'GET', '/api/notifications/unread-count')).body;
     return Number(c.count ?? c.unread ?? c);

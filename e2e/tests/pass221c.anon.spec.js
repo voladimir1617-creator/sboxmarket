@@ -56,6 +56,23 @@ test.describe('pass221c · stall reviews "Show all" across Back (phone, real jar
     await expect.poll(async () => Math.abs(((await link.boundingBox())?.y ?? -9999) - (before?.y ?? 0)), { timeout: 5000 })
       .toBeLessThanOrEqual(4);
   });
+
+  test('a Back pressed before the next page is drawn lands there too', async ({ page }) => {
+    await useJar(page, { read: (p) => (p === '/api/reviews/user/2' ? json(reviews(24)) : null) });
+    await page.goto(`${JAR}/stall/2`);
+    await page.getByRole('button', { name: /Show all 24 reviews/ }).click({ timeout: 20_000 });
+    await expect(page.locator('.stall-review')).toHaveCount(24);
+    const link = page.getByRole('link', { name: 'Open the catalogue' });
+    await link.scrollIntoViewIfNeeded();
+    const before = await link.boundingBox();
+    const again = page.waitForResponse(`${JAR}/api/reviews/user/2`);
+    await link.evaluate((a) => { a.click(); window.history.back(); });
+    await again;
+    await expect(page).toHaveURL(/\/stall\/2/);
+    await expect(page.locator('.stall-review')).toHaveCount(24);
+    await expect.poll(async () => Math.abs(((await link.boundingBox())?.y ?? -9999) - (before?.y ?? 0)), { timeout: 5000 })
+      .toBeLessThanOrEqual(4);
+  });
 });
 
 test.describe('pass221c · Database Back to the list on a desktop (real jar, read-only)', () => {

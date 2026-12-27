@@ -35,6 +35,13 @@ import org.springframework.stereotype.Service
 @Slf4j
 class EmailService {
 
+    /** What a buyer is told when our bot already holds the item: no seller has
+     *  to act, no send deadline runs and there is no receipt to confirm. */
+    private static final String BOT_DELIVERY =
+        "Our bot holds the item and sends you the Steam trade offer itself, so you aren't waiting on the seller. " +
+        "You'll get a bell when it's out. Accept it in Steam and the trade completes on its own."
+
+
     @Autowired(required = false)
     JavaMailSender mailSender
 
@@ -595,10 +602,10 @@ support ticket.
         def subject = isRestock
             ? "Restock · ${itemName}"
             : "Price drop · ${itemName}"
-        def floorStr = (currentFloor ?: BigDecimal.ZERO).toPlainString()
+        def floorStr = MoneyText.usd(currentFloor)
         def coreLine = isRestock
-            ? "${itemName} is back in stock — listed at \$${floorStr}."
-            : "${itemName} just dropped to \$${floorStr} —\nat or below your ${MoneyText.usd(targetPrice ?: BigDecimal.ZERO)} alert target."
+            ? "${itemName} is back in stock — listed at ${floorStr}."
+            : "${itemName} just dropped to ${floorStr} —\nat or below your ${MoneyText.usd(targetPrice ?: BigDecimal.ZERO)} alert target."
         def body = """\
 Hi ${displayName ?: 'there'},
 
@@ -645,7 +652,7 @@ ${publicUrl}/support?ticket=${ticketId}
 Hi ${displayName ?: 'there'},
 
 ${sellerName} — a seller you follow — just listed ${itemName ?: 'a new item'}${
-    price != null ? ' for \$' + price.toPlainString() : ''
+    price != null ? ' for ' + MoneyText.usd(price) : ''
 }.
 
 Take a look${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
@@ -834,7 +841,8 @@ This alert cannot be disabled — security-critical events always fire.
      *  know the money's gone and into what. Includes the fill price +
      *  the cap they'd set so they can verify the engine didn't overpay. */
     void sendBuyOrderFilled(String toEmail, String displayName, String itemName,
-                            BigDecimal fillPrice, BigDecimal maxCap, String itemUrl) {
+                            BigDecimal fillPrice, BigDecimal maxCap, String itemUrl, boolean hasSeller = true,
+                            boolean botHeld = false) {
         if (!toEmail) return
         def subject = "Buy order filled · ${itemName ?: 'item'}"
         def body = """\
@@ -845,13 +853,35 @@ Your standing buy order for ${itemName ?: 'an item'} just auto-filled.
 Paid:         ${usd(fillPrice)}
 Your cap was: ${usd(maxCap)}
 
-The seller has been notified to send the Steam trade offer. Track the trade from Profile → Trades, or open the item${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
+${hasSeller ? """${botHeld ? BOT_DELIVERY : 'The seller has been notified to send the Steam trade offer.'} Track the trade here:
+${publicUrl}/profile?tab=trades
 
-If anything looks off (wrong price, wrong item) open a dispute from the trade row and staff will review.
+If anything looks off (wrong price, wrong item) open a dispute from the trade row and staff will review.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
 
 — The SkinBox team
 """.stripIndent()
         send(toEmail, subject, body, 'TRADES')
+    }
+
+    /** The top bidder's bid could not be charged when the auction ended.
+     *  Twin of their AUCTION_LOST bell; {@code problem} is the same wording. */
+    void sendAuctionNotCharged(String toEmail, String displayName, String itemName,
+                               BigDecimal bid, String problem, String itemUrl) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+You had the top bid on ${itemName ?: 'an auction'}, but your ${usd(bid)} bid couldn't be charged when it ended, so you didn't win it.
+
+Reason: ${problem}
+
+No money was taken for this bid. ${problem == 'insufficient balance'
+    ? "To bid again, top up first:\n${publicUrl}/wallet"
+    : "If you have questions, open a ticket:\n${publicUrl}/support"}
+${itemUrl ? '\nSee the item:\n' + absUrl(itemUrl) + '\n' : ''}
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Auction lost · ${itemName ?: 'your bid'}", body, 'AUCTIONS')
     }
 
     /** Auction expired without a valid winner (batch 607). Three
@@ -1085,7 +1115,7 @@ Anti-snipe rules: a bid in the final 30 seconds extends the close by another 30 
      *  (listing.sellerUserId == null): TradeService.open starts that trade in
      *  PENDING_BUYER_CONFIRM, so there is no seller and no send window. */
     void sendAuctionWon(String toEmail, String displayName, String itemName, BigDecimal finalPrice, String itemUrl,
-                        boolean hasSeller) {
+                        boolean hasSeller, boolean botHeld = false) {
         if (!toEmail) return
         def subject = "You won · ${itemName ?: 'auction'}"
         def body = """\
@@ -1093,11 +1123,10 @@ Hi ${displayName ?: 'there'},
 
 You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.
 
-${hasSeller
+${botHeld ? BOT_DELIVERY : hasSeller
     ? "The seller has been notified and has ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} to send the Steam\ntrade offer. If they don't, the trade cancels and you're refunded in full."
     : "This item comes from SkinBox's own stock, so there is no seller to wait on."}
-You can track the trade from
-Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}
+You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}
 
 — The SkinBox team
 """.stripIndent()
@@ -1215,7 +1244,8 @@ If the item doesn't match the listing or something feels off, open a dispute fro
      *  is a seller-side deduction and doesn't belong on a buyer
      *  receipt. */
     void sendPurchaseReceipt(String toEmail, String displayName, String itemName,
-                             String sellerName, BigDecimal price, Long listingId) {
+                             String sellerName, BigDecimal price, Long listingId, boolean hasSeller = true,
+                             boolean botHeld = false) {
         if (!toEmail) return
         def subject = "Purchase confirmed · ${itemName ?: 'your item'}"
         def sellerLine = sellerName ? " from ${sellerName}" : ''
@@ -1224,12 +1254,15 @@ Hi ${displayName ?: 'there'},
 
 You purchased ${itemName ?: 'an item'}${sellerLine} for ${usd(price)}.
 
-The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
+${botHeld ? """Your payment is held in escrow until you have the item. ${BOT_DELIVERY}
+
+Track the trade's status any time:
+${publicUrl}/profile?tab=trades""" : hasSeller ? """The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
 
 Track the trade's status any time:
 ${publicUrl}/profile?tab=trades
 
-If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}, the trade auto-cancels and you'll be fully refunded.
+If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}, the trade auto-cancels and you'll be fully refunded.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
 
 — The SkinBox team
 """.stripIndent()
@@ -1247,7 +1280,7 @@ If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDa
      *  auto-cancel deadline quoted here is the one the sweeper enforces. */
     void sendTradeOpened(String toEmail, String displayName, String itemName,
                          String buyerName, BigDecimal price, Long tradeId,
-                         Long responseDays = 3L) {
+                         Long responseDays = 3L, boolean botHeld = false) {
         if (!toEmail) return
         def tradeRef = tradeId ? " (trade #${tradeId})" : ''
         def subject = "New sale · ${itemName ?: 'your listing'}"
@@ -1259,12 +1292,14 @@ Hi ${displayName ?: 'there'},
 ${buyerName ?: 'A buyer'} just bought ${itemName ?: 'your item'} for ${usd(price)}${tradeRef}.
 You receive ${usd(net)} after the 2% fee.
 
-The funds are held in escrow until you:
-  1. Accept the trade
-  2. Send the Steam trade offer to the buyer
-  3. They confirm receipt
+${botHeld
+    ? "Our bot holds your item and is delivering it, so there is nothing to send.\nYou're paid when the buyer accepts. Follow the trade here:"
+    : """The funds are held in escrow until:
+  1. You accept the trade
+  2. You send the Steam trade offer to the buyer
+  3. The buyer confirms receipt
 
-Trades auto-cancel if the seller doesn't respond within ${responseDays} day${responseDays == 1L ? '' : 's'}, so please action it soon:
+Trades auto-cancel if the seller doesn't respond within ${responseDays} day${responseDays == 1L ? '' : 's'}, so please action it soon:"""}
 ${publicUrl}/profile?tab=trades
 
 — The SkinBox team
@@ -1282,9 +1317,9 @@ ${publicUrl}/profile?tab=trades
                            String itemName, BigDecimal amount, BigDecimal askingPrice,
                            String buyerNote) {
         if (!toEmail || amount == null) return
-        def priceStr = amount.toPlainString()
-        def askStr = askingPrice != null ? askingPrice.toPlainString() : null
-        def subject = "New offer · \$${priceStr} on ${itemName ?: 'your listing'}"
+        def priceStr = MoneyText.usd(amount)
+        def askStr = askingPrice != null ? MoneyText.usd(askingPrice) : null
+        def subject = "New offer · ${priceStr} on ${itemName ?: 'your listing'}"
         def cleanNote = buyerNote?.trim() ?: null
         def noteBlock = cleanNote
             ? "\nBuyer's note:\n  \"${cleanNote.length() > 240 ? TextSanitizer.cap(cleanNote, 237) + '…' : cleanNote}\"\n"
@@ -1295,7 +1330,7 @@ Hi ${displayName ?: 'there'},
 ${buyerName ?: 'A buyer'} just made an offer on your listing.
 
   · Item:        ${itemName ?: 'your listing'}
-  · Offer:       \$${priceStr}${askStr ? " (asking \$${askStr})" : ''}
+  · Offer:       ${priceStr}${askStr ? " (asking ${askStr})" : ''}
 ${noteBlock}
 Accept, counter, or reject from:
 ${publicUrl}/offers
@@ -1331,7 +1366,7 @@ Hi ${displayName ?: 'there'},
 The seller came back with a counter-offer.
 
   · Item:               ${itemName ?: 'your offer'}
-  · Your offer:         ${yourOffer != null ? '$' + yourOffer.toPlainString() : '—'}
+  · Your offer:         ${yourOffer != null ? MoneyText.usd(yourOffer) : '—'}
   · Seller's counter:   ${MoneyText.usd(sellerCounter)}
 ${noteBlock}
 Accept, counter again, or walk away from:
@@ -1352,7 +1387,8 @@ notifications to stop these.
      *  window (trade.seller-response-days) so the buyer knows when their wallet hold drops if
      *  the seller goes silent. Gated on the TRADES bucket. */
     void sendOfferAccepted(String toEmail, String displayName, String itemName,
-                           BigDecimal amount, Long tradeId, BigDecimal charged = null) {
+                           BigDecimal amount, Long tradeId, BigDecimal charged = null,
+                           boolean botHeld = false) {
         if (!toEmail || amount == null) return
         // The asking price can drop below a waiting offer; the buyer then
         // pays the lower price, and that is what is in escrow.
@@ -1365,9 +1401,9 @@ Your ${usd(amount)} offer on ${itemName ?: 'the listing'} was accepted.
 A trade has been opened${tradeId ? " — #${tradeId}" : ''} and ${usd(paidLess ? charged : amount)} is now in escrow.${paidLess ? '\nThe asking price had dropped below your offer, so you paid the lower price.' : ''}
 
 What happens next:
-  · The item comes to you as a Steam trade offer within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}.
-  · Confirm receipt in Trades (or accept our bot's offer) to complete the trade.
-  · If it isn't sent in time, your wallet is refunded in full automatically.
+${botHeld ? "  · ${BOT_DELIVERY}" : """  · The seller sends you a Steam trade offer within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}.
+  · Accept it in Steam, then confirm receipt in Trades to complete the trade.
+  · If it isn't sent in time, your wallet is refunded in full automatically."""}
 
 Open the trade${tradeId ? " (#${tradeId})" : ''} from:
 ${publicUrl}/profile?tab=trades
@@ -1427,7 +1463,7 @@ Hi ${displayName ?: 'there'},
 
 A fresh listing just matched your saved search "${presetName}".
 
-  · ${itemName ?: 'New item'}${price != null ? ' — \$' + price.toPlainString() : ''}
+  · ${itemName ?: 'New item'}${price != null ? ' — ' + MoneyText.usd(price) : ''}
 
 View the listing${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 
@@ -1878,6 +1914,25 @@ Thanks for your patience.
         }
     }
 
+    /** Joins the hard line breaks of the templates' paragraphs, which a phone
+     *  shows as a long line, a stub, a long line. Lists, quotes, links and
+     *  lines that end a sentence keep their break. */
+    static String unwrap(String body) {
+        if (body == null) return null
+        def out = [] as List<String>
+        String prev = ''   // the line before, as written
+        body.split('\n', -1).each { String line ->
+            boolean wrapped = prev.length() >= 45 && !(prev ==~ /.*[.:!?]\s*/) && !(prev =~ /^\s*[>"]|https?:\S+$/)
+            if (wrapped && line.trim() && !(line =~ /^\s*([>"·•—]|\d+\.\s|https?:)/)) {
+                out[-1] = out[-1] + ' ' + line.trim()
+            } else {
+                out << line
+            }
+            prev = line
+        }
+        out.join('\n')
+    }
+
     /** Number of attempts (1 = no retry) the worker makes for a single
      *  send before giving up. 3 attempts handles the common transient
      *  pattern (TCP RST, brief relay 4xx, DNS hiccup) without taking
@@ -1940,7 +1995,7 @@ Thanks for your patience.
         // the SMTP-header-injection scenario it closes (Jakarta Mail
         // does not strip raw control chars from setSubject).
         final String safeSubject = cap(scrubHeaderLine(subject), MAX_SUBJECT_CHARS)
-        final String safeBody    = cap(body,                     MAX_BODY_CHARS)
+        final String safeBody    = cap(unwrap(body),                     MAX_BODY_CHARS)
         // Dedupe BEFORE we touch the executor — saves a thread-pool
         // submit + the queue slot when a caller fires the same email
         // twice. Log the suppression so ops can trace a missing email

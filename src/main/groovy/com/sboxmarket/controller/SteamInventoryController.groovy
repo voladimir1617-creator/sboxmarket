@@ -132,7 +132,7 @@ class SteamInventoryController {
                               .findAll { it }
                               .unique()
         def catalogue = lowerNames.isEmpty() ? [:] :
-            itemRepository.findByNamesLowerIn(lowerNames).collectEntries { [(it.name?.toLowerCase()): it] }
+            com.sboxmarket.service.BidPrices.mark(listingRepository, itemRepository.findByNamesLowerIn(lowerNames)).collectEntries { [(it.name?.toLowerCase()): it] }
 
         // Stack-aware grouping. Steam returns one descriptor per
         // (classid, instanceid) and one entry in `assets[]` per physical
@@ -250,7 +250,9 @@ class SteamInventoryController {
                 category:    existing?.category ?: steamInventoryService.inferCategory(s),
                 rarity:      existing?.rarity ?: 'Standard',
                 catalogueId: existing?.id,
-                suggestedPrice: existing?.lowestPrice ?: BigDecimal.ZERO,
+                // Not a bid: with nothing but auctions up there is no price to go by.
+                suggestedPrice: existing?.priceIsBid ? BigDecimal.ZERO : (existing?.lowestPrice ?: BigDecimal.ZERO),
+                priceIsBid:     existing?.priceIsBid,
                 // ── The second price anchor, which this projection never sent ──
                 //
                 // `suggestedPrice` is the LIVE FLOOR (Item.lowestPrice), and it

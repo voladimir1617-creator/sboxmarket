@@ -36,7 +36,9 @@ class Offer {
      *  (terminal). COUNTERED — a buyer offer the seller has countered; the
      *  counter lives as a child SELLER offer via parentOfferId. CLOSED —
      *  a COUNTERED original whose counter thread reached a terminal state,
-     *  so the original is no longer live (frees the duplicate-offer guard). */
+     *  so the original is no longer live (frees the duplicate-offer guard),
+     *  or an offer the seller accepted that the buyer could not pay for.
+     *  Either way the seller did answer. */
     @Column(nullable = false)
     String status = "PENDING"
 

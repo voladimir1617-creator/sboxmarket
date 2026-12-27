@@ -185,15 +185,24 @@ class ApiExceptionSpec extends Specification {
         ex.message.contains('789')
     }
 
-    def "OfferNotPendingException encodes both offer id and status"() {
-        when:
-        def ex = new OfferNotPendingException(555L, 'ACCEPTED')
+    @spock.lang.Unroll
+    def "OfferNotPendingException says in plain words why a #status offer can't be answered"() {
+        when: 'this text is the toast a seller sees after pressing Accept too late'
+        def ex = new OfferNotPendingException(555L, status)
 
         then:
         ex.status == HttpStatus.CONFLICT
         ex.code == 'OFFER_NOT_PENDING'
-        ex.message.contains('555')
-        ex.message.contains('ACCEPTED')
+        ex.message == says
+
+        where:
+        status      || says
+        'ACCEPTED'  || 'This offer was already accepted.'
+        'REJECTED'  || 'This offer was already declined.'
+        'COUNTERED' || 'This offer already has a counter-offer.'
+        'CANCELLED' || 'This offer was cancelled.'
+        'EXPIRED'   || 'This offer is closed. It ran out of time or the item is no longer for sale.'
+        'CLOSED'    || 'This offer is closed.'
     }
 
     // ── Hierarchy contract ───────────────────────────────────────────

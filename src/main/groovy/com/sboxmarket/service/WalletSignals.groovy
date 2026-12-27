@@ -1,8 +1,10 @@
 package com.sboxmarket.service
 
 import com.sboxmarket.model.SteamUser
+import com.sboxmarket.model.Transaction
 import com.sboxmarket.repository.TransactionRepository
 import com.sboxmarket.repository.WalletRepository
+import org.springframework.data.domain.PageRequest
 
 /**
  * Staff queues show each user's past chargebacks and a frozen wallet. Reading
@@ -22,5 +24,25 @@ class WalletSignals {
         def frozen = wallets.frozenAmong(names)
         if (disputed == null || frozen == null) return idByWallet.values() as Set<Long>
         (disputed + frozen).collect { idByWallet[it] } as Set<Long>
+    }
+
+    /** How many rows the staff screens read back per wallet. */
+    static final int SCAN = 500
+
+    /** Deposits of this wallet that are or once were disputed, over its whole
+     *  life. The newest rows answer for nearly every wallet; one with more is
+     *  counted in the database, or an old chargeback dropped out of the figure
+     *  after 500 newer transactions. */
+    static long lifetimeDisputes(TransactionRepository transactions, Long walletId) {
+        lifetimeDisputes(transactions, walletId,
+            transactions.findByWalletIdOrderByCreatedAtDesc(walletId, PageRequest.of(0, SCAN)))
+    }
+
+    /** @param newest the wallet's newest {@link #SCAN} rows, already read */
+    static long lifetimeDisputes(TransactionRepository transactions, Long walletId, List<Transaction> newest) {
+        if (newest != null && newest.size() >= SCAN) return transactions.countEverDisputedDeposits(walletId)
+        (newest ?: []).count { t ->
+            t.type == 'DEPOSIT' && (t.status == 'DISPUTED' || (t.description ?: '').contains('DISPUTE_CLEARED'))
+        } as long
     }
 }

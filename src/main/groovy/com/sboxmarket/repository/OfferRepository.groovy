@@ -250,43 +250,64 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
      *  the seller's response time. Excludes PENDING (not yet answered),
      *  CANCELLED (buyer withdrew — nothing to measure), and EXPIRED
      *  (sweeper closed it — would skew the stat toward the 7-day cap).
-     *  Pageable so the service can bound the window (most recent N). */
+     *  Pageable so the service can bound the window (most recent N). At most
+     *  the last five per buyer, so one account sending dozens of offers cannot
+     *  push every other buyer out of that window. */
     @Query("""
         SELECT o FROM Offer o
-        WHERE o.sellerUserId = :uid
-          AND o.author = 'USER'
-          AND o.status IN ('ACCEPTED','REJECTED','COUNTERED')
+        JOIN (SELECT x.id AS id,
+                     ROW_NUMBER() OVER (PARTITION BY x.buyerUserId ORDER BY x.updatedAt DESC, x.id DESC) AS n
+                FROM Offer x
+               WHERE x.sellerUserId = :uid
+                 AND x.author = 'USER'
+                 AND x.status IN ('ACCEPTED','REJECTED','COUNTERED')) r ON r.id = o.id
+        WHERE r.n <= 5
         ORDER BY o.updatedAt DESC
     """)
     List<Offer> findRecentSellerResponses(@Param("uid") Long sellerUserId, Pageable pageable)
 
-    /** Offers a seller engaged with — union of resolved responses
+    /** Per buyer: [buyerUserId, offers the seller resolved or let expire,
+     *  offers the seller resolved]. One row per buyer so the public "response
+     *  rate" can count each buyer once: a second account whose offers are
+     *  answered in seconds, or a rival's left to lapse, weighs as one.
+     *
+     *  Offers a seller engaged with — union of resolved responses
      *  (accept / reject / counter) and expired rows (the seller never
-     *  answered within the auto-decline window). Denominator for the
-     *  public "response rate" chip. CANCELLED is excluded because that
+     *  answered within the auto-decline window). CANCELLED is excluded because that
      *  is a buyer-side withdrawal, not a seller-controlled outcome.
      *  CLOSED is a COUNTERED offer whose counter thread ended: the seller
-     *  answered it, so it stays in both counts instead of dropping out. */
+     *  answered it, so it stays in both counts instead of dropping out.
+     *
+     *  Two kinds of EXPIRED are nobody's silence and are left out: the item
+     *  sold to someone else first, or the seller took it off the market before
+     *  the offer had waited a day (86400000 ms, the same day as
+     *  SellService.OFFER_ANSWER_GRACE_MS). An unlisted item is a listing the
+     *  seller "bought" back, so buyer and seller are the same there.
+     *
+     *  A cancelled trade hands the listing back the same way and moves soldAt,
+     *  so a sale is also read from its trade, which stays: an offer closed
+     *  after a trade opened on its listing lost to that sale, however the
+     *  trade ends. A sold listing row never goes back on the market (a relist
+     *  is a new row), so an offer that lapsed first is older than the trade. */
     @Query("""
-        SELECT COUNT(o) FROM Offer o
+        SELECT o.buyerUserId, COUNT(o),
+               SUM(CASE WHEN o.status = 'EXPIRED' THEN 0 ELSE 1 END)
+        FROM Offer o
         WHERE o.sellerUserId = :uid
           AND o.author = 'USER'
           AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED','EXPIRED')
           AND NOT (o.status = 'EXPIRED' AND EXISTS (
                 SELECT l.id FROM Listing l
-                 WHERE l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt))
+                 WHERE l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt
+                   AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL
+                        OR l.buyerUserId <> l.sellerUserId
+                        OR o.updatedAt - o.createdAt < 86400000)))
+          AND NOT (o.status = 'EXPIRED' AND EXISTS (
+                SELECT t.id FROM Trade t
+                 WHERE t.listingId = o.listingId AND t.createdAt <= o.updatedAt))
+        GROUP BY o.buyerUserId
     """)
-    long countSellerEngagedTotal(@Param("uid") Long sellerUserId)
-
-    /** Subset of {@link #countSellerEngagedTotal} that the seller
-     *  actively resolved. Numerator for the response rate chip. */
-    @Query("""
-        SELECT COUNT(o) FROM Offer o
-        WHERE o.sellerUserId = :uid
-          AND o.author = 'USER'
-          AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED')
-    """)
-    long countSellerResponded(@Param("uid") Long sellerUserId)
+    List<Object[]> sellerResponsesByBuyer(@Param("uid") Long sellerUserId)
 
     /** Per-listing aggregate of the PENDING buyer offers for a seller —
      *  top amount, count, and newest timestamp. Drives the MyStall

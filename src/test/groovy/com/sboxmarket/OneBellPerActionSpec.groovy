@@ -40,6 +40,8 @@ class OneBellPerActionSpec extends Specification {
     @Autowired ItemRepository itemRepo
     @Autowired ListingRepository listingRepo
     @Autowired NotificationRepository notificationRepo
+    @Autowired com.sboxmarket.service.TradeService tradeService
+    @org.spockframework.spring.SpringSpy com.sboxmarket.service.EmailService emailService
 
     Map world(String tag) {
         def uniq = "${tag}${System.nanoTime()}"
@@ -156,5 +158,58 @@ class OneBellPerActionSpec extends Specification {
         sold[0].title.startsWith('Auction sold · ')
         sold[0].body.startsWith('Bob bought it for $10.00')
         sold[0].body.contains("You're paid \$9.80 after the fee")
+    }
+
+    private void withEmail(SteamUser u) {
+        userRepo.save(userRepo.findById(u.id).get().tap { email = "m${u.id}@x.test"; emailVerified = true; emailNotificationsEnabled = true })
+    }
+
+    def "a filled buy order and an accepted offer email the buyer once, not with a receipt as well"() {
+        given:
+        def w = world('mail')
+        def o = world('mailo')
+        def p = world('mailp')
+        [w.buyer, w.seller, o.buyer, o.seller, p.buyer].each { withEmail(it) }
+        def offer = offerService.makeOffer(o.buyer.id, 'Bob', o.listing.id, 9.00G)
+
+        when:
+        buyOrderService.create(w.buyer.id, 'Bob', w.item.id, null, null, 12G, 1)
+
+        then:
+        1 * emailService.send("m${w.buyer.id}@x.test", { it.startsWith('Buy order filled') }, _, 'TRADES')
+        1 * emailService.send("m${w.seller.id}@x.test", { it.startsWith('New sale') }, _, 'TRADES')
+        0 * emailService.send(*_)
+
+        when:
+        offerService.acceptOffer(o.seller.id, offer.id)
+
+        then:
+        1 * emailService.send("m${o.buyer.id}@x.test", { it.startsWith('Offer accepted') }, _, 'TRADES')
+        1 * emailService.send("m${o.seller.id}@x.test", { it.startsWith('New sale') }, _, 'TRADES')
+        0 * emailService.send(*_)
+
+        when: 'a plain purchase still gets its receipt'
+        purchaseService.buy(p.buyerWallet.id, p.buyer.id, p.listing.id)
+
+        then:
+        1 * emailService.send("m${p.buyer.id}@x.test", { it.startsWith('Purchase confirmed') }, _, 'TRADES')
+        0 * emailService.send(*_)
+    }
+
+    def "the sale bell rung again after a lost commit reads as the first one"() {
+        given:
+        def w = world('again')
+        purchaseService.buy(w.buyerWallet.id, w.buyer.id, w.listing.id)
+
+        when:
+        tradeService.ringSaleAgain(w.listing.id)
+
+        then:
+        def sale = bells(w.seller.id).findAll { it.kind == 'TRADE_REQUESTED' }
+        sale.size() == 2
+        sale*.title.unique().size() == 1
+        sale*.body.unique().size() == 1
+        sale[0].body.contains('$9.80')
+        sale*.refId.unique().size() == 1
     }
 }

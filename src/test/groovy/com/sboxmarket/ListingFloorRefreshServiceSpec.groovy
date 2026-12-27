@@ -229,9 +229,24 @@ class ListingFloorRefreshServiceSpec extends Specification {
         service.refreshItem(50L)
 
         then:
-        1 * itemRepository.findById(50L) >> Optional.of(item)
+        1 * itemRepository.lockForFloor(50L) >> item
         1 * listingRepository.minPriceForItem(50L) >> new BigDecimal('3.50')
-        1 * itemRepository.updateFloorPrice(50L, new BigDecimal('3.50'), true)
+        1 * listingRepository.countActiveForItem(50L) >> 2L
+        1 * itemRepository.updateFloor(50L, new BigDecimal('3.50'), true, 2)
         0 * itemRepository.save(_)
+    }
+
+    def "refreshItem writes nothing when the figures already stand"() {
+        given:
+        def item = new Item(id: 51L, name: 'Still', lowestPrice: new BigDecimal('3.00'), isListed: true, supply: 2)
+
+        when:
+        service.refreshItem(51L)
+
+        then:
+        1 * itemRepository.lockForFloor(51L) >> item
+        1 * listingRepository.minPriceForItem(51L) >> new BigDecimal('3.0')
+        1 * listingRepository.countActiveForItem(51L) >> 2L
+        0 * itemRepository.updateFloor(*_)
     }
 }

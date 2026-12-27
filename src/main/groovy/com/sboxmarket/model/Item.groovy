@@ -7,6 +7,9 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.sboxmarket.service.SteamPriceRules
 
+// Only the changed columns are written: a listing save updating the floor must
+// not write back an older Steam quote, sold count or view count.
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 @Table(name = "items")
 @JsonIgnoreProperties(["hibernateLazyInitializer", "handler"])

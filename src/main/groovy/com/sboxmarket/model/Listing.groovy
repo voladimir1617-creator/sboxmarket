@@ -5,6 +5,7 @@ import jakarta.persistence.*
 import jakarta.validation.constraints.*
 
 @Entity
+@EntityListeners(com.sboxmarket.service.ListingFloorListener)
 @Table(name = "listings")
 class Listing {
 
@@ -222,8 +223,7 @@ class Listing {
     @Transient
     Integer sellerReviewCount
 
-    /** ✓ Verified seller, by the stall's rule (10+ real sales and no
-     *  reviews or an average of 4.0+), attached by ListingController so
+    /** ✓ Verified seller, by the one rule in SellerVerifiedRule, attached by ListingController so
      *  the grid card badge matches the stall and item page. Not persisted. */
     @Transient
     Boolean sellerVerified

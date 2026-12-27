@@ -18,11 +18,8 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
-import org.springframework.transaction.support.TransactionTemplate
 
 /**
  * Orchestrates a purchase: verify funds, debit wallet, mark listing sold,
@@ -48,12 +45,12 @@ class PurchaseService {
     @Autowired(required = false) TradeService tradeService
     @Autowired(required = false) PriceHistoryService priceHistoryService
     @Autowired(required = false) ItemRepository itemRepository
-    @Autowired(required = false) ListingFloorRefreshService listingFloorRefreshService
     @Autowired(required = false) com.sboxmarket.repository.CartItemRepository cartItemRepository
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy OfferService offerService
     @Autowired(required = false) com.sboxmarket.repository.TradeProtectionRepository tradeProtectionRepository
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamBotReconcileService steamBotReconcileService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamEscrowService steamEscrowService
     /** Optional so unit tests that build the service with `new
      *  PurchaseService(...)` (no Spring context) still work — in that case
      *  there is never an active transaction and {@link #deferOrRun} runs
@@ -82,19 +79,7 @@ class PurchaseService {
      */
     private void deferOrRun(Closure work) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        try {
-                            def tt = new TransactionTemplate(transactionManager)
-                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                            tt.executeWithoutResult { work() }
-                        } catch (Exception e) {
-                            log.warn("Deferred best-effort write failed: ${e.message}")
-                        }
-                    }
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queueWrite(transactionManager, work)
         } else {
             // No active transaction (unit tests / non-transactional caller).
             // Still swallow exceptions so a best-effort side-effect can't
@@ -318,10 +303,6 @@ class PurchaseService {
         if (_itemIdForBump != null && itemRepository != null) {
             deferOrRun { itemRepository.incrementTotalSold(_itemIdForBump) }
         }
-        // The sold copy leaves the floor now, not at the next 60s sweep.
-        if (_itemIdForBump != null && listingFloorRefreshService != null) {
-            deferOrRun { listingFloorRefreshService.refreshItem(_itemIdForBump) }
-        }
 
         // Record transaction on buyer side
         // The listing is gone: every offer still open on it is dead. After
@@ -341,7 +322,7 @@ class PurchaseService {
             description    : "Bought ${listing.item.name} from ${listing.sellerUserId == null ? AnonymousShopService.HOUSE_LABEL : listing.sellerName}",
             listingId      : listing.id
         )
-        transactionRepository.save(buyerTx)
+        final Long _saleTxId = transactionRepository.save(buyerTx)?.id ?: buyerTx.id
 
         // P2P escrow: when a real seller exists, DON'T credit them
         // immediately. Create a Trade record that holds the buyer's
@@ -411,7 +392,10 @@ class PurchaseService {
             // notification opt-in + TRADES bucket unmuted). Silent-fail
             // on any error — the bell push already went out.
             try {
-                if (emailService != null && steamUserRepository != null) {
+                // One email per purchase: an accepted offer and a filled buy
+                // order send their own.
+                if (emailService != null && steamUserRepository != null
+                        && !NotificationService.actionHasOwnEmail(buyerUserId)) {
                     def buyer = steamUserRepository.findById(buyerUserId).orElse(null)
                     if (emailService.canSendTo(buyer, 'TRADES')) {
                         def sellerName = null
@@ -421,8 +405,16 @@ class PurchaseService {
                                     .orElse(null)?.displayName
                             } catch (Exception ignore) { /* fall through */ }
                         }
-                        emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
-                            listing.item?.name, sellerName, listing.price, listing.id)
+                        if (listing.sellerUserId == null) {
+                            emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
+                                listing.item?.name, null, listing.price, listing.id, false)
+                        } else if (steamEscrowService?.botDelivers(listing.id)) {
+                            emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
+                                listing.item?.name, sellerName, listing.price, listing.id, true, true)
+                        } else {
+                            emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
+                                listing.item?.name, sellerName, listing.price, listing.id)
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -543,10 +535,18 @@ class PurchaseService {
         }
 
         log.info("Buyer wallet $buyerWalletId bought listing $listingId for \$${listing.price}")
-        [
+        def result = [
             transactionId: buyerTx.id,
             newBalance   : buyerWallet.balance,
             listing      : listing
         ]
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, result, listing.sellerUserId != null,
+                NotificationService.actionRingsAgain(buyerUserId)) {
+            // The lock first: a commit still being worked on holds this row, and
+            // reading past it would say "not there" a moment too early.
+            listingRepository.findByIdForUpdate(listingId)
+            transactionRepository.existsById(_saleTxId)
+        }
+        result
     }
 }

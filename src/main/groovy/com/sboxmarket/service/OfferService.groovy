@@ -58,6 +58,7 @@ class OfferService {
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
     @Autowired(required = false) ReviewService reviewService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamEscrowService steamEscrowService
     /** Anonymous shop: an offer is not a trade, so a buyer's offer views
      *  must not name an anonymous seller. Absent in hand-built unit specs. */
     @Autowired(required = false) AnonymousShopService anonymousShopService
@@ -447,6 +448,7 @@ class OfferService {
                 @Override void afterCommit() {
                     com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
                         boolean accepted = false
+                        boolean unknown = false
                         try {
                             banGuard.assertNotBanned(sellerId)
                             runInIsolatedTx { acceptOffer(sellerId, saved.id) }
@@ -454,9 +456,18 @@ class OfferService {
                             saved.status = 'ACCEPTED'
                             accepted = true
                         } catch (Exception e) {
-                            log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
+                            // A connection cut at the commit fails the same way
+                            // although the item is sold: ask the row itself.
+                            try {
+                                accepted = inTx { lockedStatus(saved) == 'ACCEPTED' }
+                                if (accepted) saved.status = 'ACCEPTED'
+                            } catch (Exception lookup) {
+                                unknown = true
+                                log.warn("Offer ${saved.id} could not be looked up: ${lookup.message}")
+                            }
+                            if (!accepted) log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
                         }
-                        if (!accepted && notifyPending != null) {
+                        if (!accepted && !unknown && notifyPending != null) {
                             try {
                                 runInIsolatedTx { notifyPending() }
                             } catch (Exception e) {
@@ -971,7 +982,10 @@ class OfferService {
         BigDecimal freeBalance = auctionFundsService != null
             ? auctionFundsService.free(actualWallet, offer.buyerUserId) : actualWallet.balance
         if (freeBalance < toPay) {
-            offer.status = 'EXPIRED'
+            // The seller said yes, so this is an answered offer. EXPIRED would
+            // count against their response rate for the buyer's empty wallet.
+            offer.status = 'CLOSED'
+            offer.updatedAt = System.currentTimeMillis()
             offerRepository.save(offer)
             // P1 bug fix — same dangling-COUNTERED-parent problem as the
             // dead-listing branch above. A SELLER counter being closed
@@ -1009,7 +1023,8 @@ class OfferService {
         // matching `noRollbackFor = [..., ForbiddenException]` above
         // pins the EXPIRED save so the seller's queue actually drains.
         if (banGuard.isBanned(offer.buyerUserId)) {
-            offer.status = 'EXPIRED'
+            // Answered, as in the balance branch above.
+            offer.status = sellerAcceptingOffer ? 'CLOSED' : 'EXPIRED'
             offer.updatedAt = System.currentTimeMillis()
             offerRepository.save(offer)
             closeCounteredParent(offer)
@@ -1090,6 +1105,7 @@ class OfferService {
         // the acceptance, not "Offer accepted" + "Escrow opened").
         // Skipped when the buyer accepted the seller's counter: see below.
         Map buyerBell = (!buyerAcceptingCounter && offer.buyerUserId != null) ? [
+            ownEmail: true,   // sendOfferAccepted, so no purchase receipt as well
             title: "Offer accepted · ${offer.itemName ?: 'listing'}".toString(),
             lead : "Your ${MoneyText.usd(offer.amount)} offer was accepted — a trade has been opened.".toString()
         ] : null
@@ -1178,7 +1194,11 @@ class OfferService {
                 // try-blocks don't get a fresh binding).
                 def buyerForEmail = steamUserRepository.findById(offer.buyerUserId).orElse(null)
                 if (buyerForEmail != null && emailService.canSendTo(buyerForEmail, 'TRADES')) {
-                    if (chargedPrice < offer.amount) {
+                    if (steamEscrowService?.botDelivers(offer.listingId)) {
+                        emailService.sendOfferAccepted(
+                            buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
+                            offer.amount, tradeId, chargedPrice < offer.amount ? chargedPrice : null, true)
+                    } else if (chargedPrice < offer.amount) {
                         emailService.sendOfferAccepted(
                             buyerForEmail.email, buyerForEmail.displayName, offer.itemName,
                             offer.amount, tradeId, chargedPrice)
@@ -1228,7 +1248,9 @@ class OfferService {
         }
 
         log.info("Offer ${offer.id} accepted, listing ${offer.listingId} sold for \$${offer.amount}")
-        [accepted: true, listingId: offer.listingId, finalPrice: chargedPrice]
+        Map answer = [accepted: true, listingId: offer.listingId, finalPrice: chargedPrice]
+        com.sboxmarket.config.SaleWatch.answerWith(answer, sellerAcceptingOffer)
+        answer
     }
 
     @Transactional
@@ -1852,8 +1874,10 @@ class OfferService {
 
     /**
      * Fraction of offers the seller actually engaged with — (resolved)
-     * / (resolved + expired). Returns null until the seller has at
-     * least 5 resolvable offers so the stat can't flash an alarming
+     * / (resolved + expired), worked out per buyer and then averaged, so
+     * one account sending many offers counts once. Returns null until the
+     * seller has at least 5 resolvable offers from {@link #MIN_RESPONSE_BUYERS}
+     * different buyers so the stat can't flash an alarming
      * "0%" off a single sweeper miss. CANCELLED (buyer-withdrawn) is
      * excluded from the denominator — it isn't a seller outcome.
      *
@@ -1862,17 +1886,18 @@ class OfferService {
      */
     Double responseRatePct(Long sellerUserId) {
         if (sellerUserId == null) return null
-        long total = offerRepository.countSellerEngagedTotal(sellerUserId)
-        if (total < 5L) return null
-        long responded = offerRepository.countSellerResponded(sellerUserId)
-        ((responded as double) / (total as double)) * 100.0d
+        def perBuyer = offerRepository.sellerResponsesByBuyer(sellerUserId) ?: []
+        if (perBuyer.size() < MIN_RESPONSE_BUYERS) return null
+        if ((perBuyer.sum { it[1] as long } as long) < 5L) return null
+        (perBuyer.sum { (it[2] as double) / (it[1] as double) } as double) / perBuyer.size() * 100.0d
     }
 
     /**
      * Seller's typical response time across their most recent resolved
      * offers — median milliseconds between offer creation and the
-     * seller's action (accept / reject / counter). Returns null until
-     * the seller has at least 3 data points, so the stat never misleads
+     * seller's action (accept / reject / counter). One figure per buyer (the
+     * median of theirs), so quick answers to a second account count once.
+     * Returns null until 3 different buyers were answered, so the stat never misleads
      * a stall viewer with noise. Bounded to the most recent 50 offers
      * to keep the query cheap and to favour "what the seller does
      * lately" over "what they did six months ago".
@@ -1885,16 +1910,21 @@ class OfferService {
         if (sellerUserId == null) return null
         def rows = offerRepository.findRecentSellerResponses(
             sellerUserId, org.springframework.data.domain.PageRequest.of(0, 50))
-        if (rows == null || rows.size() < 3) return null
-        def deltas = rows
-            .collect { (it.updatedAt ?: 0L) - (it.createdAt ?: 0L) }
-            .findAll { it > 0L }
-            .sort()
-        if (deltas.size() < 3) return null
-        def mid = (int) (deltas.size() / 2)
-        (deltas.size() % 2 == 1)
-            ? deltas[mid] as Long
-            : ((deltas[mid - 1] + deltas[mid]) / 2L) as Long
+        if (rows == null || rows.size() < MIN_RESPONSE_BUYERS) return null
+        def perBuyer = rows.groupBy { it.buyerUserId }.values()
+            .collect { mine -> median(mine.collect { (it.updatedAt ?: 0L) - (it.createdAt ?: 0L) }.findAll { it > 0L }) }
+            .findAll { it != null }
+        perBuyer.size() < MIN_RESPONSE_BUYERS ? null : median(perBuyer)
+    }
+
+    /** Different buyers needed before a public response figure is shown. */
+    static final int MIN_RESPONSE_BUYERS = 3
+
+    private static Long median(List<Long> values) {
+        if (!values) return null
+        def v = values.sort(false)
+        int mid = v.size().intdiv(2)
+        v.size() % 2 == 1 ? v[mid] : (v[mid - 1] + v[mid]).intdiv(2) as Long
     }
 
     /**

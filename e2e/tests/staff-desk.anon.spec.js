@@ -86,6 +86,27 @@ test('a listing opens from its link and can be removed from there', async ({ pag
   expect(sent).toEqual({ reason: 'Fake item' });
 });
 
+test('a late frame does not undo the selection in the reason box', async ({ page }) => {
+  await staff(page, 'ADMIN');
+  await page.route('**/api/listings/61', (r) => r.fulfill(json({ id: 61, price: 5, status: 'ACTIVE', sellerName: 'dave', item: { id: 8, name: 'Wizard Gown' } })));
+  await page.goto('/admin?tab=reported');
+  await page.getByRole('textbox', { name: /Find a listing/ }).fill('https://skinbox.example/item/8?listing=61');
+  const remove = page.getByRole('button', { name: /^Remove listing #61/ });
+  await expect(remove).toBeVisible();
+  // A busy machine: frames asked for from here on come only when let through.
+  await page.evaluate(() => {
+    const raf = window.requestAnimationFrame.bind(window), held = [];
+    window.requestAnimationFrame = (f) => held.push(f);
+    window.__frames = () => { window.requestAnimationFrame = raf; held.splice(0).forEach((f) => f(performance.now())); };
+  });
+  await remove.click();
+  const box = page.locator('.reason-drawer textarea');
+  await box.selectText();
+  await page.evaluate(() => window.__frames());
+  await page.keyboard.type('Fake item');
+  await expect(box).toHaveValue('Fake item');
+});
+
 test('withdrawals that failed to load are not an empty queue', async ({ page }) => {
   await staff(page, 'ADMIN');
   await page.route('**/api/admin/withdrawals?**', (r) => r.fulfill(json({ message: 'down' }, 500)));

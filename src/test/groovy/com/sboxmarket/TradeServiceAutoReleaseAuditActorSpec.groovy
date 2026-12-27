@@ -183,7 +183,7 @@ class TradeServiceAutoReleaseAuditActorSpec extends Specification {
         null                           | 'Staff released $50.00 from escrow to the seller.'
     }
 
-    def "buyer confirm keeps the plain Trade verified bell"() {
+    def "buyer confirm rings the review bell, not an empty Trade verified one"() {
         given:
         def t = pendingConfirm(13L)
         def sellerWallet = new Wallet(id: 600L, balance: new BigDecimal('0.00'), currency: 'USD')
@@ -197,6 +197,7 @@ class TradeServiceAutoReleaseAuditActorSpec extends Specification {
         service.buyerConfirm(10L, 13L)
 
         then:
-        1 * notificationService.safePush(10L, 'TRADE_VERIFIED', 'Trade verified · Wizard Hat', null, 13L, '/profile?tab=trades')
+        0 * notificationService.safePush(10L, 'TRADE_VERIFIED', *_)
+        1 * notificationService.safePush(10L, 'REVIEW_REMINDER', 'How did the trade go? · Wizard Hat', _, 13L, '/stall/20?leaveReview=13')
     }
 }

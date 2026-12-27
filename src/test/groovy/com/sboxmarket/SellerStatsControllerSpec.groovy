@@ -60,9 +60,14 @@ class SellerStatsControllerSpec extends Specification {
     }
 
     /** A findTopSellersSince row — the JPQL projects a Map keyed by the
-     *  SELECT aliases (sellerUserId, saleCount, totalRevenue). */
-    private static Map topRow(long sellerId, long saleCount, BigDecimal revenue) {
-        [sellerUserId: sellerId, saleCount: saleCount, totalRevenue: revenue]
+     *  SELECT aliases (sellerUserId, saleCount, buyerCount, totalRevenue). */
+    private static Map topRow(long sellerId, long saleCount, BigDecimal revenue, long buyerCount = 5L) {
+        [sellerUserId: sellerId, saleCount: saleCount, buyerCount: buyerCount, totalRevenue: revenue]
+    }
+
+    /** A deliveredTotalsBySeller row: enough buyers and value unless said otherwise. */
+    private static Object[] sold(long sellerId, long trades, long buyers = 5L, BigDecimal value = 200.00G) {
+        [sellerId, trades, buyers, value] as Object[]
     }
 
     // ── top ───────────────────────────────────────────────────────
@@ -122,6 +127,22 @@ class SellerStatsControllerSpec extends Specification {
 
         then: 'only the clean seller remains'
         resp.body*.sellerUserId == [1L]
+    }
+
+    def "top() leaves out a seller whose sales all went to a few buyers"() {
+        given: 'ninety sales, all to one second account'
+        1 * tradeRepository.findTopSellersSince(_, _) >> [
+            topRow(1L, 9L, 100.00G, 8L), topRow(2L, 90L, 0.90G, 1L)
+        ]
+        1 * steamUserRepository.findAllById([1L]) >> [new com.sboxmarket.model.SteamUser(id: 1L, displayName: 'A', banned: false)]
+        reviewRepository.aggregateForUsers(_) >> []
+
+        when:
+        def resp = controller.top(7, 5)
+
+        then:
+        resp.body*.sellerUserId == [1L]
+        resp.body[0].buyerCount == 8L
     }
 
     def "top() still fills the rail when a top seller is banned"() {
@@ -263,9 +284,9 @@ class SellerStatsControllerSpec extends Specification {
             ([1L, 'Bobby', 'https://cdn/1.jpg'] as Object[])
         ]
         1 * listingRepository.countSoldByMultipleSellers([1L]) >> [([1L, 12L] as Object[])]
-        1 * tradeRepository.countVerifiedBySellerIds([1L]) >> [([1L, 11L] as Object[])]
+        1 * tradeRepository.deliveredTotalsBySeller([1L]) >> [sold(1L, 11L)]
         1 * listingRepository.countActiveByMultipleSellers([1L]) >> [([1L, 3L] as Object[])]
-        1 * reviewRepository.aggregateForUsers([1L]) >> [([1L, 4L, new BigDecimal('4.50')] as Object[])]
+        reviewRepository.aggregateForUsers([1L]) >> [([1L, 4L, new BigDecimal('4.50')] as Object[])]
 
         when:
         def resp = controller.search('bob', null, null)
@@ -298,7 +319,7 @@ class SellerStatsControllerSpec extends Specification {
         ]
         1 * listingRepository.countSoldByMultipleSellers(_) >> [([3L, 80L] as Object[])]
         1 * listingRepository.countActiveByMultipleSellers(_) >> []
-        1 * reviewRepository.aggregateForUsers(_) >> []
+        reviewRepository.aggregateForUsers(_) >> []
 
         when:
         def resp = controller.search('an', null, 1)
@@ -317,12 +338,12 @@ class SellerStatsControllerSpec extends Specification {
             ([1L, 60L] as Object[]),     // 60 listings marked SOLD...
             ([2L, 12L] as Object[])
         ]
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> [
-            ([1L, 2L]  as Object[]),     // ...but only 2 delivered → not verified
-            ([2L, 12L] as Object[])      // 12 delivered → verified
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> [
+            sold(1L, 2L),     // ...but only 2 delivered → not verified
+            sold(2L, 12L)      // 12 delivered → verified
         ]
         1 * listingRepository.countActiveByMultipleSellers(_) >> []
-        1 * reviewRepository.aggregateForUsers(_) >> []
+        reviewRepository.aggregateForUsers(_) >> []
 
         when:
         def resp = controller.search('bob', null, null)
@@ -337,7 +358,7 @@ class SellerStatsControllerSpec extends Specification {
         1 * steamUserRepository.searchPublicSellers('bob', _) >> [([1L, 'Bob', null] as Object[])]
         1 * listingRepository.countSoldByMultipleSellers(_) >> [([1L, 1L] as Object[])]
         1 * listingRepository.countActiveByMultipleSellers(_) >> []
-        1 * reviewRepository.aggregateForUsers(_) >> []
+        reviewRepository.aggregateForUsers(_) >> []
 
         when:
         def resp = controller.search('bob', null, null)
@@ -464,15 +485,15 @@ class SellerStatsControllerSpec extends Specification {
         def resp = controller.verifiedBulk('')
 
         then:
-        0 * tradeRepository.countVerifiedBySellerIds(_)
+        0 * tradeRepository.deliveredTotalsBySeller(_)
         resp.body == [:]
     }
 
     def "verifiedBulk() omits sellers with <10 sales"() {
         given: 'seller 1 has 9 sales (below threshold), seller 2 has 10 (qualifies)'
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> [
-            ([1L, 9L]  as Object[]),
-            ([2L, 10L] as Object[])
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> [
+            sold(1L, 9L),
+            sold(2L, 10L)
         ]
         1 * reviewRepository.aggregateForUsers(_) >> [
             ([1L, 0L, null] as Object[]),
@@ -488,9 +509,9 @@ class SellerStatsControllerSpec extends Specification {
 
     def "verifiedBulk() omits sellers with avg rating < 4.0 even if sales qualify"() {
         given:
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> [
-            ([1L, 20L] as Object[]),
-            ([2L, 20L] as Object[])
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> [
+            sold(1L, 20L),
+            sold(2L, 20L)
         ]
         // 1L is a 3.5-star seller (fails threshold); 2L is 4.2 (passes)
         1 * reviewRepository.aggregateForUsers(_) >> [
@@ -507,7 +528,7 @@ class SellerStatsControllerSpec extends Specification {
 
     def "verifiedBulk() verifies a zero-review but high-sales seller (no reviews OR >= 4.0)"() {
         given:
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> [([7L, 50L] as Object[])]
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> [sold(7L, 50L)]
         1 * reviewRepository.aggregateForUsers(_) >> []   // no review aggregate row
 
         when:
@@ -520,9 +541,9 @@ class SellerStatsControllerSpec extends Specification {
     def "verifiedBulk() skips malformed tokens"() {
         given:
         List<Long> capturedIds = null
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> { args ->
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> { args ->
             capturedIds = args[0]
-            [([5L, 20L] as Object[])]
+            [sold(5L, 20L)]
         }
         1 * reviewRepository.aggregateForUsers(_) >> []
 
@@ -535,7 +556,7 @@ class SellerStatsControllerSpec extends Specification {
 
     def "verifiedBulk() carries the 2-minute public cache header"() {
         given:
-        1 * tradeRepository.countVerifiedBySellerIds(_) >> []
+        1 * tradeRepository.deliveredTotalsBySeller(_) >> []
         1 * reviewRepository.aggregateForUsers(_) >> []
 
         when:
@@ -553,14 +574,14 @@ class SellerStatsControllerSpec extends Specification {
         given: anonSession()
         when:  controller.myVerificationProgress(req)
         then:  thrown(UnauthorizedException)
-        0 * tradeRepository.countVerifiedBySeller(_)
+        0 * tradeRepository.deliveredTotalsBySeller(_)
     }
 
     def "myVerificationProgress() reports salesNeeded + thresholds for a new seller"() {
         given:
         authedSession(100L)
-        1 * tradeRepository.countVerifiedBySeller(100L) >> 3L
-        1 * reviewRepository.aggregateForUser(100L) >> []   // no reviews yet
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 3L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> []   // no reviews yet
 
         when:
         def resp = controller.myVerificationProgress(req)
@@ -572,15 +593,19 @@ class SellerStatsControllerSpec extends Specification {
         resp.body.ratingCount == 0L
         resp.body.ratingAverage == null
         resp.body.ratingOk == true      // no reviews treated as neutral
+        resp.body.buyersNeeded == 0L
+        resp.body.valueNeeded == 0G
         resp.body.thresholdSales == 10L
+        resp.body.thresholdBuyers == 5L
+        resp.body.thresholdValue == 50G
         resp.body.thresholdRating == 4.0d
     }
 
     def "myVerificationProgress() returns verified:true when both thresholds met"() {
         given:
         authedSession(100L)
-        1 * tradeRepository.countVerifiedBySeller(100L) >> 25L
-        1 * reviewRepository.aggregateForUser(100L) >> [([4L, new BigDecimal('4.50')] as Object[])]
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 25L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> [([100L, 4L, new BigDecimal('4.50')] as Object[])]
 
         when:
         def resp = controller.myVerificationProgress(req)
@@ -594,11 +619,29 @@ class SellerStatsControllerSpec extends Specification {
         resp.body.ratingOk == true
     }
 
+    def "myVerificationProgress() says how many buyers and how much value are missing"() {
+        given: 'eleven one-cent sales to one account'
+        authedSession(100L)
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 11L, 1L, 0.11G)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> [([100L, 11L, 5.0G] as Object[])]
+
+        when:
+        def resp = controller.myVerificationProgress(req)
+
+        then:
+        resp.body.verified == false
+        resp.body.salesNeeded == 0L
+        resp.body.buyerCount == 1L
+        resp.body.buyersNeeded == 4L
+        resp.body.totalValue == 0.11G
+        resp.body.valueNeeded == 49.89G
+    }
+
     def "myVerificationProgress() blocks verification on a low rating"() {
         given:
         authedSession(100L)
-        1 * tradeRepository.countVerifiedBySeller(100L) >> 20L
-        1 * reviewRepository.aggregateForUser(100L) >> [([5L, new BigDecimal('3.20')] as Object[])]
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 20L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> [([100L, 5L, new BigDecimal('3.20')] as Object[])]
 
         when:
         def resp = controller.myVerificationProgress(req)
@@ -610,11 +653,32 @@ class SellerStatsControllerSpec extends Specification {
         resp.body.ratingAverage == new BigDecimal('3.20')
     }
 
+    def "myVerificationProgress() shows an average under the bar rounded down, never lower than it is"() {
+        given:
+        authedSession(100L)
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 20L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> [([100L, 5L, avg] as Object[])]
+
+        when:
+        def resp = controller.myVerificationProgress(req)
+
+        then:
+        resp.body.ratingOk == ok
+        resp.body.ratingAverage == new BigDecimal(shown)
+
+        where:
+        avg     | ok    | shown
+        3.996d  | false | '3.99'
+        2.3d    | false | '2.30'
+        11.5d/5 | false | '2.30'
+        4.666d  | true  | '4.67'
+    }
+
     def "myVerificationProgress() handles review aggregate exception (treats as zero)"() {
         given:
         authedSession(100L)
-        1 * tradeRepository.countVerifiedBySeller(100L) >> 50L
-        1 * reviewRepository.aggregateForUser(100L) >> { throw new RuntimeException('db pool empty') }
+        1 * tradeRepository.deliveredTotalsBySeller([100L]) >> [sold(100L, 50L)]
+        1 * reviewRepository.aggregateForUsers([100L]) >> { throw new RuntimeException('db pool empty') }
 
         when:
         def resp = controller.myVerificationProgress(req)

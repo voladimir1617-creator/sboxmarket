@@ -107,7 +107,7 @@ const FAQ = [
   {
     s: 'trade',
     q: 'How do I earn the ✓ Verified seller badge?',
-    a: "Complete 10+ sales AND maintain a rating of 4★ or higher (or have no reviews yet). Your progress bar is visible on My Stall — it shows exactly how many more sales or what rating improvement you need. Verified sellers get a badge on every listing they own, which lifts buyer conversion and trust."
+    a: "Complete 10+ sales, worth $50 or more in total, to at least 5 different buyers, AND keep a rating of 4★ or higher (or have no reviews yet). For the badge each buyer's reviews count once, however many they leave, and cancelled or refunded sales don't count. My Stall → Analytics shows exactly what you still need. Verified sellers get a badge on every listing they own, which lifts buyer conversion and trust."
   },
   {
     s: 'problems',

@@ -112,7 +112,8 @@ class OfferController {
 
     @PostMapping("/{id}/accept")
     ResponseEntity<Map> accept(@PathVariable Long id, HttpServletRequest req) {
-        ResponseEntity.ok(offerService.acceptOffer(requireUser(req), id))
+        def uid = requireUser(req)
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm { offerService.acceptOffer(uid, id) })
     }
 
     @PostMapping("/{id}/reject")

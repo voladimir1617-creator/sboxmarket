@@ -127,8 +127,8 @@ class OpenGraphControllerSpec extends Specification {
         resp.statusCodeValue == 200
         def body = resp.body as String
         body.contains('<meta name="robots" content="noindex, nofollow">')
-        // Generic shell — no per-item OG mutation should have run.
-        body.contains('og:title" content="SkinBox"')
+        // Named as missing, like the page: no item's own details.
+        body.contains('og:title" content="Item not found · SkinBox"')
     }
 
     def "itemPage returns 200 noindex shell when id is not numeric (batch 968)"() {
@@ -141,7 +141,7 @@ class OpenGraphControllerSpec extends Specification {
         resp.statusCodeValue == 200
         def body = resp.body as String
         body.contains('<meta name="robots" content="noindex, nofollow">')
-        body.contains('og:title" content="SkinBox"')
+        body.contains('og:title" content="Item not found · SkinBox"')
     }
 
     // ── JSON-LD Product schema injection ────────────────────────
@@ -461,8 +461,8 @@ class OpenGraphControllerSpec extends Specification {
         then:
         resp.statusCodeValue == 200
         body.contains('<meta name="robots" content="noindex, nofollow">')
-        // No per-stall OG mutation should have run — generic shell only.
-        body.contains('og:title" content="SkinBox"')
+        // The same words as an unknown stall: nothing of this seller's.
+        body.contains('og:title" content="Stall not found · SkinBox"')
         !body.contains('"@type":"Store"')
         // The banned seller's display name must not be promoted into OG tags.
         !body.contains('BadActor')
@@ -479,7 +479,7 @@ class OpenGraphControllerSpec extends Specification {
         resp.statusCodeValue == 200
         def body = resp.body as String
         body.contains('<meta name="robots" content="noindex, nofollow">')
-        body.contains('og:title" content="SkinBox"')
+        body.contains('og:title" content="Stall not found · SkinBox"')
     }
 
     def "stallPage returns 200 noindex shell for non-numeric id (batch 968)"() {
@@ -663,7 +663,7 @@ class OpenGraphControllerSpec extends Specification {
         then:
         resp.statusCodeValue == 200
         body.contains('<meta name="robots" content="noindex, nofollow">')
-        body.contains('og:title" content="SkinBox"')
+        body.contains('og:title" content="Loadout not found · SkinBox"')
     }
 
     // ── escape() regression cases ────────────────────────────────
@@ -765,6 +765,44 @@ class OpenGraphControllerSpec extends Specification {
         url << [null, '', '/img/x.png', 'javascript:alert(1)', 'http://cdn.example/x.png']
     }
 
+    def "the item page opens with its picture in the app's own loading frame, and nothing that can go out of date"() {
+        given:
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Odd Hat', lowestPrice: 77.31G,
+            imageUrl: 'https://cdn.example/x"><script>'))
+        def js = new File('src/main/resources/static/js/app.js').getText('UTF-8')
+        controller.template = new File('src/main/resources/static/index.html').getText('UTF-8')
+
+        when:
+        def html = controller.itemPage('7', req()).body
+        def root = html.substring(html.indexOf('<div id="root"'), html.indexOf('<noscript', html.indexOf('<div id="root"')))
+
+        then:
+        root.startsWith('<div id="root" class="boot-front">')
+        root.contains('src="https://cdn.example/x&quot;&gt;&lt;script&gt;"')
+        !root.contains('boot-skel-main')
+        !root.contains('77.31')
+        !root.contains('Odd Hat')
+        root.count('<div') == root.count('</div>')
+
+        and: 'the same grey shapes app.js draws, so nothing moves when it takes over'
+        js.contains("['tag', 'name', 'price', 'button', 'block', 'block'].map(")
+        (root =~ /item-skel-(\w+)/).collect { it[1] } == ['crumb', 'tag', 'name', 'price', 'button', 'block', 'block']
+    }
+
+    def "the item page asks for its own code from the head, at the addresses app.js uses"() {
+        given:
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Hat', lowestPrice: 4.00G))
+        def js = OpenGraphController.getResource('/static/js/app.js').getText('UTF-8')
+        def token = (js =~ /modals\.js\?v=(\d+)/)[0][1]
+
+        when:
+        def html = controller.itemPage('7', req()).body
+
+        then:
+        html.contains("<link rel=\"modulepreload\" fetchpriority=\"low\" href=\"/js/modals.js?v=${token}\">")
+        html.count('<link rel="modulepreload" fetchpriority="low"') == OpenGraphController.PAGE_CODE.size()
+    }
+
     def "the server and the app agree on the big picture's size"() {
         given:
         def js = new File('src/main/resources/static/js/primitives.js').getText('UTF-8')
@@ -786,9 +824,91 @@ class OpenGraphControllerSpec extends Specification {
         then:
         pages.every { it.count(link) == 1 && it.indexOf(link) < it.indexOf('</head>') }
 
-        and: 'an address with filters wants other listings, so nothing is fetched for nothing'
+        and: 'an address with filters wants other listings: the market asks for those, and nothing is fetched for nothing'
         !controller.homePage(filtered).body.contains('as="fetch"')
-        !controller.marketPage(filtered).body.contains('as="fetch"')
+        !controller.marketPage(filtered).body.contains(link)
+        controller.marketPage(filtered).body.count('as="fetch"') == 1
+        controller.marketPage(filtered).body.contains('href="/api/listings?sort=price_desc&amp;category=Hats"')
+    }
+
+    def "a market link asks early for exactly the listings app.js will read"() {
+        given:
+        def r = req()
+        r.queryString = query
+
+        expect:
+        OpenGraphController.marketReadFor(r) == read
+
+        where:
+        query                                            | read
+        null                                             | '/api/listings?sort=price_desc'
+        'utm_source=ad&gclid=1'                          | '/api/listings?sort=price_desc'
+        'q=hat&utm_source=ad'                            | '/api/listings?sort=price_desc&search=hat'
+        'q=wizard+hat'                                   | '/api/listings?sort=price_desc&search=wizard+hat'
+        'q=wizard%20%20hat&category=hats'                | '/api/listings?sort=price_desc&category=Hats&search=wizard+hat'
+        'max=5.50&min=1&type=auction&sort=PRICE_ASC'     | '/api/listings?sort=price_asc&listingType=AUCTION&minPrice=1&maxPrice=5.5'
+        'rarity=limited'                                 | '/api/listings?sort=price_desc&rarity=Limited'
+        // Not certain to match what the page asks for: ask for nothing.
+        'category=Workshop'                              | null
+        'max=5,50'                                       | null
+        'view=buyorders'                                 | null
+        'deals=1'                                        | null
+        'q=%3Cscript%3E'                                 | null
+        'q=%zz'                                          | null
+    }
+
+    def "the filter lists the server reads a market address with are the page's own"() {
+        given:
+        def js = new File('src/main/resources/static/js/app.js').text
+        def list = { String name -> (js =~ /const ${name}\s*= \[([^\]]*)\]/)[0][1].replaceAll(/['\s]/, '').split(',').toList() - 'All' }
+
+        expect:
+        list('ALLOWED_CATEGORIES') == OpenGraphController.MARKET_CATEGORIES
+        list('ALLOWED_RARITIES') == OpenGraphController.MARKET_RARITIES
+        list('ALLOWED_SORTS') == OpenGraphController.MARKET_SORTS
+    }
+
+    def "a category link previews as that category, a made-up one as the market"() {
+        given:
+        def hats = req()
+        hats.queryString = 'category=hats&utm_source=ad'
+        def odd = req()
+        odd.queryString = 'category=%22%3E%3Cscript%3E'
+
+        when:
+        def body = controller.marketPage(hats).body as String
+        def plain = controller.marketPage(odd).body as String
+
+        then:
+        body.contains('<title>Marketplace: Hats · SkinBox</title>')
+        body.contains('og:title" content="Marketplace: Hats · SkinBox"')
+        body.contains('og:url" content="https://skinbox.test/market?category=Hats"')
+        body.contains('s&amp;box hats for sale on SkinBox')
+        plain.contains('<title>Marketplace · SkinBox</title>')
+        plain.contains('og:url" content="https://skinbox.test/market"')
+        !plain.contains('<script>')
+    }
+
+    def "a stall link asks early for the stall it draws"() {
+        given:
+        steamUserRepository.findById(3L) >> Optional.of(new SteamUser(id: 3L, displayName: 'Ann'))
+
+        expect:
+        controller.stallPage('3', req()).body.count('<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings/stall/3">') == 1
+    }
+
+    def "a link to a removed item previews as that, not as the front page"() {
+        given:
+        itemRepository.findById(9L) >> Optional.empty()
+
+        when:
+        def body = controller.itemPage('9', req()).body as String
+
+        then:
+        body.contains('og:title" content="Item not found · SkinBox"')
+        body.contains('og:description" content="It was removed or the link is wrong.')
+        body.contains('twitter:title" content="Item not found · SkinBox"')
+        !body.contains('og:url')
     }
 
     def "the front page also asks early for the read its opening pictures come from"() {

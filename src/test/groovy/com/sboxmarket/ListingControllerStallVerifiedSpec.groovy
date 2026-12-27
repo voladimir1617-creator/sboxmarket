@@ -2,6 +2,7 @@ package com.sboxmarket
 
 import com.sboxmarket.controller.ListingController
 import com.sboxmarket.model.SteamUser
+import com.sboxmarket.repository.ReviewRepository
 import com.sboxmarket.repository.SteamUserRepository
 import com.sboxmarket.repository.TradeRepository
 import com.sboxmarket.service.ListingService
@@ -20,21 +21,23 @@ class ListingControllerStallVerifiedSpec extends Specification {
     ListingService      listingService      = Mock()
     ReviewService       reviewService       = Mock()
     TradeRepository     tradeRepository     = Mock()
+    ReviewRepository    reviewRepository    = Mock()
 
     ListingController controller = new ListingController(
         steamUserRepository: steamUserRepository,
         listingService:      listingService,
         reviewService:       reviewService,
-        tradeRepository:     tradeRepository
+        tradeRepository:     tradeRepository,
+        reviewRepository:    reviewRepository
     )
 
-    private Map stallFor(Map summary, long delivered = 12L) {
-        tradeRepository.countVerifiedBySeller(5L) >> delivered
+    private Map stallFor(Map summary, long delivered = 12L, long buyers = 5L, BigDecimal value = 50.00G) {
+        tradeRepository.deliveredTotalsBySeller([5L]) >> [([5L, delivered, buyers, value] as Object[])]
+        reviewRepository.aggregateForUsers([5L]) >> (summary.count ? [([5L, summary.count, summary.averageRaw] as Object[])] : [])
         steamUserRepository.findById(5L) >> Optional.of(new SteamUser(id: 5L, steamId64: '76561190000000005', displayName: 'Seller'))
         listingService.findActiveVisibleBySeller(5L, _) >> []
         listingService.countActiveBySeller(5L) >> 0L
-        listingService.countSoldBySeller(5L) >> 12L
-        listingService.countSoldBySellerSince(_, _) >> 0L
+        listingService.countFinishedSales(5L, _) >> 12L
         reviewService.summaryForUser(5L) >> summary
         reviewService.summariesForUsers(_) >> [:]
         controller.publicStall(5L, null).body as Map
@@ -63,5 +66,16 @@ class ListingControllerStallVerifiedSpec extends Specification {
     def "exactly 10 delivered trades crosses the threshold"() {
         expect:
         stallFor([count: 0, average: null, histogram: [0, 0, 0, 0, 0]], 10L).seller.verified == true
+    }
+
+    def "sales to four buyers, or worth under 50 dollars, are not enough"() {
+        expect:
+        stallFor([count: 0], 50L, buyers, value).seller.verified == expected
+
+        where:
+        buyers | value  || expected
+        4L     | 900.0G || false
+        5L     | 49.99G || false
+        5L     | 50.00G || true
     }
 }

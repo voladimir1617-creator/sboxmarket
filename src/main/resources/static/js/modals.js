@@ -1,10 +1,10 @@
 // All modal dialogs. Each modal is a narrow component with a focused prop
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
-import { askConfirm, askCopy } from './ask.js';
+import { askConfirm, askCopy, askNotice } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, useLiveRead, useLiveThread } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=36';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=38';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -41,15 +41,28 @@ export { InfoModal };
 // Negative values keep the sign outside the symbol, like fmt().
 // Taking a seller's counter buys the item, so it asks first like Buy now.
 // The balance is read fresh: these lists stay open while other money moves.
-const askAcceptCounter = async (offer) => {
+// Short of money, it offers the top-up instead, as the Buy now dialog does.
+const askAcceptCounter = async (offer, onTopUp) => {
   const pay = parseFloat(offer.amount) || 0;
   const w = await fetchWallet();
   const bal = w ? parseFloat(w.balance) : NaN;
+  const held = w ? parseFloat(w.bidsAmount) || 0 : 0;
+  const short = missingFor(w, pay);
   const priv = localStorage.getItem('sb_privacy') === '1';
   const label = offer.itemName ? `"${offer.itemName}"` : `offer #${offer.id}`;
-  const balanceLine = priv || !Number.isFinite(bal) ? ''
-    : bal < pay ? `Your balance is ${fmt(bal)}, ${fmt(pay - bal)} short. Add money first, then accept.`
-    : `Balance after: ${fmt(bal - pay)}.`;
+  if (short > 0) {
+    const title = `Not enough balance to buy ${label} for ${fmt(pay)}`;
+    const line = priv ? 'Your free balance is lower than this price.'
+      : `Your balance is ${fmt(bal)}, ${held > 0 ? `but ${fmt(held)} is held for auctions you're winning. You are ` : ''}${fmt(short)} short.`;
+    const closed = depositsClosedText(w);
+    if (closed) await askNotice(title, `${line} ${closed}`);
+    else if (await askConfirm({
+      title, body: `${line} Add it, then come back here to accept. Nothing is bought until you confirm.`,
+      confirmLabel: priv ? 'Add money' : `Add ${fmt(short)}`, cancelLabel: 'Not now'
+    })) onTopUp({ href: '/offers/outgoing', label: offer.itemName || 'the item', price: pay });
+    return false;
+  }
+  const balanceLine = priv || !Number.isFinite(bal) ? '' : `Balance after: ${fmt(bal - pay)}.`;
   return askConfirm({
     title: `Buy ${label} for ${fmt(pay)}?`,
     body: ["This accepts the seller's counter-offer. Your wallet is charged now and a trade opens.", balanceLine]
@@ -57,6 +70,24 @@ const askAcceptCounter = async (offer) => {
     amount: { label: 'Charged to your wallet', value: fmt(pay), note: approxNote(pay) },
     confirmLabel: `Buy for ${fmt(pay)}`, cancelLabel: 'Not now'
   });
+};
+// An accepted offer whose payment failed ends CLOSED. So does a countered one,
+// but that one has the seller's counter under it. Lists come newest first, so
+// a counter is always in the list its offer is in. The seller is not told why.
+const closedOfferWhy = (offer, rows, isIncoming) => {
+  if (offer.status !== 'CLOSED' || offer.author === 'SELLER'
+    || (rows || []).some(o => o.author === 'SELLER' && o.parentOfferId === offer.id)) return null;
+  return isIncoming ? "You accepted, but the buyer's payment didn't go through, so nothing was sold."
+    : "The offer was accepted, but your payment didn't go through, so nothing was bought. Check your free balance, then make a new offer.";
+};
+// Taking a listing down counts a buyer's offer left unanswered for a day as
+// ignored (SellService.OFFER_ANSWER_GRACE_MS). Said before, while it can still be answered.
+const ignoredOffersLine = async (listingIds) => {
+  const rows = await Promise.race([fetchIncomingOffers().catch(() => null), new Promise(ok => setTimeout(() => ok(null), 3000))]);
+  const n = (rows || []).filter(o => o.status === 'PENDING' && o.author !== 'SELLER' && listingIds.includes(o.listingId)
+    && serverNow() - o.createdAt >= 86400000).length;
+  return n === 0 ? '' : `${n === 1 ? 'An offer has' : `${n} offers have`} waited more than 24 hours for your answer. `
+    + `If you go on, ${n === 1 ? 'it counts' : 'they count'} as ignored in your response rate. To avoid that, answer ${n === 1 ? 'it' : 'them'} in Offers first.`;
 };
 const fmtUsd = (v) => {
   const n = Math.round((Number(v) || 0) * 100) / 100;
@@ -68,6 +99,10 @@ const fmtUsd = (v) => {
 // asks once before it goes live. The line is half the going price: 50% is
 // already the most this page lets one bulk adjust or auto-accept take off,
 // and ordinary undercutting stays far from it. Under 5 cents apart is rounding.
+// The Buy Now floor on a sell row, 0 when there is none: an item up only by
+// auction carries its lowest bid as lowestPrice, and nobody can buy at that.
+const sellFloor = (item, isSteam) =>
+  item?.priceIsBid ? 0 : parseFloat(isSteam ? item?.suggestedPrice : item?.lowestPrice) || 0;
 const farBelow = (price, going) => going > 0 && price > 0
   && going - price >= 0.045 && price <= going * 0.5;
 // What the item goes for: the cheapest Buy Now listing of ANOTHER seller, or
@@ -273,6 +308,13 @@ function historyWithinDays(rows, days, withAnchor) {
   return rows.slice(withAnchor && idx > 0 ? idx - 1 : idx);
 }
 
+/** The rows a range draws. The last price from before the range only stands in
+ *  when the range has a single day of its own: it can be months older. */
+function historyForChart(rows, days) {
+  const own = historyWithinDays(rows, days, false);
+  return own.length >= 2 ? own : historyWithinDays(rows, days, true);
+}
+
 // Chart range buttons (7D / 1M / 3M / 1Y / ALL). A range is worth offering
 // only when the history spans longer than the range below it (`needs` days)
 // and its window holds at least two points to draw. History gets a row only
@@ -452,11 +494,11 @@ function SteamHistory({ item, chartRange, narrow }) {
     }))
     .filter(r => r.price != null), [rows]);
   const range = CHART_RANGES.find(r => r.id === chartRange);
-  const shown = range?.days ? historyWithinDays(points, range.days, true) : points;
+  const shown = range?.days ? historyForChart(points, range.days) : points;
   if (points.length < 2) return null;
   return h('div', { className: 'steam-history', 'data-testid': 'steam-history' },
     h('h3', null, asksOnly ? 'Steam asking price' : 'Steam Market price'),
-    h('div', { className: 'item-sub' }, `${asksOnly ? 'The lowest ask on each day we checked Steam; no sale seen.' : 'One point for each day we checked Steam.'} ${steamPriceNote(item)}.`),
+    h('div', { className: 'item-sub' }, `${asksOnly ? 'The lowest ask on each day we checked Steam; no sale seen.' : 'One point for each day we checked Steam.'}${/^No Steam/.test(steamPriceNote(item)) ? '' : ` ${steamPriceNote(item)}.`}`),
     shown.length >= 2
       ? h(Sparkline, { data: shown, color: 'var(--ink-3)', showAxes: true, height: narrow ? 240 : 130 })
       : h('div', { className: 'chart-empty' }, 'Steam was checked fewer than two times in this range.'));
@@ -466,7 +508,7 @@ function SteamHistory({ item, chartRange, narrow }) {
 const inCatalogueAt = new Map();
 const IN_CATALOGUE_MS = 10 * 60_000;
 
-export function ItemModal({ item, listings, history, historyFailed, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
+export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
   // CSFloat-1:1 — the buy / offer surfaces must target the cheapest
   // BUY_NOW listing, not listings[0]. Listings come back sorted
   // price-ascending, so an auction sitting on a low current bid can
@@ -483,6 +525,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // sweep runs, so it counts as no price, as the Listing price box does.
   const floorPrice = cheapestBuyNow ? parseFloat(cheapestBuyNow.price)
     : (listings.length > 0 ? parseFloat(item?.lowestPrice) : 0);
+  // What the price can be judged by: a running bid is not a price yet, and
+  // "below its 30-day low" would be true of nearly every young auction.
+  const askPrice = cheapestBuyNow ? floorPrice : 0;
   const [offerOpen, setOfferOpen] = useState(false);
   useReturnFocus(offerOpen);
   // The listing the offer drawer bargains on. null = the cheapest buy-now
@@ -844,6 +889,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const dropKeptReport = () => { try { sessionStorage.removeItem('sb_report_listing_unsent'); } catch (_) {} };
   // Image lightbox open state (clickable magnifier, /item page-mode only).
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomNear, setZoomNear] = useState(false);   // twice the size, moved around in its frame
+  const zoomFrame = useRef(null);
+  useEffect(() => { if (!zoomOpen) setZoomNear(false); }, [zoomOpen]);
   // Lightbox a11y: the trap/Escape/initial+restore-focus is handled by the
   // shared useDialogA11y hook (called below near the other dialog traps) so the
   // aria-modal image dialog no longer lets Tab escape to the page behind it.
@@ -1069,7 +1117,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
     // Bulk verified-seller lookup — single round-trip keyed on the same
     // sellerUserId set we just fetched ratings for. Decorates each
     // Active Listings row with a ✓ Verified chip when the seller cleared
-    // the trust threshold (10+ sales, 4+ star avg or no reviews).
+    // the trust threshold (SellerVerifiedRule).
     (async () => {
       try {
         const { fetchVerifiedSellers } = await import('./api.js');
@@ -1138,7 +1186,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   const slicedHistory = useMemo(() => {
     if (!history || history.length === 0) return history;
     const days = { '7D': 7, '30D': 30, '90D': 90, '365D': 365 }[chartRange];
-    return days ? historyWithinDays(history, days, true) : history;
+    return days ? historyForChart(history, days) : history;
   }, [history, chartRange]);
   const [offerAmt, setOfferAmt]   = useState('');
   const [offerErr, setOfferErr]   = useState('');
@@ -1207,9 +1255,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // finite check and computed (0 - base)/base = a fake "-100.0%" crash pill.
   // Require a positive live floor so the pill hides (→ "no data") when nothing
   // is currently listed, matching the Listing-price "Not listed" treatment.
-  const hasChange30dData = change30dBase != null && floorPrice > 0;
+  const hasChange30dData = change30dBase != null && askPrice > 0;
   const change30d = change30dBase != null
-    ? (floorPrice - change30dBase).toFixed(2)
+    ? (askPrice - change30dBase).toFixed(2)
     : '0.00';
   const changePct = change30dBase != null
     ? ((change30d / change30dBase) * 100).toFixed(1)
@@ -1268,6 +1316,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   // Image lightbox a11y — trap focus + Escape + restore-focus while the
   // full-size zoom dialog is open (item page-mode only). (audit P3)
   useDialogA11y(lightboxRef, () => setZoomOpen(false), isPageMode && zoomOpen);
+  // Put the spot under (x, y) in view: the frame's edges reach the picture's.
+  const lookAt = (x, y) => {
+    const f = zoomFrame.current;
+    if (!f) return;
+    const r = f.getBoundingClientRect();
+    f.scrollLeft = (f.scrollWidth - f.clientWidth) * (x - r.left) / r.width;
+    f.scrollTop = (f.scrollHeight - f.clientHeight) * (y - r.top) / r.height;
+  };
+  const toggleNear = (e) => {
+    const r = zoomFrame.current.getBoundingClientRect();
+    const x = e ? e.clientX : r.left + r.width / 2, y = e ? e.clientY : r.top + r.height / 2;
+    setZoomNear(v => !v);
+    requestAnimationFrame(() => lookAt(x, y));
+  };
   // Buy-confirm dialog a11y — its own ref + close callback so Escape,
   // focus-trap and restore-focus work independently of the item panel's
   // trap. Busy-guarded so a click during the purchase POST can't tear
@@ -1545,16 +1607,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
   }).filter(Boolean).sort((a, b) => a.price - b.price)[0];
   // Using the panel (typing a bid, signing in from it) is choosing its copy.
   const keepCopy = () => { if (liveAuction) pinAuction(liveAuction.id); };
+  // A link to an auction that ended still shows it: nothing to bid on there.
+  const auctionOver = !!auctionListing && gone?.row?.id === auctionListing.id && !!gone.row.status && gone.row.status !== 'ACTIVE';
   const bidPanel = (auctionListing || otherAuctions) && h('div', { 'data-auction-panel': 'true', onFocusCapture: keepCopy, onClickCapture: keepCopy },
     twoCopies && h('div', { className: 'auction-copy-head' },
-      h('h2', { className: 'modal-section-title' }, 'Another copy, up for auction'),
-      h('p', { className: 'item-sub' },
-        `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
+      h('h2', { className: 'modal-section-title' }, auctionOver ? 'The auction you opened' : 'Another copy, up for auction'),
+      h('p', { className: 'item-sub' }, auctionOver
+        ? `Bidding on this copy is over. The ${fmt(cheapestBuyNow.price)} copy above is still for sale.`
+        : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
     auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet,
-      onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly }));
+      onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
   const endedRow = gone?.row;
-  const endedNote = gone && !pickedFixed && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
+  // With no other copy to tell apart, the panel's own result says it once.
+  const endedNote = gone && !pickedFixed && !(auctionOver && listings.length === 0) && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
     h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
       // A cancelled or unpaid auction has a last bid too, but no price it ended at.
       h('span', null, h('strong', null, !endedRow ? 'The listing you opened is not available'
@@ -1766,7 +1832,10 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
               ? h(React.Fragment, null,
                   onCreateBuyOrder && h('button', { className: 'btn btn-accent', onClick: () => onCreateBuyOrder(item) }, 'Place Buy Order'),
                   renderAlertButton('btn btn-ghost'))
-              : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in for a restock alert')),
+              : h(React.Fragment, null,
+                  h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in for a restock alert'),
+                  // Someone who came for this skin and is not signed in: a way on, not only a sign-in.
+                  h('a', { className: 'btn btn-ghost', href: '/market' }, 'See what is for sale'))),
           // Without a trade URL the server refuses a purchase, bid or offer
           // on a person's listing, so say it before the click.
           needsUrlNote && h('div', { className: 'item-note is-warn' },
@@ -1958,14 +2027,13 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                             title: `View ${l.sellerName}'s stall`
                           }, l.sellerName)
                         : h('span', { className: 'modal-seller-name' }, l.sellerName),
-                      // 10+ completed sales AND (no ratings OR avg >= 4),
-                      // computed server-side (/api/sellers/verified).
+                      // Computed server-side by SellerVerifiedRule (/api/sellers/verified).
                       !!l.sellerUserId && sellerVerified[l.sellerUserId]
                         && h('span', { className: 'verified-chip', title: VERIFIED_SELLER_RULE }, 'Verified'),
                       // Read "Rated 4.5 out of 5 from 3 reviews", not "black star 4.5 (3)".
                       rating && rating.count > 0 && h('span', { className: 'modal-seller-rating', role: 'img', 'aria-label': `Rated ${rating.average.toFixed(1)} out of 5 from ${rating.count} review${rating.count === 1 ? '' : 's'}`, title: `${rating.count} review${rating.count === 1 ? '' : 's'}` },
                         '★ ', rating.average.toFixed(1),
-                        h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count})`)
+                        h('span', { className: 'modal-seller-rating-count' }, ` (${rating.count.toLocaleString()})`)
                       )
                     ),
                     h('div', { className: 'listing-meta' },
@@ -2184,13 +2252,13 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 h('span', { className: 'modal-demand-chip-num' },
                   `${trendUp ? '+' : ''}${fmt(change30d)} (${trendUp ? '+' : ''}${changePct}%)`),
                 ' in 30 days'),
-              priceExtremes && priceExtremes.low30d != null && floorPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
-                const floor = floorPrice;
+              priceExtremes && priceExtremes.low30d != null && askPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
+                const floor = askPrice;
                 const { low30d, high30d } = priceExtremes;
                 const span = high30d - low30d;
                 if (floor < low30d) {
                   return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor ${fmt(floor)} is below the 30-day low of ${fmt(low30d)}.` },
-                    'Below 30D low');
+                    'Below its 30-day low');
                 }
                 const pct = (floor - low30d) / span;
                 if (pct <= 0.25) {
@@ -2225,21 +2293,21 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                 h('div', { className: 'modal-demand-chip' },
                   'No sales on SkinBox in 30 days'
                 ),
-              parseFloat(velocity.volumeLast30d) > 0 &&
+              velocity.soldLast30d > 1 && parseFloat(velocity.volumeLast30d) > 0 &&
                 h('div', { className: 'modal-demand-chip' },
                   h('span', { className: 'modal-demand-chip-num' }, fmt(velocity.volumeLast30d)),
-                  ' volume · 30d'
+                  ' spent in 30 days'
                 ),
               priceExtremes && priceExtremes.low30d != null &&
                 h('div', { className: 'modal-demand-chip' },
-                  '30D range · ',
+                  '30-day range · ',
                   h('span', { className: 'modal-demand-chip-num' },
                     `${fmt(priceExtremes.low30d)} – ${fmt(priceExtremes.high30d)}`)
                 ),
               priceExtremes && priceExtremes.low30d != null && priceExtremes.allTimeLow < priceExtremes.low30d &&
                 h('div', { className: 'modal-demand-chip signal-up' },
                   // The history endpoint returns about a year, so "all-time" overstated it.
-                  '1Y low · ',
+                  'Lowest in a year · ',
                   h('span', { className: 'modal-demand-chip-num' }, fmt(priceExtremes.allTimeLow))
                 )
             ),
@@ -2254,7 +2322,7 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     // Listed items only gain history from sales, so "next sync" never came.
                     historyFailed ? 'Price history could not be loaded. Reload the page to try again.'
                       : !history ? 'Loading price history…'
-                      : 'Not enough sales in this range to chart yet.')
+                      : 'Not enough sales to chart yet.')
             ),
             // The series is SkinBox sales only; Steam's figure is stated beside it.
             item.steamPrice != null && h('div', { className: 'chart-source' },
@@ -2291,9 +2359,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                     ? (() => {
                         const orders = buyOrderRows.reduce((n, l) => n + (Number(l.orders) || 0), 0);
                         const wanted = buyOrderRows.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
-                        return `${orders} ${orders === 1 ? 'order' : 'orders'} · ${wanted} wanted · buyers not shown`;
+                        return `${orders.toLocaleString()} ${orders === 1 ? 'order' : 'orders'} · ${wanted.toLocaleString()} wanted · buyers not shown`;
                       })()
-                    : 'Best price first · buyers not shown'),
+                    : null),
               buyOrderRows === null
                 ? h('div', { className: 'item-sub', role: 'status' }, 'Loading…')
                 : buyOrderRows === false
@@ -2331,9 +2399,9 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                           const mine = myBuyOrder && parseFloat(myBuyOrder.maxPrice) === parseFloat(r.price);
                           return h('tr', { key: String(r.price) },
                             h('td', null, fmt(r.price)),
-                            h('td', null, Number(r.quantity) || 0),
+                            h('td', null, (Number(r.quantity) || 0).toLocaleString()),
                             h('td', null,
-                              Number(r.orders) || 0,
+                              (Number(r.orders) || 0).toLocaleString(),
                               mine && h('span', { className: 'is-blue' }, ' · incl. yours'))
                           );
                         })
@@ -2371,20 +2439,20 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
                   : prices[mid];
                 const lo = prices[0];
                 const hi = prices[prices.length - 1];
-                const floor = floorPrice || 0;
+                const floor = askPrice;
                 let deltaChip = null;
                 if (floor > 0 && median > 0) {
                   const pct = Math.round(((floor - median) / median) * 100);
                   if (pct <= -5) {
                     deltaChip = h('span', {
                       className: 'is-up',
-                      title: `Current floor (${fmt(floor)}) is ${Math.abs(pct)}% below the median clearing price — likely a deal.`
-                    }, ` · floor ${pct}% vs median`);
+                      title: `The cheapest listing (${fmt(floor)}) is ${-pct}% below the median sale.`
+                    }, ` · cheapest now ${-pct}% below median`);
                   } else if (pct >= 5) {
                     deltaChip = h('span', {
                       className: 'is-down',
-                      title: `Current floor (${fmt(floor)}) is ${pct}% above the median clearing price — you may want to make an offer or wait.`
-                    }, ` · floor +${pct}% vs median`);
+                      title: `The cheapest listing (${fmt(floor)}) is ${pct}% above the median sale. You can make an offer or wait.`
+                    }, ` · cheapest now ${pct}% above median`);
                   }
                 }
                 return h('div', { className: 'item-sub' },
@@ -2756,11 +2824,12 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
           (() => {
             const bal = parseFloat(wallet && wallet.balance);
             if (!me || !Number.isFinite(bal)) return null;
-            const short = amt > 0 && !atOrAboveAsk && bal < amt;
-            return h('span', { className: 'offer-drawer-balance' + (short ? ' is-short' : '') },
-              short
-                ? ' Your balance is ' + fmtUsd(bal) + ': top up before they accept, or the offer lapses.'
-                : ' Your balance: ' + fmtUsd(bal) + '.');
+            const short = amt > 0 && !atOrAboveAsk ? missingFor(wallet, amt) : 0;
+            const held = parseFloat(wallet.bidsAmount) || 0;
+            return h('span', { className: 'offer-drawer-balance' + (short > 0 ? ' is-short' : '') },
+              short > 0
+                ? ` Your balance is ${fmtUsd(bal)}${held > 0 ? `, but ${fmtUsd(held)} is held for auctions you're winning` : ''}. You are ${fmtUsd(short)} short: top up before they accept, or the offer lapses.`
+                : ` Your balance: ${fmtUsd(bal)}${held > 0 ? ` (${fmtUsd(held)} held for auctions you're winning)` : ''}.`);
           })()),
         // Live math preview chip. Green when auto-accept would fire,
         // amber when the offer is under the seller's maxDiscount or
@@ -2840,10 +2909,15 @@ export function ItemModal({ item, listings, history, historyFailed, onClose, onB
         onClick: (e) => { e.stopPropagation(); setZoomOpen(false); },
         'aria-label': 'Close full-size image'
       }, '✕'),
-      h('div', { className: 'item-lightbox-frame', onClick: (e) => e.stopPropagation() },
+      h('div', { className: 'item-lightbox-frame' + (zoomNear ? ' is-near' : ''), ref: zoomFrame,
+        onClick: (e) => { e.stopPropagation(); toggleNear(e); },
+        // A mouse moves the picture by moving over it; a finger drags it.
+        onMouseMove: (e) => { if (zoomNear) lookAt(e.clientX, e.clientY); } },
         h(ItemImage, { item, variant: 'hero' })
       ),
-      h('div', { className: 'item-lightbox-cap' }, item?.name || 'Item')
+      h('div', { className: 'item-lightbox-cap' }, item?.name || 'Item'),
+      h('button', { type: 'button', className: 'btn btn-sm',
+        onClick: (e) => { e.stopPropagation(); toggleNear(null); } }, zoomNear ? 'Zoom out' : 'Zoom in')
     ),
     // CSFloat-1:1 — Buy Now confirm step. Reuses the cart checkout's
     // `cart-confirm-*` styling so the single-item dialog matches the
@@ -4204,7 +4278,7 @@ export function SettingsModal({ onClose, me, meLoaded = true }) {
 }
 
 // ── Profile (tabbed — mirrors the CSFloat profile screen) ───────
-export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, initialTab }) {
+export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onTopUp, initialTab }) {
   // ── ALL HOOKS MUST COME BEFORE THE EARLY RETURN ──
   // Moving hooks after `if (!me) return ...` violates React's rules-of-
   // hooks invariant (same hooks, same order, every render) and throws
@@ -4703,7 +4777,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, ini
       tab === 'buyorders'   && h(ProfileBuyOrdersTab, { me }),
       tab === 'autobids'    && h(ProfileAutoBidsTab, null),
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
-      tab === 'offers'      && h(ProfileOffersTab, null),
+      tab === 'offers'      && h(ProfileOffersTab, { onTopUp }),
       tab === 'reviews'     && h(ProfileReviewsTab, { me }),
       tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
@@ -9145,7 +9219,7 @@ function ProfileTradesTab({ me, privacy }) {
                 h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                   'No trades yet'),
                 h('div', { className: 'empty-state-sub' },
-                  "Every Buy Now purchase and every auction you win lands here. Browse the marketplace to get started."),
+                  "What you buy or win from another player lands here. Items from SkinBox itself go straight to your Platform Inventory. Browse the marketplace to get started."),
                 h('div', { className: 'modal-actions' },
                   h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
                   h('a', { className: 'btn btn-ghost', href: '/sell' }, 'Sell an item')
@@ -10213,7 +10287,7 @@ function setViewParam(v, key = 'view') {
     window.history.replaceState(window.history.state, '', window.location.pathname + (next ? '?' + next : ''));
   } catch (_) {}
 }
-function ProfileOffersTab() {
+function ProfileOffersTab({ onTopUp }) {
   // Two tabs (incoming / outgoing) with accept / reject / counter / cancel
   // buttons right on each row. Countering opens an inline input, so the user
   // never leaves the list. Reject + cancel confirm via native prompt.
@@ -10358,7 +10432,7 @@ function ProfileOffersTab() {
   const doAccept = async (id) => {
     if (busyRef.current) return;
     const o = findOffer(id);
-    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o) : okToSellForOffer(o))) return;
+    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o, onTopUp) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -10468,6 +10542,7 @@ function ProfileOffersTab() {
     );
     const isCountering = counterFor === o.id;
     const isPending = o.status === 'PENDING';
+    const closedWhy = closedOfferWhy(o, isIncoming ? data.incoming : data.outgoing, isIncoming);
     const fromLabel = isIncoming
       ? ((o.author === 'SELLER' ? 'Your counter to ' : '') + (o.buyerName || 'anon'))
       : (o.author === 'SELLER' ? 'Seller counter' : 'Your offer');
@@ -10524,7 +10599,8 @@ function ProfileOffersTab() {
             // reader ran the words together ("1h agoAsk:", "$5.00· expires").
             ' Ask: ', fmt(o.askingPrice)),
           expiresChip
-        )
+        ),
+        closedWhy && h('div', { className: 'offer-sub', 'data-testid': 'offer-closed-why' }, closedWhy)
       ),
       h('div', { className: 'offer-prices', style: { alignItems: 'flex-end' } },
         h('div', { className: 'offer-amt' }, fmt(o.amount)),
@@ -11401,7 +11477,7 @@ function ProfileReviewsTab({ me }) {
     mode === 'received' && (summary?.count || 0) > 0 && h('div', { className: 'profile-reviews-head' },
       h('div', { className: 'profile-reviews-avg', role: 'img', 'aria-label': `Rated ${Number(summary.average || 0).toFixed(1)} out of 5 from ${summary.count} review${summary.count === 1 ? '' : 's'}` }, avgLabel)
     ),
-    mode === 'received' && (summary?.count || 0) >= 3 && h('div', { className: 'rating-breakdown', style: { marginBottom: 14 } },
+    mode === 'received' && (summary?.count || 0) >= 3 && h('div', { className: 'rating-breakdown', title: 'Each buyer counts once in the average, however many reviews they leave.', style: { marginBottom: 14 } },
       buckets.map((n, i) => {
         const stars = 5 - i;
         const pct = Math.round((n / maxBucket) * 100);
@@ -12855,6 +12931,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // question had failed. Same defect family as the empty-inventory
   // reasons above, one screen further into the flow.
   const [priceProbeErr, setPriceProbeErr] = useState(false);
+  // Which question is the latest: a slow answer about the item picked before
+  // must not price the one on screen.
+  const priceProbeRef = useRef(0);
   // The catalogue id of the current pick, so the Retry button can re-ask
   // without re-opening the item.
   const [pickedItemId, setPickedItemId] = useState(null);
@@ -12907,7 +12986,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       else {
         // The server lists at most 20 per call and rejects the whole batch
         // past that, so stop at 20 here instead of failing on submit.
-        const copies = [...next].reduce((n, id) => n + (bulkCounts[id] || 1), 0);
+        const copies = (steamData?.items || []).filter(si => next.has(si.assetId) && !steamRowBlock(si))
+          .reduce((n, si) => n + (bulkCounts[si.assetId] || 1), 0);
         if (copies >= 20) {
           toast('You can list up to 20 items at once.', 'warn');
           return prev;
@@ -13075,7 +13155,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // "Suggested price" line computed as if the market had answered. The
   // seller could not tell that we had failed to ask. `priceProbeErr`
   // splits those two states apart and gives him a retry.
-  const loadRecentMedian = async (itemId) => {
+  const loadRecentMedian = async (itemId, ask) => {
     setPickedRecentMedian(null);
     setPickedRecentCount(0);
     if (!itemId) return true;
@@ -13097,6 +13177,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       const median = Math.round(prices.length % 2 === 0
         ? (cents[mid - 1] + cents[mid]) / 2
         : cents[mid]) / 100;
+      if (ask !== priceProbeRef.current) return true;
       setPickedRecentMedian(median);
       setPickedRecentCount(prices.length);
       return true;
@@ -13107,7 +13188,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // can render "N sellers already listing · floor $X". Self-listings are
   // EXCLUDED from the count — a seller doesn't compete with themselves.
   // Returns false when we could not get an answer (see loadRecentMedian).
-  const loadCompeting = async (itemId) => {
+  const loadCompeting = async (itemId, ask) => {
     setPickedCompeting({ count: 0, floor: null });
     if (!itemId) return true;
     try {
@@ -13125,7 +13206,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         .map(l => parseFloat(l.price))
         .filter(n => Number.isFinite(n) && n > 0)
         .sort((a, b) => a - b)[0];
-      setPickedCompeting({ count: competing.length, floor });
+      if (ask === priceProbeRef.current) setPickedCompeting({ count: competing.length, floor });
       return true;
     } catch (_) { return false; }
   };
@@ -13133,17 +13214,20 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // `null` = still asking (so the form can say "checking…" instead of
   // quoting a price it has not got yet), false = answered, true = refused.
   const loadPriceProbes = async (itemId) => {
+    const ask = ++priceProbeRef.current;
     setPriceProbeErr(null);
     if (!itemId) {
+      setPickedRecentMedian(null);
+      setPickedCompeting({ count: 0, floor: null });
       // No catalogue row: there is nothing to ask ABOUT. That is a known
       // state, not a failure — an uncatalogued item has no market yet.
       setPriceProbeErr(false);
       return;
     }
     const [okMedian, okCompeting] = await Promise.all([
-      loadRecentMedian(itemId), loadCompeting(itemId)
+      loadRecentMedian(itemId, ask), loadCompeting(itemId, ask)
     ]);
-    setPriceProbeErr(!(okMedian && okCompeting));
+    if (ask === priceProbeRef.current) setPriceProbeErr(!(okMedian && okCompeting));
   };
 
   // Reset every form field that's NOT auto-seeded by start* below, so a
@@ -13202,8 +13286,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
   // and the Steam Market reference is the last resort because it is
   // another venue's price, not ours.
   const priceAnchorFor = (item, isSteam, median) => {
-    const floor = parseFloat(isSteam ? item?.suggestedPrice : item?.lowestPrice);
-    if (Number.isFinite(floor) && floor > 0) return { value: floor, basis: 'floor' };
+    const floor = sellFloor(item, isSteam);
+    if (floor > 0) return { value: floor, basis: 'floor' };
     if (median != null && Number.isFinite(median) && median > 0) return { value: median, basis: 'median' };
     const steam = parseFloat(item?.steamPrice);
     if (Number.isFinite(steam) && steam > 0) return { value: steam, basis: 'steam' };
@@ -13267,7 +13351,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     if (!(Number.isFinite(bestBid) && bestBid > 0)) return;
     const price = Number(bestBid.toFixed(2));
     const going = kind === 'steam' ? goingPrice(null, row.suggestedPrice, row.steamPrice)
-      : goingPrice(null, row.item?.lowestPrice, row.item?.steamPrice);
+      : goingPrice(null, sellFloor(row.item), row.item?.steamPrice);
     if (farBelow(price, going)) {
       if (!await askLowPrice({ title: `Sell "${row.name || row.item?.name || 'this item'}" for ${fmtUsd(price)}?`, price, going, confirmLabel: `Sell for ${fmtUsd(price)}` })) return;
       if (quickSellBusyRef.current) return;
@@ -13394,7 +13478,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     const sellsAt = sellType === 'AUCTION' ? opts.buyNowPrice : p;
     const it = picking.item;
     const going = goingPrice(pickedCompeting.floor,
-      picking.kind === 'steam' ? it.suggestedPrice : it.lowestPrice, pickedRecentMedian, it.steamPrice);
+      sellFloor(it, picking.kind === 'steam'), pickedRecentMedian, it.steamPrice);
     if (farBelow(sellsAt, going)) {
       const at = sellType === 'AUCTION' ? `a ${fmtUsd(sellsAt)} Buy Now price` : fmtUsd(sellsAt);
       if (!await askLowPrice({ title: `List "${it.name || 'this item'}" ${sellType === 'AUCTION' ? 'with' : 'at'} ${at}?`,
@@ -13599,7 +13683,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             : h('div', { className: 'sell-pick-price' },
                 h('span', { className: 'dk-strong' }, 'No price reference for this item yet.'),
                 h('span', { className: 'dk-sub' },
-                  'Nothing like it is listed here right now and it has no recorded sales, so you are setting the first price.')),
+                  (item.priceIsBid ? 'It is only up for auction here right now' : 'Nothing like it is listed here right now') + ' and it has no recorded sales, so you are setting the first price.')),
           item.steamStatus && h('div', { className: 'dk-hint' }, steamPriceNote(item)),
           // Competitive-landscape chip (batch 360). Only renders when
           // there's at least one competing active listing on this item
@@ -13697,7 +13781,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       // editable via the input above, so chips just prefill.
       h('div', { className: 'price-suggest-row' },
         (() => {
-          const floor = parseFloat(isSteam ? (item.suggestedPrice || 0) : (item.lowestPrice || 0));
+          const floor = sellFloor(item, isSteam);
           const steamPrice = parseFloat(item.steamPrice || 0);
           const chips = [];
           if (floor > 0) chips.push({ label: 'Floor', v: floor });
@@ -13756,7 +13840,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           'A 2% platform fee is deducted when the item sells.');
         const fee = platformFee(p);
         const net = sellerPayout(p);
-        const floor = parseFloat(isSteam ? (item.suggestedPrice || 0) : (item.lowestPrice || 0));
+        const floor = sellFloor(item, isSteam);
         const vsFloor = (floor > 0 && p > 0) ? Math.round(((p - floor) / floor) * 100) : null;
         return h('div', {
           className: 'sell-fee-breakdown',
@@ -13913,9 +13997,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     const v = Math.round((parseFloat(si?.steamPrice) || 0) * 100) / 100;
     return v >= 0.01 && v <= 100000 ? v : 0;
   };
-  const bulkSteamRows = steamList.filter(si => bulkSelected.has(si.assetId) && steamPriceOf(si) > 0);
+  // Not one that was listed on its own, or sold, since it was picked.
+  const bulkRows = steamList.filter(si => bulkSelected.has(si.assetId) && !steamRowBlock(si));
+  const bulkSteamRows = bulkRows.filter(si => steamPriceOf(si) > 0);
   const bulkSteam = bulkAtSteam && bulkSteamRows.length > 0;
-  const bulkRows = steamList.filter(si => bulkSelected.has(si.assetId));
   const bulkText = (si) => {
     if (bulkPrices[si.assetId] != null) return bulkPrices[si.assetId];
     if (bulkPrice || (bulkPrice != null && bulkRows.length === 1)) return bulkPrice;
@@ -13938,7 +14023,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     const rows = bulkPriced;
     const units = bulkUnits(rows);
     const ids = units.map(u => u.assetId);
-    const left = bulkSelected.size - rows.length;
+    const left = bulkRows.length - rows.length;
     if (bulkBusy || ids.length === 0) return;
     if (ids.length > 20) { toast('You can list up to 20 items at once.', 'warn'); return; }
     if (!bulkSteam) for (const si of rows) {
@@ -13998,8 +14083,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         setBulkSelected(prev => new Set([...prev].filter(id => !done.has(String(id)))));
         setBulkCounts({});
         setBulkAtSteam(false);
+        // What he typed for one that failed stays with it: falling back to the
+        // suggestion put a cheaper price on his next press of List. A price he
+        // cleared stays cleared.
+        setBulkPrices(Object.fromEntries(bulkRows
+          .filter(si => !done.has(String(si.assetId)) && (bulkPrices[si.assetId] != null || bulkPrice))
+          .map(si => [si.assetId, bulkText(si)])));
         setBulkPrice(null);
-        setBulkPrices({});
         await onRefresh();
         await loadSteam();
       }
@@ -14317,15 +14407,15 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // inventory grid when at least one item is checked. Price applies
         // to every selected item as a flat BUY_NOW listing. Hidden when
         // nothing is selected so the form stays clean for single-item use.
-        bulkSelected.size > 0 && h('div', {
+        bulkRows.length > 0 && h('div', {
           className: 'sell-bulk-bar inline-cta-row' },
           h('div', null,
-            h('b', null, bulkSelected.size),
+            h('b', null, bulkRows.length),
             ' selected for bulk list',
             // What the price means for him, after the fee, before he lists.
             (() => {
               const asks = bulkUnits(bulkPriced).map(u => (bulkSteam ? steamPriceOf : bulkCents)(u.si)).filter(v => v >= 0.01);
-              const left = bulkSelected.size - bulkPriced.length;
+              const left = bulkRows.length - bulkPriced.length;
               return asks.length > 0 && h('div', { className: 'dk-sub', 'data-testid': 'bulk-payout' },
                 bulkSteam ? `${fmtUsd(asks.reduce((a, v) => a + v, 0))} on Steam. ` : '',
                 `You receive ${fmtUsd(sellerPayoutTotal(asks))} if all sell, after the 2% fee.`,
@@ -14676,8 +14766,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       // or a reference estimate so the per-row label reads "Floor" vs
       // "Est." instead of an alarming zero.
       const rowValue = (it) => {
-        const f = parseFloat(it?.lowestPrice);
-        if (Number.isFinite(f) && f > 0) return { v: f, kind: 'floor' };
+        const f = sellFloor(it);
+        if (f > 0) return { v: f, kind: 'floor' };
         // The last known Steam price, however old: this is an estimate, not a
         // "% below Steam" claim, and a pause in Steam's answers must not make
         // the inventory look worthless.
@@ -15098,6 +15188,14 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     Promise.race([Promise.all(strips), new Promise(r => setTimeout(r, 1500))]).then(() => setStripsIn(true));
   }, []);
   useEffect(() => { if (me) load(); }, [me, load]);
+  // The bell says so when a row that moves money arrives, such as a sale: the
+  // listing it took and the item to send belong on this page too.
+  useEffect(() => {
+    if (!me) return;
+    const onNews = () => load();
+    window.addEventListener('sb:wallet-changed', onNews);
+    return () => window.removeEventListener('sb:wallet-changed', onNews);
+  }, [me, load]);
   useEffect(() => {
     const leaving = leavingRowRef.current;
     if (!leaving) return;
@@ -15327,9 +15425,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       || held.some(r => r?.listing?.id === id && r?.escrow?.itemLeftSeller);
     const label = itemName ? `"${itemName}"` : 'this item';
     if (cancellingRef.current.has(id)) return;
+    const ignored = await ignoredOffersLine([id]);
     if (!await askConfirm({
       title: inBot ? `Withdraw ${label}?` : itemName ? `Remove the listing for "${itemName}"?` : 'Remove this listing?',
-      body: inBot ? 'Our bot takes it off sale and sends it back to your Steam with a trade offer.' : '',
+      body: [inBot && 'Our bot takes it off sale and sends it back to your Steam with a trade offer.', ignored].filter(Boolean).join('\n\n'),
       confirmLabel: inBot ? 'Withdraw item' : 'Remove listing', cancelLabel: 'Keep listing', danger: true
     })) return;
     if (cancellingRef.current.has(id)) return;
@@ -16139,23 +16238,31 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // threshold so there's no guessing.
     tab === 'analytics' && verify && verify.soldCount > 0 && h('div', {
       className: 'stall-fact',
-      title: 'Verified sellers get a ✓ badge on every listing they own. ' +
-             'Requirements: 10+ completed sales AND a rating of 4★ or higher (or no reviews yet).'
+      title: 'Verified sellers get a ✓ badge on every listing they own. ' + VERIFIED_SELLER_RULE + '.'
     },
       h('span', { className: 'stall-fact-name' }, verify.verified ? 'Verified seller' : 'Verified progress'),
       !verify.verified && verify.salesNeeded > 0 && h('span', null,
         h('strong', null, verify.salesNeeded),
         ' more sale' + (verify.salesNeeded === 1 ? '' : 's') + ' to go (' + verify.soldCount + ' of ' + verify.thresholdSales + ')'
       ),
+      !verify.verified && verify.buyersNeeded > 0 && h('span', null,
+        h('strong', null, verify.buyersNeeded),
+        ' more buyer' + (verify.buyersNeeded === 1 ? '' : 's') + ' to go (' + verify.buyerCount + ' of ' + verify.thresholdBuyers + ' different buyers)'
+      ),
+      !verify.verified && verify.valueNeeded > 0 && h('span', null,
+        h('strong', null, fmt(verify.valueNeeded)),
+        ' more in sales to go (' + fmt(verify.totalValue) + ' of ' + fmt(verify.thresholdValue) + ')'
+      ),
       // The rating gate applies at any sales count, so say so even while
       // sales are still short.
       !verify.verified && !verify.ratingOk && h('span', null,
-        verify.salesNeeded > 0 ? 'lift your rating to ' : 'Lift your rating to ',
+        verify.salesNeeded > 0 || verify.buyersNeeded > 0 || verify.valueNeeded > 0 ? 'lift your rating to ' : 'Lift your rating to ',
         h('strong', { className: 'dk-warn' }, verify.thresholdRating + '★'),
         ' · currently ',
         h('strong', null,
-          // Rounded down: 3.996 is under 4★ and must not read as 4★.
-          verify.ratingAverage != null ? (Math.floor(verify.ratingAverage * 100) / 100) + '★' : '—',
+          // Rounded down: 3.996 is under 4★ and must not read as 4★. Flooring
+          // x * 100 as it comes read 2.3 as 2.29.
+          verify.ratingAverage != null ? (Math.floor(Math.round(verify.ratingAverage * 10000) / 100) / 100) + '★' : '—',
           verify.ratingCount > 0 ? ' (' + verify.ratingCount + (verify.ratingCount === 1 ? ' review)' : ' reviews)') : ''
         )
       ),
@@ -16245,6 +16352,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         ' · ',
         earnings.soldLifetime + ' sold'
       ),
+      // The public stall counts a sale once its trade is finished.
+      earnings.soldOpen > 0 && h('span', { 'data-stat': 'sold-open' },
+        `${earnings.soldOpen} of these ${earnings.soldOpen === 1 ? 'is' : 'are'} still open. Your public stall shows a sale once it is complete.`),
       // The 30-day card below shows this window in full.
       earnings.sold30d > 0 && !rollup30d && h('span', null,
         'Past 30d: ',
@@ -16876,10 +16986,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           const kept = stall.filter(l => l && l.listingType === 'AUCTION' && (l.bidCount || 0) > 0).length;
           const n = stall.length - kept;
           if (n === 0) { toast(`Nothing to cancel: ${kept === 1 ? 'your listing is an auction' : `all ${kept} listings are auctions`} with live bids, which settle when they end.`, 'err'); return; }
+          const ignored = await ignoredOffersLine(stall.filter(l => l && !(l.listingType === 'AUCTION' && (l.bidCount || 0) > 0)).map(l => l.id));
           if (!await askConfirm({
             title: kept > 0 ? `Cancel ${n} of your ${stall.length} active listings?` : `Cancel all ${stall.length} active listings?`,
             body: (kept > 0 ? `The ${kept} auction${kept === 1 ? '' : 's'} with live bids stay${kept === 1 ? 's' : ''} up until ${kept === 1 ? 'it ends' : 'they end'}. ` : '')
-              + 'Pending offers on the affected listings will be rejected with a courtesy notification.',
+              + 'Pending offers on the affected listings will be rejected with a courtesy notification.'
+              + (ignored && '\n\n' + ignored),
             confirmLabel: `Cancel ${n} listing${n === 1 ? '' : 's'}`, cancelLabel: 'Keep listings', danger: true
           })) return;
           if (bulkInFlight.has('stall-cancel-all')) return;
@@ -16911,7 +17023,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
 }
 
 // ── Offers (incoming/outgoing) ───────────────────────────────────
-export function OffersModal({ onClose, me, onRefresh, initialTab }) {
+export function OffersModal({ onClose, me, onRefresh, onTopUp, initialTab }) {
   const [tab, setTab]       = useState(initialTab || 'incoming');
   const [incoming, setIn]   = useState(null);
   const [outgoing, setOut]  = useState(null);
@@ -17035,7 +17147,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
   const handleAccept = async (id) => {
     if (busyRef.current) return;
     const o = findOffer(id);
-    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o) : okToSellForOffer(o))) return;
+    if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o, onTopUp) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -17154,6 +17266,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
     // OffersModal gets out of the way before the router lands on the
     // item page — without it the modal stays mounted on top.
     const itemHref = offer.itemId ? `/item/${offer.itemId}` : null;
+    const closedWhy = closedOfferWhy(offer, isIncoming ? incoming : outgoing, isIncoming);
     // ItemImage draws the item glyph for a missing or broken image; a bare dash
     // showed as a blank tile and named the thumbnail link "—".
     const thumbInner = h(ItemImage, { item: { name: offer.itemName, imageUrl: offer.itemImageUrl }, variant: 'mini' });
@@ -17221,6 +17334,7 @@ export function OffersModal({ onClose, me, onRefresh, initialTab }) {
             }, ' ⏱ ', label, ' left');
           })()
         ),
+        closedWhy && h('div', { className: 'item-sub', 'data-testid': 'offer-closed-why' }, closedWhy),
         // Counterparty reputation chips (batch 847, extended in 851).
         // Both sides see the other's track record: incoming rows show
         // the buyer's completed-trade count + any review avg; outgoing

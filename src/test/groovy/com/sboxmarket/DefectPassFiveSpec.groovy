@@ -202,8 +202,11 @@ class DefectPassFiveSpec extends Specification {
         def tag = "Pass5db${uniq}"
         itemRepo.save(new Item(name: "${tag} unlisted", category: 'Hats', rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: BigDecimal.ZERO, isListed: false, iconEmoji: '🎩'))
-        itemRepo.save(new Item(name: "${tag} priced", category: 'Hats', rarity: 'Standard',
+        def priced = itemRepo.save(new Item(name: "${tag} priced", category: 'Hats', rarity: 'Standard',
             supply: 1, totalSold: 0, lowestPrice: new BigDecimal('3.00'), isListed: true, iconEmoji: '🎩'))
+        // A real copy behind the price, or the one-minute floor sweep unlists the item mid-test.
+        listingRepo.save(new Listing(item: priced, price: new BigDecimal('3.00'), listingType: 'BUY_NOW', status: 'ACTIVE',
+            sellerName: 's', condition: '', rarityScore: 0, listedAt: 1L))
 
         when:
         def banded = json("/api/database?q=${tag}&maxPrice=5")

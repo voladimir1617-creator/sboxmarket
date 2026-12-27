@@ -41,9 +41,9 @@ class TradeServiceTypicalShipBulkSpec extends Specification {
         // Three samples per seller so every id clears the noise floor.
         def rows = [] as List<Object[]>
         ids.each { uid ->
-            rows << ([uid, 1_000L] as Object[])
-            rows << ([uid, 2_000L] as Object[])
-            rows << ([uid, 3_000L] as Object[])
+            rows << ([uid, 1_000L, 1L] as Object[])
+            rows << ([uid, 2_000L, 2L] as Object[])
+            rows << ([uid, 3_000L, 3L] as Object[])
         }
 
         when:
@@ -61,9 +61,9 @@ class TradeServiceTypicalShipBulkSpec extends Specification {
     def "median matches the single-seller path for an odd sample count"() {
         given:
         def rows = [
-            [7L, 1_000L] as Object[],
-            [7L, 5_000L] as Object[],
-            [7L, 9_000L] as Object[],
+            [7L, 1_000L, 4L] as Object[],
+            [7L, 5_000L, 5L] as Object[],
+            [7L, 9_000L, 6L] as Object[],
         ]
         tradeRepository.findRecentShipMsForSellers(_, _) >> rows
 
@@ -77,10 +77,10 @@ class TradeServiceTypicalShipBulkSpec extends Specification {
     def "median matches the single-seller path for an even sample count"() {
         given:
         def rows = [
-            [11L, 1_000L] as Object[],
-            [11L, 3_000L] as Object[],
-            [11L, 5_000L] as Object[],
-            [11L, 7_000L] as Object[],
+            [11L, 1_000L, 7L] as Object[],
+            [11L, 3_000L, 8L] as Object[],
+            [11L, 5_000L, 9L] as Object[],
+            [11L, 7_000L, 10L] as Object[],
         ]
         tradeRepository.findRecentShipMsForSellers(_, _) >> rows
 
@@ -95,12 +95,12 @@ class TradeServiceTypicalShipBulkSpec extends Specification {
         given:
         def rows = [
             // uid=1 — only two samples, must be omitted
-            [1L, 1_000L] as Object[],
-            [1L, 2_000L] as Object[],
+            [1L, 1_000L, 11L] as Object[],
+            [1L, 2_000L, 12L] as Object[],
             // uid=2 — three samples, must be present
-            [2L, 1_000L] as Object[],
-            [2L, 2_000L] as Object[],
-            [2L, 3_000L] as Object[],
+            [2L, 1_000L, 13L] as Object[],
+            [2L, 2_000L, 14L] as Object[],
+            [2L, 3_000L, 15L] as Object[],
         ]
         tradeRepository.findRecentShipMsForSellers(_, _) >> rows
 
@@ -119,10 +119,10 @@ class TradeServiceTypicalShipBulkSpec extends Specification {
         // drop, only two valid samples remain, so the seller falls below
         // the 3-sample noise floor and must be absent.
         def rows = [
-            [3L,   1_000L] as Object[],
-            [3L,   2_000L] as Object[],
-            [3L,  -1_000L] as Object[],
-            [3L,  null]    as Object[],
+            [3L,   1_000L, 16L] as Object[],
+            [3L,   2_000L, 17L] as Object[],
+            [3L,  -1_000L, 18L] as Object[],
+            [3L,  null, 19L]    as Object[],
         ]
         tradeRepository.findRecentShipMsForSellers(_, _) >> rows
 

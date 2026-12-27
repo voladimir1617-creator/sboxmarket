@@ -50,6 +50,8 @@ class BuyOrderService {
     // calls PurchaseService. Using @Lazy keeps Spring's graph happy.
     @Autowired @Lazy PurchaseService purchaseService
     @Autowired(required = false) @Lazy SellerMarketPingService sellerMarketPingService
+    @Autowired(required = false) @Lazy TradeService tradeService
+    @Autowired(required = false) @Lazy SteamEscrowService steamEscrowService
 
     /** Optional so unit tests that build the service with `new
      *  BuyOrderService(...)` (no Spring context) still work — in that case
@@ -400,6 +402,10 @@ class BuyOrderService {
             result.unsure = !result.bought
             if (result.unsure) result.order = order   // the other copy counts a fill that may be undone
             (result.bell as Map).used = false
+            if (result.bought) {
+                try { tradeService?.ringSaleAgain(listing.id) }
+                catch (Exception ex) { log.warn("Sale bell for listing ${listing.id} failed: ${ex.message}") }
+            }
         }
         result
     }
@@ -1119,6 +1125,8 @@ class BuyOrderService {
      *  BUY_ORDER_FILLED with it. Mutable: claiming sets `used`. */
     private static Map fillBellFor(com.sboxmarket.model.Listing listing, BigDecimal cap) {
         [
+            ownEmail: true,   // sendBuyOrderFilled, so no purchase receipt as well
+            ringsAgain: true, // fillOne looks the fill up and rings both sides
             title: "Buy order auto-filled · ${listing.item?.name}".toString(),
             lead : { BigDecimal paid -> "Paid ${MoneyText.usd(paid ?: listing.price)} (cap ${MoneyText.usd(cap)})".toString() }
         ]
@@ -1135,8 +1143,16 @@ class BuyOrderService {
             def buyer = steamUserRepository.findById(order.buyerUserId).orElse(null)
             if (emailService.canSendTo(buyer, 'TRADES')) {
                 def itemUrl = listing?.item?.id != null ? "/item/${listing.item.id}".toString() : null
-                emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
-                    listing?.item?.name, paid, order.maxPrice, itemUrl)
+                if (listing?.sellerUserId == null) {
+                    emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
+                        listing?.item?.name, paid, order.maxPrice, itemUrl, false)
+                } else if (steamEscrowService?.botDelivers(listing.id)) {
+                    emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
+                        listing.item?.name, paid, order.maxPrice, itemUrl, true, true)
+                } else {
+                    emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
+                        listing.item?.name, paid, order.maxPrice, itemUrl)
+                }
             }
         } catch (Exception e) {
             log.warn("BUY_ORDER_FILLED email failed for buyer ${order?.buyerUserId}: ${e.message}")

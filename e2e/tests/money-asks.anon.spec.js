@@ -54,6 +54,25 @@ test('accepting a counter you cannot afford says how much is missing', async ({ 
   expect(await questionText(page)).toContain('Your balance is $1,000.00, $250.00 short.');
 });
 
+test('money held for auctions you are winning is not offered as the balance to pay a counter', async ({ page }) => {
+  await signedIn(page);
+  let wallet = { balance: 2000, bidsAmount: 1000 };
+  await page.route('**/api/wallet', (r) => r.fulfill(json(wallet)));
+  await page.route('**/api/offers/incoming*', (r) => r.fulfill(json([])));
+  await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json([COUNTER])));
+  await page.goto('/offers/outgoing');
+  const accept = page.getByRole('button', { name: '✓ Accept', exact: true });
+  await accept.click({ timeout: 20_000 });
+  const said = await questionText(page);
+  expect(said).toContain("$1,000.00 is held for auctions you're winning.");
+  expect(said).toContain('$250.00 short.');
+  expect(said).not.toContain('Balance after');
+  await answer(page, 'Not now');
+  wallet = { balance: 2000, bidsAmount: 100 };
+  await accept.click();
+  expect(await questionText(page)).toContain('Balance after: $750.00.');
+});
+
 test('the /sell form is a step: Back to the list, Forward to the form as typed, Back again leaves', async ({ page }) => {
   await signedIn(page);
   const row = (i) => ({ assetId: `90000${i}`, assetIds: [`90000${i}`], quantity: 1, name: `Test Hat ${i}`, type: 'Hat',

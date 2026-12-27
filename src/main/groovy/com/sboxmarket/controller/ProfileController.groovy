@@ -797,6 +797,13 @@ class ProfileController {
         String prevTradeUrl = user.tradeUrl
         def raw = (body?.tradeUrl as String ?: '').trim()
         if (raw.isEmpty()) {
+            // The seller sends to this link. Without it they can only cancel
+            // or time out, and both count in their public completion rate.
+            // Changing it to another of the buyer's own links is fine.
+            if (prevTradeUrl && tradeRepository?.countUnsentToBuyer(uid)) {
+                throw new BadRequestException("TRADE_URL_IN_USE",
+                    "A seller still has to send you an item and needs this link. You can change it now, or remove it once your trades are finished.")
+            }
             user.tradeUrl = null
         } else {
             if (!TRADE_URL_RE.matcher(raw).matches()) {

@@ -21,6 +21,7 @@ import com.sboxmarket.service.PurchaseService
 import com.sboxmarket.service.TextSanitizer
 import com.sboxmarket.service.security.BanGuard
 import spock.lang.Specification
+import spock.lang.Unroll
 import spock.lang.Subject
 
 /**
@@ -492,7 +493,7 @@ class OfferServiceSpec extends Specification {
 
         then:
         // EXPIRED is the seller-side "didn't respond" status — counts
-        // in countSellerEngagedTotal's denominator. CANCELLED would
+        // in sellerResponsesByBuyer's denominator. CANCELLED would
         // hide this from the seller's response-rate stat and silently
         // inflate it. The PENDING→EXPIRED flip is now persisted atomically
         // by the claimAutoExpire conditional UPDATE (wave 128), not an
@@ -684,7 +685,29 @@ class OfferServiceSpec extends Specification {
         1 * emailService.sendOfferAccepted('a@example.com', 'Alice', _, new BigDecimal("50"), _, new BigDecimal("40"))
     }
 
-    def "acceptOffer flips offer to EXPIRED when buyer's wallet is short"() {
+    def "the accepted-offer email says our bot delivers an item it holds"() {
+        given:
+        def emailService = Mock(com.sboxmarket.service.EmailService)
+        service.emailService = emailService
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) { botDelivers(100L) >> true }
+        def buyer = new SteamUser(id: 10L, steamId64: '111', email: 'a@example.com', displayName: 'Alice')
+        offerRepository.findById(1L) >> Optional.of(pendingOffer(amount: 40.00G))
+        listingRepository.findById(100L) >> Optional.of(activeListing(price: 50.00G))
+        steamUserRepository.findById(10L) >> Optional.of(buyer)
+        walletRepository.findByUsername('steam_111') >> new Wallet(id: 500L, balance: 500.00G)
+        offerRepository.findPendingForListing(100L) >> []
+        offerRepository.save(_) >> { Offer o -> o }
+        listingRepository.save(_) >> { Listing l -> l }
+        emailService.canSendTo(buyer, 'TRADES') >> true
+
+        when:
+        service.acceptOffer(99L, 1L)
+
+        then:
+        1 * emailService.sendOfferAccepted('a@example.com', 'Alice', _, 40.00G, _, null, true)
+    }
+
+    def "acceptOffer closes the offer as answered when the buyer's wallet is short"() {
         given:
         def offer   = pendingOffer(amount: new BigDecimal("40"))
         def listing = activeListing()
@@ -700,7 +723,7 @@ class OfferServiceSpec extends Specification {
 
         then:
         thrown(InsufficientBalanceException)
-        1 * offerRepository.save({ Offer o -> o.status == 'EXPIRED' })
+        1 * offerRepository.save({ Offer o -> o.status == 'CLOSED' })
         0 * purchaseService.buy(*_)
         // Buyer is pinged so their Offers tab doesn't show a silent
         // EXPIRED label (batch 328). Title mentions the item; body
@@ -741,7 +764,7 @@ class OfferServiceSpec extends Specification {
         0 * purchaseService.buy(*_)
     }
 
-    def "acceptOffer flips offer to EXPIRED when buyer got banned between offer + accept"() {
+    def "acceptOffer closes the offer as answered when buyer got banned between offer + accept"() {
         // P1 bug — pre-fix, if a buyer was banned after their offer
         // landed but before the seller clicked Accept, the seller's
         // accept would invoke purchaseService.buy which calls
@@ -776,7 +799,7 @@ class OfferServiceSpec extends Specification {
         // The EXPIRED transition must persist despite the throw — the
         // matching `noRollbackFor = [..., ForbiddenException]` on
         // acceptOffer is what buys us that durability.
-        1 * offerRepository.save({ Offer o -> o.status == 'EXPIRED' })
+        1 * offerRepository.save({ Offer o -> o.status == 'CLOSED' })
         // PurchaseService never runs — we caught the ban before paying.
         0 * purchaseService.buy(*_)
         // Buyer is pinged so they learn the offer was lost to the ban
@@ -1494,6 +1517,7 @@ class OfferServiceSpec extends Specification {
     private Offer resp(Map a) {
         new Offer(
             id:           a.id ?: 1L,
+            buyerUserId:  a.buyerUserId,
             sellerUserId: a.sellerUserId ?: 99L,
             author:       a.author ?: 'USER',
             status:       a.status ?: 'ACCEPTED',
@@ -1522,9 +1546,9 @@ class OfferServiceSpec extends Specification {
         given:
         // Deltas: 60s, 300s, 900s → median is 300s = 300_000ms
         offerRepository.findRecentSellerResponses(99L, _) >> [
-            resp(id: 1L, createdAt: 0L, updatedAt: 60_000L),
-            resp(id: 2L, createdAt: 0L, updatedAt: 300_000L),
-            resp(id: 3L, createdAt: 0L, updatedAt: 900_000L)
+            resp(id: 1L, buyerUserId: 1L, createdAt: 0L, updatedAt: 60_000L),
+            resp(id: 2L, buyerUserId: 2L, createdAt: 0L, updatedAt: 300_000L),
+            resp(id: 3L, buyerUserId: 3L, createdAt: 0L, updatedAt: 900_000L)
         ]
 
         expect:
@@ -1534,11 +1558,11 @@ class OfferServiceSpec extends Specification {
     def "typicalResponseMs ignores rows whose delta is non-positive (clock skew / same ms)"() {
         given:
         offerRepository.findRecentSellerResponses(99L, _) >> [
-            resp(id: 1L, createdAt: 1_000L, updatedAt: 1_000L),   // delta=0, dropped
-            resp(id: 2L, createdAt: 2_000L, updatedAt: 1_500L),   // delta=-500, dropped
-            resp(id: 3L, createdAt: 0L,     updatedAt: 60_000L),
-            resp(id: 4L, createdAt: 0L,     updatedAt: 120_000L),
-            resp(id: 5L, createdAt: 0L,     updatedAt: 180_000L)
+            resp(id: 1L, buyerUserId: 1L, createdAt: 1_000L, updatedAt: 1_000L),   // delta=0, dropped
+            resp(id: 2L, buyerUserId: 2L, createdAt: 2_000L, updatedAt: 1_500L),   // delta=-500, dropped
+            resp(id: 3L, buyerUserId: 3L, createdAt: 0L,     updatedAt: 60_000L),
+            resp(id: 4L, buyerUserId: 4L, createdAt: 0L,     updatedAt: 120_000L),
+            resp(id: 5L, buyerUserId: 5L, createdAt: 0L,     updatedAt: 180_000L)
         ]
 
         expect:
@@ -1553,34 +1577,38 @@ class OfferServiceSpec extends Specification {
         service.responseRatePct(null) == null
     }
 
-    def "responseRatePct returns null below the five-offer noise floor without hitting the numerator query"() {
+    /** sellerResponsesByBuyer rows: [buyer, offers, answered]. */
+    private static List<Object[]> perBuyer(List<List<Long>> rows) { rows.collect { it as Object[] } }
+
+    @Unroll
+    def "responseRatePct is #expected for #rows (buyer, offers, answered)"() {
         given:
-        offerRepository.countSellerEngagedTotal(99L) >> 4L
+        offerRepository.sellerResponsesByBuyer(99L) >> perBuyer(rows)
+
+        expect:
+        service.responseRatePct(99L) == expected
+
+        where:
+        rows                                                || expected
+        []                                                  || null
+        [[1L, 2L, 2L], [2L, 1L, 1L], [3L, 1L, 1L]]          || null     // four offers
+        [[1L, 40L, 40L], [2L, 1L, 1L]]                      || null     // two buyers
+        [[1L, 4L, 4L], [2L, 4L, 4L], [3L, 2L, 2L]]          || 100.0d
+        [[1L, 4L, 3L], [2L, 4L, 3L], [3L, 4L, 3L]]          || 75.0d
+        [[1L, 90L, 90L], [2L, 2L, 0L], [3L, 2L, 1L]]        || 50.0d    // ninety from one account count once
+    }
+
+    def "typical response time counts each buyer once and needs three of them"() {
+        given:
+        def answered = { long buyer, long ms -> new Offer(buyerUserId: buyer, createdAt: 1_000L, updatedAt: 1_000L + ms) }
+        def quick = (1..20).collect { answered(1L, 5L) }
 
         when:
-        def result = service.responseRatePct(99L)
+        offerRepository.findRecentSellerResponses(99L, _) >>> [quick, quick + [answered(2L, 600L), answered(3L, 800L)]]
 
-        then:
-        result == null
-        0 * offerRepository.countSellerResponded(_)
-    }
-
-    def "responseRatePct returns 100 when every engaged offer was resolved"() {
-        given:
-        offerRepository.countSellerEngagedTotal(99L) >> 10L
-        offerRepository.countSellerResponded(99L)    >> 10L
-
-        expect:
-        service.responseRatePct(99L) == 100.0d
-    }
-
-    def "responseRatePct returns the responded-over-total fraction as a percentage"() {
-        given:
-        offerRepository.countSellerEngagedTotal(99L) >> 20L
-        offerRepository.countSellerResponded(99L)    >> 15L
-
-        expect:
-        service.responseRatePct(99L) == 75.0d
+        then: 'twenty instant answers to one account show nothing, and later weigh as one'
+        service.typicalResponseMs(99L) == null
+        service.typicalResponseMs(99L) == 600L
     }
 
     // ── pendingOfferSummaryForSeller (MyStall best-offer chip) ─────

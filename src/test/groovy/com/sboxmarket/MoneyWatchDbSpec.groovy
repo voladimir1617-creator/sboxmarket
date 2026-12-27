@@ -286,7 +286,7 @@ class MoneyWatchDbSpec extends Specification {
         e.available == null
         e.onBids == null
         !e.message.contains('12.34')
-        offerRepo.findById(offer.id).get().status == 'EXPIRED'
+        offerRepo.findById(offer.id).get().status == 'CLOSED'
     }
 
     def "an offer above a since-lowered price closes when the buyer can pay the lower price"() {

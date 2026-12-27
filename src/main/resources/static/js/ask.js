@@ -71,7 +71,7 @@ export const askCopy = (title, text) => ask({
   kind: 'copy', title, body: 'Your browser did not let us copy this for you.', confirmLabel: 'Copy', cancelLabel: 'Close',
   fields: [{ name: 'text', label: 'Text to copy', initial: String(text), readOnly: true, multiline: String(text).includes('\n') }]
 }, null);
-export const askNotice = (title) => ask({ kind: 'notice', title, confirmLabel: 'Close' }, null);
+export const askNotice = (title, body) => ask({ kind: 'notice', title, body, confirmLabel: 'Close' }, null);
 
 export function AskHost({ scope }) {
   const [q, setQ] = useState(null);

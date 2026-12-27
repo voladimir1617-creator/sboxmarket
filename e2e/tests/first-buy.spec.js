@@ -161,6 +161,25 @@ test('a cart bought in part names the item left out, why, and that it was not ch
   await expect(toast).not.toContainText('failed');
 });
 
+test('a cart row nobody could confirm is not called bought, nor free', async ({ page }) => {
+  const row = (await (await page.request.get('/api/listings?sort=price_asc')).json()).find((r) => r.listingType === 'BUY_NOW' && r.sellerUserId !== 1);
+  await page.request.get('/api/wallet');
+  await page.addInitScript((c) => { localStorage.setItem('sb_cart', JSON.stringify(c)); localStorage.setItem('sb_cart_synced:1', '1'); },
+    [{ id: row.id, itemId: row.item.id, name: row.item.name, price: row.price, thumb: null, sellerUserId: row.sellerUserId }]);
+  await page.route(/\/api\/cart$/, (r) => (r.request().method() === 'GET' ? r.fulfill(json([row.id])) : r.fulfill(json({}))));
+  await shop(page, { balance: 5000, bidsAmount: 0 });
+  await page.route(/\/api\/cart\/checkout$/, (r) => r.fulfill(json({ successful: 0, failed: 0, unknown: 1, results: [
+    { listingId: row.id, status: 'UNKNOWN', code: 'REQUEST_UNKNOWN', error: 'x' }] })));
+  await page.goto('/cart');
+  await page.locator('.cart-pay').click();
+  await page.getByRole('button', { name: /^Confirm ·/ }).click();
+  const toast = page.locator('.sale-toast');
+  await expect(toast).toContainText(`We could not confirm "${row.item.name}", so you may have been charged. Check Trades`);
+  await expect(toast).not.toContainText('You were not charged');
+  await expect(toast).not.toContainText('Bought');
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
 test('cookies cleared while the page is open: the next action still works', async ({ page }) => {
   await page.goto('/market');
   const sent = [];

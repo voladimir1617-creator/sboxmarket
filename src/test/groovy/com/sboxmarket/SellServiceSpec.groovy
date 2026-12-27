@@ -624,13 +624,41 @@ class SellServiceSpec extends Specification {
 
         then:
         // BOTH rows of the negotiation thread reach the terminal state.
-        counteredOriginal.status == 'CANCELLED'
+        // The original is CLOSED: the seller did answer it, so it keeps
+        // counting as answered in their response rate.
+        counteredOriginal.status == 'CLOSED'
         sellerCounter.status == 'CANCELLED'
-        1 * offerRepository.saveAll({ Iterable offers -> offers*.status.every { it == 'CANCELLED' } })
+        1 * offerRepository.saveAll({ Iterable offers -> offers*.status as Set == ['CLOSED', 'CANCELLED'] as Set })
         // The buyer is pinged exactly once even though two rows on the
         // listing belong to them (COUNTERED original + PENDING counter).
         1 * notificationService.push(20L, 'OFFER_REJECTED', _, _, _, _)
         listing.status == 'SOLD'
+    }
+
+    @spock.lang.Unroll
+    def "unlisting closes a #author offer that waited #hours h as #status"() {
+        given:
+        def listing = new Listing(id: 100L, status: 'ACTIVE', sellerUserId: 10L,
+            listingType: 'BUY_NOW', item: new Item(id: 7L, name: 'Wizard Hat'))
+        def o = offer(id: 1L, status: 'PENDING', author: author)
+        o.createdAt = System.currentTimeMillis() - hours * 3_600_000L
+        listingRepository.findById(100L) >> Optional.of(listing)
+        listingRepository.save(_) >> { args -> args[0] }
+        offerRepository.findByListingId(100L) >> [o]
+
+        when:
+        service.cancelListing(10L, 100L)
+
+        then:
+        o.status == status
+        1 * notificationService.push(20L, 'OFFER_REJECTED', _, 'The seller removed the listing your offer was tied to.', 1L, _)
+
+        where: 'only a buyer offer left unanswered for a full day is an ignored one'
+        author   | hours || status
+        'USER'   | 1     || 'CANCELLED'
+        'USER'   | 23    || 'CANCELLED'
+        'USER'   | 25    || 'EXPIRED'
+        'SELLER' | 25    || 'CANCELLED'
     }
 
     def "cancelListing leaves terminal offers (ACCEPTED/REJECTED/CANCELLED/EXPIRED) untouched"() {

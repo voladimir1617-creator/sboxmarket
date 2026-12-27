@@ -72,3 +72,34 @@ test('item page keeps the seller card\'s size while the trade record loads', asy
   const after = (await card.boundingBox())?.height || 0;
   expect(Math.abs(after - before)).toBeLessThan(2);
 });
+
+test('the front window does not swap its items when its own read lands last', async ({ page }) => {
+  await page.route(/showcase=true/, async (r) => { await new Promise((d) => setTimeout(d, 1500)); await r.continue(); });
+  await page.goto('/');
+  const names = page.locator('.hero-window .hero-tag');
+  await expect(page.locator('.csfloat-home-preview-row .grid-card').first()).toBeVisible({ timeout: 20_000 });
+  expect(await names.count(), 'the full list came first').toBe(0);
+  await expect(names.first()).toBeVisible({ timeout: 10_000 });
+  const first = await names.allTextContents();
+  await page.waitForTimeout(800);
+  expect(await names.allTextContents()).toEqual(first);
+});
+
+test('the bids landing late do not push the rest of an auction down', async ({ page, request }) => {
+  const rows = await (await request.get('/api/listings?limit=100')).json();
+  const fixed = new Set(rows.filter((l) => l.listingType === 'BUY_NOW').map((l) => l.item.id));
+  const lot = rows.find((l) => l.listingType === 'AUCTION' && l.bidCount > 0 && !fixed.has(l.item.id));
+  expect(lot).toBeTruthy();
+  let letGo = () => {};
+  const held = new Promise((r) => { letGo = () => r(undefined); });
+  await page.route(/\/api\/bids\/listing\//, async (r) => { await held; await r.continue(); });
+  await page.goto('/item/' + lot.item.id);
+  const form = page.locator('.auction-bid-form');
+  const tools = page.locator('.item-tools');
+  await expect(page.getByTestId('bids-to-come')).toBeAttached({ timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  const before = [(await form.boundingBox())?.y, (await tools.boundingBox())?.y];
+  letGo();
+  await expect(page.locator('.auction-history')).toBeVisible();
+  expect([(await form.boundingBox())?.y, (await tools.boundingBox())?.y]).toEqual(before);
+});

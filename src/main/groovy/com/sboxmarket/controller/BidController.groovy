@@ -74,7 +74,7 @@ class BidController {
                     "The Buy Now price moved from \$${expected} to \$${lOpt.buyNowPrice}. You were not charged.")
             }
         }
-        def listing = bidService.buyNowAuction(uid, user.displayName ?: "Player", id)
+        def listing = com.sboxmarket.config.SaleWatch.confirm { bidService.buyNowAuction(uid, user.displayName ?: "Player", id) }
         ResponseEntity.ok([
             listingId: listing.id,
             status:    listing.status,

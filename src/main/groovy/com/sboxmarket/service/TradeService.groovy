@@ -19,7 +19,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -760,7 +759,6 @@ class TradeService {
         def buyerName  = buyer?.displayName  ?: 'a buyer'
         def sellerName = seller?.displayName ?: 'the seller'
         def priceStr   = "${MoneyText.usd(price)}"
-        def netStr     = "${MoneyText.usd(price - trade.feeAmount)}"
         // Batch 631: safePush — a bell failure must not roll back the
         // escrow + money-held step. Both sides get the bell via safePush.
         // A caller (offer accept, buy-order fill, auction close) may hand in
@@ -776,13 +774,7 @@ class TradeService {
                 : "${priceStr} held in escrow until the trade settles.") as String),
             trade.id, '/profile?tab=trades')
         if (sellerUserId != null) {
-            def sellerBell = notificationService != null ? NotificationService.claimActionBell(sellerUserId) : null
-            notificationService?.safePush(sellerUserId, 'TRADE_REQUESTED',
-                (sellerBell?.title ?: "New sale · ${itemName}") as String,
-                NotificationService.joinActionBody(sellerBell, (botHeld
-                    ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid ${netStr} after the fee when the buyer accepts."
-                    : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid ${netStr} after the fee when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
-                trade.id, '/profile?tab=trades')
+            pushSaleBell(trade, buyerName, botHeld)
             // New-sale email (batch 564). The in-app bell push is great for
             // users actively on the site, but most sellers aren't in-app
             // when a sale lands — they check email. A single transactional
@@ -793,14 +785,40 @@ class TradeService {
             // an SMTP hiccup never rolls back the trade open.
             try {
                 if (emailService != null && emailService.canSendTo(seller, 'TRADES')) {
-                    emailService.sendTradeOpened(seller.email, seller.displayName,
-                        itemName, buyerName, price, trade.id, sellerResponseDays)
+                    if (botHeld) {
+                        emailService.sendTradeOpened(seller.email, seller.displayName,
+                            itemName, buyerName, price, trade.id, sellerResponseDays, true)
+                    } else {
+                        emailService.sendTradeOpened(seller.email, seller.displayName,
+                            itemName, buyerName, price, trade.id, sellerResponseDays)
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Trade-opened email failed for seller ${sellerUserId}: ${e.message}")
             }
         }
         trade
+    }
+
+    private void pushSaleBell(Trade t, String buyerName, boolean botHeld) {
+        def sellerBell = notificationService != null ? NotificationService.claimActionBell(t.sellerUserId) : null
+        String priceStr = MoneyText.usd(t.price)
+        String netStr = MoneyText.usd(t.price - t.feeAmount)
+        notificationService?.safePush(t.sellerUserId, 'TRADE_REQUESTED',
+            (sellerBell?.title ?: "New sale · ${t.itemName}") as String,
+            NotificationService.joinActionBody(sellerBell, (botHeld
+                ? "${buyerName} bought it for ${priceStr}. Our bot holds your item and is delivering it; you're paid ${netStr} after the fee when the buyer accepts."
+                : "${buyerName} bought it for ${priceStr}. Accept and send the Steam offer within ${sellerResponseDays} days. You're paid ${netStr} after the fee when the buyer confirms, or automatically ${autoReleaseDays} days after you mark it sent.") as String),
+            t.id, '/profile?tab=trades')
+    }
+
+    /** The seller's sale bell for a purchase that is in the database but whose
+     *  commit never answered: the bell waited for that answer and was dropped. */
+    void ringSaleAgain(Long listingId) {
+        def t = tradeRepository.findByListingId(listingId)
+        if (t?.sellerUserId == null) return
+        def buyer = steamUserRepository?.findById(t.buyerUserId)?.orElse(null)
+        pushSaleBell(t, buyer?.displayName ?: 'a buyer', t.state == 'PENDING_SELLER_SEND')
     }
 
     // ── Transitions ──────────────────────────────────────────────────
@@ -1069,7 +1087,10 @@ class TradeService {
         // way a staff cancel's "Admin: <reason>" reaches the buyer. (Not
         // t.note: with no staff reason it still holds the buyer's own
         // dispute text.)
-        notificationService?.safePush(t.buyerUserId, 'TRADE_VERIFIED',
+        // A buyer who pressed Confirm gets the review bell below instead: it
+        // says the money moved, and a second bell here had nothing to add.
+        boolean buyerConfirmed = !autoRelease && !forced && !botVerified
+        if (!buyerConfirmed || t.sellerUserId == null) notificationService?.safePush(t.buyerUserId, 'TRADE_VERIFIED',
             forced ? "Trade closed by staff · ${t.itemName}" : "Trade verified · ${t.itemName}",
             // Nobody pressed Confirm on these two, so say why the money moved.
             forced ? "Staff released ${MoneyText.usd(t.price)} from escrow to the seller.${staffNote ? " Staff note: ${staffNote}" : ''}".toString()
@@ -1133,7 +1154,9 @@ class TradeService {
             // "How did the trade go?" rows and could not tell them apart.
             notificationService?.safePush(t.buyerUserId, 'REVIEW_REMINDER',
                 "How did the trade go? · ${t.itemName ?: 'your purchase'}".toString(),
-                "Leave a review for the seller — takes 10 seconds.",
+                buyerConfirmed
+                    ? "${MoneyText.usd(t.price)} was released to the seller. Leave them a review, it takes 10 seconds.".toString()
+                    : "Leave a review for the seller — takes 10 seconds.",
                 // ?leaveReview opens the stall's review form on this trade; the
                 // bare stall URL left the form below the seller's whole grid.
                 t.id, "/stall/${t.sellerUserId}?leaveReview=${t.id}".toString())
@@ -1852,7 +1875,7 @@ class TradeService {
         }
         buyerWallet.balance = buyerWallet.balance + t.price
         walletRepository.save(buyerWallet)
-        transactionRepository.save(new Transaction(
+        def refund = new Transaction(
             walletId:        buyerWallet.id,
             type:            'REFUND',
             status:          'COMPLETED',
@@ -1861,7 +1884,15 @@ class TradeService {
             stripeReference: 'trade_cancel',
             description:     "Trade cancelled — refunded ${t.itemName}",
             listingId:       t.listingId
-        ))
+        )
+        final Long refundId = transactionRepository.save(refund)?.id ?: refund.id
+        final Long tradeId = t.id
+        // A commit that gives no answer: the sold count, the bells and the bot's
+        // return are still done if the refund is there. See PurchaseService.buy.
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, null, true, false) {
+            tradeRepository.findByIdForUpdate(tradeId)
+            transactionRepository.existsById(refundId)
+        }
     }
 
     // ── Scheduled sweeper ────────────────────────────────────────────
@@ -1932,19 +1963,7 @@ class TradeService {
      */
     private void deferOrRun(Closure work) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        try {
-                            def tt = new TransactionTemplate(transactionManager)
-                            tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-                            tt.executeWithoutResult { work() }
-                        } catch (Exception e) {
-                            log.warn("Deferred best-effort write failed: ${e.message}")
-                        }
-                    }
-                }
-            })
+            com.sboxmarket.config.AfterCommitWork.queueWrite(transactionManager, work)
         } else {
             try {
                 work()
@@ -2302,21 +2321,7 @@ class TradeService {
      */
     Long typicalShipMs(Long sellerUserId, int lookbackDays = 90) {
         if (sellerUserId == null) return null
-        def since = System.currentTimeMillis() - (lookbackDays * 24L * 60L * 60L * 1000L)
-        def samples
-        try {
-            samples = tradeRepository.findRecentShipMsForSeller(sellerUserId, since)
-        } catch (Exception e) {
-            log.debug("typicalShipMs lookup failed for ${sellerUserId}: ${e.message}")
-            return null
-        }
-        if (samples == null || samples.size() < 3) return null
-        def sorted = samples.findAll { it != null && it >= 0L }.sort()
-        if (sorted.size() < 3) return null
-        def mid = sorted.size().intdiv(2)
-        sorted.size() % 2 == 0
-            ? ((sorted[mid - 1] + sorted[mid]) / 2L) as Long
-            : sorted[mid] as Long
+        typicalShipMsBulk([sellerUserId], lookbackDays)[sellerUserId]
     }
 
     /**
@@ -2347,22 +2352,7 @@ class TradeService {
             return out
         }
         if (rows == null || rows.isEmpty()) return out
-        Map<Long, List<Long>> bySeller = [:].withDefault { [] }
-        rows.each { row ->
-            def uid = row[0] as Long
-            def ms = row[1] as Long
-            if (uid != null && ms != null && ms >= 0L) bySeller[uid] << ms
-        }
-        bySeller.each { uid, samples ->
-            if (samples.size() < 3) return
-            def sorted = samples.sort(false)
-            def mid = sorted.size().intdiv(2)
-            def median = sorted.size() % 2 == 0
-                ? ((sorted[mid - 1] + sorted[mid]) / 2L) as Long
-                : sorted[mid] as Long
-            out[uid] = median
-        }
-        out
+        medianPerSeller(rows)
     }
 
     /**
@@ -2386,21 +2376,27 @@ class TradeService {
             return out
         }
         if (rows == null || rows.isEmpty()) return out
-        Map<Long, List<Long>> bySeller = [:].withDefault { [] }
-        rows.each { row ->
-            def uid = row[0] as Long
-            def ms = row[1] as Long
-            if (uid != null && ms != null && ms >= 0L) bySeller[uid] << ms
-        }
-        bySeller.each { uid, samples ->
-            if (samples.size() < 3) return
-            def sorted = samples.sort(false)
-            def mid = sorted.size().intdiv(2)
-            out[uid] = sorted.size() % 2 == 0
-                ? ((sorted[mid - 1] + sorted[mid]) / 2L) as Long
-                : sorted[mid] as Long
-        }
+        medianPerSeller(rows)
+    }
+
+    /** {@code [seller, ms, buyer]} rows to one median per seller, absent under
+     *  3 samples. Each buyer counts once (the median of theirs): one account
+     *  buying cheap items and confirming days late set the figure alone. */
+    private static Map<Long, Long> medianPerSeller(List<Object[]> rows) {
+        Map<Long, Long> out = [:]
+        rows.findAll { it[0] != null && it[1] != null && (it[1] as Long) >= 0L }
+            .groupBy { it[0] as Long }.each { uid, samples ->
+                if (samples.size() < 3) return
+                out[uid] = median(samples.groupBy { it[2] }.values()
+                    .collect { mine -> median(mine.collect { it[1] as Long }) })
+            }
         out
+    }
+
+    private static Long median(List<Long> values) {
+        def v = values.sort(false)
+        int mid = v.size().intdiv(2)
+        v.size() % 2 == 1 ? v[mid] : (v[mid - 1] + v[mid]).intdiv(2) as Long
     }
 
     /** Sample count backing {@link #typicalShipMs} — so the UI can render

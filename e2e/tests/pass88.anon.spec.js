@@ -148,6 +148,26 @@ test.describe('defect pass 88 · staff', () => {
     expect(inPanel).toBe(true);
   });
 
+  test('admin: focus is not pulled out of the finder when the reports come back late', async ({ page }) => {
+    await asAdmin(page);
+    await page.route('**/api/admin/stats', (r) => r.fulfill(json({})));
+    let dismissed = false, answer;
+    const row = (id) => ({ id, itemId: id, itemName: 'Hat ' + id, sellerName: 's', price: 3, reportCount: 2, distinctReporters: 2, topReasons: ['Scam'], lastReportedAt: Date.now(), recentNotes: [] });
+    const late = new Promise((ok) => { answer = ok; });
+    await page.route('**/api/admin/listings/reported*', async (r) => { if (dismissed) await late; return r.fulfill(json(dismissed ? [row(2)] : [row(1), row(2)])); });
+    await page.route('**/api/admin/listings/*/dismiss-reports', (r) => { dismissed = true; return r.fulfill(json({ ok: true })); });
+    await page.goto('/admin?tab=reported');
+    await page.getByRole('button', { name: /Dismiss reports on listing #1/ }).click();
+    await page.getByRole('button', { name: 'Dismiss reports', exact: true }).click();
+    await expect(page.locator('.reason-drawer')).toHaveCount(0);
+    const finder = page.getByRole('textbox', { name: /Find a listing/ });
+    await finder.fill('Wiz');
+    answer();
+    await expect(page.getByRole('button', { name: /Dismiss reports on listing #2/ })).toBeVisible();
+    await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    await expect(finder).toBeFocused();
+  });
+
   test('admin: the simulator count field can be cleared and retyped', async ({ page }) => {
     await asAdmin(page);
     await page.route('**/api/admin/stats', (r) => r.fulfill(json({})));
