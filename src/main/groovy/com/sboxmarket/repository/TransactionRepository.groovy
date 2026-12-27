@@ -133,6 +133,13 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
                                                 @Param('status') String status,
                                                 org.springframework.data.domain.Pageable pageable)
 
+    /** Same rows, longest-waiting first: a queue somebody has to work through.
+     *  Newest-first put the overdue rows last, and past the cap dropped them. */
+    @Query("SELECT t FROM Transaction t WHERE t.type = :type AND t.status = :status ORDER BY t.createdAt ASC, t.id ASC")
+    List<Transaction> findByTypeAndStatusOldestFirst(@Param('type') String type,
+                                                     @Param('status') String status,
+                                                     Pageable pageable)
+
     /** Per-wallet per-type sum — used by `ProfileService.buildProfile` to
      *  compute purchase / sale / deposit totals without loading every
      *  transaction row for the user into Groovy memory first. */

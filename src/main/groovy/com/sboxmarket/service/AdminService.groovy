@@ -683,8 +683,11 @@ class AdminService {
         // from blowing up the admin page render. 500 is plenty for a
         // single admin session; older rows surface via the audit log /
         // CSV export instead.
-        def all = transactionRepository.findByTypeAndStatusPaged('WITHDRAW', status,
-            org.springframework.data.domain.PageRequest.of(0, 500)) ?: []
+        def page = org.springframework.data.domain.PageRequest.of(0, 500)
+        // Pending ones wait on us, so the longest wait comes first, as in tickets.
+        def all = (status == 'PENDING'
+            ? transactionRepository.findByTypeAndStatusOldestFirst('WITHDRAW', status, page)
+            : transactionRepository.findByTypeAndStatusPaged('WITHDRAW', status, page)) ?: []
         if (all.isEmpty()) return []
 
         // Batch-resolve every wallet in one SQL call instead of per-row
@@ -1557,25 +1560,22 @@ class AdminService {
             .orElseThrow { new NotFoundException("SteamUser", targetUserId) }
         def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
         if (wallet == null) return []
-        try {
-            def page = org.springframework.data.domain.PageRequest.of(0, 100)
-            def rows = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id, page)
-            return rows.collect { tx ->
-                [
-                    id:              tx.id,
-                    type:            tx.type,
-                    status:          tx.status,
-                    amount:          tx.amount,
-                    currency:        tx.currency,
-                    description:     tx.description,
-                    stripeReference: tx.stripeReference,
-                    createdAt:       tx.createdAt,
-                    updatedAt:       tx.updatedAt
-                ]
-            }
-        } catch (Exception e) {
-            log.warn("listTransactionsFor lookup failed for uid=${targetUserId}: ${e.message}")
-            return []
+        // A failed read is an error, never an empty money trail.
+        def page = org.springframework.data.domain.PageRequest.of(0, 100)
+        transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id, page).collect { tx ->
+            [
+                id:              tx.id,
+                type:            tx.type,
+                status:          tx.status,
+                amount:          tx.amount,
+                currency:        tx.currency,
+                description:     tx.description,
+                stripeReference: tx.stripeReference,
+                // Tells a refunded purchase (money in) from a refunded deposit (money out).
+                listingId:       tx.listingId,
+                createdAt:       tx.createdAt,
+                updatedAt:       tx.updatedAt
+            ]
         }
     }
 

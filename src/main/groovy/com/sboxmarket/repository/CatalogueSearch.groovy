@@ -23,12 +23,12 @@ final class CatalogueSearch {
     /**
      * @param words    from LIKE-escaped text
      * @param category '' for any, like searchCatalogue
-     * @param pricedFirstAsc cheapest first with unpriced items last; the page
-     *        request then carries no sort of its own
+     * @param zeroLast the figure to sort by, lowest first with the zeros last
+     *        (null for none); the page request then carries no sort of its own
      */
     static Specification<Item> of(List<SearchWords.Word> words, String category, String rarity,
                                   BigDecimal minPrice, BigDecimal maxPrice,
-                                  boolean listedOnly, boolean pricedFirstAsc) {
+                                  boolean listedOnly, String zeroLast) {
         { root, query, cb ->
             List<Predicate> where = words.collect { w ->
                 def named = cb.like(cb.lower(root.get('name')), '%' + w.text.toLowerCase() + '%', '\\' as char)
@@ -50,10 +50,10 @@ final class CatalogueSearch {
                 where << cb.exists(live)
             }
             // The count query takes no order.
-            if (pricedFirstAsc && query.resultType == Item) {
+            if (zeroLast && query.resultType == Item) {
                 query.orderBy(
-                    cb.asc(cb.selectCase().when(cb.greaterThan(price, BigDecimal.ZERO), 0).otherwise(1)),
-                    cb.asc(price), cb.asc(root.get('id')))
+                    cb.asc(cb.selectCase().when(cb.gt(root.<Number> get(zeroLast), 0), 0).otherwise(1)),
+                    cb.asc(root.get(zeroLast)), cb.asc(root.get('id')))
             }
             cb.and(where as Predicate[])
         } as Specification<Item>

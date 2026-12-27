@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy, askNotice } from './ask.js';
 import { h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent, asStored, useMoneySettled } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=39';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=40';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -228,7 +228,7 @@ export function DeliveryExpectation({ sellerUserId, days, compact, auction }) {
         )
       : h('span', null,
           h('strong', null, 'Delivered in-platform. '),
-          `${BRAND.name} holds this item itself, so there is no seller to wait on and no Steam trade offer to accept.`)
+          `${BRAND.name} holds this item itself, so there is no seller to wait on and no Steam trade offer to accept. You can sell it again here, but it can't be moved to your Steam inventory.`)
   );
 }
 
@@ -431,7 +431,7 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
         h('span', { className: 'seller-trust-val' }, c.icon && h(LineIcon, { name: c.icon, size: 12 }), c.val),
         h('span', { className: 'seller-trust-label' }, c.label))),
       decided === 0 && h('div', { className: 'seller-trust-note is-new', 'data-state': 'new' },
-        h('strong', null, 'New seller.'), ' Your payment stays in escrow until you confirm the item arrived.'));
+        h('strong', null, 'New seller.'), ' Your payment stays in escrow until you confirm the item arrived, or 8 days after it is marked sent.'));
     body = stats;
   }
 
@@ -1981,7 +1981,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       item?.category ? `${item.category} for sale now` : 'what is for sale now'),
                     ', or find it in the ',
                     h('a', { href: '/db?q=' + encodeURIComponent(item?.name || '') + '&listed=0' }, 'Database'),
-                    '.'))
+                    '. Have one to sell? ',
+                    h('a', { href: '/sell' }, 'List yours'),
+                    ': it would be the only one here.'))
               : (showAllListings ? listings : listings.slice(0, 6)).map(withLiveBid).map(l => {
                 // Prefer the inline sellerRating attached by ListingController
                 // (single GROUP BY for all sellers in the request) over the
@@ -3814,9 +3816,17 @@ export function FaqModal({ onClose }) {
     ['How do I sign in?',
       "Click the ‘Sign in through Steam’ button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
     ['How do I buy something?',
-      `Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer${custody.offerFrom}; ${custody.buyerStep} If it is not sent within 3 days, the purchase cancels and you are refunded in full. Items sold by ${BRAND.name} itself are delivered to your Platform Inventory at once.`],
+      `Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer${custody.offerFrom}; ${custody.buyerStep} If it is not sent within 3 days, the purchase cancels and the price goes back to your wallet. Items sold by ${BRAND.name} itself go to your Platform Inventory at once: you can sell them again here, but they can't be moved to your Steam inventory.`],
+    ['What if the item never comes, or is the wrong one?',
+      "If it is not sent within 3 days, the purchase cancels itself and you get the price back. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+    ['Where does a refund go?',
+      `A cancelled purchase is refunded to your ${BRAND.name} wallet, not to your card. You can spend it, or withdraw it to a bank account or debit card linked through Stripe. Money added by card can be withdrawn 7 days after you added it. A Trade Protection fee is not refunded.`],
+    [`Is ${BRAND.name} part of Steam or s&box?`,
+      `No. ${BRAND.name} is an independent site. It is not affiliated with Valve, which runs Steam, or with Facepunch Studios, which makes s&box. Sign-in and trade offers happen on Steam itself.`],
+    ['How do I reach a person?',
+      "Email support@skinbox.market, or sign in and open a ticket under Profile → Support. A ticket gets an automatic reply first; staff answer as soon as they can."],
     ['How does depositing work?',
-      "Open your Wallet, pick Deposit, enter an amount (from $1, up to $5,000 in any 24 hours), and you'll be handed to Stripe's checkout page. Once the payment clears, your balance is credited automatically. Test mode: no real money moves yet."],
+      "Open your Wallet, pick Deposit, enter an amount (up to $5,000 in any 24 hours), and you'll be handed to Stripe's checkout page. The form tells you if an amount is too small, and shows Stripe's card fee and what will reach your wallet. Once the payment clears, your balance is credited automatically. Test mode: no real money moves yet."],
     ['How do withdrawals work?',
       "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Sale money can be spent right away and withdrawn 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days. Test mode: no real money moves yet."],
     [`Is ${BRAND.name} cheaper than Steam?`,
@@ -3834,9 +3844,9 @@ export function FaqModal({ onClose }) {
     ['Are there bulk actions for cleaning up my account?',
       "Yes — heavy users can reset each list in one click: Profile → Buy Orders has Cancel all active, Profile → Offers → Outgoing has Cancel all pending, Profile → Active Bids has Stop all auto-raises, Profile → Personal Info → Following has ✕ all and 🔕 Mute all / 🔔 Unmute all, and the Watchlist page has Clear all. Each one that cancels or removes something asks to confirm first."],
     ['Is my money safe?',
-      "Deposits go through Stripe, the same processor used by millions of websites. We never store card details — only the amount and a Stripe reference. When you buy from another player your payment is held in escrow until you confirm the item arrived" + (bot ? ', or our bot sees its Steam offer accepted' : '') + ", and a trade the seller does not send in time is refunded automatically. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD. Test mode: no real money moves yet."],
+      "Deposits go through Stripe. We never store your card details. When you buy from another player your payment is held in escrow until you confirm the item arrived" + (bot ? ', or our bot sees its Steam offer accepted' : '') + ", or until 8 days after it was marked sent if you do nothing. A trade that is not sent within 3 days is refunded automatically. If something is wrong, open a dispute before the 8 days end. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD. Test mode: no real money moves yet."],
     ['What happens if I dispute a deposit with my bank?',
-      "Stripe notifies us within seconds. We freeze the disputed amount, pause your withdrawals while the dispute is open, and review the case. If your bank rules in your favour we lose the deposit and you keep the items / balance. If we win the dispute we credit you again and lift the hold. Filing a chargeback for a deposit you actually received counts as friendly fraud and can get your account banned permanently. Test mode: no real money moves yet."],
+      "Stripe tells us, and your withdrawals, purchases, offers, bids and buy orders are paused while the dispute is open. If the dispute is closed in our favour, the pause ends. If your bank returns the money to you, the pause stays until staff have settled your wallet. Filing a chargeback for a deposit you actually received counts as friendly fraud and can get your account banned permanently. Test mode: no real money moves yet."],
     ['What are Auctions and how do they work?',
       "Some listings are auctions instead of Buy Now — they carry a countdown clock and a current bid. Place a bid (the first bid must meet the starting price, then each bid must beat the current top by one increment — the increment scales with price, from $0.05 on cheap items up to $100 from $5,000), and if you're winning when the clock hits zero you pay your winning bid from your wallet. If the leader can't pay when it ends, the next highest bidder who can pay wins at their own bid, so you can still win after being outbid. Anti-snipe: a bid placed in the last 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction, so sniping is blunted. You can set an auto-raise cap (we'll outbid rivals up to your max) and cancel the cap any time — your current bid stays live, we just stop auto-raising. Use the \"Auctions ending soonest\" marketplace sort to find last-call auctions."],
     ['What are Buy Orders?',
@@ -3848,7 +3858,7 @@ export function FaqModal({ onClose }) {
     ['Can I hide my wallet balance while streaming or on camera?',
       "Yes — the nav wallet chip shows \"$•••••\" in privacy mode. Toggle via Ctrl+click on the wallet button in the nav, or from Settings → Privacy. Privacy state syncs across open tabs and applies to the full Wallet modal, pending-withdraw chips, spend strip, Profile recent-purchases, MyStall earnings, and the cart total — every user-visible dollar amount in the product."],
     ['I found a bug / my purchase is stuck',
-      "Head to the Support tab in your profile (or click the Support link in the user menu) and open a ticket. Include the transaction id from your Trades tab and we'll refund or retry as needed."]
+      "Head to the Support tab in your profile (or click the Support link in the user menu) and open a ticket. Include the transaction id from your Trades tab. Staff look at it and tell you what happens next."]
   ];
   // Re-render once /api/version answers; live sites drop the test-mode line.
   useTestMode();
@@ -13644,7 +13654,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     const anchor = priceAnchorFor(item, isSteam, pickedRecentMedian);
     const suggested = anchor.value > 0 ? anchor.value.toFixed(2) : '';
     const anchorLabel = anchor.basis === 'floor'  ? 'lowest active listing right now'
-                      : anchor.basis === 'median' ? `median of the last ${pickedRecentCount} sale${pickedRecentCount === 1 ? '' : 's'} here`
+                      : anchor.basis === 'median' ? pickedRecentCount === 1 ? 'latest sale here' : `median of the last ${pickedRecentCount} sales here`
                       : anchor.basis === 'steam'  ? 'Steam Community Market reference'
                       : null;
     return h(InfoModal, { title: 'List item for sale', onClose },
@@ -13831,7 +13841,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           // has no sale history on the platform yet.
           if (pickedRecentMedian != null && pickedRecentMedian > 0) {
             chips.push({
-              label: `Last ${pickedRecentCount} sold`,
+              label: pickedRecentCount === 1 ? 'Last sold' : `Last ${pickedRecentCount} sold`,
               v: +pickedRecentMedian.toFixed(2),
               hint: `Median of the last ${pickedRecentCount} actual sale${pickedRecentCount === 1 ? '' : 's'} — anchor to what the market has been paying, not just the current floor.`
             });
@@ -18524,14 +18534,17 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             h('div', { className: 'empty-state-title' }, 'Nothing on your watchlist'),
             h('div', { className: 'empty-state-sub' },
               !me
-                ? 'Sign in with Steam, then tap the ♡ on any item card to track price drops here.'
-                : 'Click the ♡ on any item card and it will show up here so you can watch its price. Use its Set price alert button to get notified when it drops.'),
+                ? 'Sign in with Steam, then tap the ♡ on any item, on the market or in the database, to track price drops here.'
+                : 'Click the ♡ on any item, on the market or in the database, and it will show up here so you can watch its price. Use its Set price alert button to get notified when it drops.'),
             !me
               ? h('button', {
                   className: 'btn btn-accent',
                   onClick: () => signInWithSteam()
                 }, 'Sign in with Steam')
-              : h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market')
+              : h('div', { className: 'empty-state-actions' },
+                  h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market'),
+                  // Holds every known skin, also while nothing is for sale.
+                  h('a', { className: 'btn btn-ghost', href: '/db' }, 'Open the database'))
           ),
           // Recently-viewed jumpstart (batch 428). Mirrors the empty-cart
           // pattern from batch 427 — offers one-click deep-links back to
@@ -19274,8 +19287,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       // What it is for and why money is safe in it, as Help and the FAQ say it.
       isAuthKnown() && h('div', { className: 'help-steps wallet-about' },
         [['Add money by card', 'Pay through Stripe Checkout. Your balance is credited as soon as Stripe confirms the payment. We never store card details.'],
-         ['Your payment waits in escrow', "When you buy from another player, your payment is held in escrow until you confirm the item arrived. A trade the seller doesn't send in time is refunded in full."],
-         ['Get paid for what you sell', 'Your price minus the 2% fee goes to your wallet once the buyer has the item.'],
+         ['Your payment waits in escrow', "When you buy from another player, your payment is held in escrow until you confirm the item arrived, or 8 days after it is marked sent. If it isn't sent within 3 days, the price goes back to your wallet."],
+         ['Get paid for what you sell', 'Your price minus the 2% fee goes to your wallet when the buyer confirms, or 8 days after you mark the item sent.'],
          ['Cash out through Stripe', "Withdrawals need a verified email, plus a 2FA code if you turned it on. Stripe's processing fee is passed on at cost and shown before you confirm."]
         ].map(([t, b]) => h('div', { key: t },
           h('h2', { className: 'help-step-title' }, t),
@@ -19766,8 +19779,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     'You have ', h('b', null, wallet.disputeHoldCount), ' unresolved deposit ',
                     'dispute', wallet.disputeHoldCount === 1 ? '' : 's', ' on file. ',
                     'Withdrawals, purchases, offers, bids, and buy orders are all paused until the hold clears. ',
-                    'Once your bank closes the chargeback (or staff clears the hold), ',
-                    'everything resumes. ',
+                    'Everything resumes if the dispute is closed in our favour or staff clear the hold. ',
                     h('a', {
                       href: '/support',
                       style: { color: 'var(--warn)', textDecoration: 'underline' },
@@ -19817,7 +19829,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                     me.email ? 'Verify your email before withdrawing' : 'Add an email before withdrawing'),
                   h('div', { style: { opacity: 0.9 } },
                     me.email
-                      ? 'We send withdrawal-approved / rejected emails to this address. Open Profile → Personal Info to click the verify link.'
+                      ? 'We email this address every time money leaves your wallet. Open Profile → Personal Info to click the verify link.'
                       : 'Withdrawals require a verified email so we can contact you about payout status. Add one in Profile → Personal Info.'),
                   h('a', {
                     href: '/profile',

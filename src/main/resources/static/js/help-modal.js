@@ -32,7 +32,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'How does depositing money work?',
-    a: "Open Wallet → Deposit, enter an amount from $1 up, and you'll be handed off to Stripe Checkout. Once the payment clears, your balance is credited automatically. You can deposit up to $5,000 in any 24 hours. The Deposit form shows how much of that is left. Test mode: no real money moves yet."
+    a: "Open Wallet → Deposit, enter an amount, and you'll be handed off to Stripe Checkout. The form tells you if an amount is too small, and shows Stripe's card fee and what will reach your wallet. Once the payment clears, your balance is credited automatically. You can deposit up to $5,000 in any 24 hours. The Deposit form shows how much of that is left. Test mode: no real money moves yet."
   },
   {
     s: 'money',
@@ -62,7 +62,7 @@ const FAQ = [
   {
     s: 'money',
     q: 'Is my money safe?',
-    a: "Deposits and refunds go through Stripe, the same processor used by millions of websites. When you buy an item the payment is held in escrow — not paid to the seller — until you confirm receipt or the 8-day auto-release window passes, so a seller can't take your money and ghost you. Withdrawals need a verified email (plus a 2FA code if you've enabled it) and are sent to your Stripe cash-out account as soon as you confirm. Every wallet movement is listed in Wallet → History. Test mode: no real money moves yet."
+    a: "Deposits go through Stripe, and we never store your card details. When you buy from another player your payment is held in escrow, not paid to the seller. If the item is not sent within 3 days, the price goes back to your SkinBox wallet. Once it is marked sent, you have 8 days to confirm receipt or open a dispute; if you do neither, the seller is paid. So if the item is missing or wrong, open a dispute in time. Withdrawals need a verified email (plus a 2FA code if you've enabled it) and are sent to your Stripe cash-out account as soon as you confirm. Every wallet movement is listed in Wallet → History. Test mode: no real money moves yet."
   },
   {
     s: 'money',
@@ -87,7 +87,7 @@ const FAQ = [
   {
     s: 'start',
     q: 'Is there a Chrome / Edge extension to value my Steam inventory?',
-    a: "Yes — the SkinBox Inventory Valuer extension adds a per-tile price badge on your Steam inventory page and a floating panel with Steam Market vs SkinBox totals. Install it from the Chrome Web Store (link on the site footer when it ships). No account is required — the extension uses Steam's public priceoverview endpoint + the SkinBox public listings API."
+    a: "Not one you can install from here yet. When there is one, this site will link to it. Until then, don't install an extension that says it is from SkinBox."
   },
   {
     s: 'problems',
@@ -112,7 +112,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'I lost access to my 2FA device — what do I do?',
-    a: "Open a support ticket (Profile → Support → + New Ticket) with category Account and include your Steam ID. Staff will verify ownership via Steam OpenID handshake + ban-appeal questions and reset your 2FA. Once reset, every active session on your account is revoked for security, and you'll need to re-enrol a new device from Profile → Personal Info on your next sign-in."
+    a: "Open a support ticket (Profile → Support → + New Ticket) with category Account and include your Steam ID. Staff will check that the account is yours and reset your 2FA. Once reset, every active session on your account is revoked for security, and you'll need to re-enrol a new device from Profile → Personal Info on your next sign-in."
   },
   {
     s: 'start',
@@ -122,7 +122,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'What if the item I bought never arrives — or arrives wrong?',
-    a: "If the seller hasn't sent it within 3 days, the purchase cancels itself and your money comes back in full. There's nothing to press. Until then your money sits in escrow, not the seller's wallet, and it stays there until you confirm receipt. If the offer was sent but the item is wrong or missing, you have 8 days from when the seller marks it sent to confirm receipt or file a dispute: go to Profile → Trades, find the row, and click 'Dispute'. Include the Steam offer URL (or lack thereof) and any screenshots. Staff review the dispute and will either release escrow, cancel with refund, or escalate. After the 8-day window the trade auto-releases to the seller, but you can still open a support ticket for up to 30 days for staff manual review."
+    a: "If the seller hasn't sent it within 3 days, the purchase cancels itself and the price goes back to your SkinBox wallet, not to your card. There's nothing to press. Until then your money sits in escrow, not the seller's wallet. If it was marked sent but the item is wrong or missing, don't press Confirm receipt. You have 8 days from when it was marked sent to file a dispute: go to Profile → Trades, find the row, and click 'Dispute'. Include the Steam offer URL (or lack thereof) and any screenshots. The money stays held while staff decide who gets it. After 8 days with no dispute the seller is paid automatically. You can still press Request refund on the trade, but a refund is then not certain."
   },
   {
     s: 'problems',
@@ -134,7 +134,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'What happens if I get banned? Can I appeal?',
-    a: "Banned accounts can no longer list, bid, buy, offer, trade, or withdraw. Your Steam session is revoked immediately and future sign-ins land on a read-only state. To appeal, email appeals@skinbox.market from the Steam-verified address on your account with your Steam ID and a description of the incident — or simply reply to the suspension email. Appeals are reviewed by a senior admin (not the reviewer who banned you) within 1-2 business days. If the ban is lifted, your listings are NOT auto-restored — you'll need to re-list anything you want back on the market."
+    a: "Banned accounts can no longer list, bid, buy, offer, trade, or withdraw. Your Steam session is revoked immediately and future sign-ins land on a read-only state. To appeal, email appeals@skinbox.market from the Steam-verified address on your account with your Steam ID and a description of the incident — or simply reply to the suspension email. Appeals are reviewed within 1-2 business days. If the ban is lifted, your listings are NOT auto-restored — you'll need to re-list anything you want back on the market."
   },
   {
     s: 'trade',
@@ -208,8 +208,8 @@ const STEPS = [
   { icon: 'account_balance_wallet', title: 'Top up your wallet', body: 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment. Test mode: no real money moves yet.' },
   { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Tap an item to see every listing of it.' },
   { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.' },
-  { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once.',
-    bot: 'From another player: it comes as a Steam trade offer, from them or from our bot. Accept it on Steam. If the seller sent it, press Confirm on the trade to release payment. If our bot sent it, the trade completes on its own. From SkinBox itself: it lands in your Platform Inventory at once.' },
+  { icon: 'checkroom',    title: 'Receive the item', body: 'From another player: they send you a Steam trade offer. Accept it on Steam, then press Confirm receipt on the trade to release payment. From SkinBox itself: it lands in your Platform Inventory at once. You can sell it again here, but it can’t be moved to your Steam inventory.',
+    bot: 'From another player: it comes as a Steam trade offer, from them or from our bot. Accept it on Steam. If the seller sent it, press Confirm receipt on the trade to release payment. If our bot sent it, the trade completes on its own. From SkinBox itself: it lands in your Platform Inventory at once. You can sell it again here, but it can’t be moved to your Steam inventory.' },
   { icon: 'verified',     title: 'Trade safely', body: 'Only accept offers that show up on your Trades page, and check the item before you confirm. If something looks wrong, open a dispute or a support ticket.' },
 ];
 

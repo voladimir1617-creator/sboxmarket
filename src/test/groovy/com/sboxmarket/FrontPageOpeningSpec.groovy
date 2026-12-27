@@ -138,4 +138,57 @@ class FrontPageOpeningSpec extends Specification {
         [limit: '8', showcase: 'true', category: 'Hats']              || 0
         [limit: '8', showcase: 'true', q: 'hat']                      || 0
     }
+
+    private static Listing copy(long item, String price, String bid = null) {
+        new Listing(listingType: bid ? 'AUCTION' : 'BUY_NOW', price: new BigDecimal(price),
+            currentBid: bid ? new BigDecimal(bid) : null, item: new Item(id: item, imageUrl: CDN + 'item' + item))
+    }
+
+    def "the market names the pictures of its first two cards, one card per item at its cheapest copy"() {
+        when: 'the dearest copy belongs to an item with a cheap one, and an auction shows its bid'
+        pictures.rememberMarket([copy(1, '90'), copy(2, '50'), copy(3, '40'), copy(4, '1', '60'), copy(1, '10')])
+        def market = new MockHttpServletRequest('GET', '/market')
+        def html = controller.marketPage(market).body as String
+
+        then:
+        pictures.marketAddresses() == [CDN + 'item4', CDN + 'item2']
+        html.count('as="image" media="(max-width: 760px)"') == 2
+        html.contains(CDN + 'item4/512x512 512w')
+
+        when: 'a filtered address opens on other cards'
+        market.queryString = 'category=Hats'
+
+        then:
+        !(controller.marketPage(market).body as String).contains('imagesrcset')
+    }
+
+    def "the first cards' picture sizes are written the same in the page and the app"() {
+        expect:
+        new File('src/main/resources/static/js/primitives.js').text.contains("export const CARD_SIZES = '${OpenGraphController.CARD_SIZES}';")
+    }
+
+    @Unroll
+    def "only the market as it opens is noted: #params"() {
+        given:
+        def service = Mock(ListingService)
+        service.getActiveListingsPage(*_) >> new MarketListingPager.Page(items: [copy(1, '9'), copy(2, '8')], total: 2)
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+            new ListingController(listingService: service, frontPagePictures: pictures)).build()
+
+        when:
+        def get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get('/api/listings')
+        params.each { k, v -> get.param(k, v) }
+        mvc.perform(get)
+
+        then:
+        pictures.marketAddresses().size() == noted
+
+        where:
+        params                                  || noted
+        [sort: 'price_desc']                    || 2
+        [sort: 'price_asc']                     || 0
+        [sort: 'price_desc', category: 'Hats']  || 0
+        [sort: 'price_desc', offset: '100']     || 0
+        [sort: 'price_desc', group: 'item']     || 0
+    }
 }

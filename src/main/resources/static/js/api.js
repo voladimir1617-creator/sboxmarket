@@ -2037,14 +2037,10 @@ export async function fetchSecurityActivity() {
   return Array.isArray(data) ? data : null;
 }
 /** Admin drill-down: 100 most-recent wallet transactions for a user
- *  (batch 568). Returns [] on error so the drawer still renders. */
+ *  (batch 568). null = the load failed; it must not read as "no money moved". */
 export async function adminUserTransactions(id) {
-  try {
-    const data = await safeJson(`${API}/admin/users/${id}/transactions`);
-    return Array.isArray(data) ? data : [];
-  } catch (_) {
-    return [];
-  }
+  const data = await safeJson(`${API}/admin/users/${id}/transactions`);
+  return Array.isArray(data) ? data : null;
 }
 export async function adminBanUser(id, reason) {
   return writeJson(`${API}/admin/users/${id}/ban`, {

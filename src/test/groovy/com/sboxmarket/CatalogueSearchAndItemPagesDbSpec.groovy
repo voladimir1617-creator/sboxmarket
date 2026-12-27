@@ -91,6 +91,19 @@ class CatalogueSearchAndItemPagesDbSpec extends Specification {
         search(q: "cap $tag", listed: true) == [dear.name]
     }
 
+    def "fewest listings opens on what is for sale, with the unlisted ones last"() {
+        given: 'added in an order that is wrong by id'
+        def none = item("Blue $tag Cap", [supply: 0])
+        def many = item("Red $tag Cap", [supply: 4])
+        def one  = item("Old $tag Cap", [supply: 1])
+
+        expect: 'the same for one word, several words, and the default'
+        search(q: tag, sort: 'rarest') == [one, many, none]*.name
+        search(q: "cap $tag", sort: 'rarest') == [one, many, none]*.name
+        search(q: "cap $tag", sort: 'nonsense') == [one, many, none]*.name
+        search(q: "cap $tag", sort: 'rarest', limit: 1, offset: 2) == [none.name]
+    }
+
     def "an item's listings come in pages that together hold every one, without blocked sellers"() {
         given:
         int size = ListingService.ITEM_PAGE

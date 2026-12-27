@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=39';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=40';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=532'), import('./csfloat-modals.js'),
+      import('./modals.js?v=533'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -2009,6 +2009,54 @@ function NearestNames({ q }) {
     rows.map(i => h('a', { key: i.id, className: 'btn btn-ghost', href: paths.item(i.id) }, i.name)));
 }
 
+// "boot", "limited hats" and "hats under 5" name filters, not skins: no name has
+// those words, so the search said nobody sells them with plenty for sale.
+// Returns the market address that means the same, or null.
+const PRICE_WORDS = /(\b(?:under|below|less than|up to|over|above|more than)|[<>])\s*[^\w\s]*\s*(\d+(?:[.,]\d{1,2})?)(?![\w.,])\s*(?:[$€£]|usd\b|dollars?\b)?/g;
+function searchAsFilters(q) {
+  const qs = new URLSearchParams(), said = [];
+  const rest = q.toLowerCase().replace(PRICE_WORDS, (all, word, n) => {
+    const side = /over|above|more|>/.test(word) ? 'min' : 'max';
+    const usd = localBoundToUsd(n, side);
+    if (cleanPriceParam(usd) == null) return all;
+    qs.set(side, usd);
+    said.push(`${side === 'min' ? 'from' : 'up to'} ${currencySymbol()}${n}`);
+    return ' ';
+  });
+  const RARITY = { limited: 'Limited', standard: 'Standard', scarce: 'Off-Market' };
+  const CATEGORY = { hat: 'Hats', jacket: 'Jackets', shirt: 'Shirts', pant: 'Pants', glove: 'Gloves', boot: 'Boots', accessory: 'Accessories' };
+  const left = [];
+  for (const w of rest.split(/[\s,]+/).filter(Boolean)) {
+    if (RARITY[w]) { qs.set('rarity', RARITY[w]); said.unshift(w[0].toUpperCase() + w.slice(1)); }
+    else if (/^auctions?$/.test(w)) { qs.set('type', 'AUCTION'); said.unshift('Auctions'); }
+    else left.push(CATEGORY[w] || Object.values(CATEGORY).find(c => c.toLowerCase() === w) || w);
+  }
+  if (left.length === 1 && Object.values(CATEGORY).includes(left[0])) { qs.set('category', left[0]); said.unshift(left[0]); }
+  else if (!said.length) return null;
+  else if (left.length) { qs.set('q', left.join(' ')); said.unshift(`"${left.join(' ')}"`); }
+  return { qs, said: said.join(' · ') };
+}
+function SearchAsFilters({ q }) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setFound(null);
+    const as = searchAsFilters(q);
+    if (!as) return;
+    // Offered only when it leads somewhere.
+    const ask = new URLSearchParams({ limit: '1' });
+    as.qs.forEach((v, k) => ask.set({ min: 'minPrice', max: 'maxPrice', type: 'listingType' }[k] || k, v));
+    fetch(`/api/listings?${ask}`, { credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (alive && d?.total > 0) setFound({ href: `/market?${as.qs}`, text: `${as.said} (${d.total})` }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [q]);
+  return found && h('div', { className: 'empty-state-actions', 'data-testid': 'market-empty-filters' },
+    h('span', null, 'For sale now'),
+    h('a', { className: 'btn btn-accent', href: found.href }, found.text));
+}
+
 // "Popular right now" under a search that found little or nothing, so the shopper
 // has somewhere to go next. Same feed as HottestRail (/api/listings/
 // hottest: recent sales, topped up with most-watched then most-viewed
@@ -2031,9 +2079,11 @@ function PopularNowRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas,
   }, []);
   const rows = feed && feed.filter(l => !skip || !skip.includes(l.item.id));
   if (rows && rows.length === 0) return null;
-  return h('section', { className: 'just-listed-rail', 'aria-label': 'Popular right now', 'data-testid': 'market-empty-popular' },
+  // One or two skins somebody opened once are not "popular": say only what is true.
+  const head = rows && rows.length < 4 ? 'Also for sale' : 'Popular right now';
+  return h('section', { className: 'just-listed-rail', 'aria-label': head, 'data-testid': 'market-empty-popular' },
     h('h2', { className: 'just-listed-head' },
-      h('span', null, 'Popular right now')
+      h('span', null, head)
     ),
     h('div', { className: 'just-listed-track' },
       !rows ? Array.from({ length: 8 }).map((_, i) => h('div', { key: 'sk-' + i, className: 'skeleton-card', 'aria-hidden': 'true' },
@@ -3946,7 +3996,9 @@ function sensiblyPricedFirst(rows) {
 /** Said on the front page and the market while nothing is listed yet. */
 const FIRST_LISTING = {
   title: 'Be the first to sell on SkinBox',
-  sub: 'Nothing is listed yet, so yours would be the first skin buyers see. Listing is free, and the 2% fee is taken only when an item sells. Here to buy? Sign in, pick a category or price range on the market and press Save search: you get a notification when a match is listed.'
+  sub: 'Nothing is listed yet, so yours would be the first skin buyers see. Listing is free, and the 2% fee is taken only when an item sells. Here to buy? ',
+  buy: 'Pick a category or price range on the market and press Save search: you get a notification when a match is listed.',
+  guestBuy: 'Sign in, pick a category or price range on the market and press Save search: you get a notification when a match is listed.'
 };
 const HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'];
 
@@ -6644,7 +6696,10 @@ export function App() {
     // A bare `/market` (the Market nav link clicked while already on a
     // filtered /market) names no filter, so the filters stay on screen; put
     // them back in the URL or a reload/share shows a different grid.
-    if (routeName === 'market' && !window.location.search && lastSyncedSearchRef.current) {
+    // Not when it is an entry the sync below left bare: Back to the whole market
+    // kept the filters of the page after it.
+    const bareAgain = routeName === 'market' && !window.location.search && !!lastSyncedSearchRef.current;
+    if (bareAgain && !window.history.state?.marketBare) {
       window.history.replaceState({}, '', window.location.pathname + lastSyncedSearchRef.current);
       return;
     }
@@ -6653,7 +6708,7 @@ export function App() {
     // defaults instead of keeping what an earlier search left behind.
     const FILTER_KEYS = ['q', 'search', 'query', 'category', 'rarity', 'min', 'max', 'minPrice', 'maxPrice',
                          'type', 'listingType', 'deals', 'new', 'aff', 'discount', 'sort'];
-    if (FILTER_KEYS.some(k => params.has(k))) {
+    if (bareAgain || FILTER_KEYS.some(k => params.has(k))) {
       const has = (...ks) => ks.some(k => params.has(k));
       if (!has('q', 'search', 'query') && search) { setSearch(''); setSearchInput(''); }
       if (!has('category') && category !== 'All') setCategory('All');
@@ -6739,6 +6794,7 @@ export function App() {
     if (window.location.search !== nextSearch) {
       window.history.replaceState({}, '', window.location.pathname + nextSearch);
     }
+    if (!nextSearch) window.history.replaceState({ ...(window.history.state || {}), marketBare: true }, '');
   }, [routeName, search, sort, category, rarity, minPrice, maxPrice,
       minDiscountPct, dealsOnly, newOnly, affordableOnly, listingTypeFilter, marketView]);
 
@@ -7375,6 +7431,10 @@ export function App() {
   const [loPrice, hiPrice] = swapped ? [maxPrice, minPrice] : [minPrice, maxPrice];
   const filtersActive = !!(search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice ||
     minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine);
+
+  // A shared Affordable link filters nothing signed out or with an empty wallet
+  // (ListingController.spendableBalance), so no chip may say it does.
+  const affordableOn = affordableOnly && !!me && parseFloat(wallet?.balance) > 0;
 
   // derived data
   // The loaded listings; the filters are the server's (marketQuery). The grid de-duplicates this
@@ -8311,7 +8371,7 @@ export function App() {
           h('div', { className: 'empty-state' },
             h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'inventory_2', size: 42 })),
             h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2, 'data-testid': 'home-market-empty' }, FIRST_LISTING.title),
-            h('div', { className: 'empty-state-sub' }, FIRST_LISTING.sub),
+            h('div', { className: 'empty-state-sub' }, FIRST_LISTING.sub + (me ? FIRST_LISTING.buy : FIRST_LISTING.guestBuy)),
             h('div', { className: 'empty-state-actions' },
               me
                 ? h('a', { className: 'btn btn-accent', href: paths.sell(), onClick: followInternalLink }, 'Sell Items')
@@ -8459,7 +8519,7 @@ export function App() {
         h('div', { className: 'csfloat-home-journey-left' },
           h('h2', { className: 'csfloat-home-journey-title' }, 'A trade clears in six clean steps.'),
           h('p', { className: 'csfloat-home-journey-blurb' },
-            'No Discord deals and no sending first. Your payment is held in escrow, the item comes to you as a Steam trade offer, and the seller is paid once it’s yours.')
+            'No Discord deals and no sending first. Your payment is held in escrow, the item comes to you as a Steam trade offer, and the seller is paid when delivery is confirmed.')
         ),
         h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
           [
@@ -8479,18 +8539,20 @@ export function App() {
         )
       )
     ),
-    /* Home marketing — FAQ accordion. Five concise Q&A pairs that match
-       the questions sellers actually ask before listing. <details> for
+    /* Home marketing — FAQ accordion. Short answers to what
+       a first-time buyer or seller asks. <details> for
        progressive enhancement; native disclosure semantics + zero JS. */
     routeName === 'home' && h('section', { className: 'csfloat-home-faq', 'aria-label': 'Frequently asked questions' },
       h('div', { className: 'csfloat-home-faq-inner' },
         h('h2', { className: 'csfloat-home-faq-title' }, 'Frequently asked questions'),
         h('div', { className: 'csfloat-home-faq-list' },
           [
-            { q: 'How long until I get my item?',          a: `Another player’s item has to be sent to you within 3 days, as a Steam trade offer. If it isn’t, the purchase cancels itself and you get your money back in full. An item sold by ${BRAND.name} itself is in your Platform Inventory at once.` },
+            { q: `Is it safe to buy on ${BRAND.name}?`,          a: `When you buy from another player, your payment is held and the seller does not have it yet. If the item is not sent within 3 days, the price goes back to your ${BRAND.name} wallet. If it is marked sent but is missing or wrong, open a dispute within 8 days and staff decide who gets the money.` },
+            { q: 'How long until I get my item?',          a: `Another player’s item has to be sent to you within 3 days, as a Steam trade offer. If it isn’t, the purchase cancels itself. An item sold by ${BRAND.name} itself is in your Platform Inventory at once: you can sell it again here, but it can’t be moved to your Steam inventory.` },
             { q: 'When does the seller get paid?',                a: 'Once delivery is confirmed, or 8 days after the item was marked sent if the buyer does nothing. The money can be spent right away and withdrawn 8 days after the sale completes.' },
             { q: `What does ${BRAND.name} charge?`,                       a: 'Sellers pay a 2% platform fee, taken from the price when the item sells. Buyers pay the listed price; Trade Protection is an optional extra. Card deposits and withdrawals also carry Stripe’s own charge, shown before you confirm.' },
             { q: 'Is my Steam account safe?',                       a: `You sign in on Steam’s own page, so ${BRAND.name} never sees your password. We never ask for your password or a Steam Guard code.` },
+            { q: 'How do I reach a person?',                         a: 'Email support@skinbox.market, or sign in and open a ticket under Profile → Support. Staff answer as soon as they can.' },
             { q: 'Can I cancel a listing?',                          a: 'Yes, any time before someone buys it or you accept an offer on it. An auction can be cancelled until its first bid.' }
           ].map((row, i) => h('details', { key: i, className: 'csfloat-home-faq-item', open: homeFaqOpen.includes(i), onToggle: keepHomeFaqOpen },
             h('summary', { className: 'csfloat-home-faq-q' },
@@ -8502,8 +8564,8 @@ export function App() {
             h('div', { className: 'csfloat-home-faq-a' }, row.a)
           ))
         ),
-        // The home FAQ surfaces 5 common questions; the full /faq page has
-        // 13 more (deposits, withdrawals, auctions, item-state semantics,
+        // The home FAQ holds the common questions; the full /faq page has
+        // more (deposits, withdrawals, auctions, item-state semantics,
         // etc). Without this tail link, a visitor who didn't find their
         // answer in the 5-question accordion has no obvious next step.
         // Renders below the accordion as a quiet ghost-link, consistent
@@ -9240,7 +9302,7 @@ export function App() {
         // A price box holding "abc" or "-3" filters nothing (cleanPriceParam
         // drops it), so it gets no chip claiming it does.
         (search || category !== 'All' || rarity !== 'All' || cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
-         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly) &&
+         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOn) &&
           // a11y: each chip describes a REMOVAL action — without an
           // explicit aria-label a SR user just hears "Hats, X". The
           // ' ✕' glyph is also wrapped with aria-hidden so the same
@@ -9280,7 +9342,7 @@ export function App() {
               h('strong', null, 'Deals'), h('span', { 'aria-hidden': true }, ' ✕')),
             newOnly && h('button', { className: 'filter-chip', onClick: () => setNewOnly(false), 'aria-label': 'Remove New (last 24h) filter' },
               h('strong', null, 'New'), h('span', { 'aria-hidden': true }, ' ✕')),
-            affordableOnly && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
+            affordableOn && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
               h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕')),
             h('button', { className: 'filter-chip clear-all', onClick: clearFilters, 'aria-label': 'Clear all active filters' },
               h('strong', null, 'Clear all'))
@@ -9360,8 +9422,8 @@ export function App() {
                 } else if (onlyTypeFilter) {
                   title = listingTypeFilter === 'AUCTION' ? 'No live auctions right now' : 'No Buy-Now listings right now';
                   sub   = listingTypeFilter === 'AUCTION'
-                    ? 'Check back soon — or list one of your own items as an auction.'
-                    : 'Only auctions are active. Flip the filter to All to see them, or list your own Buy-Now item.';
+                    ? 'Nobody is running one at the moment. Have a skin to sell? Put it up as an auction: it costs nothing to list, and the 2% fee is taken only when it sells.'
+                    : 'Nothing has a set price at the moment. Clear the filter to look for auctions, or list one of your own items.';
                 } else if (hasQuickFilters) {
                   title = 'No listings match your filters';
                   // Name the filters that are on (as their chips do): price
@@ -9388,14 +9450,14 @@ export function App() {
                     ? 'No listings for "' + (q.length > 40 ? q.slice(0, 39) + '…' : q) + '"'
                     : 'No listings match your filters';
                   sub   = onlySearch
-                    ? 'Nobody is selling that right now. Clear the filters, or place a buy order and sellers will see it.'
+                    ? 'No skin for sale has that in its name. Clear the filters, or place a buy order and sellers will see it.'
                     : q
                     ? 'Nothing matches the search together with your other filters. Clear the filters to see more.'
                     // No words were typed, so don't ask for a broader search.
                     : 'Nothing matches these filters. Clear the filters to see more, or list one of your own items.';
                 } else {
                   title = FIRST_LISTING.title;
-                  sub   = FIRST_LISTING.sub;
+                  sub   = FIRST_LISTING.sub + (me ? FIRST_LISTING.buy : FIRST_LISTING.guestBuy);
                 }
                 const showClear = !isError && (hasQueryFilters || hasQuickFilters || onlyTypeFilter);
                 const emptyBox = h('div', { className: 'empty-state', role: isError ? 'alert' : undefined },
@@ -9412,6 +9474,7 @@ export function App() {
                     'data-testid': isError ? 'market-load-error' : 'market-empty'
                   }, title),
                   h('div', { className: 'empty-state-sub' }, sub),
+                  nearQ && h(SearchAsFilters, { q: nearQ }),
                   nearQ && h(NearestNames, { q: nearQ }),
                   h('div', { className: 'empty-state-actions' },
                     isError && h('button', {
@@ -9419,8 +9482,12 @@ export function App() {
                       // The skeleton replaces Retry; land on the category strip, as Clear Filters does.
                       onClick: () => { setLoadError(null); load(false); document.querySelector('.csfloat-subnav-tab')?.focus(); }
                     }, 'Retry'),
+                    // No auction running: clearing the filter may show an empty
+                    // market, so starting one comes first, signed out too.
+                    !isError && onlyTypeFilter && h('a', { className: 'btn btn-accent', href: paths.sell() },
+                      listingTypeFilter === 'AUCTION' ? 'Start an auction' : 'Sell Items'),
                     showClear && h('button', {
-                      className: 'btn btn-accent',
+                      className: 'btn ' + (onlyTypeFilter ? 'btn-ghost' : 'btn-accent'),
                       onClick: () => {
                         clearFilters();
                         setListingTypeFilter('ALL');
@@ -9438,7 +9505,7 @@ export function App() {
                       'data-testid': 'market-empty-buy-order'
                     }, '+ Create buy order'),
                     // Nothing listed at all: the way in shows signed out too.
-                    !isError && (me || !showClear) && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
+                    !isError && !onlyTypeFilter && (me || !showClear) && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
                   )
                 );
                 // A search or filter that found nothing gets a row of
@@ -9475,8 +9542,9 @@ export function App() {
                     )
                   : (isNarrowView ? 'grid' : view) === 'grid'
                   ? h('div', { className: 'listing-grid' },
-                      dedupedListings.map(l => h(GridCard, {
+                      dedupedListings.map((l, i) => h(GridCard, {
                         key: 'item-' + l.item.id,
+                        first: i < 4,
                         listing: l,
                         listingCount: l.__listingCount,
                         watcherCount: watcherCounts[l.item.id] || 0,
@@ -10095,7 +10163,7 @@ export function App() {
                       ? (me && me.id === stallData.seller.id
                         ? "You're away — your listings are hidden from buyers until " + (stallData.awayUntil ? "you're back." : 'you turn away mode off.')
                         : 'The seller is away — check back once they return.')
-                      : 'This seller has no active listings right now.'),
+                      : (me && me.id === stallData.seller.id) ? 'You have nothing listed right now.' : 'This seller has no active listings right now.'),
                   // Batch 900 — concrete CTAs on the empty stall.
                   // Dead-end "0 listings" copy gave the user nothing to
                   // do next. Now they can follow the seller for a
@@ -10104,8 +10172,10 @@ export function App() {
                   // to the general marketplace.
                   h('div', {
                     className: 'empty-state-actions' },
+                    // Your own stall asks you to fill it, not to go shopping.
+                    me && me.id === stallData.seller.id && !stallData.away && !stallData.anonymousShop && h('a', { className: 'btn btn-accent', href: paths.sell() }, 'Sell Items'),
                     h('a', {
-                      className: 'btn btn-accent',
+                      className: 'btn ' + (me && me.id === stallData.seller.id && !stallData.away && !stallData.anonymousShop ? 'btn-ghost' : 'btn-accent'),
                       href: paths.market()
                     }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
                     h('a', {
@@ -10211,8 +10281,9 @@ export function App() {
                             onClick: () => { setStallSearch(''); stallSearchRef.current?.focus(); }
                           }, 'Clear search'))
                       : h('div', { className: 'listing-grid' },
-                          rows.map(l => h(GridCard, {
+                          rows.map((l, i) => h(GridCard, {
                             key: l.id,
+                            first: i < 2,
                             listing: l,
                             // ?listing= outlines this seller's listing on the item page.
                             href: paths.item(l.item.id) + '?listing=' + l.id,
@@ -11102,11 +11173,11 @@ export function App() {
                   (() => {
                     const house = cart.filter(it => it.sellerUserId === null).length;
                     return house > 0 && h('span', { 'data-testid': 'delivery-expectation-mixed' },
-                      ` ${house === 1 ? 'One item here is' : `${house} items here are`} held by ${BRAND.name} and ${house === 1 ? 'goes' : 'go'} straight to your Platform Inventory.`);
+                      ` ${house === 1 ? 'One item here is' : `${house} items here are`} held by ${BRAND.name} and ${house === 1 ? 'goes' : 'go'} straight to your Platform Inventory. You can sell ${house === 1 ? 'it' : 'them'} again here, but not move ${house === 1 ? 'it' : 'them'} to your Steam inventory.`);
                   })())
               : h('span', null,
                   h('strong', null, 'Delivered in-platform. '),
-                  `These listings are held by ${BRAND.name}, so there is no seller to wait on and no Steam trade offer to accept.`))
+                  `These listings are held by ${BRAND.name}, so there is no seller to wait on and no Steam trade offer to accept. You can sell them again here, but they can't be moved to your Steam inventory.`))
           );
         })(),
         h('div', { className: 'cart-confirm-list' },

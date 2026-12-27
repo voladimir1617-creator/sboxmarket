@@ -267,10 +267,10 @@ export const custodyCopy = (mode = _custody) => {
     known:    true,
     tileTitle: 'Escrow Protected',
     tileBlurb: 'Listed skins sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
-    heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrow-protected',
     offerFrom: ' from the seller or from our escrow bot',
-    buyerStep: 'accept it on Steam. If the seller sent it, press Confirm on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.',
+    buyerStep: 'accept it on Steam. If the seller sent it, press Confirm receipt on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.',
     deliverySub: 'You confirm it arrived, or our bot sees the offer accepted.'
   };
   if (mode === 'NON_CUSTODIAL') return {
@@ -278,11 +278,11 @@ export const custodyCopy = (mode = _custody) => {
     // SkinBox may also sell its own stock (listings with no seller), or have
     // none: claim neither. Say what every trade shares: escrow.
     tileTitle: 'Escrowed Trades',
-    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid only after delivery.',
-    heroSub:   'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid when you confirm, or 8 days after marking the item sent.',
+    heroSub:   'Escrow on every trade: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'non-custodial',
     offerFrom: ' from the seller',
-    buyerStep: 'accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid.',
+    buyerStep: 'accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid.',
     deliverySub: 'You confirm the item arrived.'
   };
   // Mode-neutral: says how trades are protected without claiming who holds
@@ -290,8 +290,8 @@ export const custodyCopy = (mode = _custody) => {
   return {
     known:    false,
     tileTitle: 'Protected Trades',
-    tileBlurb: 'Every trade is escrowed end to end. Funds only reach the seller once the buyer has the item.',
-    heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    tileBlurb: 'Your payment is held in escrow on every trade. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
+    heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrowed',
     offerFrom: '',
     buyerStep: 'accept it on Steam, then follow the trade in Profile → Trades.',

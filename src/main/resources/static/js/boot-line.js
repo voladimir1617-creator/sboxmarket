@@ -11,3 +11,15 @@
     document.currentScript.after(line);
   } catch (_) {}
 })();
+// The first cards' pictures (OpenGraphController.injectCardPictures). Asked for
+// the moment app.js is in: earlier they shared the line with it and held the
+// whole page back, and left to app.js they waited until it had run.
+(function () {
+  var app = document.querySelector('link[rel="modulepreload"][href*="/js/app.js"]');
+  var go = function () {
+    document.querySelectorAll('link[rel="card-picture"]').forEach(function (l) { l.rel = 'preload'; });
+  };
+  if (!app) return;
+  if (performance.getEntriesByName(app.href).some(function (e) { return e.responseEnd > 0; })) go();
+  else app.addEventListener('load', go);
+})();

@@ -19,7 +19,8 @@ async function open(page, url, { stall = ME, row = trade() } = {}) {
   await page.addInitScript(() => { try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {} });
   await page.route('**/api/**', (r) => {
     if (r.request().method() === 'GET') return r.fulfill(json({}));
-    if (/heartbeat|client-error|\/view/.test(r.request().url())) return r.fulfill(json({}));
+    // Not the form's own: signing in sends the kept cart, watchlist and searches.
+    if (/heartbeat|client-error|\/view|\/bulk$/.test(r.request().url())) return r.fulfill(json({}));
     // The page asking what became of a request whose answer it never got.
     if (r.request().headers()['x-request-check']) return s.later ? r.fulfill(s.later) : r.abort('failed');
     if (/\/(support\/.+|messages|dispute|report)$/.test(r.request().url())) s.words++;

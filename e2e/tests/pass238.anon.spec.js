@@ -81,7 +81,7 @@ test.describe('pass238 · market result count and empty-state wording', () => {
     const hide = page.getByRole('button', { name: 'Hide mine' });
     await hide.click();
     await expect(meta).toHaveText(/^2 items found/);
-    await expect(page.locator('.grid-card-link')).toHaveCount(2);
+    await expect(page.locator('.listing-grid .grid-card-link')).toHaveCount(2);
     await expect(page.getByRole('heading', { name: 'No matches on this page' })).toHaveCount(0);
     // None of the viewer's rows is loaded now; the button stays to undo it.
     await expect(hide).toHaveAttribute('aria-pressed', 'true');

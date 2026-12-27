@@ -408,6 +408,23 @@ class OpenGraphControllerSpec extends Specification {
         !market.contains('Stripe checkout')
     }
 
+    def "an anonymous shop's stall page names none of its listings, and does not say whether it has any"() {
+        given:
+        steamUserRepository.findById(42L) >> Optional.of(new SteamUser(id: 42L, displayName: 'AliceBob'))
+        controller.listingRepository = Mock(com.sboxmarket.repository.ListingRepository)
+        controller.anonymousShopService = Mock(com.sboxmarket.service.AnonymousShopService) { isAnonymous(42L) >> true }
+
+        when:
+        def body = controller.stallPage('42', req()).body as String
+
+        then:
+        0 * controller.listingRepository._
+        !body.contains('/item/')
+        !body.contains('nothing for sale')
+        !body.contains('is selling')
+        body.contains('profile and reviews on SkinBox')
+    }
+
     def "stallPage rewrites OG tags with the seller's display name + avatar"() {
         given:
         def user = new SteamUser(id: 42L, displayName: 'AliceBob',
@@ -551,8 +568,8 @@ class OpenGraphControllerSpec extends Specification {
         def body = controller.faqPage(req()).body as String
 
         then:
-        body.contains('accept it on Steam, then press Confirm on the trade') == !bot
-        body.contains('If the seller sent it, press Confirm on the trade') == (bot == true)
+        body.contains('accept it on Steam, then press Confirm receipt on the trade') == !bot
+        body.contains('If the seller sent it, press Confirm receipt on the trade') == (bot == true)
         body.contains('if our bot sent it, the trade completes on its own') == (bot == true)
         body.contains('it sends it back to your Steam with a trade offer') == (bot == true)
         body.contains('or our bot sees its Steam offer accepted') == (bot == true)
@@ -913,6 +930,27 @@ class OpenGraphControllerSpec extends Specification {
 
         expect:
         controller.stallPage('3', req()).body.count('<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings/stall/3">') == 1
+    }
+
+    def "a stall link names its two cheapest cards' pictures, as the stall opens, and none for a hidden name"() {
+        given:
+        def cdn = 'https://steamcommunity-a.akamaihd.net/economy/image/'
+        steamUserRepository.findById(3L) >> Optional.of(new SteamUser(id: 3L, displayName: 'Ann'))
+        def row = { String n, BigDecimal p, String type = 'BUY_NOW', BigDecimal bid = null ->
+            new com.sboxmarket.model.Listing(price: p, currentBid: bid, listingType: type, item: new Item(id: 1L, name: n, imageUrl: cdn + n)) }
+        controller.listingRepository = Stub(com.sboxmarket.repository.ListingRepository) {
+            findActiveVisibleBySellerPaged(3L, _) >> [row('dear', 9.00G), row('bid', 1.00G, 'AUCTION', 20.00G), row('cheap', 2.00G), row('mid', 5.00G)]
+        }
+        def pictures = { (controller.stallPage('3', req()).body =~ /imagesrcset="[^" ]*image\/(\w+)\//).collect { it[1] } as Set }
+
+        expect:
+        pictures() == ['cheap', 'mid'] as Set
+
+        when:
+        controller.anonymousShopService = Stub(com.sboxmarket.service.AnonymousShopService) { isAnonymous(3L) >> true }
+
+        then:
+        pictures().isEmpty()
     }
 
     def "a link to a removed item previews as that, not as the front page"() {

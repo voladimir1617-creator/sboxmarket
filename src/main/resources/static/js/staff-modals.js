@@ -1017,6 +1017,9 @@ function AdminAnnouncementsTab() {
           kind: 'ok'
         }}));
       } catch (_) {}
+    } catch (_) {
+      setErr('Could not reach the server, so we do not know if the banner was posted. Check the list below before you post it again.');
+      await load();
     } finally { setBusy(false); }
   };
   const deactivate = async (id) => {
@@ -3016,6 +3019,7 @@ function AdminUsersTab({ me }) {
   // panel — write actions stay on the row actions so they're audited.
   const [detailUser, setDetailUser]   = useState(null);
   const [detailData, setDetailData]   = useState(null);
+  const [detailTry, setDetailTry]     = useState(0);
   // Staff-only notes draft editor — separate from detailData because
   // it's user-editable + its own PUT. Persisted by the Save button.
   const [notesDraft, setNotesDraft]   = useState('');
@@ -3068,12 +3072,14 @@ function AdminUsersTab({ me }) {
           adminReadNotes(detailUser.id).catch(() => null),
           adminUserSummary(detailUser.id),
           adminUserTransactions(detailUser.id),
-          adminAudit({ subject: detailUser.id }).catch(() => [])
+          adminAudit({ subject: detailUser.id }).catch(() => null)
         ]);
         if (alive) {
           setDetailData({
             stall, reviews: Array.isArray(reviews) ? reviews : [],
-            summary, transactions,
+            summary, transactions, notesOk: !!notes,
+            // Left out silently, a failed part read as "nothing there".
+            missing: [!summary && 'wallet and security', !transactions && 'wallet history', !notes && 'staff notes', !activity && 'activity'].filter(Boolean),
             activity: Array.isArray(activity) ? activity.slice(0, 20) : []
           });
           setNotesDraft(notes?.adminNotes || '');
@@ -3081,7 +3087,7 @@ function AdminUsersTab({ me }) {
       } catch (_) {}
     })();
     return () => { alive = false; };
-  }, [detailUser?.id]);
+  }, [detailUser?.id, detailTry]);
   // Escape closes the detail drawer (the admin panel leaves Escape to a
   // .cart-confirm-backdrop), and focus goes back to the row's 🔎 button.
   useEffect(() => {
@@ -3560,15 +3566,17 @@ function AdminUsersTab({ me }) {
         detailData === null
           ? h('div', { className: 'spinner' })
           : h('div', null,
+              detailData.missing.length > 0 && h('div', { className: 'wallet-error', role: 'alert' }, `Couldn't load: ${detailData.missing.join(', ')}. `,
+                h('button', { className: 'btn btn-sm', onClick: () => { setDetailData(null); setDetailTry(n => n + 1); } }, 'Retry')),
               h('div', { className: 'health-grid' },
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Active listings'),
-                  h('div', { className: 'health-card-value' }, (detailData.stall?.count ?? 0).toString()),
+                  h('div', { className: 'health-card-value' }, (detailData.stall?.count ?? '—').toString()),
                   h('div', { className: 'health-card-hint' }, detailData.stall?.away ? 'Seller is away' : 'Visible to buyers')
                 ),
                 h('div', { className: 'health-card' },
                   h('div', { className: 'health-card-label' }, 'Lifetime sales'),
-                  h('div', { className: 'health-card-value' }, (detailData.stall?.seller?.soldCount ?? 0).toString()),
+                  h('div', { className: 'health-card-value' }, (detailData.stall?.seller?.soldCount ?? '—').toString()),
                   h('div', { className: 'health-card-hint' }, detailData.stall?.seller?.verified ? 'Verified' : 'Not verified')
                 ),
                 h('div', { className: 'health-card' },
@@ -3697,7 +3705,8 @@ function AdminUsersTab({ me }) {
               // @JsonIgnore'd on the entity so regular user-facing
               // endpoints never surface them. Cap mirrors the 4000-char
               // server cap.
-              h('div', { className: 'staff-block' },
+              // Not when they failed to load: saving the empty box would wipe them.
+              detailData.notesOk && h('div', { className: 'staff-block' },
                 h('div', { className: 'staff-h' }, 'Staff notes (not visible to user)'),
                 h('textarea', {
                   className: 'price-input',
@@ -3771,7 +3780,9 @@ function AdminUsersTab({ me }) {
                       h('th', null, 'Ref / Desc')
                     )),
                     h('tbody', null, detailData.transactions.map(tx => {
-                      const inbound = tx.type === 'DEPOSIT' || tx.type === 'SALE' || tx.type === 'REFUND' || tx.type === 'ADJUSTMENT_CREDIT';
+                      const inbound = tx.type === 'DEPOSIT' || tx.type === 'SALE' || tx.type === 'ADJUSTMENT_CREDIT'
+                        // A refund that names no listing is a deposit sent back to the card: money out.
+                        || (tx.type === 'REFUND' && tx.listingId != null);
                       return h('tr', { key: tx.id, className: 'db-row' },
                         h('td', { className: 'db-mono' }, tx.type === 'DEPOSIT' && tx.status === 'COMPLETED'
                           ? h('a', { className: 'staff-link', href: `/admin?tab=refunds&deposit=${tx.id}`, title: 'Open this deposit on the Refunds tab' }, '#' + tx.id)

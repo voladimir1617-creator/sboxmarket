@@ -152,12 +152,13 @@ test.describe('browse and find', () => {
       expect(nm.toLowerCase(), `"${nm}" came back for the search "${token}"`).toContain(token.toLowerCase());
     }
     // Any other card on the page sits outside the results, in a region that
-    // says what it is ("Popular right now" under a search that found little).
-    const popular = page.getByRole('region', { name: 'Popular right now' });
+    // says what it is ("Popular right now" under a search that found little,
+    // "Also for sale" when there are only a few).
+    const popular = page.getByRole('region', { name: /^(Popular right now|Also for sale)$/ });
     await expect(page.locator('.listing-grid').getByRole('region')).toHaveCount(0);
     await expect.poll(async () => (await page.locator('.grid-card').count())
       - (await page.locator('.listing-grid .grid-card').count()) - (await popular.locator('.grid-card').count())).toBe(0);
-    if (await popular.count()) await expect(popular.getByRole('heading', { name: 'Popular right now' })).toBeVisible();
+    if (await popular.count()) await expect(popular.getByRole('heading', { name: /^(Popular right now|Also for sale)$/ })).toBeVisible();
   });
 
   test('a search with no matches reads as empty, not as a fault', async ({ page }) => {

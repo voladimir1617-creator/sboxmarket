@@ -207,6 +207,10 @@ class ListingController {
         if (quick.showcase && safeOffset == 0 && blockedIds.isEmpty() && !narrowed && !search) {
             frontPagePictures?.remember(page)
         }
+        // The market as it opens.
+        else if (bareArray && sort == 'price_desc' && blockedIds.isEmpty() && !narrowed && !search && !quick.byItem) {
+            frontPagePictures?.rememberMarket(page)
+        }
         decorateWithSellerRating(page)
         anonymize(page, viewer)
         // Batch 807 — Cache-Control on the main marketplace list. The

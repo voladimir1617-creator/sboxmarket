@@ -1147,7 +1147,7 @@ class AdminServiceSpec extends Specification {
             amount: new BigDecimal("50"), currency: 'USD',
             createdAt: 1000L, stripeReference: 'acct_ext'
         )
-        transactionRepository.findByTypeAndStatusPaged('WITHDRAW', 'PENDING', _) >> [pendingTx]
+        transactionRepository.findByTypeAndStatusOldestFirst('WITHDRAW', 'PENDING', _) >> [pendingTx]
         // Batched wallet resolve — bug #37 fix. Per-row findById would
         // be an N+1, so the service now calls findAllById once.
         walletRepository.findAllById([500L]) >> [new Wallet(id: 500L, username: 'steam_111')]
@@ -1168,7 +1168,7 @@ class AdminServiceSpec extends Specification {
         given:
         def rows = (1..3).collect { new Transaction(id: it as Long, walletId: 500L, type: 'WITHDRAW', status: 'PENDING',
             amount: new BigDecimal("10"), currency: 'USD', createdAt: 1000L) }
-        transactionRepository.findByTypeAndStatusPaged('WITHDRAW', 'PENDING', _) >> rows
+        transactionRepository.findByTypeAndStatusOldestFirst('WITHDRAW', 'PENDING', _) >> rows
         walletRepository.findAllById([500L]) >> [new Wallet(id: 500L, username: 'steam_111')]
 
         when:
@@ -1654,6 +1654,31 @@ class AdminServiceSpec extends Specification {
         rows[0].stripeReference == 'cs_123'
         rows[1].id == 2L
         rows[1].type == 'PURCHASE'
+    }
+
+    def "listTransactionsFor tells a refunded purchase from a deposit refunded to the card"() {
+        given:
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: '123'))
+        walletRepository.findByUsername('steam_123') >> new Wallet(id: 500L, username: 'steam_123')
+        transactionRepository.findByWalletIdOrderByCreatedAtDesc(500L, _) >> [
+            new Transaction(id: 2L, walletId: 500L, type: 'REFUND', amount: 5G, listingId: 42L),
+            new Transaction(id: 1L, walletId: 500L, type: 'REFUND', amount: 7G)]
+
+        expect:
+        service.listTransactionsFor(1L, 10L)*.listingId == [42L, null]
+    }
+
+    def "listTransactionsFor says a read failed instead of answering an empty money trail"() {
+        given:
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: '123'))
+        walletRepository.findByUsername('steam_123') >> new Wallet(id: 500L, username: 'steam_123')
+        transactionRepository.findByWalletIdOrderByCreatedAtDesc(500L, _) >> { throw new IllegalStateException('db down') }
+
+        when:
+        service.listTransactionsFor(1L, 10L)
+
+        then:
+        thrown(IllegalStateException)
     }
 
     // ── freezeWallet / unfreezeWallet security email (batch 584) ────
