@@ -2,7 +2,7 @@
 // surface — none of them receive the full App state.
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy, askNotice } from './ask.js';
-import { h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent, asStored, useMoneySettled } from './utils.js';
+import { h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent, asStored, useMoneySettled } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=39';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
@@ -59,7 +59,7 @@ const askAcceptCounter = async (offer, onTopUp) => {
     else if (await askConfirm({
       title, body: `${line} Add it, then come back here to accept. Nothing is bought until you confirm.`,
       confirmLabel: priv ? 'Add money' : `Add ${fmt(short)}`, cancelLabel: 'Not now'
-    })) onTopUp({ href: '/offers/outgoing', label: offer.itemName || 'the item', price: pay });
+    })) onTopUp({ href: '/offers/outgoing', label: offer.itemName || 'the item', listingId: offer.listingId, price: pay });
     return false;
   }
   const balanceLine = priv || !Number.isFinite(bal) ? '' : `Balance after: ${fmt(bal - pay)}.`;
@@ -928,7 +928,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         if (wasNote) setTimeout(() => document.querySelector('[data-recent-sales-more]')?.focus(), 0); }
     });
     return () => { alive = false; };
-  }, [item?.id, recentSalesLimit]);
+    // totalSold: a sale made while the page is open belongs in here too.
+  }, [item?.id, item?.totalSold, recentSalesLimit]);
   // Reset the expansion when the modal swaps to a different item so
   // the next item doesn't inherit the previous item's expanded view.
   useEffect(() => { setRecentSalesLimit(10); }, [item?.id]);
@@ -1089,18 +1090,20 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // chip — different data point from current floor.
   const [velocity, setVelocity] = useState({ soldLast24h: 0, soldLast7d: 0, soldLast30d: 0, volumeLast30d: 0, lastSoldPrice: null, lastSoldAt: null });
   const [velocityLoaded, setVelocityLoaded] = useState(false);
+  const velocityOf = useRef(null);   // the item the figures shown are about
   useEffect(() => {
     if (!item?.id) return;
     let alive = true;
-    setVelocityLoaded(false);
+    if (velocityOf.current !== item.id) setVelocityLoaded(false);
     fetchItemVelocity(item.id).then(v => {
-      if (!alive) return;
+      if (!alive || (v == null && velocityOf.current === item.id)) return;
+      velocityOf.current = v == null ? null : item.id;
       setVelocity(v || { soldLast24h: 0, soldLast7d: 0, soldLast30d: 0, volumeLast30d: 0, lastSoldPrice: null, lastSoldAt: null });
       // A failed call also ends in zeros; only a real answer may say "no sales".
       setVelocityLoaded(v != null);
     });
     return () => { alive = false; };
-  }, [item?.id]);
+  }, [item?.id, item?.totalSold]);
   useEffect(() => {
     const ids = [...new Set(listings.map(l => l.sellerUserId).filter(Boolean))];
     if (ids.length === 0) return;
@@ -1631,6 +1634,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const panelListing = cheapestBuyNow || liveAuction;
   const needsUrlNote = !!me && !auctionOnly && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
     listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
+  const paused = me ? purchasesPausedText(wallet) : null;
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
   const saving = discountPct(floorPrice, item.steamPrice);
   const hasVolume = !!slicedHistory && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0);
@@ -1722,7 +1726,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             // Low-balance pre-check (batch 391): the shortfall is said here,
             // before the click, instead of bouncing off a 402.
             // Money held for auctions the viewer is winning can't be spent.
-            const gap = me && wallet && !youOwn ? missingFor(wallet, cheap.price) : 0;
+            const gap = me && wallet && !youOwn && !paused ? missingFor(wallet, cheap.price) : 0;
             const held = wallet ? parseFloat(wallet.bidsAmount) || 0 : 0;
             const cheapInCart = !!(cartHas && cartHas(cheap.id));
             return h(React.Fragment, null,
@@ -1839,6 +1843,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   h('a', { className: 'btn btn-ghost', href: '/market' }, 'See what is for sale'))),
           // Without a trade URL the server refuses a purchase, bid or offer
           // on a person's listing, so say it before the click.
+          paused && listings.some(l => l && !mine(l)) && h('div', { className: 'item-note is-bad', 'data-testid': 'purchases-paused' },
+            h('span', null, paused),
+            h('a', { href: '/profile/trades', className: 'btn btn-sm' }, 'Open Trades')),
           needsUrlNote && h('div', { className: 'item-note is-warn' },
             h('span', null, h('strong', null, 'Steam trade URL needed.'),
               ' Sellers can\'t send you the item without it. Add yours before buying or bidding.'),
@@ -2963,7 +2970,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         && buyConfirmRow.sellerUserId != null
         && !(me.tradeUrl && String(me.tradeUrl).trim());
       // Said before the press, not after it.
-      const missing = me ? missingFor(wallet, price) : 0;
+      const missing = me && !paused ? missingFor(wallet, price) : 0;
       const held = wallet ? parseFloat(wallet.bidsAmount) || 0 : 0;
       const closed = depositsClosedText(wallet);
       return h('div', {
@@ -3020,7 +3027,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             h('span', null, h('strong', null, 'Not enough balance. '),
               `You have ${fmt(wallet.balance)}. ${held > 0 ? `${fmt(held)} is held for auctions you're winning. ` : ''}`,
               closed || `${fmt(missing)} is missing. Add it, then come back here to finish. Nothing is bought until you confirm.`)),
-          !(missing > 0) && needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
+          paused && h('div', { className: 'item-note is-bad', 'data-testid': 'buy-confirm-paused' }, paused),
+          !(missing > 0) && !paused && needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
             h('label', { htmlFor: 'buy-confirm-tradeurl-input', className: 'buy-confirm-tradeurl-label' },
               'Where should the item be sent?'),
             h('div', { className: 'buy-confirm-tradeurl-hint' },
@@ -3056,7 +3064,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             h('div', null,
               h('div', { className: 'cart-confirm-total-label' }, 'Total charged to wallet'),
               !buyConfirmIsHouse && h('div', { className: 'cart-confirm-total-hint' }, 'Seller receives price minus 2% platform fee after confirmed delivery.'),
-              me && wallet && !(missing > 0) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-balance' },
+              me && wallet && !paused && !(missing > 0) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-balance' },
                 'Your balance: ', h('strong', null, fmt(wallet.balance)),
                 held > 0 ? ` (${fmt(held)} held for auctions you're winning)` : '',
                 '. After this: ', h('strong', null, fmt((Math.round(wallet.balance * 100) - Math.round(price * 100)) / 100)), '.')
@@ -3077,13 +3085,13 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               // BLOCKER): disabling Cancel on busy trapped the user when a
               // request hung. The Confirm guard below still blocks double-submit.
               onClick: () => closeBuyConfirm()
-            }, buyConfirmBusy || (missing > 0 && closed) ? 'Close' : 'Cancel'),
-            missing > 0 ? !closed && h('button', {
+            }, buyConfirmBusy || paused || (missing > 0 && closed) ? 'Close' : 'Cancel'),
+            paused ? null : missing > 0 ? !closed && h('button', {
               className: 'btn btn-accent',
               onClick: () => {
                 setBuyConfirm(null);
                 const row = bc.listingId === cheapestBuyNow?.id ? '' : `?listing=${bc.listingId}`;
-                onTopUp({ href: `/item/${confirmItem?.id}${row}`, label: confirmItem?.name || 'the item', price });
+                onTopUp({ href: `/item/${confirmItem?.id}${row}`, label: confirmItem?.name || 'the item', listingId: bc.listingId, price });
               }
             }, `Add ${fmt(missing)}`) : h('button', {
               className: 'btn btn-accent',
@@ -3220,6 +3228,10 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted, meId }) 
       setErr('Something went wrong. Try again.');
     } finally { setBusy(false); }
   };
+  // One whose answer was lost turned out to be filed.
+  useMoneySettled((_, { sb_report_listing_unsent: sent }) => {
+    if (sent?.listingId === listing.id && sent.reason === reason && sent.note === note) onSubmitted();
+  });
   return h('div', {
     className: 'cart-confirm-backdrop',
     onClick: () => !busy && onCancel()
@@ -6702,6 +6714,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
             // This browser's other tabs lost their session too; tell them.
             try { localStorage.setItem('sb_signed_out', String(Date.now())); } catch (_) {}
             try { localStorage.removeItem('sb_signed_in'); } catch (_) {}
+            // Cart, stars and searches go too, as with a plain sign-out.
+            window.dispatchEvent(new CustomEvent('sb:forget-account'));
             // Land on the marketplace — the SPA session-expired banner
             // will fire on the first /api/* fetch after this.
             location.href = '/';
@@ -7015,8 +7029,10 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
   // Default blank so opening the tab shows the full history; user picks
   // a month explicitly when they want a specific period.
   const [txMonth, setTxMonth] = useState('');
-  if (transactions && transactions.error) return h(TransactionsError, { onRetry });
-  if (!transactions || transactions.length === 0) {
+  // Still loading: "No transactions yet" would be false, and the page jumped when the rows replaced it.
+  if (!transactions) return h('div', { className: 'spinner' });
+  if (transactions.error) return h(TransactionsError, { onRetry });
+  if (transactions.length === 0) {
     // Batch 902 — concrete CTAs for new users. Before: a bare "No
     // transactions yet." dead-end. Now: three on-ramps that cover
     // the actual paths to a first ledger entry (deposit → buy, list
@@ -9067,9 +9083,9 @@ function ProfileTradesTab({ me, privacy }) {
   // Summary chips above the state filter. Counts derived from the
   // already-loaded trades list so adding them is essentially free.
   // Surfaces "you've sold 12, had 2 disputes, 1 cancel" at a glance.
-  // The parts add up to the total, so a disputed trade counts under
-  // "disputed" alone. (The "Open" filter chip below takes both.)
-  const openStates = ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM'];
+  // "open" takes the same states as the Open filter below, so disputed trades
+  // are named inside it: as a chip of their own they'd be counted twice.
+  const openStates = ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','DISPUTED'];
   const summaryCounts = {
     total:     trades.length,
     open:      trades.filter(t => openStates.includes(t.state)).length,
@@ -9108,15 +9124,11 @@ function ProfileTradesTab({ me, privacy }) {
       ),
       h('div', { className: 'trade-summary-chip accent' },
         h('span', { className: 'trade-summary-num' }, summaryCounts.open),
-        h('span', { className: 'trade-summary-label' }, 'open')
+        h('span', { className: 'trade-summary-label' }, summaryCounts.disputed > 0 ? `open, ${summaryCounts.disputed} disputed` : 'open')
       ),
       h('div', { className: 'trade-summary-chip green' },
         h('span', { className: 'trade-summary-num' }, summaryCounts.verified),
         h('span', { className: 'trade-summary-label' }, 'verified')
-      ),
-      summaryCounts.disputed > 0 && h('div', { className: 'trade-summary-chip red' },
-        h('span', { className: 'trade-summary-num' }, summaryCounts.disputed),
-        h('span', { className: 'trade-summary-label' }, 'disputed')
       ),
       summaryCounts.cancelled > 0 && h('div', { className: 'trade-summary-chip muted' },
         h('span', { className: 'trade-summary-num' }, summaryCounts.cancelled),
@@ -10478,6 +10490,7 @@ function ProfileOffersTab({ onTopUp }) {
     try {
       const res = await acceptOffer(id);
       if (res && (res.error || res.code)) { toast(res.message || res.error || 'Accept failed', 'err'); silentRefresh(); return; }
+      if (o?.author === 'SELLER') onTopUp && onTopUp(null);
       await load();
       walletChanged();
       const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
@@ -17192,6 +17205,7 @@ export function OffersModal({ onClose, me, onRefresh, onTopUp, initialTab }) {
     try {
       const res = await acceptOffer(id);
       if (res.code || res.error) { toast(res.message || res.error || 'Could not accept offer', 'err'); load(); return; }
+      if (o?.author === 'SELLER') onTopUp && onTopUp(null);
       await load();
       onRefresh && onRefresh();
       const label = o?.itemName ? `"${o.itemName}"` : `offer #${id}`;
@@ -18925,9 +18939,12 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
   const missing = buyReturn ? missingFor(wallet, buyReturn.price) : 0;
   const topUp = missing > 0 ? depositFor(wallet, missing) : null;
   const wasMissingRef = useRef(0);
+  const filledRef = useRef(null);
   const buyReturnRef = useRef(null);
   useEffect(() => {
-    if (topUp && tab === 'deposit') setAmount(topUp);
+    if (topUp && tab === 'deposit') { setAmount(topUp); filledRef.current = topUp; }
+    // Nothing left to top up for: take back the amount filled in for it.
+    else if (!buyReturn && filledRef.current) { const was = filledRef.current; filledRef.current = null; setAmount(a => (a === was ? '' : a)); }
     else if (!topUp && wasMissingRef.current > 0 && buyReturnRef.current) buyReturnRef.current.focus();
     wasMissingRef.current = missing;
   }, [topUp, buyReturn]);
@@ -19392,7 +19409,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
       me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
-        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection']
+        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection', 'reversals']
           .some(k => all[k] && Number(all[k].count) > 0);
         if (!hasAny) return null;
         const win = (activity.windows && activity.windows[activityWindow]) || all;
@@ -19401,6 +19418,7 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         const plural = (c, one, many) => c === 0 ? 'none' : c + ' ' + (c === 1 ? one : many);
         const refunds = win.refunds;
         const protection = win.protection;
+        const reversals = win.reversals;
         const tiles = [
           { key: 'deposits', label: 'Deposited', dir: 'in', b: win.deposits,
             sub: plural(n(win.deposits), 'deposit', 'deposits'),
@@ -19411,8 +19429,9 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
           { key: 'purchases', label: 'Bought', dir: 'out', b: win.purchases,
             sub: plural(n(win.purchases), 'purchase', 'purchases')
               + (n(protection) > 0 ? ' · ' + maskMoney(amt(protection)) + ' protection fees' : '')
-              + (n(refunds) > 0 ? ' · ' + maskMoney(amt(refunds)) + ' refunded' : ''),
-            tip: 'What left this wallet for items. Trade Protection fees and refunds are not in this figure; they are named here when there are any.' },
+              + (n(refunds) > 0 ? ' · ' + maskMoney(amt(refunds)) + ' refunded' : '')
+              + (n(reversals) > 0 ? ' · ' + maskMoney(amt(reversals)) + ' refund taken back' : ''),
+            tip: 'What left this wallet for items. Trade Protection fees, refunds and refunds taken back are not in this figure; they are named here when there are any.' },
           { key: 'withdrawals', label: 'Withdrawn', dir: 'out', b: win.withdrawals,
             sub: plural(n(win.withdrawals), 'withdrawal', 'withdrawals'),
             tip: 'Completed withdrawals out of this wallet.' }

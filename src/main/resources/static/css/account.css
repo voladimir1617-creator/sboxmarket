@@ -38,7 +38,7 @@
 .acct-tag.bad { background: var(--down-soft); color: var(--down); }
 .acct-thumb { display: grid; place-items: center; color: var(--plate-ink); }
 .acct-rowlink { font-weight: 600; }
-.acct-rowlink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.acct-rowlink:hover, .profile-link:hover, a.trade-name:hover, .offer-row .item-name:hover, .notif-feed-row:hover .notif-feed-title { text-decoration: underline; text-underline-offset: 3px; }
 .acct-empty { display: flex; flex-direction: column; align-items: flex-start; padding: 40px 0 56px; }
 .acct-empty .empty-state-sub { margin: 6px 0 20px; }
 
@@ -78,7 +78,7 @@
 /* figures in a row, split by hairlines */
 .profile-stats, .wallet-activity-grid, .stall-rollup { display: flex; flex-wrap: wrap; gap: 20px 0; }
 .profile-stat, .wallet-activity-tile, .admin-stat { flex: 1 1 130px; padding: 2px 20px; border-left: 1px solid var(--line); }
-.profile-stat:first-child, .wallet-activity-tile:first-child, .admin-stat:first-child { padding-left: 0; border-left: 0; }
+:is(.profile-stat, .wallet-activity-tile, .admin-stat):first-child { padding-left: 0; border-left: 0; }
 .profile-stat { position: relative; flex-basis: 100px; padding-inline: 14px; }
 .profile-stat-label { white-space: nowrap; }
 .profile-stat-label, .wallet-activity-label, .admin-stat-label { color: var(--ink-3); font-size: 13px; }
@@ -96,8 +96,12 @@
 .profile-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 24px; font-weight: 680; letter-spacing: -.018em; line-height: 1.2; overflow-wrap: anywhere; }
 .profile-id { margin-top: 5px; color: var(--ink-3); }
 .profile-link { display: inline-flex; align-items: center; gap: 5px; color: var(--blue-t); font-weight: 550; }
-.profile-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .profile-stats { position: relative; margin-top: 30px; padding: 22px 44px 38px 0; border-block: 1px solid var(--line); }
+/* three and two, whatever the amounts */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .profile-stats { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .profile-stat:nth-child(4) { padding-left: 0; border-left: 0; }
+}
 .profile-earnings-toggle { position: absolute; right: 0; top: 14px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--r-ctl); color: var(--ink-3); }
 .profile-earnings-toggle:hover { background: var(--bg-2); color: var(--ink); }
 .standing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: baseline; margin-top: 24px; }
@@ -237,7 +241,6 @@
 .trade-protection-act > span { flex: 1 1 260px; }
 .trade-protection-copy { max-width: 90ch; margin-top: 8px; }
 @media (min-width: 761px) { .trade-protection-panel, .trade-protection-badge { margin-left: 92px; } }
-a.trade-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .trade-role, .trade-party { display: inline-flex; align-items: center; color: var(--ink-3); }
 .trade-role + .trade-party { margin-left: -10px; color: var(--ink-2); font-weight: 550; }
 a.trade-party:hover { color: var(--ink); }
@@ -281,7 +284,6 @@ a.trade-party:hover { color: var(--ink); }
 .offer-body { flex: 1; min-width: 0; }
 .offer-title, .offer-row .item-name, .buyorder-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .offer-row .item-name { display: block; }
-.offer-row .item-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .offer-sub, .offer-row .item-sub, .buyorder-sub { margin-top: 2px; color: var(--ink-3); font-size: 13px; }
 .offer-prices { display: flex; flex-direction: column; align-items: flex-end; min-width: 90px; text-align: right; }
 .offer-amt, .buyorder-cap { font-size: 18px; font-weight: 680; letter-spacing: -.015em; }
@@ -325,7 +327,6 @@ a.trade-party:hover { color: var(--ink); }
 .notif-standin { height: 36px; }
 .notif-feed-day { padding: 24px 0 8px; font-size: 16px; font-weight: 650; }
 .notif-feed-row { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.notif-feed-row:hover .notif-feed-title { text-decoration: underline; text-underline-offset: 3px; }
 .notif-feed-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--bg-2); color: var(--ink-3); }
 .notif-feed-title { color: var(--ink-2); font-weight: 550; }
 .unread .notif-feed-title { color: var(--ink); font-weight: 650; }
@@ -381,7 +382,7 @@ a.trade-party:hover { color: var(--ink); }
 }
 @media (max-width: 760px) {
   .profile-stat, .wallet-activity-tile, .admin-stat { flex-basis: 40%; }
-  .profile-stat:nth-child(odd), .wallet-activity-tile:nth-child(odd), .admin-stat:nth-child(odd) { padding-left: 0; border-left: 0; }
+  :is(.profile-stat, .wallet-activity-tile, .admin-stat):nth-child(odd) { padding-left: 0; border-left: 0; }
   .acct-main .db-table--list thead { display: none; }
   .acct-main .db-table--list tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .acct-main .db-table--list td { padding: 0; border: 0; text-align: left; }
@@ -419,7 +420,7 @@ a.trade-party:hover { color: var(--ink); }
   .trade-actions, .trade-protection-none { padding-left: 0; }
   .trade-side { display: flex; align-items: baseline; gap: 14px; text-align: left; }
 
-  .acct-main .buy-btn, .buyorder-form .buy-btn, .acct-main .wallet-tx-filter-chip, .acct-main .offer-tab, .acct-main .price-input, .acct-main .sort-select, .acct-main .sell-filter-search, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip, .notif-standin { min-height: 44px; }
+  .acct-main :is(.buy-btn, .wallet-tx-filter-chip, .offer-tab, .price-input, .sort-select, .sell-filter-search), .buyorder-form .buy-btn, .acct-main .date-range-filter input, .wallet-activity-window, .wallet-preset-btn, .price-suggest-chip, .notif-standin { min-height: 44px; }
   .acct-link, .profile-tab { justify-content: center; min-width: 44px; }
   .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }
 

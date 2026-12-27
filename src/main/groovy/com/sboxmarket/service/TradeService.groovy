@@ -835,6 +835,9 @@ class TradeService {
             "Seller accepted ${t.itemName}",
             "The seller now has to send the Steam trade offer. If it isn't sent within ${sellerResponseDays} days of your purchase, the trade cancels and ${MoneyText.usd(t.price)} goes back to your wallet.".toString(),
             t.id, '/profile?tab=trades')
+        watchStep(t)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the sale may already be accepted. Check Trades before you try again.')
         t
     }
 
@@ -854,7 +857,11 @@ class TradeService {
                 "SkinBox's trade bot is holding this item and will send the Steam offer itself. Nothing to send by hand.")
         }
         if (t.state == 'PENDING_SELLER_SEND') requireBeforeSellerDeadline(t)
-        sellerMarkSent(sellerUserId, tradeId, tradeOfferUrl)
+        t = sellerMarkSent(sellerUserId, tradeId, tradeOfferUrl)
+        watchStep(t)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the item may already be marked as sent. Check Trades before you try again.')
+        t
     }
 
     @Transactional

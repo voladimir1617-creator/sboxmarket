@@ -1994,7 +1994,7 @@ class BidService {
         } as Runnable)
     }
 
-    private static final String BACK_TO_STEAM =
+    static final String BACK_TO_STEAM =
         'Our bot sends the item back to your Steam with a trade offer. My Stall shows where it is.'
 
     /** True when our bot took the item in, so it goes back by trade offer. */

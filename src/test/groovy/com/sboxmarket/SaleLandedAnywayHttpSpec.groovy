@@ -491,7 +491,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
     }
     private Map step(String what, Trade t, String cut) {
         what.startsWith('admin/') ? post("/api/admin/trades/${t.id}/${what - 'admin/'}", [reason: 'x'], null, cut, null, staff())
-                                  : post("/api/trades/${t.id}/${what}", [reason: 'x'], null, cut)
+                                  : post("/api/trades/${t.id}/${what}", [reason: 'x'], null, cut, null, what in ['accept', 'sent'] ? seller : buyer)
     }
     private SteamUser staff() { def u = user(); u.role = 'ADMIN'; userRepo.save(u) }
     private List money() {
@@ -524,6 +524,8 @@ class SaleLandedAnywayHttpSpec extends Specification {
 
         where:
         what            | from                    | to
+        'accept'        | 'PENDING_SELLER_ACCEPT' | 'PENDING_SELLER_SEND'
+        'sent'          | 'PENDING_SELLER_SEND'   | 'PENDING_BUYER_CONFIRM'
         'cancel'        | 'PENDING_SELLER_ACCEPT' | 'CANCELLED'
         'confirm'       | 'PENDING_BUYER_CONFIRM' | 'VERIFIED'
         'dispute'       | 'PENDING_BUYER_CONFIRM' | 'DISPUTED'
@@ -552,6 +554,8 @@ class SaleLandedAnywayHttpSpec extends Specification {
 
         where:
         what            | from
+        'accept'        | 'PENDING_SELLER_ACCEPT'
+        'sent'          | 'PENDING_SELLER_SEND'
         'cancel'        | 'PENDING_SELLER_ACCEPT'
         'confirm'       | 'PENDING_BUYER_CONFIRM'
         'dispute'       | 'PENDING_BUYER_CONFIRM'
@@ -576,6 +580,8 @@ class SaleLandedAnywayHttpSpec extends Specification {
 
         where:
         what            | from                    | words
+        'accept'        | 'PENDING_SELLER_ACCEPT' | 'the sale may already be accepted'
+        'sent'          | 'PENDING_SELLER_SEND'   | 'the item may already be marked as sent'
         'cancel'        | 'PENDING_SELLER_ACCEPT' | 'the trade may already be cancelled and the buyer refunded'
         'confirm'       | 'PENDING_BUYER_CONFIRM' | 'the seller may already have been paid'
         'dispute'       | 'PENDING_BUYER_CONFIRM' | 'it may already be open'

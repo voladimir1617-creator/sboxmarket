@@ -121,6 +121,9 @@ test('pending-trade reminder "Open trade" shows that trade even with a saved Sel
   await page.route('**/api/trades', (r) => r.fulfill(json([T])));
   await page.route('**/api/profile/me', (r) => r.fulfill(json({ user: { ...ME }, accountStanding: { level: 'GOOD' } })));
   await page.goto('/market');
+  // The reminder belongs to pages opened after its answer is known.
+  await page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+  await page.reload();
   const nudge = page.locator('.pending-trade-nudge');
   await expect(nudge).toContainText('Confirm your trade');
   await nudge.getByRole('link', { name: 'Open trade' }).click();

@@ -328,18 +328,20 @@ function writesLanded(group, id) {
 // stays open, for every tab of this browser and after a reload or a closed tab:
 // it is asked again when the connection returns, and before any other money
 // request is sent. The answer is told once, in the tab the buyer is looking at.
-const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/buy|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw|support\/(?:tickets(?:\/\d+\/reply)?|report-user\/\d+)|trades\/\d+\/(?:messages|dispute))$/;
+const MONEY_WRITE = /\/api\/(?:listings\/(?:\d+\/(?:buy|report)|sell)|cart\/checkout|buy-orders|offers(?:\/\d+\/accept)?|bids(?:\/listing\/\d+\/buy-now)?|wallet\/withdraw|support\/(?:tickets(?:\/\d+\/reply)?|report-user\/\d+)|trades\/\d+\/(?:messages|dispute))$/;
 // Words sent, not money: sent twice they are a second ticket or message. They
 // use the same questions, but neither they nor a payment wait for each other.
-const TALK_WRITE = /\/(?:support\/.+|messages|dispute)$/;
+const TALK_WRITE = /\/(?:support\/.+|messages|dispute|report)$/;
 // Of those, the ones nobody files twice on purpose (a chat "ok" may be).
-const FILING = /\/(?:tickets|report-user\/\d+|dispute)$/;
+const FILING = /\/(?:tickets|report-user\/\d+|dispute|report)$/;
 const ASK_AGAIN_MS = [1000, 3000, 8000];
 // What each is called, and the page that shows whether it happened.
 const MONEY_KINDS = [
   [/tickets$/, 'support ticket', 'Support', '/support'],
   [/reply$/, 'reply to support', 'the ticket', '/support'],
   [/report-user/, 'report', 'Support', '/support'],
+  // No page lists these, and the server takes one per listing and person.
+  [/\/report$/, 'report'],
   [/messages$/, 'trade message', 'the trade chat', '/profile/trades'],
   [/dispute$/, 'dispute', 'Profile › Trades', '/profile/trades'],
   [/withdraw$/, 'withdrawal', 'Wallet › History', '/wallet/history'],
@@ -352,6 +354,7 @@ const MONEY_KINDS = [
   [/./, 'purchase', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades']
 ];
 const kindOf = (q) => MONEY_KINDS.find(([re]) => re.test(q.url));
+const lookFirst = (q) => (kindOf(q)[2] ? `Check ${kindOf(q)[2]} before you try again.` : 'You can send it again: it only counts once.');
 let moneyUser = null;
 let shownUser = null;   // the last account this page showed
 // One localStorage entry per question, so two tabs never overwrite each other's.
@@ -424,7 +427,7 @@ async function heldMoney(qs) {
     && (names ? names.includes(MONEY_KEY + q.key) : !q.lost && Date.now() - q.at < WRITE_TIMEOUT_MS))).map(q => q.key));
 }
 const unsure = (q) => ({ code: 'NETWORK_ERROR',
-  error: `The connection dropped before we got an answer, so your ${kindOf(q)[1]} may have gone through. We'll keep asking and tell you here. Until then, check ${kindOf(q)[2]} before you try again.` });
+  error: `The connection dropped before we got an answer, so your ${kindOf(q)[1]} may have gone through. We'll keep asking and tell you here.${kindOf(q)[2] ? ` Until then, check ${kindOf(q)[2]} before you try again.` : ''}` });
 // No answer from our own server: nothing at all, a 5xx or 408 without one of
 // our codes (a proxy's page), or a 2xx that isn't ours (a Wi-Fi sign-in page).
 const unclear = (r) => !r || r.code === 'NETWORK_ERROR' || (r.code === 'SERVER_ERROR' && (r.httpStatus >= 500 || r.httpStatus === 408));
@@ -448,7 +451,7 @@ async function askMoney(q) {
   // a 401, 429 or 503 met on the way says nothing about it.
   if (!r || (r.error && !r.answered)) return null;
   if (r.code === 'REQUEST_UNKNOWN') {
-    r = { ...r, message: undefined, error: `We could not confirm your ${kindOf(q)[1]}. Check ${kindOf(q)[2]} before you try again.` };
+    r = { ...r, message: undefined, error: `We could not confirm your ${kindOf(q)[1]}. ${lookFirst(q)}` };
   }
   answers.set(q.key, r);
   return r;
@@ -585,7 +588,7 @@ async function writeMoney(url, opts) {
     const sent = openMoney(uid).filter(q => q.what === what && !q.lost && !q.news && !q.told && !pressing.has(q.key));
     if (!sent.length || !(await heldMoney(sent)).size) break;
     if (i === 50) {
-      return { code: 'ALREADY_SENDING', error: `The same ${kindOf(sent[0])[1]} is still being sent from another tab, so nothing was sent from here. Check ${kindOf(sent[0])[2]} before you try again.` };
+      return { code: 'ALREADY_SENDING', error: `The same ${kindOf(sent[0])[1]} is still being sent from another tab, so nothing was sent from here. ${lookFirst(sent[0])}` };
     }
     await new Promise(r => setTimeout(r, 300));
   }

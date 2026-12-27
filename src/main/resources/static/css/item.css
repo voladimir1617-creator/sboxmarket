@@ -436,6 +436,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
   .item-layout { grid-template-columns: min(100dvh - 90px, 45%) minmax(0, 1fr); gap: 0 28px; }
   .modal-preview { position: sticky; top: 12px; width: auto; margin: 0; border-radius: var(--r-xl); }
   .item-panel { grid-area: 1 / 2; margin: 0; }
-  .item-layout > .modal-body { grid-column: 1 / -1; }
+  .item-layout > .modal-body { grid-column: 1 / -1; position: relative; background: var(--bg); }
   .modal-breadcrumb { margin-bottom: 12px; }
 }

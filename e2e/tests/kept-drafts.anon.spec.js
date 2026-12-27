@@ -22,7 +22,7 @@ async function open(page, url, { stall = ME, row = trade() } = {}) {
     if (/heartbeat|client-error|\/view/.test(r.request().url())) return r.fulfill(json({}));
     // The page asking what became of a request whose answer it never got.
     if (r.request().headers()['x-request-check']) return s.later ? r.fulfill(s.later) : r.abort('failed');
-    if (/\/(support\/.+|messages|dispute)$/.test(r.request().url())) s.words++;
+    if (/\/(support\/.+|messages|dispute|report)$/.test(r.request().url())) s.words++;
     s.sent++;
     return s.answer ? r.fulfill(s.answer) : undefined;
   });
@@ -59,6 +59,8 @@ const FORMS = {
     reach: (p) => btn(p, /Contact/).first().click(), box: (p) => p.getByLabel('Message to support about this seller'), send: 'Send' },
   'a report of a seller': { url: '/stall/9', stall: OTHER, shown: true,
     reach: (p) => p.locator('.stall-actions').getByRole('button', { name: /Report/ }).click(), box: (p) => p.getByLabel(/Describe the incident/), send: /File report|Submit report/ },
+  'a report of a listing': { url: '/item/5', stall: OTHER, shown: true,
+    reach: (p) => p.getByRole('button', { name: /^Report/ }).first().click(), box: (p) => p.getByLabel('Optional moderator note'), send: 'Submit report' },
   'a trade chat message': { url: '/profile/trades',
     reach: (p) => row(p).getByRole('button', { name: /^Chat about/ }).click(), box: (p) => p.getByLabel('Message to your trade partner'), send: 'Send' },
   'a dispute': { url: '/profile/trades',

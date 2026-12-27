@@ -2490,6 +2490,8 @@ class AdminService {
         // could not be cancelled below.
         boolean returnItem = listing.sellerUserId != null &&
             escrowedItemRepository?.findByListingId(listingId) == null
+        String itemIsWhere = returnItem ? 'The item is back in your inventory.'
+            : steamEscrowService?.hasCustodyRow(listingId) ? BidService.BACK_TO_STEAM : null
         // Trade-in-escrow guard — must run BEFORE we flip the listing to
         // CANCELLED. If a buyer has already been escrowed against this
         // listing, tradeService.cancel refunds them and returns the item
@@ -2505,6 +2507,7 @@ class AdminService {
                 }
             } catch (Exception e) {
                 returnItem = false
+                itemIsWhere = null
                 log.warn("Admin force-cancel trade refund failed for listing ${listingId}: ${e.message}")
             }
         }
@@ -2522,7 +2525,7 @@ class AdminService {
         if (listing.sellerUserId != null) {
             notificationService?.push(listing.sellerUserId, 'LISTING_REMOVED',
                 "Your listing was removed by staff",
-                "${listing.item?.name}: ${cleanReason}" + (returnItem ? ' · The item is back in your inventory.' : ''), listing.id,
+                "${listing.item?.name}: ${cleanReason}" + (itemIsWhere ? " · ${itemIsWhere}" : ''), listing.id,
                 listing.item?.id != null ? "/item/${listing.item.id}" : '/me/stall')
         }
         // Live-offer cleanup — same pattern as SellService.cancelListing.

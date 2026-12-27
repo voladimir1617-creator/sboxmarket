@@ -41,6 +41,7 @@ class BotCustodyConsistencyDbSpec extends Specification {
     @Autowired ListingRepository listingRepo
     @Autowired TradeRepository tradeRepo
     @Autowired EscrowedItemRepository custodyRepo
+    @Autowired NotificationRepository bellRepo
     @Autowired JdbcTemplate jdbc
 
     static final AtomicLong SEQ = new AtomicLong(1)
@@ -196,6 +197,20 @@ class BotCustodyConsistencyDbSpec extends Specification {
         how             | close
         'taken down'    | { svc, ad, sl, id -> svc.forceCancelListing(ad, id, 'x') }
         'seller banned' | { svc, ad, sl, id -> svc.banUser(ad, sl, 'x') }
+    }
+
+    def "the seller is told where an item our bot holds goes when staff take its listing down"() {
+        given:
+        def admin = person('ADMIN')
+        def seller = person()
+        def l = held(seller)
+
+        when:
+        adminService.forceCancelListing(admin.id, l.id, 'Wrong picture')
+
+        then:
+        bellRepo.findAll().find { it.userId == seller.id && it.kind == 'LISTING_REMOVED' }.body ==
+            "${l.item.name}: Wrong picture · Our bot sends the item back to your Steam with a trade offer. My Stall shows where it is."
     }
 
     @Unroll

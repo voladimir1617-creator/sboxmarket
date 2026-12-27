@@ -45,23 +45,29 @@ test('the account menu and the header count the same offers', async ({ page }) =
   await expect(page.getByRole('link', { name: 'Offers (4 pending)' })).toBeAttached();
 });
 
-test('the parts of the trades summary add up to its total', async ({ page }) => {
+test('the parts of the trades summary add up to its total, and "open" is what the Open filter shows', async ({ page }) => {
   await signedIn(page);
   await page.route('**/api/profile/me', (r) => r.fulfill(json({ user: { ...ME }, accountStanding: { level: 'GOOD' } })));
   await page.route('**/api/trades', (r) => r.fulfill(json([
     trade(1, 'PENDING_SELLER_SEND'), trade(2, 'DISPUTED'), trade(3, 'DISPUTED'), trade(4, 'VERIFIED'), trade(5, 'CANCELLED')])));
   await page.goto('/profile/trades');
   const chips = page.locator('.trade-summary-chips');
-  for (const [n, label] of [[5, 'total'], [1, 'open'], [1, 'verified'], [2, 'disputed'], [1, 'cancelled']]) {
+  for (const [n, label] of [[5, 'total'], [3, 'open, 2 disputed'], [1, 'verified'], [1, 'cancelled']]) {
     await expect(chips.locator('.trade-summary-chip').filter({ hasText: label }).first()).toHaveText(new RegExp(`^${n}\\s*${label}$`), { timeout: 20_000 });
   }
+  await expect(chips.locator('.trade-summary-chip')).toHaveCount(5); // and what was spent
+  await page.getByRole('group', { name: 'Trade state' }).getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator('.trade-row')).toHaveCount(3);
 });
+
+const known = (page) => page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+const LATE = { itemName: 'Wizard Hat of the Long Winter Evening' };
 
 for (const [width, height] of [[1440, 900], [820, 1180], [390, 844], [844, 390]]) {
   test(`${width}x${height}: a trade reminder that comes late moves nothing and is read in full`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await signedIn(page);
-    await page.route('**/api/trades', late([trade(41, 'PENDING_BUYER_CONFIRM', { itemName: 'Wizard Hat of the Long Winter Evening' })], 2500));
+    await page.route('**/api/trades', late([trade(41, 'PENDING_BUYER_CONFIRM', LATE)], 2500));
     await page.goto('/market');
     const nav = page.locator('nav.nav');
     const title = page.locator('.csfloat-subnav');
@@ -69,29 +75,86 @@ for (const [width, height] of [[1440, 900], [820, 1180], [390, 844], [844, 390]]
     const nudge = page.locator('.pending-trade-nudge');
     await expect(nudge).toHaveCount(0);
     const at = async () => [(await nav.boundingBox())?.y, (await title.boundingBox())?.y];
-    const before = await at();
-    await expect(nudge).toBeInViewport({ ratio: 1 });
+    let before = await at();
+    // News on a page already drawn waits for the next page.
+    await known(page);
+    await page.waitForTimeout(200);
     expect(await at()).toEqual(before);
-    const cut = await nudge.evaluate((n) => [n, ...n.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').length);
+    await expect(nudge).toHaveCount(0);
+
+    // That page has the line from its first paint, before the answer (now two trades).
+    await page.unroute('**/api/trades');
+    await page.route('**/api/trades', late([trade(41, 'PENDING_BUYER_CONFIRM', LATE), trade(42, 'PENDING_BUYER_CONFIRM', LATE)], 2500));
+    await page.addInitScript(() => {
+      window['navY'] = [];
+      const look = () => { const n = document.querySelector('.nav'); if (n && !window.scrollY) window['navY'].push(Math.round(n.getBoundingClientRect().top)); requestAnimationFrame(look); };
+      requestAnimationFrame(look);
+    });
+    await page.reload();
+    await expect(nudge).toContainText('Confirm your trade', { timeout: 20_000 });
+    await expect(title).toBeVisible();
+    before = await at();
+    await expect(nudge).toContainText('2 trades are waiting on you');
+    expect(await at()).toEqual(before);
+    // Same place in every frame, the loading shapes included.
+    expect(await page.evaluate(() => [...new Set(window['navY'])])).toEqual([before[0]]);
+    await expect(nudge).toBeInViewport({ ratio: 1 });
+    const cut = await nudge.evaluate((n) => [n, ...n.querySelectorAll('*')].filter((e) => (e.scrollWidth > e.clientWidth + 1 || (e === n && e.scrollHeight > e.clientHeight + 1)) && getComputedStyle(e).display !== 'inline').length);
     expect(cut).toBe(0);
+    // It is over nothing: the header starts where it ends.
+    const box = await nudge.boundingBox();
+    expect(Math.abs((box?.y || 0) + (box?.height || 0) - (before[0] || 0))).toBeLessThanOrEqual(1);
     // Its controls are not under anything.
-    for (const c of [nudge.getByRole('link', { name: 'Open trade' }), nudge.getByRole('button', { name: 'Dismiss reminder' })]) await c.click({ trial: true });
+    for (const c of [nudge.getByRole('link', { name: 'Open trades' }), nudge.getByRole('button', { name: 'Dismiss reminder' })]) await c.click({ trial: true });
   });
 }
+
+test('one reminder counts the waiting trades, one dismissal ends it, and the Trades page has none', async ({ page }) => {
+  await signedIn(page);
+  await page.route('**/api/profile/me', (r) => r.fulfill(json({ user: { ...ME }, accountStanding: { level: 'GOOD' } })));
+  let rows = [1, 2, 3, 4, 5].map((id) => trade(id, 'PENDING_BUYER_CONFIRM'));
+  await page.route('**/api/trades', (r) => r.fulfill(json(rows)));
+  await page.goto('/profile/trades');
+  await known(page);
+  await page.reload();
+  await expect(page.locator('#trade-1')).toBeVisible({ timeout: 20_000 });
+  const nudge = page.locator('.pending-trade-nudge');
+  await expect(nudge).toHaveCount(0);
+  await page.goto('/market');
+  await expect(nudge).toContainText('5 trades are waiting on you', { timeout: 20_000 });
+  await nudge.getByRole('button', { name: 'Dismiss reminder' }).click();
+  await expect(nudge).toHaveCount(0);
+  const answer = page.waitForResponse('**/api/trades');
+  await page.goto('/wallet');
+  await answer;
+  await expect(page.locator('.acct-nav')).toBeVisible({ timeout: 20_000 });
+  await expect(nudge).toHaveCount(0);
+  // A trade that is new since then is worth a new line.
+  rows = [...rows, trade(6, 'PENDING_BUYER_CONFIRM')];
+  await page.reload();
+  await known(page);
+  await page.goto('/market');
+  await expect(nudge).toContainText('6 trades are waiting on you', { timeout: 20_000 });
+});
 
 test('phone on its side: dismissing the reminder does not throw the page back to the top', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await signedIn(page);
   await page.route('**/api/trades', (r) => r.fulfill(json([trade(41, 'PENDING_BUYER_CONFIRM')])));
   await page.goto('/market');
+  await known(page);
+  await page.reload();
   const close = page.getByRole('button', { name: 'Dismiss reminder' });
   await expect(close).toBeVisible({ timeout: 20_000 });
+  await close.focus();
   await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
   const y = await page.evaluate(() => window.scrollY);
   expect(y).toBeGreaterThan(100);
-  await close.click();
+  // By keyboard: the line is up at the head of the page.
+  await close.evaluate((b) => /** @type {HTMLElement} */ (b).click());
   await expect(page.locator('.nav-logo')).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  // What is being read stays put; the page is only shorter by the line.
+  expect(Math.abs(await page.evaluate(() => window.scrollY) - y)).toBeLessThanOrEqual(45);
 });
 
 test('a countdown of whole days leaves out the empty hours', async ({ page }) => {

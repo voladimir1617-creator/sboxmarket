@@ -141,7 +141,8 @@ class TradeController {
 
     @PostMapping("/{id}/accept")
     ResponseEntity<Trade> accept(@PathVariable Long id, HttpServletRequest req) {
-        ResponseEntity.ok(tradeService.sellerAccept(requireUser(req), id))
+        def uid = requireUser(req)
+        ResponseEntity.ok(SaleWatch.confirm { tradeService.sellerAccept(uid, id) })
     }
 
     @PostMapping("/{id}/sent")
@@ -153,7 +154,8 @@ class TradeController {
         // clients posting no body still work (url falls through to null
         // and the service just skips the update).
         def url = body?.tradeOfferUrl as String
-        ResponseEntity.ok(tradeService.sellerMarkSentByHand(requireUser(req), id, url))
+        def uid = requireUser(req)
+        ResponseEntity.ok(SaleWatch.confirm { tradeService.sellerMarkSentByHand(uid, id, url) })
     }
 
     @PostMapping("/{id}/confirm")

@@ -364,10 +364,9 @@ class WalletController {
         WITHDRAWAL: 'withdrawals',
         REFUND:     'refunds',
         // Ledger rows of type PURCHASE that buy no item: the Trade Protection
-        // fee has its own figure, and a protection payout taken back is the
-        // price of an item already counted (money yes, another purchase no).
+        // fee and a protection refund taken back each have their own figure.
         PROTECTION_FEE:      'protection',
-        PROTECTION_REVERSAL: 'purchases',
+        PROTECTION_REVERSAL: 'reversals',
     ].asImmutable()
 
     /** Money in AND out of the signed-in user's wallet, per kind, for the
@@ -413,7 +412,7 @@ class WalletController {
     }
 
     private static Map<String, Map> emptyActivity() {
-        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection'].collectEntries {
+        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection', 'reversals'].collectEntries {
             [(it): [amount: BigDecimal.ZERO, count: 0L]]
         }
     }
@@ -424,7 +423,7 @@ class WalletController {
             String kind = ACTIVITY_KIND[row[0] as String]
             if (kind == null) return
             def b = buckets[kind]
-            if (row[0] != 'PROTECTION_REVERSAL') b.count = (b.count as Long) + ((row[1] as Number)?.longValue() ?: 0L)
+            b.count = (b.count as Long) + ((row[1] as Number)?.longValue() ?: 0L)
             b.amount = (b.amount as BigDecimal) + ((row[2] as BigDecimal) ?: BigDecimal.ZERO)
         }
         buckets

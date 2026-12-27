@@ -93,6 +93,25 @@ test('wallet activity tiles report deposits and sales, not only purchases', asyn
   await expect(tiles.locator('[data-kind="purchases"]')).toContainText('none');
 });
 
+// Staff taking a protection refund back is money out, not a purchase.
+test('a protection refund taken back is named apart from what was bought', async ({ page }) => {
+  const b = (amount, count) => ({ amount, count });
+  const none = b(0, 0);
+  const back = { deposits: none, sales: none, purchases: none, withdrawals: none, refunds: none, protection: none, reversals: b(57.5, 1) };
+  const all = { ...back, purchases: b(62.89, 3), refunds: b(57.5, 1) };
+  await page.route('**/api/wallet/activity', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ windows: { '7d': back, '30d': all, all } }),
+  }));
+  await page.goto('/wallet');
+  const bought = page.getByTestId('wallet-activity').locator('[data-kind="purchases"]');
+  await page.getByRole('group', { name: 'Activity period' }).getByRole('button', { name: 'All' }).click();
+  await expect(bought.locator('.wallet-activity-amt')).toHaveText('−$62.89');
+  await expect(bought).toContainText('3 purchases · $57.50 refunded · $57.50 refund taken back');
+  await page.getByRole('button', { name: '7D' }).click();
+  await expect(bought.locator('.wallet-activity-amt')).toHaveText('$0.00');
+  await expect(bought).toContainText('none · $57.50 refund taken back');
+});
+
 // The payout-method icon was painted var(--accent) on a tile whose selected
 // background IS the accent, so "Bank Account / Stripe" showed a blank blue
 // square. The glyph must not be the colour of the tile behind it.

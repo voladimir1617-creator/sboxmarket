@@ -423,7 +423,7 @@ tbody .db-row:hover { background: var(--bg-1); }
   .sell-form { gap: 36px; }
   .stall-hero { grid-template-columns: 96px minmax(0, 1fr); }
   .stall-actions { grid-column: 1 / -1; justify-content: flex-start; max-width: none; }
-  .seller-payouts-line p { min-height: 2lh; }
+  .seller-payouts-line p { min-height: calc(2lh + 5px); }
 }
 @media (max-width: 760px) {
   .sell-form { grid-template-columns: minmax(0, 1fr); gap: 28px; }
@@ -534,7 +534,7 @@ tbody .db-row:hover { background: var(--bg-1); }
 @media (max-width: 1000px) {
   .mystall-bar { border: 0; }
   .mystall-tabs { flex: 1 0 100%; border-bottom: 1px solid var(--line); }
-  .stall-toolbar { width: 100%; }
+  .stall-toolbar { gap: 8px; width: 100%; }
   .stall-away-text { margin-right: auto; }
 }
 /* signed out: the one button stays beside the name */

@@ -905,6 +905,9 @@ export function depositFor(wallet, missing) {
   while (left(c) < need) c++;
   return (c / 100).toFixed(2);
 }
+/** Why this account can't buy or bid right now, or null (PURCHASE_CLAIM_HOLD). */
+export const purchasesPausedText = (wallet) => (wallet && wallet.claimHoldCount > 0
+  ? 'Purchases and bids are paused while a protection claim of yours is waiting for support to resolve it.' : null);
 /** Why money can't be added on this server, or null when it can. */
 export function depositsClosedText(wallet) {
   if (!wallet || !wallet.depositsClosed) return null;
