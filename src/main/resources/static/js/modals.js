@@ -7,15 +7,15 @@ import {
   signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite,
   linkifyText, highlightMatch, useTestMode, testModeCopy, currencySymbol, approxNote, platformFee,
   sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText,
-  missingFor, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
+  missingFor, promised, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
   unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent,
-  asStored, useMoneySettled
+  asStored, useMoneySettled, REVIEW_NEEDS_STARS
 } from './utils.js';
 import {
   ItemImage, RarityBadge, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange,
   PriceFreshnessChip, LoadFailed, LoadFailedNote, csvLabel
 } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=45';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -30,7 +30,7 @@ import {
   fetchByIds, fetchInventoryWithTotal, fetchMyStallWithTotal, fetchMyPendingEscrow, fetchMyBotCustody,
   fetchPendingActions, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, relistItem,
   cancelListing, fetchMyVerificationProgress, fetchMyStallEarnings, fetchIncomingOffers,
-  fetchOutgoingOffers, markLapsedOffers, acceptOffer, rejectOffer, cancelOffer, counterOffer, depositFunds,
+  fetchOutgoingOffers, markLapsedOffers, acceptOffer, rejectOffer, cancelOffer, counterOffer, depositFunds, confirmDeposit, cancelDeposit,
   withdrawFunds, cancelPendingWithdrawal, fetchConnectStatus, connectOnboard, updateStallListing,
   setAwayMode, fetchProfile, fetchSteamInventory, syncSteam, listFromSteam, fetchBuyOrdersWithTotal,
   deleteBuyOrder, pauseBuyOrder, resumeBuyOrder, cancelAutoBid, cancelAllAutoBids, fetchApiKeys,
@@ -61,7 +61,7 @@ const askAcceptCounter = async (offer, onTopUp) => {
   const paused = purchasesPausedText(w);
   if (paused) { await askNotice("You can't accept this counter-offer yet", paused); return false; }
   const bal = w ? parseFloat(w.balance) : NaN;
-  const held = w ? parseFloat(w.bidsAmount) || 0 : 0;
+  const held = promised(w);
   const short = missingFor(w, pay);
   const priv = stored('sb_privacy') === '1';
   const label = offer.itemName ? `"${offer.itemName}"` : `offer #${offer.id}`;
@@ -202,6 +202,12 @@ function isWalletCredit(t) {
   const type = t && t.type;
   if (type === 'REFUND') return t.listingId != null;
   return type === 'DEPOSIT' || type === 'SALE' || type === 'ADJUSTMENT_CREDIT';
+}
+// What a row did to the balance. A deposit stores what the card was charged;
+// the payment fee never reached the wallet.
+function walletAmount(t) {
+  const amt = parseFloat(t && t.amount) || 0;
+  return t && t.type === 'DEPOSIT' ? amt - (parseFloat(t.feeAmount) || 0) : amt;
 }
 function isWalletDebit(t) {
   const type = t && t.type;
@@ -3995,7 +4001,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
   // wallet adjustment was silently dropped from the 30-day net figure.
   let credits = 0, debits = 0;
   recent.forEach(t => {
-    const amt = Math.abs(parseFloat(t.amount) || 0);
+    const amt = Math.abs(walletAmount(t));
     if (isWalletCredit(t)) credits += amt;
     else if (isWalletDebit(t)) debits += amt;
   });
@@ -4063,6 +4069,7 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
   })();
   return h('div', null,
     recent.length > 0 && h('div', {
+      className: 'tx-figures',
       style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 16 }
     },
       h('div', { className: 'admin-stat' },
@@ -4173,12 +4180,12 @@ function ProfileTransactionsTab({ transactions, privacy, onRetry }) {
             // fmt() here lacked.
             const inbound = isWalletCredit(tx);
             // Money that never moved: struck out, and not in the green of money received.
-            const dead = ['FAILED', 'REJECTED', 'CANCELLED'].includes(tx.status);
+            const dead = ['FAILED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'REVERSED'].includes(tx.status);
             return h('td', {
               className: 'right db-mono',
               style: privacy ? null : dead ? { color: 'var(--text-muted)', textDecoration: 'line-through' }
                 : { color: inbound && tx.status !== 'PENDING' ? 'var(--green)' : 'var(--text-secondary)' }
-            }, privacy ? '$•••••' : ((inbound ? '+' : '−') + fmt(tx.amount)));
+            }, privacy ? '$•••••' : ((inbound ? '+' : '−') + fmt(walletAmount(tx))));
           })(),
           h('td', { className: `right acct-caps wallet-tx-status ${tx.status}` }, tx.status)
         ))
@@ -4815,6 +4822,8 @@ function ProfileAutoBidsTab() {
   }, [load]);
   useEffect(() => { if (subtab === 'past' && past === null) loadPast(); }, [subtab, past, loadPast]);
   const autoBidsCount = (bids || []).filter(b => b.kind === 'AUTO').length;
+  // Only the leader's bid is raised; an outbid cap waits, but can be cancelled.
+  const autoRaising = (bids || []).filter(b => b.kind === 'AUTO' && b.status === 'WINNING').length;
   const cancelOne = async (b) => {
     // Batch 886 — name the auction in the confirm + toast instead of
     // a bare "listing #23". Users with multiple auto-bids across
@@ -5052,7 +5061,7 @@ function ProfileAutoBidsTab() {
     h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 } },
       h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } },
         `${bids.length} active bid${bids.length === 1 ? '' : 's'}` +
-        (autoBidsCount > 0 ? ` · ${autoBidsCount} auto-raising` : '')),
+        (autoRaising > 0 ? ` · ${autoRaising} auto-raising` : '')),
       h('div', { style: { flex: 1 } }),
       h(DateRangeFilter, {
         from: bidsDateFrom,
@@ -5381,7 +5390,7 @@ function ProfileTradesTab({ me, privacy }) {
   // Review modal state — which trade we're reviewing, current star pick,
   // comment text, and whether the submit is in flight. Null = closed.
   const [reviewTrade, setReviewTrade] = useState(null);
-  const [reviewStars, setReviewStars] = useState(5);
+  const [reviewStars, setReviewStars] = useState(0);  // 0: not chosen yet
   const [reviewText,  setReviewText]  = useState('');
   const [reviewBusy,  setReviewBusy]  = useState(false);
   const [reviewErr,   setReviewErr]   = useState('');
@@ -5468,7 +5477,7 @@ function ProfileTradesTab({ me, privacy }) {
     const prev = myReviews[trade.id];
     const kept = keptUnsent('sb_trade_review_unsent', v => v.id === trade.id && v.uid === me?.id);
     setReviewTrade(trade);
-    setReviewStars(kept?.stars || prev?.rating || 5);
+    setReviewStars(kept?.stars || prev?.rating || 0);
     setReviewText(kept ? kept.text : prev ? prev.comment : '');
     setReviewErr('');
     setReviewDone(false);
@@ -5529,6 +5538,7 @@ function ProfileTradesTab({ me, privacy }) {
     // reviewBusyRef already exists (a11y close-guard); gate the submit on it too
     // so a double-click can't POST the review twice (setReviewBusy is async).
     if (reviewBusyRef.current) return;
+    if (!reviewStars) { reviewPanelRef.current?.querySelector('[role="radio"]')?.focus(); return; }
     reviewBusyRef.current = true;
     setReviewBusy(true); setReviewErr('');
     try {
@@ -6965,9 +6975,10 @@ function ProfileTradesTab({ me, privacy }) {
               role: 'radio',
               'aria-checked': reviewStars === n,
               'aria-label': n + (n === 1 ? ' star' : ' stars'),
-              // Roving tabindex — only the selected star gets focus.
+              // Roving tabindex — only the selected star gets focus, the
+              // first one while none is chosen.
               // Tab lands on the current pick; Shift-Tab exits group.
-              tabIndex: reviewStars === n ? 0 : -1,
+              tabIndex: (reviewStars || 1) === n ? 0 : -1,
               onClick: () => setReviewStars(n),
               onKeyDown: (e) => {
                 let next = null;
@@ -6994,9 +7005,10 @@ function ProfileTradesTab({ me, privacy }) {
           ),
 
           h('div', {
+            id: 'review-modal-stars',
             style: { textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }
           },
-            {1: 'Terrible experience', 2: 'Poor', 3: 'Okay', 4: 'Good', 5: 'Excellent'}[reviewStars]
+            {0: REVIEW_NEEDS_STARS, 1: 'Terrible experience', 2: 'Poor', 3: 'Okay', 4: 'Good', 5: 'Excellent'}[reviewStars]
           ),
 
           h('textarea', {
@@ -7034,7 +7046,8 @@ function ProfileTradesTab({ me, privacy }) {
               style: { flex: 2, justifyContent: 'center' },
               onClick: submitReview,
               // aria-disabled, not disabled: a disabled button drops focus to <body> mid-submit.
-              'aria-disabled': (reviewBusy || reviewDone) || undefined
+              'aria-describedby': reviewStars ? undefined : 'review-modal-stars',
+              'aria-disabled': (reviewBusy || reviewDone || !reviewStars) || undefined
             }, reviewBusy ? 'Submitting…' : (reviewDone ? 'Saved' : 'Submit review'))
           )
         ),
@@ -11070,8 +11083,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       .filter(x => farBelow(x.price, x.going));
     if (!await askConfirm({
       title: `List ${ids.length} item${ids.length === 1 ? '' : 's'} ${at} (Buy Now)${opts.maxDiscount != null ? ` with ${Math.round(opts.maxDiscount * 100)}% auto-accept` : ''}?`,
-      body: (each ? rows.map(si => `${bulkCopies(si) > 1 ? bulkCopies(si) + ' × ' : ''}${si.name}: ${fmtUsd(priceOf(si))}`).join('\n') + '\n\n' : '')
-        + (left > 0 ? `${left} without a ${bulkSteam ? 'Steam ' : ''}price ${left === 1 ? 'is' : 'are'} left out.\n\n` : '')
+      rows: each && rows.map(si => {
+        const n = bulkCopies(si);
+        return [n > 1 ? `${n} × ${si.name}` : si.name, fmtUsd(priceOf(si)) + (n > 1 ? ' each' : '')];
+      }),
+      body: (left > 0 ? `${left} without a ${bulkSteam ? 'Steam ' : ''}price ${left === 1 ? 'is' : 'are'} left out.\n\n` : '')
         + (low.length ? `Check the decimal point. Far below the going price:\n${low.map(x => `${x.si.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')}\n\n` : '')
         + 'You can change or cancel each listing in My Stall.',
       amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
@@ -12969,94 +12985,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           ' button on each row to drop to the top bid.')
       );
     })(),
-    // Waiting for your item — listings held until the bot receives the skin.
-    // Above the tabs so it shows whichever tab is open, and outside the
-    // Active tab's chip/CSV grid.
-    // Each row says what is happening in the server's own words (offer out,
-    // Steam trade hold until a date, or no offer sent yet) and can be
-    // cancelled, which returns anything the bot already received.
-    // Waiting for your item, and coming back to your Steam: one panel style
-    // for both directions of a bot trade, the way skin sites show them — the
-    // item, where the trade offer is (sent, accept in Steam, done), and the
-    // security code our bot writes on the offer so he can tell it from an
-    // impersonator's.
     heldFailed && held.length === 0 && h(LoadFailedNote, {
       testId: 'stall-held-failed', text: "Couldn't check for listings waiting for your item.",
       onRetry: (e) => { focusPastOnUnmount(e.currentTarget); setHeldFailed(false); fetchMyPendingEscrow().then(rows => { if (rows) setHeld(rows); setHeldFailed(!rows); }); }
     }),
-    held.length > 0 && h('div', {
-      className: 'stall-held bot-offer-panel',
-      role: 'region', 'aria-label': 'Listings waiting for your item'
-    },
-      h('div', { className: 'bot-offer-head' },
-        h(BotPanelIcon, { kind: 'lock' }),
-        h('div', { className: 'bot-offer-title' }, 'Waiting for your item', h('span', { className: 'bot-offer-count' }, held.length)),
-        // Once every skin here has left his Steam there is no offer left
-        // for him to accept, so don't send him to his trade offers.
-        heldOfferToAccept && h('a', {
-          className: 'btn btn-ghost bot-offer-link',
-          href: 'https://steamcommunity.com/my/tradeoffers/',
-          target: '_blank', rel: 'noopener noreferrer'
-        }, 'Open Steam trade offers ↗')
-      ),
-      heldOfferToAccept && h('div', { className: 'bot-offer-tip' },
-        'Our deposit offer asks for this one item and gives nothing back. Accept it only if its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
-      held.map(row => {
-        const l = row.listing || {};
-        const e = row.escrow || {};
-        const failed = e.custodyState === 'FAILED';
-        const step = (e.custodyState === 'IN_ESCROW_HOLD' || e.custodyState === 'IN_TRADE_PROTECTION') ? 2 : (e.offerSent ? 1 : 0);
-        return h('div', { key: l.id, 'data-listing-id': l.id, tabIndex: -1, className: 'stall-held-row bot-offer-row' },
-          h('div', { className: 'item-thumb plate bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
-          h('div', { className: 'bot-offer-main' },
-            h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
-            failed
-              ? null
-              : h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'On hold' : 'Live on market')], active: step }),
-            h('div', { className: 'bot-offer-msg' },
-              e.message || 'Waiting for our bot to receive your item. Your listing goes live automatically after a safety hold once it arrives.')
-          ),
-          h('div', { className: 'bot-offer-side' },
-            e.securityCode && h(BotSecurityCode, { code: e.securityCode, botSteamId: e.botSteamId, botName: e.botName }),
-            h('button', { className: 'btn btn-ghost bot-offer-cancel', disabled: cancellingIds.includes(l.id), onClick: () => doCancel(l) }, 'Cancel')
-          )
-        );
-      })
-    ),
-    botCustody.returning.length > 0 && (() => {
-      const allBack = botCustody.returning.every(r => r.state === 'BACK');
-      return h('div', {
-        className: 'stall-returning bot-offer-panel' + (allBack ? ' is-done' : ''),
-        role: 'region', 'aria-label': 'Items coming back to your Steam'
-      },
-        h('div', { className: 'bot-offer-head' },
-          h(BotPanelIcon, { kind: allBack ? 'check' : 'return' }),
-          h('div', { className: 'bot-offer-title' },
-            allBack ? 'Back in your Steam' : 'Coming back to your Steam',
-            h('span', { className: 'bot-offer-count' }, botCustody.returning.length)),
-          !allBack && h('a', {
-            className: 'btn btn-ghost bot-offer-link',
-            href: 'https://steamcommunity.com/my/tradeoffers/',
-            target: '_blank', rel: 'noopener noreferrer'
-          }, 'Open Steam trade offers ↗')
-        ),
-        !allBack && h('div', { className: 'bot-offer-tip' },
-          'A withdrawal offer only gives you your item and asks for nothing. Check its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
-        botCustody.returning.map(r => {
-          const step = r.state === 'BACK' ? 3 : r.state === 'OFFER_SENT' ? 1 : 0;
-          return h('div', { key: r.listingId, className: 'stall-returning-row bot-offer-row' },
-            h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
-            h('div', { className: 'bot-offer-main' },
-              h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
-              h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', 'Back in Steam'], active: step }),
-              h('div', { className: 'bot-offer-msg' }, r.message)
-            ),
-            h('div', { className: 'bot-offer-side' },
-              r.state !== 'BACK' && r.securityCode && h(BotSecurityCode, { code: r.securityCode, botSteamId: r.botSteamId, botName: r.botName }))
-          );
-        })
-      );
-    })(),
     // Active vs Sold vs Analytics tabs. Sold tab reveals seller's own sale
     // history with gross revenue (pre-fee). Matches CSFloat's "My Sales".
     // WAI-ARIA tabs pattern + Arrow/Home/End keyboard nav, mirroring
@@ -13208,6 +13140,89 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       id: 'mystall-panel-' + tab,
       'aria-labelledby': 'mystall-tab-' + tab
     },
+    // Waiting for your item, and coming back to your Steam: one panel style
+    // for both directions of a bot trade, the way skin sites show them — the
+    // item, where the trade offer is (sent, accept in Steam, done), and the
+    // security code our bot writes on the offer so he can tell it from an
+    // impersonator's.
+    // Under the tabs, in full on Active alone: above them it filled a phone's
+    // screen, so opening Sold looked as if nothing had happened.
+    tab !== 'active' && held.length > 0 && h('div', { className: 'dk-note is-warn', 'data-testid': 'stall-held-note' },
+      h('span', { className: 'dk-grow' }, `${held.length} listing${held.length === 1 ? ' is' : 's are'} waiting for your item.`),
+      h('a', { className: 'btn btn-ghost btn-sm', href: '/me/stall/active', onClick: (e) => focusPastOnUnmount(e.currentTarget, '#mystall-tab-active') }, 'Show')),
+    tab === 'active' && held.length > 0 && h('div', {
+      className: 'stall-held bot-offer-panel',
+      role: 'region', 'aria-label': 'Listings waiting for your item'
+    },
+      h('div', { className: 'bot-offer-head' },
+        h(BotPanelIcon, { kind: 'lock' }),
+        h('div', { className: 'bot-offer-title' }, 'Waiting for your item', h('span', { className: 'bot-offer-count' }, held.length)),
+        // Once every skin here has left his Steam there is no offer left
+        // for him to accept, so don't send him to his trade offers.
+        heldOfferToAccept && h('a', {
+          className: 'btn btn-ghost bot-offer-link',
+          href: 'https://steamcommunity.com/my/tradeoffers/',
+          target: '_blank', rel: 'noopener noreferrer'
+        }, 'Open Steam trade offers ↗')
+      ),
+      heldOfferToAccept && h('div', { className: 'bot-offer-tip' },
+        'Our deposit offer asks for this one item and gives nothing back. Accept it only if its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
+      held.map(row => {
+        const l = row.listing || {};
+        const e = row.escrow || {};
+        const failed = e.custodyState === 'FAILED';
+        const step = (e.custodyState === 'IN_ESCROW_HOLD' || e.custodyState === 'IN_TRADE_PROTECTION') ? 2 : (e.offerSent ? 1 : 0);
+        return h('div', { key: l.id, 'data-listing-id': l.id, tabIndex: -1, className: 'stall-held-row bot-offer-row' },
+          h('div', { className: 'item-thumb plate bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
+          h('div', { className: 'bot-offer-main' },
+            h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
+            failed
+              ? null
+              : h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'On hold' : 'Live on market')], active: step }),
+            h('div', { className: 'bot-offer-msg' },
+              e.message || 'Waiting for our bot to receive your item. Your listing goes live automatically after a safety hold once it arrives.')
+          ),
+          h('div', { className: 'bot-offer-side' },
+            e.securityCode && h(BotSecurityCode, { code: e.securityCode, botSteamId: e.botSteamId, botName: e.botName }),
+            h('button', { className: 'btn btn-ghost bot-offer-cancel', disabled: cancellingIds.includes(l.id), onClick: () => doCancel(l) }, 'Cancel')
+          )
+        );
+      })
+    ),
+    tab === 'active' && botCustody.returning.length > 0 && (() => {
+      const allBack = botCustody.returning.every(r => r.state === 'BACK');
+      return h('div', {
+        className: 'stall-returning bot-offer-panel' + (allBack ? ' is-done' : ''),
+        role: 'region', 'aria-label': 'Items coming back to your Steam'
+      },
+        h('div', { className: 'bot-offer-head' },
+          h(BotPanelIcon, { kind: allBack ? 'check' : 'return' }),
+          h('div', { className: 'bot-offer-title' },
+            allBack ? 'Back in your Steam' : 'Coming back to your Steam',
+            h('span', { className: 'bot-offer-count' }, botCustody.returning.length)),
+          !allBack && h('a', {
+            className: 'btn btn-ghost bot-offer-link',
+            href: 'https://steamcommunity.com/my/tradeoffers/',
+            target: '_blank', rel: 'noopener noreferrer'
+          }, 'Open Steam trade offers ↗')
+        ),
+        !allBack && h('div', { className: 'bot-offer-tip' },
+          'A withdrawal offer only gives you your item and asks for nothing. Check its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
+        botCustody.returning.map(r => {
+          const step = r.state === 'BACK' ? 3 : r.state === 'OFFER_SENT' ? 1 : 0;
+          return h('div', { key: r.listingId, className: 'stall-returning-row bot-offer-row' },
+            h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
+            h('div', { className: 'bot-offer-main' },
+              h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
+              h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', 'Back in Steam'], active: step }),
+              h('div', { className: 'bot-offer-msg' }, r.message)
+            ),
+            h('div', { className: 'bot-offer-side' },
+              r.state !== 'BACK' && r.securityCode && h(BotSecurityCode, { code: r.securityCode, botSteamId: r.botSteamId, botName: r.botName }))
+          );
+        })
+      );
+    })(),
     // Self response-stats strip (batch 393). Renders the exact metrics
     // buyers see on the public stall page so the seller can self-audit.
     // Only shows when at least one metric is populated (backend nulls
@@ -15980,11 +15995,31 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
       // onboard at all -- its "Set up cash-out" button only bounced the page.
       setConnect(s
         ? { payoutsEnabled: !!s.payoutsEnabled, onboardingNeeded: s.onboardingNeeded || !s.payoutsEnabled,
-            live: !!s.live, simulated: !!s.simulated && !s.live }
+            live: !!s.live, simulated: !!s.simulated && !s.live, started: !!s.hasAccount, sent: !!s.detailsSubmitted }
         : { payoutsEnabled: false, onboardingNeeded: true });
     });
     return () => { alive = false; };
   }, [me, wallet?.balance]);
+  // Deposits still open: ask Stripe how each one stands. This credits one that
+  // was paid while the page was closed, and otherwise says what it waits for.
+  const [depositChecks, setDepositChecks] = useState({});
+  const askedRef = useRef(new Set());
+  const openDeposits = (Array.isArray(transactions) ? transactions : [])
+    .filter(t => t.type === 'DEPOSIT' && t.status === 'PENDING' && /^cs_/.test(t.stripeReference || ''));
+  const openKey = openDeposits.map(t => t.id).join();
+  useEffect(() => {
+    openDeposits.filter(t => !askedRef.current.has(t.id)).slice(0, 5).forEach(async t => {
+      askedRef.current.add(t.id);
+      const r = await confirmDeposit(t.stripeReference).catch(() => null);
+      if (r && r.status && !r.code) onRefresh();
+      else if (r && /^DEPOSIT_/.test(r.code || '')) setDepositChecks(c => ({ ...c, [t.id]: r }));
+    });
+  }, [openKey]);
+  const dropDeposit = async (t) => {
+    const r = await cancelDeposit(t.stripeReference).catch(() => null);
+    if (!r || r.code || r.error) toast((r && (r.message || r.error)) || 'Could not cancel this deposit. Please try again.', 'err');
+    await onRefresh();
+  };
   // Kick off Stripe-hosted onboarding (identity verification + bank/card
   // payout) and redirect the browser to the returned URL.
   const startCashoutSetup = async () => {
@@ -16180,6 +16215,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
           // Real Stripe redirect — the user will land back on
           // /?deposit=success which already triggers a wallet refresh +
           // toast in app.js so no toast needed here.
+          try { sessionStorage.setItem('sb_deposit_session', res.sessionId); } catch (_) { /* cancel then only leaves it pending */ }
           window.location.href = res.checkoutUrl;
           return;
         }
@@ -16197,8 +16233,8 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
           // dump the raw CONNECT_ONBOARDING_REQUIRED code. Point them at
           // the "Set up cash-out" card and make sure it's showing.
           if (res.code === 'CONNECT_ONBOARDING_REQUIRED') {
-            setConnect({ payoutsEnabled: false, onboardingNeeded: true });
-            setError('Finish setting up cash-out before you withdraw — use the “Set up cash-out” button above.');
+            setConnect(c => ({ ...c, payoutsEnabled: false, onboardingNeeded: true }));
+            setError('Finish setting up cash-out before you withdraw. Use the button above.');
             return;
           }
           // If 2FA required but missing, hint at the TOTP input instead
@@ -16372,14 +16408,19 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                   : 'Stripe is processing it. It usually arrives within a minute.'
               },
                 h('span', { className: 'wallet-pending-dot' }),
-                h('span', { className: 'wallet-pending-label' }, 'Deposit pending'),
+                h('span', { className: 'wallet-pending-label' },
+                  openDeposits.length && openDeposits.every(t => depositChecks[t.id]?.code === 'DEPOSIT_NOT_PAID') ? 'Deposit not paid' : 'Deposit pending'),
                 h('span', { className: 'wallet-pending-amt' }, '+' + maskMoney(wallet.pendingDepositAmt)),
                 ageLabel && h('span', {
                   style: { marginLeft: 6, fontSize: 12, color: stale ? 'var(--warn)' : 'var(--text-muted)' }
                 }, '· ', ageLabel)
               );
             })()
-          )
+          ),
+        openDeposits.filter(t => depositChecks[t.id]).map(t => h('div', { key: t.id, className: 'wallet-hero-user', 'data-testid': 'open-deposit' },
+          maskMoney(t.amount) + ' deposit: ' + (depositChecks[t.id].message || depositChecks[t.id].error) + ' ',
+          depositChecks[t.id].code === 'DEPOSIT_NOT_PAID' &&
+            h('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: () => dropDeposit(t) }, 'Cancel it')))
       ),
       // Activity tiles: what came in (deposits, sale credits) and what went
       // out (purchases, withdrawals) for the chosen window. Hidden only for
@@ -16669,7 +16710,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                             // via maskMoney(), so a bare fmtUsd() on the per-row
                             // amount leaked the exact dollar values the user
                             // opted to hide (screenshot / shoulder-surf).
-                            h('div', { className: `wallet-tx-amt ${inbound ? 'in' : 'out'}` }, (inbound ? '+' : '−') + maskMoney(tx.amount)),
+                            h('div', { className: `wallet-tx-amt ${inbound ? 'in' : 'out'}` }, (inbound ? '+' : '−') + maskMoney(walletAmount(tx))),
                             h('div', { className: `wallet-tx-status ${tx.status}` }, tx.status),
                             // Self-cancel for PENDING withdrawals — credits
                             // the balance back and flips the row to CANCELLED.
@@ -16884,7 +16925,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                             key: a,
                             className: `wallet-preset-btn ${String(a) === amount ? 'active' : ''}`,
                             onClick: () => { setAmount(String(a)); setError(''); }
-                          }, '$' + Number(a).toFixed(2))
+                          }, '$' + a)
                         ),
                         // Batch 966 — "Max" button on the withdraw tab
                         // only. Users draining a wallet before closing an
@@ -16911,6 +16952,33 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                         })()
                       )
                     ),
+                    // Cash-out setup (Stripe Connect) — withdraw tab only.
+                    // Before any amount is typed: setting up comes first.
+                    // Show a "Set up cash-out" card until payouts are
+                    // enabled, then a small "✓ Cash-out ready" indicator.
+                    tab === 'withdraw' && connect && connect.simulated && !connect.payoutsEnabled &&
+                      h('div', { className: 'cashout-setup-card', 'data-testid': 'cashout-test-mode' },
+                        h('div', { className: 'cashout-setup-title' }, 'Test mode: no real payouts'),
+                        h('div', { className: 'cashout-setup-desc' },
+                          'There is no Stripe account to set up. A withdrawal lowers your balance and sends no real money.')
+                      ),
+                    tab === 'withdraw' && connect && !connect.simulated && !connect.payoutsEnabled &&
+                      h('div', { className: 'cashout-setup-card' },
+                        h('div', { className: 'cashout-setup-title' }, connect.sent ? 'Stripe is checking your details'
+                          : connect.started ? 'Finish setting up cash-out' : 'Set up cash-out'),
+                        h('div', { className: 'cashout-setup-desc' }, connect.sent
+                          ? 'You can withdraw as soon as Stripe approves them. Your balance stays here until then. Open Stripe to see if it needs anything more.'
+                          : connect.started ? 'You started this but Stripe still needs some details. Your balance stays here until it is done.'
+                          : 'Verify your identity and link a bank account or debit card to cash out your balance. Stripe handles identity verification and payouts securely.'),
+                        h('button', {
+                          className: 'btn btn-primary cashout-setup-btn',
+                          disabled: onboarding,
+                          onClick: startCashoutSetup
+                        }, onboarding ? 'Redirecting…' : connect.sent ? 'Open Stripe' : connect.started ? 'Continue setup' : 'Set up cash-out')
+                      ),
+                    tab === 'withdraw' && connect && connect.payoutsEnabled &&
+                      h('div', { className: 'cashout-ready', title: 'Your payout account is verified — withdrawals are paid out to it.' },
+                        '✓ Cash-out ready'),
                     // Honest preview: exactly what the server will do.
                     // Card charged (deposit) → wallet credited NET of
                     // Stripe's fee; wallet debited (withdraw) → payout
@@ -16953,29 +17021,6 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                         h('span', null, tab === 'deposit' ? 'Wallet credit' : 'You receive'),
                         h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(previewNet))
                       ),
-                      // Cash-out setup (Stripe Connect) — withdraw tab only.
-                      // Show a "Set up cash-out" card until payouts are
-                      // enabled, then a small "✓ Cash-out ready" indicator.
-                      tab === 'withdraw' && connect && connect.simulated && !connect.payoutsEnabled &&
-                        h('div', { className: 'cashout-setup-card', 'data-testid': 'cashout-test-mode' },
-                          h('div', { className: 'cashout-setup-title' }, 'Test mode: no real payouts'),
-                          h('div', { className: 'cashout-setup-desc' },
-                            'There is no Stripe account to set up. A withdrawal lowers your balance and sends no real money.')
-                        ),
-                      tab === 'withdraw' && connect && !connect.simulated && !connect.payoutsEnabled &&
-                        h('div', { className: 'cashout-setup-card' },
-                          h('div', { className: 'cashout-setup-title' }, 'Set up cash-out'),
-                          h('div', { className: 'cashout-setup-desc' },
-                            'Verify your identity and link a bank account or debit card to cash out your balance. Stripe handles identity verification and payouts securely.'),
-                          h('button', {
-                            className: 'btn btn-primary cashout-setup-btn',
-                            disabled: onboarding,
-                            onClick: startCashoutSetup
-                          }, onboarding ? 'Redirecting…' : 'Set up cash-out')
-                        ),
-                      tab === 'withdraw' && connect && connect.payoutsEnabled &&
-                        h('div', { className: 'cashout-ready', title: 'Your payout account is verified — withdrawals are paid out to it.' },
-                          '✓ Cash-out ready'),
                       // No "Estimated arrival" row: the date was today + a
                       // hard-coded 2 business days, which no code sets (Stripe
                       // pays the bank on its own schedule), and it showed in
@@ -17146,10 +17191,10 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                           }, 'Request a raise →'));
                       })())
               ),
-                me && wallet && parseFloat(wallet.bidsAmount) > 0 && h('div', {
+                me && wallet && promised(wallet) > 0 && h('div', {
                 className: 'wallet-aside-item', 'data-testid': 'wallet-on-bids'
               },
-                h('strong', null, fmtUsd(wallet.bidsAmount)),
+                h('strong', null, fmtUsd(promised(wallet))),
                 ' is backing auctions you\'re winning. It frees up if you\'re outbid.'
               ),
                 tab === 'withdraw' && me && wallet && parseFloat(wallet.heldAmount) > 0 && h('div', {

@@ -1141,16 +1141,17 @@ function AdminAnnouncementsTab() {
           h('option', { value: 'WARN' }, 'WARN — amber'),
           h('option', { value: 'CRITICAL' }, 'CRITICAL — red')
         ),
-        h('input', {
+        // One label, so the words and the box wrap together on a phone.
+        h('label', { className: 'settings-label' }, 'Auto-expire in hours ', h('input', {
           type: 'number',
           step: '0.5',
           min: '0',
           'aria-label': 'Auto-expire in hours',
-          placeholder: 'Auto-expire in Nh (blank = manual)',
+          placeholder: 'Blank = manual',
           value: hours,
           onChange: e => setHours(e.target.value),
           className: 'staff-narrow'
-        }),
+        })),
         h('button', {
           className: 'btn btn-accent',
           // aria-disabled, not disabled: disabling the focused button while

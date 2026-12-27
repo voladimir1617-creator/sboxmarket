@@ -161,7 +161,7 @@ test.describe('pass111 trades tab (stubbed)', () => {
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: /Leave a review/ });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('radio', { name: '5 stars' })).toBeFocused();
+    await expect(dialog.getByRole('radio', { name: '1 star' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(open).toBeFocused();

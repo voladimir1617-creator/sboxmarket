@@ -63,8 +63,11 @@ class MailAfterCommitDbSpec extends Specification {
     @Autowired ItemRepository itemRepo
     @Autowired ListingRepository listingRepo
     @Autowired TradeRepository tradeRepo
+    @Autowired AdminService adminService
+    @Autowired CsrService csrService
+    @Autowired SupportTicketRepository ticketRepo
 
-    def cleanup() { SaleLandedAnywayHttpSpec.Cut.NEXT.remove() }
+    def cleanup() { SaleLandedAnywayHttpSpec.Cut.NEXT.remove(); SaleLandedAnywayHttpSpec.Cut.ON.remove() }
 
     private List<String> mails(String to = null) {
         emailService.awaitSmtpForTests()
@@ -131,6 +134,28 @@ class MailAfterCommitDbSpec extends Specification {
         tradeRepo.findById(t.id).get().state == 'VERIFIED'
         mails(buyer.email).size() == 1
         mails(seller.email).size() == 1
+    }
+
+    def "a #role ticket reply that was #cut behind a cut connection emails the user #mails time(s)"() {
+        given:
+        def (owner, staff) = [user(), user(role)]
+        def t = ticketRepo.save(new SupportTicket(userId: owner.id, username: 'o', subject: 'Help', status: 'WAITING_STAFF'))
+        SaleLandedAnywayHttpSpec.Cut.ON.set(/^insert into support_messages /)
+
+        when:
+        SaleLandedAnywayHttpSpec.Cut.NEXT.set(cut)
+        try {
+            role == 'ADMIN' ? adminService.staffReply(staff.id, t.id, 'Done') : csrService.reply(staff.id, t.id, 'Done')
+        } catch (Exception ignored) { }
+
+        then:
+        this.mails(owner.email).size() == mails
+
+        where:
+        role    | cut      | mails
+        'ADMIN' | 'landed' | 1
+        'CSR'   | 'landed' | 1
+        'ADMIN' | 'gone'   | 0
     }
 
     def "in a transaction the email waits for the commit"() {

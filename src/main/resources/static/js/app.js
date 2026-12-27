@@ -2,17 +2,17 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable } from './utils.js';
+import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS } from './utils.js';
 import {
   fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
-  fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, makeOffer,
+  fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, cancelDeposit, makeOffer,
   adminCheck, csrCheck, checkoutCart, fetchListingById, fetchPlatformRecentSales, fetchPublicStall, fetchPublicStallSold, fetchReviewsForUser,
   fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts, fetchBidHistory,
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
-  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
+  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setTradeUrl, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=45';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, TradeUrlField, bootPictures } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -44,7 +44,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=540'), import('./csfloat-modals.js'),
+      import('./modals.js?v=542'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -321,7 +321,7 @@ function priceSteps() {
   const [a, b, c] = code === 'JPY' ? [300, 750, 1500] : code === 'BRL' ? [10, 25, 50] : [2, 5, 10];
   const sym = currencySymbol();
   const unit = code === 'JPY' ? 1 : 0.01;
-  const show = (n) => sym + n.toLocaleString('en-US', { minimumFractionDigits: code === 'JPY' ? 0 : 2 });
+  const show = (n) => sym + n.toLocaleString('en-US');
   const usd = (n, side) => localBoundToUsd(String(+n.toFixed(2)), side);
   // The server filter is inclusive (>= min, <= max), so the strict "<" and
   // ">" chips stop one step short: max=2 put a $2.00 item under "<$2" too.
@@ -1229,9 +1229,10 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
                       'aria-label': `Remove ${it.name || 'item'} from cart`
                     }, '✕')
                 )
-              )),
-              cart.length > 6 && h('div', { className: 'cart-mini-more' }, `+${cart.length - 6} more`)
+              ))
             ),
+            // Outside the box above: in it, this line sat below the box's own fold.
+            cart.length > 6 && h('div', { className: 'cart-mini-more' }, `+${cart.length - 6} more`),
             h('div', { className: 'footer' },
               h('div', { className: 'cart-mini-total' },
                 h('span', null, 'Subtotal'),
@@ -4886,6 +4887,8 @@ export function App() {
   // the user calls "flickering on reload".
   const [me, setMe]                     = useState(null);
   const [meLoaded, setMeLoaded]         = useState(false);
+  // 'loading', 'done', or 'failed': no answer, so `me` being null says nothing.
+  const [meCheck, setMeCheck]           = useState('loading');
   const [menuOpen, setMenuOpen]         = useState(false);
   const userChipRef = useRef(null);
   // A Ctrl/Cmd/Shift/Alt press opens the item in a new tab or window and
@@ -5194,7 +5197,7 @@ export function App() {
     setStallSoldExpanded(false);
     setReviewTradeId(null);
     setReviewText('');
-    setReviewStars(5);
+    setReviewStars(0);
     // A different stall must not keep showing the previous seller's
     // header, listings and reviews while its own load is in flight (or
     // after that load fails). A same-stall refetch (sign-in) keeps them.
@@ -5367,7 +5370,7 @@ export function App() {
       && eligibleTrades.some(t => String(t.tradeId) === String(v.tradeId) && !t.reviewed));
     // Still being sent (the stall was left and opened again): it may well land.
     if (kept && reviewBusyRef.current && String(reviewPostingRef.current) === String(kept.tradeId)) return;
-    if (kept) { setReviewTradeId(kept.tradeId); setReviewStars(kept.stars || 5); setReviewText(kept.text || ''); return; }
+    if (kept) { setReviewTradeId(kept.tradeId); setReviewStars(kept.stars || 0); setReviewText(kept.text || ''); return; }
     try {
       const qs = new URLSearchParams(window.location.search);
       const wantTradeId = qs.get('leaveReview');
@@ -5376,7 +5379,7 @@ export function App() {
         String(t.tradeId) === wantTradeId && !t.reviewed);
       if (match) {
         setReviewTradeId(match.tradeId);
-        setReviewStars(5);
+        setReviewStars(0);
         setReviewText('');
         qs.delete('leaveReview');
         const next = qs.toString();
@@ -5396,7 +5399,7 @@ export function App() {
     setReviewTradeId(null);
     requestAnimationFrame(() => document.querySelector(`.stall-review-cta-row[data-trade-id="${id}"] button`)?.focus());
   };
-  const [reviewStars, setReviewStars]     = useState(5);
+  const [reviewStars, setReviewStars]     = useState(0);  // 0: not chosen yet
   const [reviewText, setReviewText]       = useState('');
   const [reviewBusy, setReviewBusy]       = useState(false);
   // Bumped when the form closes or opens on a trade: a review that answers
@@ -5409,6 +5412,7 @@ export function App() {
   const reviewPostingRef = useRef(null);
   const submitStallReview = async () => {
     if (reviewBusyRef.current) return;
+    if (!reviewStars) { document.querySelector('.stall-review-stars-picker .star-btn')?.focus(); return; }
     reviewBusyRef.current = true;
     try { return await submitStallReviewOnce(); } finally { reviewBusyRef.current = false; }
   };
@@ -5431,7 +5435,7 @@ export function App() {
         if (String(stallLoadedIdRef.current) === String(sid) && formSeq === reviewFormSeqRef.current) {
           // The form and its focused Submit go; move on past them, not to <body>.
           focusPastOnUnmount(document.querySelector('.stall-review-form'));
-          setReviewTradeId(null); setReviewText(''); setReviewStars(5);
+          setReviewTradeId(null); setReviewText(''); setReviewStars(0);
         }
         // Refresh reviews + eligibility so the UI reflects the new state.
         await rereadStallReviews(sid);
@@ -5786,6 +5790,8 @@ export function App() {
   const [cartConfirmOpen, setCartConfirmOpen] = useState(false);
   const [cartBusy, setCartBusy] = useState(false);
   const checkoutRef = React.useRef(false);
+  const [cartUrl, setCartUrl] = useState('');
+  const [cartUrlErr, setCartUrlErr] = useState('');
   // Batch 1168 — full dialog a11y for the hand-rolled cart-checkout confirm (the
   // money-critical modal). It previously had Escape-to-close (Batch 827) but NO
   // Tab focus trap and no focus restore, so a keyboard user tabbed straight out of
@@ -5833,6 +5839,16 @@ export function App() {
     checkoutRef.current = true;
     setCartBusy(true);
     try {
+      // Saved first, as in the single-item confirm. A refused URL stays in the
+      // dialog with the server's reason: nothing has been charged yet.
+      if (cartTradeUrlMissing) {
+        const saved = await setTradeUrl(cartUrl.trim());
+        if (!saved || saved.error || saved.code) {
+          setCartUrlErr((saved && (saved.message || saved.error)) || 'That trade URL was not accepted. Check it and try again.');
+          return;
+        }
+        try { await loadMe(); } catch (_) { /* the purchase does not depend on it */ }
+      }
       const ids = cart.map(x => x.id);
       // Build the expectedPrices map from whatever price the user
       // actually saw in the confirm dialog. Prefer the fresh server
@@ -6159,7 +6175,15 @@ export function App() {
   const retryStaffCheck = (e) => { focusPastOnUnmount(e.currentTarget); checkStaff(); };
   const loadMe = useCallback(async () => {
     try {
-      const m = await fetchMe();
+      let m;
+      try { m = await fetchMe({ throwOnFailure: true }); }
+      catch (_) {
+        // Not a "signed out": whoever is on screen stays.
+        setMeCheck('failed');
+        setStaffCheck('done');
+        return null;
+      }
+      setMeCheck('done');
       if (m) {
         // A session that ended by itself leaves its cart, stars and searches
         // here. Someone else signing in next must not get them.
@@ -6201,6 +6225,7 @@ export function App() {
       setMeLoaded(true);
     }
   }, []);
+  const retryMe = () => { setMeCheck('loading'); loadMe(); };
   guestRef.current = meLoaded && !me;
   // Settings: Sign out everywhere.
   useEffect(() => {
@@ -6256,7 +6281,7 @@ export function App() {
       busy = false;
       const was = me?.id ?? null;
       const now = fresh?.id ?? null;
-      if (was === now) return;
+      if (was === now) { setMeCheck('done'); return; }
       // A different account: everything on screen (trades, wallet, cart
       // merge) belongs to the old one, so start this tab over.
       if (was != null && now != null) { window.dispatchEvent(new CustomEvent('sb:account-switched', { detail: 'lookup' })); return; }
@@ -6634,6 +6659,7 @@ export function App() {
           // "Deposit complete" on failure — no money was credited and the user
           // must retry / check Wallet history. (audit P2 false-success)
           if (r && (r.error || r.code)) {
+            window.dispatchEvent(new CustomEvent('sb:wallet-changed'));
             showToast(r.message || r.error ||
               'We could not confirm your deposit yet — check Wallet history in a minute.', 'err');
             return;
@@ -6641,6 +6667,10 @@ export function App() {
           // Not loadWallet(): this ran before the sign-in check answered, and
           // its loadWallet still thinks nobody is signed in.
           window.dispatchEvent(new CustomEvent('sb:wallet-changed'));
+          if (r && ['FAILED', 'EXPIRED', 'CANCELLED'].includes(r.status)) {
+            showToast('This deposit did not go through, so nothing was added to your balance.', 'err');
+            return;
+          }
           const bal = r && r.newBalance != null ? Number(r.newBalance) : null;
           showToast(bal != null
             ? `Deposit complete — balance is now ${fmt(bal)}`
@@ -6656,7 +6686,16 @@ export function App() {
       // soft confirmation so they know nothing was charged and they
       // can retry. Prior behaviour silently scrubbed the URL and
       // dropped them on /, which read as "did my payment go through?"
-      showToast('Deposit cancelled — no charge made', 'warn');
+      // Close it with Stripe too, or the wallet keeps calling it pending and it
+      // counts against the daily limit for a day.
+      let left = null;
+      try { left = sessionStorage.getItem('sb_deposit_session'); sessionStorage.removeItem('sb_deposit_session'); } catch (_) { /* nothing kept */ }
+      (left ? cancelDeposit(left).catch(() => null) : Promise.resolve(null)).then(r => {
+        window.dispatchEvent(new CustomEvent('sb:wallet-changed'));
+        if (r && r.status === 'COMPLETED') showToast('This deposit was already paid, and the money is in your balance.', 'ok');
+        else if (r && r.status) showToast('Deposit cancelled. You were not charged.', 'warn');
+        else showToast('You left the payment page. Your Wallet shows how the deposit stands.', 'warn');
+      });
       dirty = true;
     }
     if (login === 'success') {
@@ -7033,7 +7072,7 @@ export function App() {
     const before = balanceRef.current;
     balanceRef.current = wallet ? spendable(wallet) : null;
     if (affordableOnly && before != null && before !== balanceRef.current) load();
-  }, [wallet?.balance, wallet?.bidsAmount]);
+  }, [wallet && spendable(wallet)]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
   // browse route, so sold items disappear and price drops appear without
@@ -7383,7 +7422,7 @@ export function App() {
         if (res.code === 'PURCHASE_CLAIM_HOLD') loadWallet();
         if (res.code === 'PRICE_CHANGED') msg += ' This page now shows the new price.';
         if (res.code === 'LISTING_NOT_AVAILABLE') {
-          msg = 'Someone else just bought this listing, or it was removed. The list has been refreshed.';
+          msg = 'Someone else just bought this listing, or it was removed. You were not charged. The list has been refreshed.';
         }
         showToast(msg, 'err');
         // Stale view (sold / removed / repriced since render): re-load so the
@@ -9757,7 +9796,8 @@ export function App() {
             wallet, failed: walletFailed, transactions: transactions || [], me,
             onClose: () => { setWalletPrefillAmount(null); navigate(paths.market()); },
             onRefresh: () => { if (!wallet) setWalletFailed(false); return loadWallet(); },
-            initialTab: route.params?.tab || walletInitialTab,
+            // Back from Stripe's cash-out setup: the tab that says how it went.
+            initialTab: route.params?.tab || (new URLSearchParams(window.location.search).has('connect') ? 'withdraw' : walletInitialTab),
             prefillAmount: walletPrefillAmount,
             buyReturn: buyReturn && buyReturn.uid === me.id ? buyReturn : null,
             onBuyReturn: () => keepBuyReturn(null)
@@ -9931,7 +9971,7 @@ export function App() {
                   // sync time and called anything under 24h "Just now", next
                   // to cards that said Offline.
                   stallData.seller.lastSeenAt && (() => {
-                    const age = Date.now() - stallData.seller.lastSeenAt;
+                    const age = serverNow() - stallData.seller.lastSeenAt;
                     const online = age < 15 * 60_000;
                     return h('div', { className: 'stall-stat' },
                       h('div', { className: 'stall-stat-label' }, 'Last seen'),
@@ -10471,7 +10511,7 @@ export function App() {
                     ? h('span', { className: 'stall-review-done' }, 'Reviewed')
                     : h('button', {
                         className: 'btn btn-ghost btn-sm',
-                        onClick: () => { setReviewTradeId(t.tradeId); setReviewStars(5); setReviewText(''); }
+                        onClick: () => { setReviewTradeId(t.tradeId); setReviewStars(0); setReviewText(''); }
                       }, 'Write review')
                 ))
               ),
@@ -10487,6 +10527,7 @@ export function App() {
                     'aria-pressed': reviewStars === n
                   }, reviewStars >= n ? '★' : '☆'))
                 ),
+                !reviewStars && h('div', { id: 'stall-review-why', className: 'dk-hint' }, REVIEW_NEEDS_STARS),
                 h('textarea', {
                   className: 'stall-review-text',
                   value: reviewText,
@@ -10510,7 +10551,8 @@ export function App() {
                   h('button', {
                     className: 'btn btn-primary',
                     onClick: submitStallReview,
-                    'aria-disabled': reviewBusy || undefined
+                    'aria-describedby': reviewStars ? undefined : 'stall-review-why',
+                    'aria-disabled': reviewBusy || !reviewStars || undefined
                   }, reviewBusy ? 'Sending…' : 'Submit review')
                 )
               )
@@ -10842,12 +10884,8 @@ export function App() {
               className: 'cart-notice item-note is-warn'
             },
               h('span', null,
-                h('strong', null, 'Steam trade URL required. '),
-                "Sellers can't ship without it. Add yours in Profile before checking out."),
-              h('a', {
-                href: '/profile',
-                className: 'btn btn-sm'
-              }, 'Open Profile')
+                h('strong', null, 'Steam trade URL needed. '),
+                "Sellers can't send your items without it. You can paste it at checkout.")
             ),
             // Unavailable-rows banner — fires when the bulk freshness
             // probe came back with at least one listing that is no
@@ -11252,6 +11290,12 @@ export function App() {
               `+ ${cart.length - 12} more · ${fmt(hiddenSum)}`);
           })()
         ),
+        // The server refuses a person's listing without a trade URL. Asked for
+        // here, as in the single-item confirm: the way to Profile led out of the cart.
+        me && cartTradeUrlMissing && !cartPaused && !(cartMissing > 0) && h(TradeUrlField, {
+          id: 'cart-tradeurl', label: 'Where should your items be sent?', value: cartUrl, error: cartUrlErr,
+          onChange: (v) => { setCartUrl(v); setCartUrlErr(''); }
+        }),
         // The wallet is debited exactly the cart total — no buyer fee —
         // so this matches the Confirm button below, the order-summary
         // Total row, and the single-item Buy modal.
@@ -11282,23 +11326,7 @@ export function App() {
           h('div', { className: 'cart-confirm-total-amt' }, fmt(cartTotal))
         ),
         approxNote(cartTotal) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'cart-confirm-approx' }, approxNote(cartTotal)),
-        // Batch 788 — trade-URL preflight. Backend's /api/cart/checkout
-        // opens a Trade per row; each trade requires the buyer's Steam
-        // trade URL for the seller to send the item. Without this banner,
-        // a user cart-checks-out, every row succeeds money-side but the
-        // seller can't fulfil — they'd have to cancel. Surface the
-        // missing URL before the button click rather than after.
         cartPaused && h('div', { className: 'item-note is-bad', 'data-testid': 'cart-paused' }, cartPaused),
-        me && cartTradeUrlMissing && h('div', { className: 'item-note is-warn' },
-          h('span', null,
-            h('strong', null, 'Steam trade URL required. '),
-            "Sellers can't send your items without it. Add yours in Profile before checking out."),
-          h('a', {
-            href: '/profile',
-            className: 'btn btn-sm',
-            onClick: () => setCartConfirmOpen(false)
-          }, 'Open Profile')
-        ),
         // Low-balance warning: if wallet balance is below cart total,
         // show a red banner with the shortfall amount + a Deposit CTA.
         // Computed client-side from the wallet the app already has; the
@@ -11319,8 +11347,8 @@ export function App() {
           return h('div', { className: 'cart-confirm-low-balance item-note is-bad' },
             h('span', null,
               h('strong', null, 'Not enough balance. '),
-              `You have ${fmt(wallet.balance)}. ${parseFloat(wallet.bidsAmount) > 0 ? `${fmt(wallet.bidsAmount)} is held for auctions you're winning. ` : ''}`,
-              closed || `Add ${fmt(cartMissing)} to complete this checkout.`
+              `You have ${fmt(wallet.balance)}. ${promised(wallet) > 0 ? `${fmt(promised(wallet))} is held for auctions you're winning. ` : ''}`,
+              closed || `${fmt(cartMissing)} is missing. ${depositWhy(wallet, cartMissing) ? depositWhy(wallet, cartMissing) + ' ' : ''}Add it, then come back here to finish. Nothing is bought until you confirm.`
             )
           );
         })(),
@@ -11339,7 +11367,7 @@ export function App() {
             className: 'btn btn-accent',
             disabled: cartBusy || cartHasStale,
             onClick: () => { setCartConfirmOpen(false); startTopUp({ href: '/cart', label: 'your cart', price: cartTotal }); }
-          }, `Add ${fmt(cartMissing)}`) : h('button', {
+          }, `Add ${fmt(depositFor(wallet, cartMissing))}`) : h('button', {
             className: 'btn btn-accent',
             onClick: doCheckout,
             // Batch 789 — also gate the Confirm button on trade-URL
@@ -11355,13 +11383,13 @@ export function App() {
             // Rows are bought one by one, so an unread balance waits: a short
             // one would buy some of the cart and leave the rest.
             disabled: cartBusy || cart.length === 0 || !wallet ||
-              !me || !!cartPaused || cartTradeUrlMissing || cartHasStale,
+              !me || !!cartPaused || (cartTradeUrlMissing && !cartUrl.trim()) || cartHasStale,
             title: cartHasStale
               ? 'Remove the unavailable rows flagged above before checking out'
-              : cartTradeUrlMissing
-                ? 'Add your Steam trade URL in Profile before checking out'
+              : cartTradeUrlMissing && !cartUrl.trim()
+                ? 'Paste your Steam trade URL first'
                 : undefined
-          }, cartBusy ? 'Placing order…' : !wallet && !walletFailed ? 'Checking your balance…' : `Confirm · ${fmt(cartTotal)}`)
+          }, cartBusy ? 'Placing order…' : !wallet && !walletFailed ? 'Checking your balance…' : `${cartTradeUrlMissing ? 'Save trade URL & buy' : 'Confirm'} · ${fmt(cartTotal)}`)
         )
       )
     ),
@@ -11480,6 +11508,8 @@ export function App() {
             historyFailed: !!selected.historyFailed,
             bids: selected.bids,
             me,
+            meCheck,
+            onRetryMe: retryMe,
             wallet,
             // 2026-05-02 page-mode: /item/:id is a real page (per
             // feedback_pages_not_popups.md). When isPageMode is true,

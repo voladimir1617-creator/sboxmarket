@@ -54,9 +54,9 @@
 
 .item-rail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .item-rail-actions-buy { grid-column: 1 / -1; min-height: 56px; border-radius: var(--r-md); background: var(--blue); color: #fff; font-size: 17px; font-weight: 680; text-align: center; transition: background .15s, transform .15s var(--ease); }
-.item-rail-actions-buy:hover:not(:disabled) { background: var(--blue-d); }
+.item-rail-actions-buy:hover:not(:disabled, [aria-disabled]) { background: var(--blue-d); }
 .item-rail-actions-buy:active:not(:disabled) { transform: translateY(1px); }
-.item-rail-actions-buy:disabled { background: var(--bg-3); color: var(--ink-4); }
+:is(.item-rail-actions-buy, .item-buy-bar-buy):is(:disabled, [aria-disabled]) { background: var(--bg-3); color: var(--ink-4); }
 .item-rail-actions-cart, .item-rail-actions-bargain { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); font-weight: 600; transition: background .15s; }
 .item-rail-actions-cart:hover:not(:disabled), .item-rail-actions-bargain:hover { background: var(--bg-2); }
 .item-rail-actions-cart:disabled { grid-column: 1 / -1; color: var(--ink-4); }
@@ -273,7 +273,7 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 /* ── Confirm and report dialogs ── */
 .cart-confirm-panel > .delivery-expectation { margin: 18px 0 14px; padding-top: 18px; }
 .cart-confirm-panel > .item-note { margin: 16px 0 0; }
-.cart-confirm-list { max-height: 264px; margin-top: 18px; overflow-y: auto; }
+.cart-confirm-list { margin-top: 18px; }
 .cart-confirm-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; }
 .cart-confirm-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cart-confirm-row .is-warn { margin-left: 8px; font-size: 13px; }

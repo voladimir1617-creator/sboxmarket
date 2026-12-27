@@ -40,6 +40,11 @@ class StaffNotes {
             if (stored.startsWith('CSR goodwill by ')) return GOODWILL
             if (stored.startsWith('Admin adjustment')) return ADJUSTED
         }
+        if (type == 'DEPOSIT') {
+            stored = stored.replaceAll(/ \[pi:[^\]]*\]/, '')
+                .replaceFirst(/ — expired$/, ' — not paid in time')
+                .replaceFirst(/ — async_payment_failed$/, ' — your bank did not complete the payment')
+        }
         int at = stored.indexOf(CLEARED)
         at < 0 ? stored : stored.substring(0, at) + ' — dispute cleared by staff'
     }

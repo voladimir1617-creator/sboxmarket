@@ -69,7 +69,7 @@ const FORMS = {
   'a refund request': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),
     reach: (p) => row(p).getByRole('button', { name: /refund/i }).click(), box: (p) => p.getByLabel('Refund / dispute reason'), send: 'Submit request' },
   'a review written from Trades': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),
-    reach: (p) => row(p).getByRole('button', { name: /review/i }).click(), box: (p) => p.getByLabel(/Optional review text/), send: /Submit|Post/ },
+    reach: async (p) => { await row(p).getByRole('button', { name: /review/i }).click(); await p.getByRole('radio', { name: '4 stars' }).click(); }, box: (p) => p.getByLabel(/Optional review text/), send: /Submit|Post/ },
   'a report of a trade partner': { url: '/profile/trades', shown: true,
     reach: (p) => row(p).getByRole('button', { name: /^Report dave/ }).click(), box: (p) => p.getByLabel('Report context (what happened)'), send: 'File report' },
   'a new support ticket': { url: '/support', shown: true,

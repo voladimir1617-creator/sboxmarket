@@ -106,6 +106,8 @@ class SaleLandedAnywayHttpSpec extends Specification {
     @Autowired OfferRepository offerRepo
     @Autowired NotificationRepository bellRepo
     @Autowired AuditLogRepository auditRepo
+    @Autowired SupportTicketRepository ticketRepo
+    @Autowired SupportMessageRepository messageRepo
     @Autowired BidService bidService
     @Autowired BuyOrderService buyOrderService
 
@@ -927,6 +929,44 @@ class SaleLandedAnywayHttpSpec extends Specification {
 
         where:
         where << ['cart', 'Buy Now']
+    }
+
+    @Unroll
+    def "a #role ticket reply whose commit was #cut is answered as it is, and told to the user once"() {
+        given:
+        def staff = user(); staff.role = role; userRepo.save(staff)
+        def t = ticketRepo.save(new SupportTicket(userId: buyer.id, username: buyer.displayName, subject: 'Where is it', status: 'WAITING_STAFF'))
+        def asked = messageRepo.save(new SupportMessage(ticketId: t.id, author: 'USER', authorName: 'u', body: 'Where is it?'))
+        def path = "/api/${role == 'ADMIN' ? 'admin' : 'csr'}/tickets/${t.id}/reply".toString()
+        def body = [body: 'On its way', lastSeenMessageId: asked.id]
+        def replies = { messageRepo.findByTicket(t.id).count { it.author == 'STAFF' } }
+        Cut.ON.set(/^insert into support_messages /)
+
+        when:
+        def r = post(path, body, null, cut, null, staff)
+
+        then:
+        r.status == status
+        replies() == saved
+        bells(buyer).count('SUPPORT_REPLY') == rung
+        if (cut == 'landed') assert r.json.body == 'On its way'
+        if (cut == 'down') assert r.json.code == 'REQUEST_UNKNOWN' && r.json.toString().contains('may already have been sent')
+
+        when: 'sent again'
+        def again = post(path, body, null, null, null, staff)
+
+        then:
+        again.status == (saved ? 400 : 200)
+        replies() == 1
+        bells(buyer).count('SUPPORT_REPLY') == (cut == 'down' ? 0 : 1)
+
+        where:
+        role    | cut      | status | saved | rung
+        'ADMIN' | 'landed' | 200    | 1     | 1
+        'CSR'   | 'landed' | 200    | 1     | 1
+        'ADMIN' | 'gone'   | 500    | 0     | 0
+        'CSR'   | 'gone'   | 500    | 0     | 0
+        'ADMIN' | 'down'   | 500    | 1     | 0
     }
 
     @Unroll

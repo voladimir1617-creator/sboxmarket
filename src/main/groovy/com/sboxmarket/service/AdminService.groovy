@@ -2962,6 +2962,7 @@ class AdminService {
         // to a user's ticket with no forensic trail.
         auditService?.log(AuditService.TICKET_REPLIED, adminUserId, t.userId, ticketId,
             "Replied to ticket #${ticketId}: ${t.subject}")
+        SupportService.watchReply(transactionManager, supportTicketRepository, supportMessageRepository, msg)
         msg
     }
 

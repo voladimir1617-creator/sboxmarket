@@ -255,7 +255,7 @@ class BidServiceSpec extends Specification {
         listing.currentBid == new BigDecimal('25.25')
         listing.currentBidderId == 7L
         // Outbid notification goes to the new bidder (Alice), not the auto-cap holder
-        1 * notificationService.push(10L, 'AUCTION_OUTBID', _, _, 100L, _)
+        1 * notificationService.push(10L, 'AUCTION_OUTBID', _, "Another bidder's auto-bid raised to \$25.25 to stay in front.", 100L, _)
         0 * notificationService.push(7L, 'AUCTION_OUTBID', _, _, _, _)
         // The bot row carries the re-raise
         savedBids.any { it.bidderUserId == 7L && it.kind == 'AUTO' && it.amount == new BigDecimal('25.25') && it.status == 'WINNING' }

@@ -130,3 +130,65 @@ test('the result does not tell a winner to confirm, or a seller to send, what ou
   await expect(says(page)).toContainText('Your auction sold for $20.00. Profile → Trades shows what happens next.');
   await expect(says(page)).not.toContainText('to send the item');
 });
+
+test('a cap the server skipped is not promised to an outbid bidder, and stopping it names their own bid', async ({ page }) => {
+  const mine = { ...bid(1, 3, 2, 'OUTBID'), kind: 'AUTO', maxAmount: 30 };
+  const s = await open(page, 3, { currentBid: 5, bidCount: 2 }, [bid(2, null, 5, 'WINNING'), mine]);
+  await expect(says(page)).toContainText('$30.00 — it stopped when you were outbid. To use it again, place a new bid with a cap.');
+  await expect(says(page)).not.toContainText('keep you on top');
+  await page.route('**/api/bids/auto/1/cancel', r => r.fulfill(json({ cancelled: 1 })));
+  await says(page).getByText('cancel', { exact: true }).click();
+  await page.locator('.ask-confirm').click();
+  await expect(page.getByText('your standing bid of $2.00 is still in.')).toBeVisible();
+  // The leader's cap does work.
+  s.bids = [{ ...mine, status: 'WINNING', amount: 5 }];
+  await page.reload();
+  await expect(says(page)).toContainText("we'll keep you on top up to this amount while your wallet covers it.");
+});
+
+test('a last-minute bid says where the new end time is shown', async ({ page }) => {
+  await open(page, 3, { currentBid: 5, bidCount: 1, expiresAt: Date.now() + 10_000 }, [bid(1, 3, 5, 'WINNING')]);
+  await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)),
+    { listingId: 71, currentBid: '6.00', bidCount: 2, expiresAt: Date.now() + 30_000, status: 'ACTIVE' });
+  const note = says(page).getByText('Auction extended');
+  await expect(says(page)).toContainText('a bid in the last 30 seconds moved the end. The clock below shows the new time.');
+  expect((await note.boundingBox()).y).toBeLessThan((await says(page).locator('.auction-timer').boundingBox()).y);
+});
+
+test('an auction without bids taken down early was cancelled, one that ran out was not', async ({ page }) => {
+  const other = { id: 80, status: 'ACTIVE', listingType: 'BUY_NOW', price: 9, sellerUserId: 8, sellerName: 'eve', listedAt: Date.now(), item };
+  const s = await open(page, 3, {}, []);
+  await page.route('**/api/listings/item/5*', r => r.fulfill(json([other])));
+  const down = { status: 'SOLD', unsold: true, currentBid: null, bidCount: 0 };
+  // Heard live, before the page has read when it was closed.
+  s.row = { ...s.row, ...down, soldAt: Date.now() };
+  await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)), { listingId: 71, bidCount: 0, expiresAt: s.row.expiresAt, status: 'SOLD' });
+  await expect(says(page)).toContainText('This auction was cancelled.');
+  // Still so once its end time has passed.
+  s.row = { ...s.row, soldAt: Date.now() - 60_000, expiresAt: Date.now() - 30_000 };
+  await page.reload();
+  await expect(says(page)).toContainText('This auction was cancelled.');
+  await expect(page.getByTestId('ended-link-note')).toContainText('The auction you opened was cancelled.');
+  s.row = { ...s.row, soldAt: Date.now() - 10_000 };
+  await page.reload();
+  await expect(says(page)).toContainText('Auction ended with no bids');
+  await expect(page.getByTestId('ended-link-note')).toContainText('has ended without a sale.');
+});
+
+test('a seller seen a minute ago is online on a phone whose clock is an hour fast', async ({ page }) => {
+  await page.addInitScript(() => { const now = Date.now.bind(Date); Date.now = () => now() + 3600_000; });
+  await open(page, 3, {}, []);
+  await page.route('**/api/sellers/trust*', r => r.fulfill(json({ 9: { lastSeenAt: Date.now() - 60_000, completedTrades: 0 } })));
+  // The page reads the server's clock from this answer's Date header.
+  await page.route('**/api/wallet', r => r.fulfill({ ...json({ id: 1, balance: 500, currency: 'USD' }), headers: { Date: new Date().toUTCString() } }));
+  await page.reload();
+  await expect(page.locator('.item-panel').getByText('Online', { exact: true })).toBeVisible();
+});
+
+test('Active Bids counts as auto-raising only the bids that lead', async ({ page }) => {
+  await open(page, 3, {}, []);
+  const row = (id, status) => ({ id, listingId: id, status, kind: 'AUTO', amount: 2, maxAmount: 30, itemId: 5, itemName: 'End Hat', listingCurrentBid: 5, listingExpiresAt: Date.now() + 3600_000 });
+  await page.route('**/api/bids/my-active', r => r.fulfill(json([row(1, 'WINNING'), row(2, 'OUTBID')])));
+  await page.goto('/profile/autobids');
+  await expect(page.getByText('2 active bids · 1 auto-raising')).toBeVisible();
+});

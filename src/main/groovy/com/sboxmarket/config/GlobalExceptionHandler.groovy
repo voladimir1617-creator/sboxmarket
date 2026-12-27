@@ -498,6 +498,11 @@ class GlobalExceptionHandler {
             case 'PAYOUT_FUNDS_PENDING':
             case 'WITHDRAW_DISPUTE_HOLD':
             case 'WITHDRAW_CLAIM_HOLD':
+            // Where a card payment is, when it is not in the balance.
+            case 'DEPOSIT_NOT_PAID':
+            case 'DEPOSIT_PROCESSING':
+            case 'DEPOSIT_NEEDS_REVIEW':
+            case 'DEPOSIT_NOT_CANCELLED':
                 return ex.message
             default:
                 // For explicit validation-style errors the message is usually

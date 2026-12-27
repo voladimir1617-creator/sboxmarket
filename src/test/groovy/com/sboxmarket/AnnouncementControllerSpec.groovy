@@ -39,6 +39,20 @@ class AnnouncementControllerSpec extends Specification {
     HttpServletRequest req = Mock()
     HttpSession        ses = Mock()
 
+    def "the demo says it is a demo, unless a real banner is live"() {
+        given:
+        controller.publicDemoFilter = new com.sboxmarket.config.PublicDemoFilter(enabled: true)
+        announcementService.current() >>> [null, new Announcement(id: 4L, message: 'Hello', severity: 'WARN')]
+
+        when:
+        def quiet = controller.current().body.announcement
+        def busy = controller.current().body.announcement
+
+        then:
+        quiet.message.contains('demo') && quiet.message.contains('no real money') && quiet.id == -1L
+        busy.message == 'Hello'
+    }
+
     def "current() returns {announcement: null} when no banner is live"() {
         when:
         def resp = controller.current()

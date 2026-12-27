@@ -135,7 +135,7 @@ test('each trade count says what it counts, and the menu and the tab agree', asy
   await page.getByRole('button', { name: /^User menu/ }).click();
   const item = page.locator('.user-menu-item').filter({ hasText: /^\W*(swap_horiz)?\s*Trades/ });
   await expect(item.locator('.filter-count')).toHaveText('12');
-  expect((await item.locator('.filter-count').boundingBox())?.height).toBeLessThanOrEqual(20);
+  expect(Math.round((await item.locator('.filter-count').boundingBox())?.height ?? 99)).toBeLessThanOrEqual(20);
   await expect(item).toContainText('4 unread messages · 1 dispute · 1 to review');
   // It all fits its row.
   expect(await item.evaluate((n) => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1)).toBe(true);

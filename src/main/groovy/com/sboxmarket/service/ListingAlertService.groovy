@@ -79,8 +79,8 @@ class ListingAlertService {
     void announce(Listing listing) {
         later(listing) { Listing now ->
             gather(now, false) {
-                sellerFollowService?.notifyFollowersOfNewListing(now)
-                savedSearchService?.notifyMatchingForListing(now)
+                step(now) { sellerFollowService?.notifyFollowersOfNewListing(now) }
+                step(now) { savedSearchService?.notifyMatchingForListing(now) }
                 watchlistAlertService?.sweepForItem(now.item?.id)
             }
         }
@@ -90,10 +90,15 @@ class ListingAlertService {
     void announcePriceCut(Listing listing, BigDecimal oldPrice) {
         later(listing) { Listing now ->
             gather(now, true) {
-                savedSearchService?.notifyMatchingForListing(now, oldPrice)
+                step(now) { savedSearchService?.notifyMatchingForListing(now, oldPrice) }
                 watchlistAlertService?.sweepForItem(now.item?.id)
             }
         }
+    }
+
+    /** One way to find buyers failing must not cost the others theirs. */
+    private void step(Listing listing, Closure find) {
+        try { find() } catch (Exception e) { log.warn("Listing fan-out failed for listing ${listing.id}: ${e.message}") }
     }
 
     private void later(Listing listing, Closure tell) {
@@ -103,10 +108,15 @@ class ListingAlertService {
             Listing now = (listing.id != null ? listingRepository?.findById(listing.id)?.orElse(null) : null) ?: listing
             if (now.status == 'ACTIVE' && !Boolean.TRUE.equals(now.hidden)) tell(now)
         }
-        if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            AfterCommitWork.queueWrite(transactionManager, work)
-        } else {
+        Runnable safely = {
             try { work() } catch (Exception e) { log.warn("Listing alerts failed for listing ${listing.id}: ${e.message}") }
+        } as Runnable
+        if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
+            // Without a transaction round it all: a price alert is marked as
+            // fired in its own, so one lost here would never ring again.
+            AfterCommitWork.queue(transactionManager, safely)
+        } else {
+            safely.run()
         }
     }
 

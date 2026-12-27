@@ -87,6 +87,20 @@ class PromisedMoneyDbSpec extends Specification {
         e.onBids == 20G
     }
 
+    def "the wallet page is given the same shortfall as the refusal when bids are past the balance"() {
+        given:
+        def (seller, bidder) = [user(0G), user(100G)]
+        bidService.placeBid(bidder.id, 'b', auction(seller, 5G).id, 60G)
+        setBalance(bidder, 10G)
+
+        when:
+        def hold = stripeService.withdrawalHoldSummary(wallet(bidder))
+
+        then:
+        hold.onBids == 10G
+        hold.onBidsOver == 50G
+    }
+
     def "money backing a leading bid can't be spent, and is free again once outbid"() {
         given:
         def (seller, bidder, rival) = [user(0G), user(100G), user(500G)]

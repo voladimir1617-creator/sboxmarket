@@ -1387,6 +1387,16 @@ export async function withdrawFunds(amount, destination, totpCode) {
   });
 }
 
+/** Close a deposit left on Stripe's page. Answers { status }: CANCELLED, or
+ *  what the deposit already was (a paid one is never cancelled). */
+export async function cancelDeposit(sessionId) {
+  return writeJson(`${API}/wallet/deposit/cancel`, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId })
+  });
+}
+
 export async function confirmDeposit(sessionId) {
   // sessionId in the BODY, not the query string, so the Stripe session id stops
   // landing in server access logs / the Referer header / proxy caches.

@@ -54,7 +54,7 @@ test.describe('defect pass 56', () => {
     await signedIn(page);
     await page.route('**/api/listings?*', (r) => r.fulfill(json([])));
     await page.goto('/market');
-    await expect(page.getByRole('button', { name: 'CA$2.00–CA$5.00' }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'CA$2–CA$5' }).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test('the market rarity filter chip says Scarce for Off-Market', async ({ page }) => {

@@ -1,6 +1,7 @@
 // The site's own question box, in place of the browser's confirm, prompt and
 // alert pop-ups. One <AskHost/> is mounted in App; everything else calls:
-//   askConfirm({ title, body, amount, confirmLabel, cancelLabel, danger, careful }) -> true | false
+//   askConfirm({ title, rows, body, amount, confirmLabel, cancelLabel, danger, careful }) -> true | false
+//     rows: [[name, price], …], a column of prices above the body
 //     amount: { label, value, note }; the note says the dollars charged (approxNote)
 //   askForm({ title, body, fields, confirmLabel, ... })  -> { name: text } | null
 //   askText({ title, label, initial, required, ... })    -> text | null
@@ -171,7 +172,7 @@ function AskBox({ q }) {
     role: q.kind === 'confirm' || q.kind === 'notice' ? 'alertdialog' : 'dialog',
     'aria-modal': 'true',
     'aria-labelledby': 'ask-title',
-    'aria-describedby': paragraphs.length || q.amount ? 'ask-body' : undefined,
+    'aria-describedby': paragraphs.length || q.amount || q.rows ? 'ask-body' : undefined,
     // Menus and drawers close on a press or key outside them; one in here is not that.
     onPointerDown: stop, onTouchStart: stop,
     onMouseDown: (e) => { e.stopPropagation(); pressedOutside.current = e.target === e.currentTarget; },
@@ -192,7 +193,9 @@ function AskBox({ q }) {
   },
     h('form', { className: 'ask-panel', noValidate: true, onSubmit: submit },
       h('h2', { id: 'ask-title', className: 'ask-title' }, q.title),
-      (paragraphs.length > 0 || q.amount) && h('div', { id: 'ask-body', className: 'ask-body' },
+      (paragraphs.length > 0 || q.amount || q.rows) && h('div', { id: 'ask-body', className: 'ask-body' },
+        q.rows && h('ul', { className: 'ask-rows' }, q.rows.map(([name, price], i) =>
+          h('li', { key: i }, h('span', null, name), ' ', h('strong', null, price)))),
         paragraphs.map((p, i) => h('p', { key: i }, p)),
         q.amount && h('div', { className: 'ask-amount' },
           h('span', null, q.amount.label), ' ', h('strong', null, q.amount.value)),

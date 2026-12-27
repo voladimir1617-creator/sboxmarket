@@ -724,9 +724,8 @@ page${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 Your last bid still counts: if the leader can't pay when the auction
 ends, the next highest bidder who can pay wins at their own bid.
 
-If you've already set an auto-bid that hasn't been exhausted, our bot
-may have re-raised on your behalf since this email was sent — check the
-listing for the live state.
+An auto-bid you set earlier on this auction has stopped. To have us raise
+for you again, place a new bid with an auto-bid cap.
 
 — The SkinBox team
 """.stripIndent()
@@ -1148,7 +1147,7 @@ Any questions? Reply to this email (it threads into support) or open a ticket in
      *  watcher who opts out stays quiet while still getting trade /
      *  wallet / dispute emails. */
     void sendAuctionEnding(String toEmail, String displayName, String itemName,
-                           BigDecimal topBid, long minutesLeft, String itemUrl) {
+                           BigDecimal topBid, long minutesLeft, String itemUrl, boolean hasBids = true) {
         if (!toEmail) return
         def subject = "Ending in ~${minutesLeft}m · ${itemName ?: 'an auction'}"
         def body = """\
@@ -1156,11 +1155,11 @@ Hi ${displayName ?: 'there'},
 
 ${itemName ?: 'An auction'} you're watching / have bid on is ending in about ${minutesLeft} minute${minutesLeft == 1L ? '' : 's'}.
 
-Current top bid: ${MoneyText.usd(topBid ?: BigDecimal.ZERO)}
+${hasBids ? 'Current top bid' : 'No bids yet. Starting bid'}: ${MoneyText.usd(topBid ?: BigDecimal.ZERO)}
 
-If you want to raise your bid or confirm your auto-bid cap, open the item now${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
+If you want to ${hasBids ? 'raise your bid or confirm your auto-bid cap' : 'bid on it'}, open the item now${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 
-Anti-snipe rules: a bid in the final 30 seconds extends the close by another 30 seconds so nobody wins purely on timing. A single last-second click still has a fair chance.
+Anti-snipe rules: a bid in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction, so nobody wins purely on timing.
 
 — The SkinBox team
 """.stripIndent()

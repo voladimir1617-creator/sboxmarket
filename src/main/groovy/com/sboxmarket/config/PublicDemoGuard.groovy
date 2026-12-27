@@ -26,6 +26,8 @@ import jakarta.annotation.PostConstruct
  *       profile.</li>
  *   <li>dev-login, dev-credit, the money reset, or the Agentation overlay is
  *       opted in through the process environment.</li>
+ *   <li>APP_PUBLIC_URL is set but is not a plain https address: Steam sign-in
+ *       and every link are made from it.</li>
  *   <li>The H2 console or Swagger is switched on.</li>
  * </ul>
  */
@@ -69,6 +71,11 @@ class PublicDemoGuard {
             if (raw != null && raw.trim() && !raw.trim().equalsIgnoreCase('false')) {
                 v << "${optIn} is set (must be absent on a public demo)".toString()
             }
+        }
+
+        String site = env.getProperty('APP_PUBLIC_URL')
+        if (site != null && !(site ==~ /http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/) && PublicBaseUrl.originOf(site) != site.toLowerCase(Locale.ROOT)) {
+            v << "APP_PUBLIC_URL must be https:// and the name, nothing after it, such as https://skinbox.market (got '${site}')".toString()
         }
 
         if (env.getProperty('spring.h2.console.enabled')?.trim()?.equalsIgnoreCase('true')) {

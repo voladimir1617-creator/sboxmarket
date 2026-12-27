@@ -2,7 +2,7 @@
 // of its own so the item page does not wait for csfloat-modals.js.
 import { askConfirm } from './ask.js';
 import {
-  h, useState, useEffect, useCallback, useRef, fmt, timeAgo, signInWithSteam, toast, currencySymbol,
+  h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
   approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, ReactDOM
 } from './utils.js';
 import { Sparkline } from './primitives.js';
@@ -116,7 +116,7 @@ export const bidSteps = (p) =>
 // `bids` is this auction's bid list when the page has just read it: the
 // viewer's "top bidder" or "outbid" line is then there from the first paint
 // instead of pushing the bid form down a moment later.
-export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
+export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
   const known = bids && bids.id === listing?.id && Date.now() - bids.at < 5000 ? bids.rows : null;
   const [history, setHistory] = useState(known || []);
   // The first answer is in, good or bad: until then the bids' place is kept.
@@ -546,6 +546,13 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   // the leader's live row is WINNING, and the winner's row reads WON.
   const viewerIsTop = !!me && history.some(b =>
     b.bidderUserId === me.id && (b.status === 'WINNING' || b.status === 'WON'));
+  // Outbid here: that money is free again, and the wallet read before says it is not.
+  const wasTop = useRef(false);
+  useEffect(() => {
+    if (wasTop.current && !viewerIsTop) walletChanged();
+    wasTop.current = viewerIsTop;
+  }, [viewerIsTop]);
+  const guest = guestGate(me ? 'done' : meCheck, onRetryMe);
   const auctionHadBids = (view.bidCount || 0) > 0 || view.currentBid != null;
   const viewerHasBid = history.some(b => b.bidderUserId && me && b.bidderUserId === me.id);
   // The ended banner reads the settled outcome, not the clock: until the
@@ -560,7 +567,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
   unsettledRef.current = bidsStale && view.status !== 'CANCELLED';
   const settling = unsettledRef.current || (remaining <= 0 && view.status === 'ACTIVE');
   // Taken down by the seller or staff: its bids read CANCELLED, never LOST.
+  // With no bids it reads SOLD back to the seller, as an unsold one does, but
+  // it was closed before its end time.
   const cancelled = view.status === 'CANCELLED' ||
+    (auctionClosed && !auctionHadBids && (view.soldAt ? view.soldAt < view.expiresAt : remaining > 0)) ||
     (auctionClosed && auctionHadBids && !wonRow && history.length > 0 && history.every(b => b.status === 'CANCELLED'));
   const isSeller = !!me && view.sellerUserId != null && me.id === view.sellerUserId;
   // An unsold item our bot held goes back by Steam trade offer; any other is in
@@ -656,13 +666,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         toast(res.message || res.error || 'Could not cancel auto-bid.', 'err');
         setErr(res.message || res.error || 'Could not cancel auto-bid'); return;
       }
+      walletChanged(); // the money up to the cap is free again
       await load();
       // Pre-fix: silent on success — the auto-bid status row simply
       // disappeared on the next load(). A bidder hitting "stop" got
       // zero confirmation that the proxy-bidder actually disengaged,
       // and would re-click expecting feedback. Toast names the
       // standing-bid amount so the bidder knows their floor stays live.
-      const standingBid = view.currentBid != null ? parseFloat(view.currentBid) : parseFloat(view.price);
+      // The viewer's own highest bid: outbid, the current one is a rival's.
+      const standingBid = Math.max(...history.filter(b => b.bidderUserId === me.id).map(b => parseFloat(b.amount)));
       toast(`Auto-raise stopped — your standing bid${isFinite(standingBid) ? ` of ${fmt(standingBid)}` : ''} is still in.`, 'ok');
     } finally { setCancellingCap(false); }
   };
@@ -718,7 +730,7 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     },
             h('span', null,
         h('strong', null, 'Auction extended — '),
-        'a last-second bid tripped the anti-snipe rule; new close time is above.'
+        'a bid in the last 30 seconds moved the end. The clock below shows the new time.'
       )
     ),
     // Auction-ended outcome banner (batch 363). Once the timer hits
@@ -819,12 +831,15 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
     // current bid moves, so the displayed value won't match their cap).
     yourAutoCap != null && !ended && h('div', {
       className: 'auction-status-banner',
-      title: 'When someone outbids you, we raise your bid for you, up to this cap.'
+      title: viewerIsLosing ? undefined : 'When someone outbids you, we raise your bid for you, up to this cap.'
     },
             h('span', null,
         h('strong', null, 'Your auto-bid cap · '),
         fmt(yourAutoCap),
-        ' — we\'ll keep you on top up to this amount while your wallet covers it.',
+        // The server raises only for the leader: one it had to skip stays out.
+        viewerIsLosing
+          ? ' — it stopped when you were outbid. To use it again, place a new bid with a cap.'
+          : ' — we\'ll keep you on top up to this amount while your wallet covers it.',
         // Inline text link — CSFloat keeps auto-bid controls quiet and
         // inline, not a button. Only present when there's a live AUTO
         // row to cancel. Retracts the cap only; the standing bid stays.
@@ -862,8 +877,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         !me
           ? h('button', {
               className: 'buy-btn',
-              onClick: () => signInWithSteam()
-            }, 'Sign in to buy')
+              'aria-disabled': guest.wait,
+              title: guest.title,
+              onClick: guest.press
+            }, guest.say('Sign in to buy', true))
           : (() => {
           return h('button', {
             className: 'buy-btn',
@@ -1016,16 +1033,22 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
         const cap = parseMoneyInput(maxAmount) || 0;
         const commit = Math.max(bid, cap);
         const bal = parseFloat(wallet.balance) || 0;
-        if (!(commit > 0) || bal >= commit) return null;
+        // As the server counts: what backs the viewer's other leading bids is
+        // spoken for, the bid they lead here with is replaced.
+        const here = viewerIsTop ? Math.max(parseFloat(view.currentBid) || 0, ...history
+          .filter(b => b.bidderUserId === me.id && b.kind === 'AUTO' && b.status === 'WINNING').map(b => parseFloat(b.maxAmount) || 0)) : 0;
+        const others = histRead ? Math.max(0, promised(wallet) - here) : 0;
+        const short = Math.round((commit - bal + others) * 100) / 100;
+        if (!(commit > 0) || !(short > 0)) return null;
         return h('div', {
           className: 'item-note is-bad',
           title: 'Your wallet must cover your bid, or your auto-bid cap if you set one.'
         },
           h('span', null, h('strong', null, 'Wallet short. '),
-          `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}.`),
+          `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}${others > 0 ? `, but ${fmt(others)} is held for other auctions you're winning` : ''}.`),
           h('a', {
             href: '/wallet', className: 'btn btn-sm'
-          }, `Deposit ${fmt(commit - bal)}`)
+          }, `Deposit ${fmt(short)}`)
         );
       })(),
       // Same anon-aware pattern as batches 144/145: swap the submit for
@@ -1034,8 +1057,10 @@ export function AuctionBidPanel({ listing, me, wallet, onPlaced, onLive, copyNam
       !me
         ? h('button', {
             className: 'btn btn-accent',
-            onClick: () => { signInWithSteam(); }
-          }, 'Sign in to bid')
+            'aria-disabled': guest.wait,
+            title: guest.title,
+            onClick: guest.press
+          }, guest.say('Sign in to bid'))
         : (() => {
             // Batch 792 — gate Place Bid on trade URL. Server already
             // throws TRADE_URL_MISSING on bidders without one; the UI

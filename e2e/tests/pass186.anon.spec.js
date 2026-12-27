@@ -82,6 +82,7 @@ test.describe('pass186 · Stall review form after moving to another stall (real 
     });
     await page.goto(`${JAR}/stall/2`);
     await page.getByRole('button', { name: /^Write review$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: '5 stars' }).click();
     await page.getByRole('button', { name: 'Submit review' }).click();
     await expect.poll(() => asked).toBe(true);
     await spaGo(page, '/stall/3');

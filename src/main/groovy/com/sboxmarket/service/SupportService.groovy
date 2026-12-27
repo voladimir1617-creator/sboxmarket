@@ -504,6 +504,21 @@ class SupportService {
         }
     }
 
+    /** A staff reply whose commit gives no answer: the user's bell and email
+     *  still go out, once, if the reply is there. Ends the caller's work: the
+     *  waiting is taken from what it queued. */
+    static void watchReply(org.springframework.transaction.PlatformTransactionManager tm, SupportTicketRepository tickets, SupportMessageRepository messages, SupportMessage msg) {
+        final Long messageId = msg?.id
+        final Long ticketId = msg?.ticketId
+        com.sboxmarket.config.SaleWatch.watch(tm, msg, false, false) {
+            // The lock first, as in PurchaseService.buy.
+            tickets.findByIdForUpdate(ticketId)
+            messages.existsById(messageId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(msg,
+            'We could not confirm this reply, so it may already have been sent. Open the ticket again and look before you send it again.')
+    }
+
     /**
      * Ticket id to when its user started waiting, for the tickets waiting on
      * staff: their first message nobody has answered. `updatedAt` moves on
