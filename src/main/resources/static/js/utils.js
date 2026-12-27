@@ -35,11 +35,17 @@ export const freeAtText = (ms) => new Date((Math.floor(ms / 60000) + 1) * 60000)
 const FX_RATES = { USD: 1.00, EUR: 0.92, GBP: 0.78, CAD: 1.37, AUD: 1.52, BRL: 5.00, JPY: 149.0 };
 const FX_SYMBOL = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', AUD: 'A$', BRL: 'R$', JPY: '¥' };
 
+// This browser's storage, for values the page can do without: full or blocked
+// storage throws, and one unguarded line took the whole page down.
+export function stored(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+/** `val` null takes the key out. */
+export function store(key, val) {
+  try { val === null ? localStorage.removeItem(key) : localStorage.setItem(key, val); } catch (_) {}
+}
+
 function currentCurrency() {
-  try {
-    const c = localStorage.getItem('sb_currency') || 'USD';
-    return FX_RATES[c] ? c : 'USD';
-  } catch { return 'USD'; }
+  const c = stored('sb_currency') || 'USD';
+  return FX_RATES[c] ? c : 'USD';
 }
 
 // Symbol-only helper for places where we need to label a USD-denominated
@@ -261,9 +267,10 @@ export const custodyCopy = (mode = _custody) => {
     known:    true,
     tileTitle: 'Escrow Protected',
     tileBlurb: 'Listed skins sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
-    heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrow-protected',
     offerFrom: ' from the seller or from our escrow bot',
+    buyerStep: 'accept it on Steam. If the seller sent it, press Confirm receipt on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.',
     deliverySub: 'You confirm it arrived, or our bot sees the offer accepted.'
   };
   if (mode === 'NON_CUSTODIAL') return {
@@ -271,10 +278,11 @@ export const custodyCopy = (mode = _custody) => {
     // SkinBox may also sell its own stock (listings with no seller), or have
     // none: claim neither. Say what every trade shares: escrow.
     tileTitle: 'Escrowed Trades',
-    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid only after delivery.',
-    heroSub:   'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid when you confirm, or 8 days after marking the item sent.',
+    heroSub:   'Escrow on every trade: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'non-custodial',
     offerFrom: ' from the seller',
+    buyerStep: 'accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid.',
     deliverySub: 'You confirm the item arrived.'
   };
   // Mode-neutral: says how trades are protected without claiming who holds
@@ -282,10 +290,11 @@ export const custodyCopy = (mode = _custody) => {
   return {
     known:    false,
     tileTitle: 'Protected Trades',
-    tileBlurb: 'Every trade is escrowed end to end. Funds only reach the seller once the buyer has the item.',
-    heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours, and the seller is paid only after delivery.',
+    tileBlurb: 'Your payment is held in escrow on every trade. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
+    heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrowed',
     offerFrom: '',
+    buyerStep: 'accept it on Steam, then follow the trade in Profile → Trades.',
     deliverySub: 'The item is confirmed as yours.'
   };
 };
@@ -690,6 +699,100 @@ export function unsentText(now, sent) {
   return /^\s/.test(rest) ? rest.trimStart() : now;
 }
 
+// ── Text being sent, kept for the tab ─────────────────────────
+// Saved before it goes out: a page closed or reloaded before the answer, or a
+// session that turned out to have ended, lost what was typed. The form drops
+// it when it is closed; sendKept drops it once the server has taken it.
+const unsentOut = new Set();
+export function keepUnsent(key, val) { try { sessionStorage.setItem(key, JSON.stringify(val)); } catch (_) {} }
+/** What `key` holds if `match` takes it. Nothing while it is still on its way:
+ *  the form opened again meanwhile would send it twice. */
+export function keptUnsent(key, match) {
+  try {
+    const raw = sessionStorage.getItem(key), v = JSON.parse(raw || 'null');
+    return v && !unsentOut.has(raw) && match(v) ? v : null;
+  } catch (_) { return null; }
+}
+/** `out` takes a text still on its way that the person closed: it goes too,
+ *  so a send that fails does not bring it back. */
+export function dropUnsent(key, out) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!unsentOut.has(raw) || (out && out(JSON.parse(raw)))) sessionStorage.removeItem(key);
+  } catch (_) {}
+}
+// api.js names each message, ticket, report and dispute as it goes out (its
+// writeMark), so one whose answer was lost is known again when it turns up.
+let outMark = null;
+export const markOut = (what) => { outMark = what; };
+export async function sendKept(key, val, send) {
+  outMark = null;
+  const going = send();   // calls markOut before it waits for anything
+  if (outMark) val = { ...val, __sent: outMark };
+  const raw = JSON.stringify(val);
+  keepUnsent(key, val);
+  unsentOut.add(raw);
+  let res;
+  try { res = await going; } finally { unsentOut.delete(raw); }
+  // Only its own: another text may have been kept under this key since.
+  try { if (!(res && (res.error || res.code)) && sessionStorage.getItem(key) === raw) sessionStorage.removeItem(key); } catch (_) {}
+  return res;
+}
+/** The write named `what` went through after all: drops the text kept for it,
+ *  whichever form it was in, and tells the forms on the page. The Support page
+ *  keeps drafts as they are typed, so those are named here with `mark`. */
+export function dropSent(what, mark) {
+  const kept = {};
+  const nameOf = (key, { uid, ...v }) => v.__sent
+    || (key === 'sb_ticket_unsent' ? mark('/api/support/tickets', v)
+      : key === 'sb_ticket_reply_unsent' ? mark(`/api/support/tickets/${v.id}/reply`, { body: v.body }) : null);
+  try {
+    for (const key of Object.keys(sessionStorage).filter(k => /^sb_\w+_unsent$/.test(k))) {
+      const raw = sessionStorage.getItem(key);
+      let v = null;
+      try { v = JSON.parse(raw); } catch (_) {}
+      if (!v || unsentOut.has(raw) || nameOf(key, v) !== what) continue;
+      sessionStorage.removeItem(key);
+      kept[key] = v;
+    }
+  } catch (_) {}
+  window.dispatchEvent(new CustomEvent('sb:words-sent', { detail: { what, kept } }));
+}
+/** Calls `fn(what, kept)` when a message, ticket, report or dispute whose reply
+ *  was lost turns out to be sent; `what` is its writeMark, `kept` the texts
+ *  that were kept for it, by key. */
+export function useMoneySettled(fn) {
+  const ref = useRef(fn); ref.current = fn;
+  useEffect(() => {
+    const on = (e) => ref.current(e.detail.what, e.detail.kept);
+    window.addEventListener('sb:words-sent', on);
+    return () => window.removeEventListener('sb:words-sent', on);
+  }, []);
+}
+/** `text` as the server stores it (TextSanitizer.clean, or .multiline). */
+export function asStored(text, max, multiline) {
+  const cap = (s) => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+  if (multiline) return cap(String(text || '').replace(/\r\n?/g, '\n').split('\n').map(l => asStored(l, 2000)).join('\n').replace(/\n{3,}/g, '\n\n').trim()).trim();
+  let s = String(text || ''), was;
+  do { was = s; s = s.replace(/<(?:[A-Za-z!?]|\/[A-Za-z])[^>]*>/g, ''); } while (s !== was);
+  s = s.replace(/javascript:/gi, '').replace(/vbscript:/gi, '')
+    .replace(/data:(text\/(html|javascript|ecmascript|xml)|image\/svg|application\/(xhtml|xml|javascript|x-javascript|ecmascript))/gi, '')
+    .replace(/on[a-z]+[ \t\n\v\f\r]*=/gi, '').replace(/&#0*(34|39|60|62|96);/g, '').replace(/&#x0*(22|27|3C|3E|60);/gi, '')
+    .replace(/[ \t\n\v\f\r]+/g, ' ').replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/^[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+|[\s\p{Z}\u200B-\u200D\u2060\uFEFF]+$/gu, '');
+  return /^[\s\p{Z}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]*$/u.test(s) ? '' : cap(s);
+}
+
+// Said under the star bars when they and the average tell different stories.
+export function ratingBarsNote(summary) {
+  const bars = summary && Array.isArray(summary.histogram) ? summary.histogram : [];
+  const n = bars.reduce((a, b) => a + b, 0);
+  if (!n || summary.average == null) return null;
+  const mean = bars.reduce((a, b, i) => a + b * (5 - i), 0) / n;
+  return Math.abs(mean - (summary.averageRaw ?? summary.average)) < 0.051 ? null
+    : 'The bars count every review. The average counts each buyer once.';
+}
+
 // Runs `read` every 15 s while the page is in view, and at once on coming back
 // to it. Off while `on` is null; a new `on` starts the wait again.
 export function useLiveRead(read, on) {
@@ -721,7 +824,7 @@ export function useLiveThread(view, setView, read, onNews) {
 // A block about to unmount (a dismissed banner, a list emptied by its last
 // row) takes the focused control with it. Once it is gone, focus `prefer`
 // (a selector) or else what followed the block, instead of <body>.
-export function focusPastOnUnmount(block, prefer) {
+export function focusPastOnUnmount(block, prefer, focusOpts) {
   if (!block || !block.contains(document.activeElement)) return;
   const next = Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'))
     .find(el => el.tabIndex >= 0 && !el.disabled && !block.contains(el)
@@ -733,12 +836,22 @@ export function focusPastOnUnmount(block, prefer) {
     if (document.querySelector('dialog.ask')) until = Date.now() + 10000;
     if (block.isConnected) { if (Date.now() < until) requestAnimationFrame(go); return; }
     const to = (prefer && document.querySelector(prefer)) || next;
-    if (to && to.isConnected && document.activeElement === document.body) to.focus();
+    if (to && to.isConnected && document.activeElement === document.body) to.focus(focusOpts);
   };
   requestAnimationFrame(go);
 }
 
 export function signInWithSteam() {
+  // Being signed in is a cookie: without one Steam sends them back signed out, with no word why.
+  // Try one: Chrome says cookieEnabled even when it is set to block them.
+  document.cookie = 'sb_try=1; path=/; SameSite=Lax';
+  const cookies = /\bsb_try=1/.test(document.cookie);
+  document.cookie = 'sb_try=; path=/; max-age=0';
+  if (!cookies) {
+    window.dispatchEvent(new CustomEvent('sb:toast', { detail: { kind: 'err',
+      text: 'Your browser blocks cookies for this site, so signing in and buying cannot work here. Allow cookies for SkinBox, reload, then sign in. You can browse without them.' } }));
+    return;
+  }
   // Build the post-login destination from the current page so the user
   // lands back where they triggered auth instead of being dumped at /.
   // Codex 18:07Z owner finding: clicking Sign In on /sell, /profile,
@@ -771,6 +884,8 @@ export function signInWithSteam() {
 
 // ── Buying with too little money ──────────────────────────────
 const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+/** What the wallet can spend: the balance less the money held for auctions. */
+export const spendable = (wallet) => Math.max(0, cents(wallet?.balance) - cents(wallet?.bidsAmount)) / 100;
 /** What is missing to pay `price`, in dollars. Money held on auctions the
  *  viewer is winning can't be spent, so it counts as missing too. */
 export function missingFor(wallet, price) {
@@ -790,6 +905,9 @@ export function depositFor(wallet, missing) {
   while (left(c) < need) c++;
   return (c / 100).toFixed(2);
 }
+/** Why this account can't buy or bid right now, or null (PURCHASE_CLAIM_HOLD). */
+export const purchasesPausedText = (wallet) => (wallet && wallet.claimHoldCount > 0
+  ? 'Purchases and bids are paused while a protection claim of yours is waiting for support to resolve it.' : null);
 /** Why money can't be added on this server, or null when it can. */
 export function depositsClosedText(wallet) {
   if (!wallet || !wallet.depositsClosed) return null;

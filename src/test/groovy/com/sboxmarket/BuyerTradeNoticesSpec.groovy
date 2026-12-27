@@ -184,4 +184,23 @@ class BuyerTradeNoticesSpec extends Specification {
         'confirm' | 'VERIFIED'              || 'This trade is already complete.'
         'confirm' | 'DISPUTED'              || 'This trade is in dispute. Support has to settle it.'
     }
+
+    def "a slow trade whose item our bot holds blames no seller and asks none to send"() {
+        given:
+        def t = trade('PENDING_SELLER_SEND')
+        t.createdAt = System.currentTimeMillis() - 30L * 3_600_000L
+        tradeRepository.findSlowSellerUnwarned(_) >> [t]
+        tradeRepository.claimSlowSellerWarning(7L, _) >> 1
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) {
+            botDeliveredListingIds(_) >> ([100L] as Set)
+        }
+
+        when:
+        service.sweepSlowSellerWarning()
+
+        then:
+        1 * notificationService.push(10L, 'TRADE_SLOW_SELLER', "Trade #7 — the item hasn't been sent yet",
+            { it.contains('Our bot holds') && it.contains('refunds you') && !it.contains('seller') }, 7L, _)
+        0 * notificationService.push(20L, _, _, _, _, _)
+    }
 }

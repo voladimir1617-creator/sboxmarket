@@ -80,7 +80,7 @@ class LostReplyFilter extends OncePerRequestFilter {
 
     private static final Pattern KEY_SHAPE = Pattern.compile('[A-Za-z0-9-]{16,64}')
     private static final Pattern PATHS = Pattern.compile(
-        '/api/(listings/\\d+/buy|listings/sell|cart/checkout|buy-orders|offers|offers/\\d+/accept' +
+        '/api/(listings/\\d+/(?:buy|report)|listings/sell|cart/checkout|buy-orders|offers|offers/\\d+/accept' +
         '|bids|bids/listing/\\d+/buy-now|wallet/withdraw' +
         '|support/tickets|support/tickets/\\d+/reply|support/report-user/\\d+|trades/\\d+/(messages|dispute))')
 

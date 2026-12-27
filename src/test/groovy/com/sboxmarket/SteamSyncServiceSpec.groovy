@@ -72,6 +72,18 @@ class SteamSyncServiceSpec extends Specification {
         0 * notificationService.push(*_)
     }
 
+    def "syncOne does not create an account when the row's id now belongs to someone else"() {
+        given:
+        steamUserRepository.findById(10L) >> Optional.of(new SteamUser(id: 10L, steamId64: 'other'))
+
+        when:
+        service.syncOne(new SteamUser(id: 10L, steamId64: 'gone'))
+
+        then:
+        0 * steamAuthService.upsertUser(_)
+        0 * steamUserRepository.save(_)
+    }
+
     def "syncOne fires STEAM_INVENTORY notification when inventory grew"() {
         given:
         def user = new SteamUser(id: 10L, steamId64: '111', steamInventorySize: 2)

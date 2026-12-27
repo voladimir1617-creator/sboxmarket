@@ -60,6 +60,7 @@ class ListingController {
      *  specs that build the controller by hand, where nothing is masked. */
     @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
     @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
+    @Autowired(required = false) com.sboxmarket.service.AuctionFundsService auctionFundsService
 
     // Batch 659 — canonical enum lists + normaliser live in
     // `com.sboxmarket.util.ListingEnums` (shared with ItemController
@@ -206,6 +207,10 @@ class ListingController {
         if (quick.showcase && safeOffset == 0 && blockedIds.isEmpty() && !narrowed && !search) {
             frontPagePictures?.remember(page)
         }
+        // The market as it opens.
+        else if (bareArray && sort == 'price_desc' && blockedIds.isEmpty() && !narrowed && !search && !quick.byItem) {
+            frontPagePictures?.rememberMarket(page)
+        }
         decorateWithSellerRating(page)
         anonymize(page, viewer)
         // Batch 807 — Cache-Control on the main marketplace list. The
@@ -231,13 +236,15 @@ class ListingController {
             .body([items: page, total: result.total, limit: safeLimit, offset: safeOffset])
     }
 
-    /** The signed-in viewer's own balance for the Affordable filter, read here
-     *  so it never travels in an address or a log. Null (no filter) when
-     *  signed out or with nothing to spend, where the button isn't offered. */
+    /** What the signed-in viewer can spend, for the Affordable filter: the
+     *  balance less the money held for auctions they lead (zero when all of it
+     *  is). Read here so it never travels in an address or a log. Null (no
+     *  filter) when signed out or with an empty wallet. */
     private BigDecimal spendableBalance(Long viewer) {
         def user = viewer != null ? steamUserRepository.findById(viewer).orElse(null) : null
-        def balance = user != null ? walletRepository.findByUsername("steam_" + user.steamId64)?.balance : null
-        balance != null && balance > BigDecimal.ZERO ? balance : null
+        def wallet = user != null ? walletRepository.findByUsername("steam_" + user.steamId64) : null
+        if (wallet?.balance == null || wallet.balance <= BigDecimal.ZERO) return null
+        auctionFundsService != null ? auctionFundsService.free(wallet, viewer) : wallet.balance
     }
 
     /**
@@ -488,19 +495,13 @@ class ListingController {
         def since30d = now - 30L * 24L * 60L * 60L * 1000L
         def since7d  = now - 7L  * 24L * 60L * 60L * 1000L
         def repo = listingService.listingRepository
-        def lifetime = repo.sumRevenueBySeller(userId) ?: java.math.BigDecimal.ZERO
-        // Batch 872 — 24h chip. Gives sellers a fresh "today's haul"
-        // reading alongside the 7d/30d/lifetime windows. Uses the
-        // same sum-since query shape; no new SQL.
-        def rev24    = repo.sumRevenueBySellerSince(userId, since24h) ?: java.math.BigDecimal.ZERO
-        def rev30    = repo.sumRevenueBySellerSince(userId, since30d) ?: java.math.BigDecimal.ZERO
-        def rev7     = repo.sumRevenueBySellerSince(userId, since7d)  ?: java.math.BigDecimal.ZERO
-        def soldLife = repo.countSoldBySeller(userId)
+        // One read for every window; the seller's own figures are never remembered.
+        def (sold, sold24, sold7, sold30, revenue, rev24, rev7, rev30) =
+            repo.earningsSummary(userId, since24h, since7d, since30d)[0].toList()
+        def money = { v -> ((v ?: 0.00G) as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP) }
+        long soldLife = sold as Long
         // Counted here, not yet on the public stall: their trade is still open.
         def soldOpen = Math.max(0L, soldLife - repo.countFinishedSalesSince(userId, null))
-        def sold24   = repo.countSoldBySellerSince(userId, since24h)
-        def sold30   = repo.countSoldBySellerSince(userId, since30d)
-        def sold7    = repo.countSoldBySellerSince(userId, since7d)
         // Batch 709 — lifetime platform-fee total. Surfaces alongside
         // gross revenue so sellers see "you paid $X in fees across
         // your lifetime" for tax prep + fairness auditing. Only
@@ -509,10 +510,10 @@ class ListingController {
             ? (tradeRepository.sumFeesBySeller(userId) ?: java.math.BigDecimal.ZERO)
             : java.math.BigDecimal.ZERO
         ResponseEntity.ok([
-            lifetimeRevenue: lifetime.setScale(2, java.math.RoundingMode.HALF_UP),
-            revenue30d:      rev30.setScale(2, java.math.RoundingMode.HALF_UP),
-            revenue7d:       rev7.setScale(2, java.math.RoundingMode.HALF_UP),
-            revenue24h:      rev24.setScale(2, java.math.RoundingMode.HALF_UP),
+            lifetimeRevenue: money(revenue),
+            revenue30d:      money(rev30),
+            revenue7d:       money(rev7),
+            revenue24h:      money(rev24),
             soldLifetime:    soldLife,
             soldOpen:        soldOpen,
             sold30d:         sold30,
@@ -1165,19 +1166,15 @@ class ListingController {
             legacyAllHidden
         long awayCount = legacyAllHidden ? totalActive : awayHidden
         def ratingSummary = reviewService?.summaryForUser(userId) ?: [count: 0, average: null]
-        def soldCount = listingService.countFinishedSales(userId)
-        // Last-24h / 7d / 30d sold counts. Batch 534 shipped 30d; batch
+        // Lifetime / last-24h / 7d / 30d sold counts. Batch 534 shipped 30d; batch
         // 875 extends to 24h + 7d so the stall hero can render a
         // graduated freshness indicator: "just made a sale" >
         // "active this week" > "30d-activity" > "dormant."
-        def now = System.currentTimeMillis()
-        def soldLast24h = listingService.countFinishedSales(
-            userId, now - (24L * 60L * 60L * 1000L))
-        def soldLast7d  = listingService.countFinishedSales(
-            userId, now - (7L  * 24L * 60L * 60L * 1000L))
-        def soldLast30d = listingService.countFinishedSales(
-            userId, now - (30L * 24L * 60L * 60L * 1000L))
-        def verified = SellerVerifiedRule.standing(tradeRepository, reviewRepository, userId).verified
+        def sales = listingService.finishedSalesOf(userId)
+        // decorateWithSellerRating already asked the rule for the rows above.
+        boolean verified = visible.isEmpty() || visible[0].sellerVerified == null
+            ? SellerVerifiedRule.standing(tradeRepository, reviewRepository, userId).verified
+            : visible[0].sellerVerified
         // Public follower count — cheap indexed COUNT. Silently zero
         // when the feature isn't wired in the current profile.
         def followerCount = sellerFollowService?.countFollowers(userId) ?: 0L
@@ -1185,12 +1182,11 @@ class ListingController {
         // resolved offers on this seller's listings. Null until the
         // seller has at least 3 data points so we don't mislead a
         // buyer with a one-offer noisy read.
-        def typicalResponseMs = offerService?.typicalResponseMs(userId)
         // Response rate (0–100, or null under the 5-offer noise floor)
         // — complements typicalResponseMs. Together they render as
         // "Typically responds in X · 92% response rate" in the stall
         // hero and distinguish active sellers from cherry-pickers.
-        def responseRatePct   = offerService?.responseRatePct(userId)
+        def response = offerService?.responseFiguresOf(userId)
         // Typical ship-time (median ms) across VERIFIED trades in the
         // last 90d (batch 550). Null until the seller has 3+ samples
         // so a lucky fast first trade doesn't lie to buyers. Renders
@@ -1257,13 +1253,13 @@ class ListingController {
                 // next to cards that said Offline. Hidden when banned.
                 lastSeenAt:        isBanned ? null : user.lastSeenAt,
                 verified:          verified && !isBanned,
-                soldCount:         soldCount,
-                soldLast24h:       soldLast24h,
-                soldLast7d:        soldLast7d,
-                soldLast30d:       soldLast30d,
+                soldCount:         sales.total,
+                soldLast24h:       sales.last24h,
+                soldLast7d:        sales.last7d,
+                soldLast30d:       sales.last30d,
                 followerCount:     followerCount,
-                typicalResponseMs: typicalResponseMs,
-                responseRatePct:   responseRatePct,
+                typicalResponseMs: response?.typicalMs,
+                responseRatePct:   response?.ratePct,
                 typicalShipMs:     typicalShipMs,
                 typicalShipSamples: typicalShipSamples,
                 completedTrades:   tradeRecord?.completedTrades,
@@ -1284,7 +1280,7 @@ class ListingController {
                 // activity and sales activity tell different stories —
                 // a seller who lists often but never sells is different
                 // from one who trades routinely. Buyers want both signals.
-                lastSoldAt:        isBanned ? null : listingService.lastSoldAtBySeller(userId),
+                lastSoldAt:        isBanned ? null : sales.lastSoldAt,
                 // Optional self-written bio, sanitised + capped at 500
                 // chars on write. Null when the seller hasn't set one.
                 // Hidden for banned accounts — we don't want the

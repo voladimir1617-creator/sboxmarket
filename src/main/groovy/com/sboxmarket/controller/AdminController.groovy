@@ -1193,8 +1193,10 @@ class AdminController {
             InputLimits.MEDIUM_TEXT, 'REASON_TOO_LONG', 'reason')
         // The state the admin's screen shows: a trade that moved since is not settled on it.
         def seen = body?.seenState as String
-        ResponseEntity.ok(seen ? adminService.forceReleaseTrade(uid, id, body.reason as String, seen)
-            : adminService.forceReleaseTrade(uid, id, body?.reason as String))
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm {
+            seen ? adminService.forceReleaseTrade(uid, id, body.reason as String, seen)
+                : adminService.forceReleaseTrade(uid, id, body?.reason as String)
+        })
     }
 
     @PostMapping("/trades/{id}/cancel")
@@ -1205,8 +1207,10 @@ class AdminController {
         InputLimits.requireMax(body, 'reason',
             InputLimits.MEDIUM_TEXT, 'REASON_TOO_LONG', 'reason')
         def seen = body?.seenState as String
-        ResponseEntity.ok(seen ? adminService.forceCancelTrade(uid, id, body.reason as String, seen)
-            : adminService.forceCancelTrade(uid, id, body?.reason as String))
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm {
+            seen ? adminService.forceCancelTrade(uid, id, body.reason as String, seen)
+                : adminService.forceCancelTrade(uid, id, body?.reason as String)
+        })
     }
 
     // ── Stripe refunds (admin-only) ─────────────────────────────────

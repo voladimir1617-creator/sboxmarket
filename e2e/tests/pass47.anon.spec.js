@@ -73,6 +73,9 @@ test.describe('defect pass 47', () => {
         createdAt: Date.now() - 5 * 3600 * 1000, updatedAt: Date.now() - 5 * 3600 * 1000 },
     ])));
     await page.goto('/market');
+    // The reminder belongs to pages opened after its answer is known.
+    await page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+    await page.reload();
     const nudge = page.locator('.pending-trade-nudge');
     await expect(nudge).toBeVisible({ timeout: 20_000 });
     await expect(nudge).toContainText('before the trade is cancelled and the buyer refunded');

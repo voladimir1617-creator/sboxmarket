@@ -22,4 +22,6 @@ test('a sent trade reads "sent 5m ago", with a space', async ({ page }) => {
   const sent = page.locator('.trade-sent-ago').first();
   await expect(sent).toBeVisible({ timeout: 15_000 });
   await expect(sent).toHaveText('· sent 5m ago');
+  // The step is the viewer's own, and the row says so.
+  await expect(page.locator('.trade-state').first()).toContainText('Waiting for you to confirm receipt');
 });

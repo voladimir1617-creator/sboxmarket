@@ -683,8 +683,11 @@ class AdminService {
         // from blowing up the admin page render. 500 is plenty for a
         // single admin session; older rows surface via the audit log /
         // CSV export instead.
-        def all = transactionRepository.findByTypeAndStatusPaged('WITHDRAW', status,
-            org.springframework.data.domain.PageRequest.of(0, 500)) ?: []
+        def page = org.springframework.data.domain.PageRequest.of(0, 500)
+        // Pending ones wait on us, so the longest wait comes first, as in tickets.
+        def all = (status == 'PENDING'
+            ? transactionRepository.findByTypeAndStatusOldestFirst('WITHDRAW', status, page)
+            : transactionRepository.findByTypeAndStatusPaged('WITHDRAW', status, page)) ?: []
         if (all.isEmpty()) return []
 
         // Batch-resolve every wallet in one SQL call instead of per-row
@@ -1557,25 +1560,22 @@ class AdminService {
             .orElseThrow { new NotFoundException("SteamUser", targetUserId) }
         def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
         if (wallet == null) return []
-        try {
-            def page = org.springframework.data.domain.PageRequest.of(0, 100)
-            def rows = transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id, page)
-            return rows.collect { tx ->
-                [
-                    id:              tx.id,
-                    type:            tx.type,
-                    status:          tx.status,
-                    amount:          tx.amount,
-                    currency:        tx.currency,
-                    description:     tx.description,
-                    stripeReference: tx.stripeReference,
-                    createdAt:       tx.createdAt,
-                    updatedAt:       tx.updatedAt
-                ]
-            }
-        } catch (Exception e) {
-            log.warn("listTransactionsFor lookup failed for uid=${targetUserId}: ${e.message}")
-            return []
+        // A failed read is an error, never an empty money trail.
+        def page = org.springframework.data.domain.PageRequest.of(0, 100)
+        transactionRepository.findByWalletIdOrderByCreatedAtDesc(wallet.id, page).collect { tx ->
+            [
+                id:              tx.id,
+                type:            tx.type,
+                status:          tx.status,
+                amount:          tx.amount,
+                currency:        tx.currency,
+                description:     tx.description,
+                stripeReference: tx.stripeReference,
+                // Tells a refunded purchase (money in) from a refunded deposit (money out).
+                listingId:       tx.listingId,
+                createdAt:       tx.createdAt,
+                updatedAt:       tx.updatedAt
+            ]
         }
     }
 
@@ -2490,6 +2490,8 @@ class AdminService {
         // could not be cancelled below.
         boolean returnItem = listing.sellerUserId != null &&
             escrowedItemRepository?.findByListingId(listingId) == null
+        String itemIsWhere = returnItem ? 'The item is back in your inventory.'
+            : steamEscrowService?.hasCustodyRow(listingId) ? BidService.BACK_TO_STEAM : null
         // Trade-in-escrow guard — must run BEFORE we flip the listing to
         // CANCELLED. If a buyer has already been escrowed against this
         // listing, tradeService.cancel refunds them and returns the item
@@ -2505,6 +2507,7 @@ class AdminService {
                 }
             } catch (Exception e) {
                 returnItem = false
+                itemIsWhere = null
                 log.warn("Admin force-cancel trade refund failed for listing ${listingId}: ${e.message}")
             }
         }
@@ -2522,7 +2525,7 @@ class AdminService {
         if (listing.sellerUserId != null) {
             notificationService?.push(listing.sellerUserId, 'LISTING_REMOVED',
                 "Your listing was removed by staff",
-                "${listing.item?.name}: ${cleanReason}" + (returnItem ? ' · The item is back in your inventory.' : ''), listing.id,
+                "${listing.item?.name}: ${cleanReason}" + (itemIsWhere ? " · ${itemIsWhere}" : ''), listing.id,
                 listing.item?.id != null ? "/item/${listing.item.id}" : '/me/stall')
         }
         // Live-offer cleanup — same pattern as SellService.cancelListing.
@@ -3048,7 +3051,10 @@ class AdminService {
         // filter. forceCancelTrade is symmetric: its audit row stays here
         // because TradeService.cancel doesn't write TRADE_FORCE_CANCELLED
         // (cancel is the shared user/admin path).
-        [id: released.id, state: released.state]
+        def answer = [id: released.id, state: released.state]
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the seller may already have been paid. Reload the trade before you try again.')
+        answer
     }
 
     /**
@@ -3091,7 +3097,10 @@ class AdminService {
         // under the wrong account's audit filter.
         auditService?.log(AuditService.TRADE_FORCE_CANCELLED, adminUserId, cancelled.sellerUserId, cancelled.id,
             "Force-cancelled trade #${cancelled.id}: ${reason ?: '(no reason)'}")
-        [id: cancelled.id, state: cancelled.state]
+        def answer = [id: cancelled.id, state: cancelled.state]
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the trade may already be cancelled and the buyer refunded. Reload the trade before you try again.')
+        answer
     }
 
     private void notifyWalletOwner(Long walletId, String kind, String title, String body, Long refId, String path = '/wallet') {

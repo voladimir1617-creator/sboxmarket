@@ -77,7 +77,29 @@ test('with nobody able to pay, the leader and the seller each read their own sid
   await open(page, 3, ended({ bidCount: 1 }), [bid(1, 3, 20, 'LOST')]);
   await expect(says(page)).toContainText("your $20.00 bid couldn't be charged to your wallet");
   await open(page, 9, ended({ bidCount: 1 }), [bid(1, null, 20, 'LOST')]);
-  await expect(says(page)).toContainText('the item is back in your inventory');
+  await expect(says(page)).toContainText('nobody was charged. The item is back in your inventory.');
+});
+
+test('an unsold item our bot held is not called back in the inventory', async ({ page }) => {
+  const custody = { heldListingIds: [], returning: [] };
+  await open(page, 9, ended({ bidCount: 0, currentBid: null }), []);
+  // Registered after open()'s catch-all, so it answers first on the reload.
+  await page.route('**/api/listings/my-stall/bot-custody', r => r.fulfill(custody.down ? json({}, 503) : json(custody)));
+  custody.returning = [{ listingId: 71, state: 'OFFER_SENT', message: 'Our bot sent you a Steam trade offer with this item.' }];
+  await page.reload();
+  await expect(says(page)).toContainText('Auction ended with no bids. Our bot sent you a Steam trade offer with this item.');
+  await expect(says(page)).not.toContainText('back in your inventory');
+  custody.returning = []; custody.heldListingIds = [71];
+  await page.reload();
+  await expect(says(page)).toContainText('Our bot sends the item back to your Steam with a trade offer.');
+  custody.heldListingIds = [];
+  await page.reload();
+  await expect(says(page)).toContainText('Auction ended with no bids. The item is back in your inventory.');
+  // No answer: nothing is claimed.
+  custody.down = true;
+  await page.reload();
+  await expect(says(page)).toContainText('Auction ended with no bids.');
+  await expect(says(page)).not.toContainText('inventory');
 });
 
 test('an auction taken down says cancelled, not ended without a sale', async ({ page }) => {
@@ -97,4 +119,14 @@ test('the note for an opened auction names a price only when it sold', async ({ 
   await page.goto('/item/5?listing=71');
   await expect(note).toContainText('was cancelled.');
   await expect(note).not.toContainText('$20');
+});
+
+test('the result does not tell a winner to confirm, or a seller to send, what our bot may deliver', async ({ page }) => {
+  await open(page, 3, ended(), [bid(1, 3, 20, 'WON')]);
+  await expect(says(page)).toContainText('The item comes as a Steam trade offer. Follow it in Profile → Trades.');
+  await expect(says(page)).not.toContainText('to confirm');
+  await page.unrouteAll();
+  await open(page, 9, ended(), [bid(1, null, 20, 'WON')]);
+  await expect(says(page)).toContainText('Your auction sold for $20.00. Profile → Trades shows what happens next.');
+  await expect(says(page)).not.toContainText('to send the item');
 });

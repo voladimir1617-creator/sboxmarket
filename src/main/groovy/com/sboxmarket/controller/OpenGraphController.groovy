@@ -3,6 +3,7 @@ package com.sboxmarket.controller
 import com.sboxmarket.repository.ItemRepository
 import com.sboxmarket.repository.LoadoutRepository
 import com.sboxmarket.repository.SteamUserRepository
+import com.sboxmarket.service.FrontPagePictures
 import com.sboxmarket.service.ListingService
 import groovy.util.logging.Slf4j
 import jakarta.annotation.PostConstruct
@@ -45,7 +46,9 @@ class OpenGraphController {
     @Autowired(required = false) ListingService listingService
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
     @Autowired(required = false) com.sboxmarket.service.LoadoutService loadoutService
-    @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
+    @Autowired(required = false) FrontPagePictures frontPagePictures
+    @Autowired(required = false) com.sboxmarket.service.SteamEscrowService steamEscrowService
+    @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
 
     @Value('${app.public-url:http://localhost:8080}')
     String publicUrl
@@ -342,6 +345,24 @@ class OpenGraphController {
             '</div></div></div></div></div>')
     }
 
+    /** Same as CARD_SIZES in primitives.js, or a phone fetches these twice. */
+    static final String CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 256px'
+
+    /**
+     * Name the pictures of the first two cards of a grid in the page head. On a
+     * phone they were only asked for once all of the app's code had run, and
+     * then together with a dozen below the screen. boot-line.js turns these into
+     * preloads when app.js is in. A wrong guess costs a picture, nothing is drawn from it.
+     */
+    static String injectCardPictures(String html, List<String> pictures) {
+        def links = (pictures ?: []).take(2).findAll { it?.contains('steamcommunity-a.akamaihd.net/economy/image/') }.collect { url ->
+            String set = [192, 256, 384, 512].collect { "${escape(steamSize(url, "${it}x${it}"))} ${it}w" }.join(', ')
+            '<link rel="card-picture" as="image" media="(max-width: 760px)" referrerpolicy="no-referrer" ' +
+                "imagesizes=\"${CARD_SIZES}\" imagesrcset=\"${set}\">"
+        }
+        links.inject(html) { String page, link -> injectHeadLink(page, link.toString()) }
+    }
+
     /** The boot skeleton's grey lines give way to {@code opening}. */
     private static String replaceBootLines(String html, String opening) {
         int from = html.indexOf('<div class="boot-skel-main">')
@@ -397,8 +418,8 @@ class OpenGraphController {
     /** The front page's headline, as app.js writes it before /api/custody has
      *  answered (custodyCopy's neutral wording in utils.js). */
     static final String FRONT_TITLE = 'Buy & Sell s&box Skins'
-    static final String FRONT_SUB = 'The s&box marketplace built on protected trades: your payment is held until the item is yours, ' +
-        'and the seller is paid only after delivery. Sellers pay a flat 2% fee when an item sells.'
+    static final String FRONT_SUB = 'The s&box marketplace built on protected trades: your payment is held until the item is yours. ' +
+        'The seller is paid when delivery is confirmed, or 8 days after the item is marked sent. Sellers pay a flat 2% fee when an item sells.'
     /** Same as HERO_SIZES in app.js, or the browser fetches each picture twice. */
     static final List<String> HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'].asImmutable()
 
@@ -707,8 +728,11 @@ class OpenGraphController {
         def url = base + '/stall/' + userId
         def name = escape(user.displayName ?: 'Seller')
         def title = "${name}'s Stall · SkinBox"
+        // An anonymous shop's listings are never tied to its owner in public, so
+        // the page neither lists them nor says whether there are any.
+        boolean anonymousStall = anonymousShopService?.isAnonymous(userId)
         List<com.sboxmarket.model.Listing> forSale = null
-        if (listingRepository != null) {
+        if (listingRepository != null && !anonymousStall) {
             try {
                 forSale = listingRepository.findActiveVisibleBySellerPaged(userId,
                     org.springframework.data.domain.PageRequest.of(0, 24))
@@ -716,7 +740,9 @@ class OpenGraphController {
                 log.debug("OG stall listings lookup failed for ${userId}: ${e.message}")
             }
         }
-        def desc = forSale != null && forSale.isEmpty()
+        def desc = anonymousStall
+            ? "${name}'s profile and reviews on SkinBox, the s&box skin marketplace."
+            : forSale != null && forSale.isEmpty()
             ? "${name} has nothing for sale on SkinBox right now."
             : "See the s&box skins ${name} is selling on SkinBox. Your payment is held until the item is yours."
         def image = user.avatarUrl ?: (base + '/img/favicon-512.png')
@@ -765,6 +791,11 @@ class OpenGraphController {
         out = out.replace('</head>', "  <script type=\"application/ld+json\">${sb}</script>\n</head>")
         // What the stall page draws, asked for before its code is in (fetchPublicStall).
         out = injectHeadLink(out, preloadFetch('/api/listings/stall/' + userId))
+        // The first cards, cheapest first as the stall opens. Not when there may
+        // be cheaper ones than those read here.
+        if (forSale && forSale.size() < 24 && plainVisit(req)) {
+            out = injectCardPictures(out, forSale.toSorted { FrontPagePictures.shownPrice(it) }*.item*.imageUrl)
+        }
         out = injectItemSummary(out, pageSummaryHtml("${name}'s Stall", desc, (forSale ?: []).findAll { it.item }.collect { l ->
             boolean auction = l.listingType == 'AUCTION'
             def price = (auction ? (l.currentBid ?: l.price) : l.price)?.setScale(2, BigDecimal.ROUND_HALF_UP)?.toPlainString()
@@ -792,9 +823,17 @@ class OpenGraphController {
         ['How do I sign in?',
          "Click the 'Sign in through Steam' button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
         ['How do I buy something?',
-         "Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer; accept it on Steam, then press Confirm on the trade (Profile → Trades) and the seller is paid. If it is not sent within 3 days, the purchase cancels and you are refunded in full."],
+         "Top up your wallet, open an item and hit Buy now. Your balance is charged straight away and held in escrow. When you buy from another player, the item comes to you as a Steam trade offer; accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid. If it is not sent within 3 days, the purchase cancels and the price goes back to your wallet. Items sold by SkinBox itself go to your Platform Inventory at once: you can sell them again here, but they can't be moved to your Steam inventory."],
+        ['What if the item never comes, or is the wrong one?',
+         "If it is not sent within 3 days, the purchase cancels itself and you get the price back. If it was marked sent but is missing or wrong, don't press Confirm receipt: open Profile → Trades and press Dispute. Your money then stays held while staff decide. You have 8 days from when it was marked sent; after that the seller is paid automatically."],
+        ['Where does a refund go?',
+         "A cancelled purchase is refunded to your SkinBox wallet, not to your card. You can spend it, or withdraw it to a bank account or debit card linked through Stripe. Money added by card can be withdrawn 7 days after you added it. A Trade Protection fee is not refunded."],
+        ['Is SkinBox part of Steam or s&box?',
+         "No. SkinBox is an independent site. It is not affiliated with Valve, which runs Steam, or with Facepunch Studios, which makes s&box. Sign-in and trade offers happen on Steam itself."],
+        ['How do I reach a person?',
+         "Email support@skinbox.market, or sign in and open a ticket under Profile → Support. A ticket gets an automatic reply first; staff answer as soon as they can."],
         ['How does depositing work?',
-         "Open your Wallet, pick Deposit, enter an amount (anything from \$1 to \$10,000), and you'll be handed to Stripe's checkout page. Once the payment clears, your balance is credited automatically."],
+         "Open your Wallet, pick Deposit, enter an amount (up to \$5,000 in any 24 hours), and you'll be handed to Stripe's checkout page. The form tells you if an amount is too small, and shows Stripe's card fee and what will reach your wallet. Once the payment clears, your balance is credited automatically."],
         ['How do withdrawals work?',
          "From your Wallet, pick Withdraw and the amount. The first time, Set up cash-out links your bank or debit card through Stripe; after that every payout goes there. Your balance is debited and the payout is sent to that account right away; Stripe then pays your bank on its own payout schedule. Any payout processing fee is shown as \"You receive\" before you confirm. Sale money can be spent right away and withdrawn 8 days after the sale completes, because Steam can reverse a trade for 7 days; card deposits wait 7 days."],
         ['Is SkinBox cheaper than Steam?',
@@ -812,8 +851,26 @@ class OpenGraphController {
         ['What are Offers?',
          "A buyer can offer less than your asking price; you get a notification and can accept, counter or reject it from the Offers tab. An accepted offer is a purchase: the buyer's wallet is charged the offer price at that moment."],
         ['Is my money safe?',
-         "Deposits go through Stripe, the same processor used by millions of websites. We never store card details — only the amount and a Stripe reference. When you buy from another player your payment is held in escrow until you confirm the item arrived. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD."]
+         "Deposits go through Stripe. We never store your card details. When you buy from another player your payment is held in escrow until you confirm the item arrived, or until 8 days after it was marked sent if you do nothing. A trade that is not sent within 3 days is refunded automatically. If something is wrong, open a dispute before the 8 days end. Every withdrawal is logged and paid to the Stripe cash-out account you set up. All balances are held in USD."]
     ]
+
+    /** What differs while our bot holds players' items (the same words FaqModal
+     *  uses, utils.js custodyCopy): question to [words above, words instead]. */
+    private static final Map<String, List<String>> FAQ_BOT = [
+        'How do I buy something?': [
+         'as a Steam trade offer; accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid.',
+         'as a Steam trade offer from the seller or from our escrow bot; accept it on Steam. If the seller sent it, press Confirm receipt on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.'],
+        'How do I run an auction as a seller?': [
+         'The item returns to your inventory automatically.',
+         'If our bot holds the item, it sends it back to your Steam with a trade offer; otherwise the item returns to your inventory automatically.'],
+        'Is my money safe?': [
+         'until you confirm the item arrived, or until',
+         'until you confirm the item arrived, or our bot sees its Steam offer accepted, or until']
+    ]
+
+    static List<List<String>> faqPairs(boolean bot) {
+        bot ? FAQ_PAIRS.collect { p -> FAQ_BOT[p[0]] ? [p[0], p[1].replace(FAQ_BOT[p[0]][0], FAQ_BOT[p[0]][1])] : p } : FAQ_PAIRS
+    }
 
     /**
      * /market is the canonical marketplace route — `/search` is a back-compat
@@ -872,7 +929,7 @@ class OpenGraphController {
         if (template == null) return ResponseEntity.status(404).body('')
         String out = injectFirstListings(PublicBaseUrl.rebase(template, resolveBaseUrl(req)), req)
         out = injectItemSummary(out, pageSummaryHtml('Buy & Sell s&box Skins',
-            'Escrow on every trade: your payment is held until the item is yours, and the seller is paid only after delivery. Sellers pay a flat 2% fee when an item sells.',
+            'Escrow on every trade: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent. Sellers pay a flat 2% fee when an item sells.',
             SITE_LINKS))
         if (plainVisit(req)) out = out.replace('</head>', '  ' + FRONT_PAGE_LINK + '\n</head>')
         // Only for the front page itself: other routes are forwarded here too.
@@ -960,6 +1017,7 @@ class OpenGraphController {
 
         String read = marketReadFor(req)
         if (read) out = injectHeadLink(out, preloadFetch(read))
+        if (read == '/api/listings?sort=price_desc') out = injectCardPictures(out, frontPagePictures?.marketAddresses())
         // Names only: a price here could be out of date by the time it is read.
         List<List<String>> links = []
         try {
@@ -1006,7 +1064,7 @@ class OpenGraphController {
         // no upper bound — we ship all of them.
         def sb = new StringBuilder()
         sb.append('{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[')
-        FAQ_PAIRS.eachWithIndex { pair, i ->
+        faqPairs(steamEscrowService?.escrowEnabled ? true : false).eachWithIndex { pair, i ->
             if (i > 0) sb.append(',')
             sb.append('{"@type":"Question","name":"').append(jsonEscape(pair[0])).append('"')
             sb.append(',"acceptedAnswer":{"@type":"Answer","text":"').append(jsonEscape(pair[1])).append('"}}')

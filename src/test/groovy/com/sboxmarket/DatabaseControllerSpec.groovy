@@ -145,9 +145,11 @@ class DatabaseControllerSpec extends Specification {
         controller.list(null, null, 'All', 'All', 'not-a-sort', false, null, null, 60, 0)
 
         then:
-        def order = capturedPage.sort.iterator().next()
-        order.property == 'supply'
-        order.direction == Sort.Direction.ASC
+        // Items not for sale go last; the rest by how few are listed.
+        def orders = capturedPage.sort.toList()
+        orders[0].property.contains('i.supply > 0')
+        orders[1].property == 'supply'
+        orders*.direction.unique() == [Sort.Direction.ASC]
     }
 
     def "sort is case-insensitive (PRICE_DESC normalises to price_desc)"() {
@@ -341,12 +343,13 @@ class DatabaseControllerSpec extends Specification {
         when: 'rarest sort — every seeded item shares supply 0'
         controller.list(null, null, 'All', 'All', 'rarest', false, null, null, 60, 0)
 
-        then: 'primary sort is supply ASC, with id ASC appended as the tiebreaker'
+        then: 'listed before unlisted, then supply ASC, with id ASC appended as the tiebreaker'
         def orders = capPageable.sort.toList()
-        orders.size() == 2
-        orders[0].property == 'supply'
-        orders[1].property == 'id'
-        orders[1].direction == Sort.Direction.ASC
+        orders.size() == 3
+        orders[0].property.contains('i.supply > 0')
+        orders[1].property == 'supply'
+        orders[2].property == 'id'
+        orders[2].direction == Sort.Direction.ASC
     }
 
     def "non-aligned offset is snapped down to a page boundary and echoed back"() {

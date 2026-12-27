@@ -529,23 +529,24 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-close { flex: none; width: 28px; height: 28px; margin-right: -6px; border-radius: var(--r-sm); color: var(--ink-4); text-align: center; }
 .sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
 /* a site-wide line pushes the nav down; so do the toasts, or they cover it */
-body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
+body:has(.announce-banner) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
 @media (min-width: 761px) { .toast-stack { justify-items: end; } }
 .toast-out { opacity: 0; transition: opacity .18s; }
 
 /* site-wide lines above or under the nav */
-.announce-banner, .pending-trade-nudge { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter))); border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--ink-2); }
-.announce-banner-icon, .pending-trade-nudge-icon { flex: none; color: var(--blue-t); font-weight: 700; }
-.announce-banner-text, .pending-trade-nudge-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.announce-banner-text strong, .pending-trade-nudge-text strong { color: var(--ink); }
+.announce-banner { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter))); border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--ink-2); }
+.announce-banner-icon { flex: none; color: var(--blue-t); font-weight: 700; }
+.announce-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.announce-banner-text strong { color: var(--ink); }
 .announce-banner-text a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .sev-warn .announce-banner-icon { color: var(--warn); }
 .sev-error { background: var(--down-deep); color: var(--ink); }
 .sev-error .announce-banner-icon { color: var(--down); }
-.pending-trade-nudge-cta { flex: none; color: var(--blue-t); font-weight: 600; }
-.pending-trade-nudge-cta:hover { color: var(--ink); }
-.announce-banner-close, .pending-trade-nudge-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-right: -12px; border-radius: var(--r-ctl); color: var(--ink-3); }
-.announce-banner-close:hover, .pending-trade-nudge-close:hover { background: var(--bg-3); color: var(--ink); }
+/* one line of a set height: its words can change, the page under it stays */
+.pending-trade-nudge { min-height: 0; height: 44px; padding-block: 0; font-size: 13px; line-height: 1.3; }
+@media (max-width: 1000px) { .pending-trade-nudge-more { display: none; } }
+.announce-banner-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-right: -12px; border-radius: var(--r-ctl); color: var(--ink-3); }
+.announce-banner-close:hover { background: var(--bg-3); color: var(--ink); }
 
 /* typed text in rows that size to their words: an 80-letter name breaks */
 .info-modal-header, .item-sub, .cart-id, .results-meta, .loadout-card-owner, .wallet-hero-user, .trade-party, .trade-counterparty-link, .support-msg, .acct-main .db-table--list td:not([class], [data-label]) { min-width: 0; overflow-wrap: anywhere; }
@@ -813,7 +814,9 @@ body:has(.announce-banner, .pending-trade-nudge) :is(.toast-stack, .sale-toast) 
 .csfloat-subnav-tab.active { color: var(--ink); border-color: var(--ink); }
 .csfloat-subnav-tab:focus-visible { outline-offset: -3px; }
 
-.layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 44px; width: 100%; min-height: 100dvh; max-width: var(--container); margin: 0 auto; padding: 28px var(--gutter) 88px; }
+.layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 44px; width: 100%; max-width: var(--container); margin: 0 auto; padding: 28px var(--gutter) 88px; }
+/* keeps the footer off the screen until Recent sales fills in below */
+.layout:not(:has(~ .ticker-section)) { min-height: 100dvh; }
 .layout > .toolbar, .layout > .main { grid-column: 2; min-width: 0; }
 
 /* filters: a column beside the grid, a bottom sheet on small screens */
@@ -912,7 +915,7 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
 @media (max-width: 760px) { .listing-grid .skeleton-body { min-height: 0; } }
 
 .just-listed-head { margin: 32px 0 18px; font-size: 22px; }
-.just-listed-track { display: grid; grid-auto-flow: column; grid-auto-columns: 200px; gap: 20px; padding-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
+.just-listed-track { display: grid; grid-auto-flow: column; grid-auto-columns: 199px; gap: 20px; padding-bottom: 8px; overflow-x: auto; scrollbar-width: thin; }
 
 /* recent sales */
 .ticker-section { width: 100%; max-width: var(--container); margin: 0 auto; padding: 0 var(--gutter) 72px; }
@@ -998,11 +1001,9 @@ body:has(.ask) { overflow: hidden; }
 
   /* ── Phones: thumbs, keyboard, sheets ── */
   :root input:not(:where([type="checkbox"], [type="radio"], [type="range"])), :root select, .btn, .btn-sm, .results-actions > .btn, .toolbar-refresh, .search-clear, .notif-clear, .user-menu-item, .sort-picker-row, .type-toggle-btn, .nav-icon-btn, .wallet-btn, .steam-btn { min-height: 44px; }
-  .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close, .pending-trade-nudge-close { width: 44px; }
-  .modal-close, .pending-trade-nudge-close { height: 44px; }
-  .pending-trade-nudge-icon, .pending-trade-nudge-sep { display: none; }
+  .nav-icon-btn, .toolbar-refresh, .search-clear, .modal-close, .announce-banner-close { width: 44px; }
+  .modal-close, .announce-banner-close { height: 44px; }
   .pending-trade-nudge-cta { padding-block: 12px; }
-  .pending-trade-nudge-more { display: block; overflow: hidden; color: var(--ink-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .nav-right { gap: 0; }
   .user-chip { padding-right: 0; }
   .wallet-btn { margin-left: 8px; }
@@ -1063,11 +1064,10 @@ body:has(.ask) { overflow: hidden; }
   .hero-window > :not(:first-child) .csfloat-home-hero-feature-name { display: none; }
   .full-page-mode > .modal-backdrop > .modal { padding-top: 16px; }
 }
-/* database on a tablet: search on its own line, every filter on the next */
+/* database on a tablet: two full lines, so the order reads whole */
 .db-row .accent { white-space: nowrap; }
 @media (min-width: 761px) and (max-width: 1010px) {
-  .modal .db-controls { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
-  .modal .db-controls .db-price { width: 78px; }
-  .db-controls > :first-child { grid-column: 1 / -1; }
+  .modal .db-controls > :first-child { flex-basis: 50%; }
+  .db-controls > :nth-child(4) { flex-grow: 1; }
 }
 @media (max-width: 379px) { .nav-icon-btn { width: 40px; } .nav-inner { gap: 4px; } }

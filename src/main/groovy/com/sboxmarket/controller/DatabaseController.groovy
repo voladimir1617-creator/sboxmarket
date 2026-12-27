@@ -99,7 +99,10 @@ class DatabaseController {
                                     .and(Sort.by(Sort.Direction.ASC, 'lowestPrice')); break
             case 'newest':      sortOrder = Sort.by(Sort.Direction.DESC, 'createdAt');   break
             case 'rarest':
-            default:            sortOrder = Sort.by(Sort.Direction.ASC,  'supply');      break
+            // Nothing for sale is not "few listings": while the market is small,
+            // those rows filled the first page and hid the ones you can buy.
+            default:            sortOrder = org.springframework.data.jpa.domain.JpaSort.unsafe(Sort.Direction.ASC, '(CASE WHEN i.supply > 0 THEN 0 ELSE 1 END)')
+                                    .and(Sort.by(Sort.Direction.ASC, 'supply')); break
         }
         // Every sort key above is tie-heavy on a fresh catalogue (e.g.
         // every seeded item has supply 0, viewCount 0). Without a stable
@@ -140,11 +143,13 @@ class DatabaseController {
         // in any order, as the market's search box does.
         def words = SearchWords.parse(qTrimmed)
         def listed = Boolean.TRUE.equals(listedOnly)
-        boolean cheapest = sort == 'price_asc'
+        // These two put the items not for sale last, which a page request cannot
+        // say to CatalogueSearch, so it orders the rows itself.
+        String zeroLast = sort == 'price_asc' ? 'lowestPrice' : sort == null || sort == 'rarest' ? 'supply' : null
         def result = !CatalogueSearch.isPlain(qTrimmed, words)
             ? itemRepository.findAll(
-                CatalogueSearch.of(words, catFilter, rarFilter, minP, maxP, listed, cheapest),
-                cheapest ? PageRequest.of(pageNumber, pageSize) : PageRequest.of(pageNumber, pageSize, sortOrder))
+                CatalogueSearch.of(words, catFilter, rarFilter, minP, maxP, listed, zeroLast),
+                zeroLast ? PageRequest.of(pageNumber, pageSize) : PageRequest.of(pageNumber, pageSize, sortOrder))
             : listed
             ? itemRepository.searchListedCatalogue(
                 qTrimmed, catFilter, rarFilter, minP, maxP,

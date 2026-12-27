@@ -288,7 +288,10 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
      *  so a sale is also read from its trade, which stays: an offer closed
      *  after a trade opened on its listing lost to that sale, however the
      *  trade ends. A sold listing row never goes back on the market (a relist
-     *  is a new row), so an offer that lapsed first is older than the trade. */
+     *  is a new row), so an offer that lapsed first is older than the trade.
+     *
+     *  The EXPIRED test sits inside each NOT EXISTS so PostgreSQL can join the
+     *  tables once instead of looking both up for every lapsed offer. */
     @Query("""
         SELECT o.buyerUserId, COUNT(o),
                SUM(CASE WHEN o.status = 'EXPIRED' THEN 0 ELSE 1 END)
@@ -296,15 +299,15 @@ interface OfferRepository extends JpaRepository<Offer, Long> {
         WHERE o.sellerUserId = :uid
           AND o.author = 'USER'
           AND o.status IN ('ACCEPTED','REJECTED','COUNTERED','CLOSED','EXPIRED')
-          AND NOT (o.status = 'EXPIRED' AND EXISTS (
+          AND NOT EXISTS (
                 SELECT l.id FROM Listing l
-                 WHERE l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt
+                 WHERE o.status = 'EXPIRED' AND l.id = o.listingId AND l.soldAt IS NOT NULL AND l.soldAt <= o.updatedAt
                    AND (l.buyerUserId IS NULL OR l.sellerUserId IS NULL
                         OR l.buyerUserId <> l.sellerUserId
-                        OR o.updatedAt - o.createdAt < 86400000)))
-          AND NOT (o.status = 'EXPIRED' AND EXISTS (
+                        OR o.updatedAt - o.createdAt < 86400000))
+          AND NOT EXISTS (
                 SELECT t.id FROM Trade t
-                 WHERE t.listingId = o.listingId AND t.createdAt <= o.updatedAt))
+                 WHERE o.status = 'EXPIRED' AND t.listingId = o.listingId AND t.createdAt <= o.updatedAt)
         GROUP BY o.buyerUserId
     """)
     List<Object[]> sellerResponsesByBuyer(@Param("uid") Long sellerUserId)

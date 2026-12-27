@@ -621,11 +621,16 @@ class ReviewService {
      * load and attaches `[count, average]` to each Listing.sellerRating /
      * Listing.sellerReviewCount. Sellers with zero reviews are absent from
      * the result map (caller treats missing as "no rating yet" — null).
+     * Someone with very many reviews gets it up to 30 s old (SellerFigureCache).
      */
     Map<Long, Map> summariesForUsers(Collection<Long> userIds) {
         def out = [:] as Map<Long, Map>
         if (userIds == null || userIds.isEmpty()) return out
-        def ids = userIds.findAll { it != null }.toSet().toList()
+        def ids = userIds.findAll { it != null }.toSet().findAll { id ->
+            def known = ratings.get(id)
+            if (known != null) out[id as Long] = known
+            known == null
+        }.toList()
         if (ids.isEmpty()) return out
         try {
             def rows = reviewRepository.aggregateForUsers(ids)
@@ -636,7 +641,8 @@ class ReviewService {
                 def rounded = avg == null ? null : (Math.round(avg * 10.0) / 10.0)
                 if (uid != null && count > 0) {
                     // averageRaw: unrounded, for the Verified threshold (SellerVerifiedRule).
-                    out[uid] = [count: count, average: rounded, averageRaw: avg]
+                    out[uid] = [count: count, average: rounded, averageRaw: avg].asImmutable()
+                    ratings.put(uid, out[uid], count)
                 }
             }
         } catch (Exception e) {
@@ -645,8 +651,14 @@ class ReviewService {
         out
     }
 
-    /** Aggregate rating summary used by the public stall page header. */
+    private final com.sboxmarket.util.SellerFigureCache<Map> ratings = new com.sboxmarket.util.SellerFigureCache<>()
+    private final com.sboxmarket.util.SellerFigureCache<Map> summaries = new com.sboxmarket.util.SellerFigureCache<>()
+
+    /** Aggregate rating summary used by the public stall page header. Up to
+     *  30 s old for someone with very many reviews (SellerFigureCache). */
     Map summaryForUser(Long toUserId) {
+        def known = summaries.get(toUserId)
+        if (known != null) return known
         def rows = reviewRepository.aggregateForUser(toUserId)
         if (!rows || rows[0] == null) {
             return [count: 0, average: null, histogram: [0,0,0,0,0]]
@@ -667,6 +679,8 @@ class ReviewService {
         }
         // averageRaw is the unrounded mean, for threshold checks: 3.96
         // rounds to 4.0 for display but must not earn the >= 4.0 badge.
-        [count: count, average: rounded, averageRaw: avg, histogram: buckets]
+        def out = [count: count, average: rounded, averageRaw: avg, histogram: buckets].asImmutable()
+        summaries.put(toUserId, out, count)
+        out
     }
 }

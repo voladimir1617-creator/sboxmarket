@@ -42,6 +42,10 @@ const stall2 = (patch) => async (p, r) => {
 };
 const away = (patch) => stall2((s) => Object.assign(s, { away: true, awayUntil: Date.now() + 20 * 86400000 }, patch(s)));
 
+// The page asks for the stall twice (once from its head): let a patched answer
+// finish before the page closes, or reading it fails the test that just passed.
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'wait' }); });
+
 test.describe('pass232b · own away stall wording (real jar, writes stubbed)', () => {
   test('the seller on their own away stall is not shown the buyers\' notice', async ({ page }) => {
     await useJar(page, { read: away(() => ({ awayCount: 11, count: 1 })) });

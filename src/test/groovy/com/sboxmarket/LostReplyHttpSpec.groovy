@@ -147,6 +147,23 @@ class LostReplyHttpSpec extends Specification {
         chat.findAll { it.body == 'three' }.size() == 1
     }
 
+    def "a listing report whose reply was lost is known to have been filed, and counts once"() {
+        given:
+        def me = user()
+        def l = listing(user())
+        def path = "/api/listings/${l.id}/report".toString()
+
+        when:
+        def first = post(me, path, [reason: 'Other', note: 'x'], 'report-key-0000001')
+        def asked = post(me, path, [:], 'report-key-0000001', 1000L)
+
+        then:
+        first.status == 200
+        asked.status == 200
+        asked.text == first.text
+        listingRepo.findById(l.id).get().reportCount == 1
+    }
+
     def "an order that buys at once says how many and what was charged"() {
         given:
         def buyer = user()

@@ -57,7 +57,8 @@ export function useAccountBadges(me, refresh) {
         (t.buyerUserId === uid && t.state === 'PENDING_BUYER_CONFIRM' &&
           !['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(String(t.botDeliveryState || '').toLowerCase()))
       ).length;
-      if (oc) part.offers = Number(oc.incomingPending || 0);
+      // Seller counters wait on this user as buyer: the nav badge counts them too.
+      if (oc) part.offers = Number(oc.incomingPending || 0) + Number(oc.countersAwaiting || 0);
       if (Array.isArray(ti)) part.support = ti.filter(t => t.status === 'WAITING_USER').length;
       put(part);
     };

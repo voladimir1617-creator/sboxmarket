@@ -17,7 +17,7 @@ function formatRemaining(ms) {
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  if (d > 0) return `${d}d ${h}h`;
+  if (d > 0) return `${d}d${h ? ` ${h}h` : ''}`;
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${sec}s`;
   return `${sec}s`;
@@ -77,7 +77,7 @@ function useWinningIds(meId, wanted) {
   return winning.meId === meId ? winning.ids : null;
 }
 
-export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride }) {
+export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride, first }) {
   // Before the early return below: hooks must run on every render.
   const winningIds = useWinningIds(meId,
     !!(listing && listing.listingType === 'AUCTION' && listing.bidCount > 0));
@@ -204,7 +204,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         'aria-hidden': 'true'
       }),
       // Decorative: the name link below already names the item.
-      h(ItemImage, { item, alt: '', variant: 'card' }),
+      h(ItemImage, { item, alt: '', variant: 'card', first }),
       h('div', { className: 'grid-rarity' }, h(RarityBadge, { rarity: item.rarity })),
       // CSFloat-1:1 — decorative magnifier-zoom cue at the bottom-right
       // of the thumbnail. Pure visual signal that the image is clickable

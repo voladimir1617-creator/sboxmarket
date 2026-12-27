@@ -22,7 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate
  * there: the waiting work is done now, once, as the commit never ran it. It is
  * not: nothing happened and the failure stands. Asking failed too: nobody knows.
  *
- * A trade's refund is watched the same way, by its own REFUND row.
+ * The steps of a trade that move money (refund, payout, dispute, cover) are
+ * watched the same way.
  *
  * {@link #confirm} is for whoever has to answer the buyer.
  */
@@ -35,6 +36,8 @@ class SaleWatch implements TransactionSynchronization {
         Object result
         boolean trade
         boolean sellerAsks
+        String words
+        List<String> ifNot
     }
     private static final ThreadLocal<Outcome> ASKING = new ThreadLocal<>()
 
@@ -44,6 +47,7 @@ class SaleWatch implements TransactionSynchronization {
     private final boolean trade
     private final boolean ownBells
     private boolean sellerAsks
+    private String words
     private final Outcome asking = ASKING.get()
     private boolean committing = false
     private boolean collected = false
@@ -84,6 +88,22 @@ class SaleWatch implements TransactionSynchronization {
         watch.sellerAsks = sellerAsks
     }
 
+    /** The same for what is not a purchase. {@code words}: what the caller is
+     *  told when it can't be seen whether it went through. */
+    static void answerWith(Object result, String words) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return
+        def watch = current()
+        if (watch == null) return
+        watch.result = result
+        watch.words = words
+    }
+
+    /** For a step that has already moved money in a transaction of its own: what
+     *  the caller is told when the step itself turns out not to be saved. */
+    static void ifNotSaved(String code, String words) {
+        ASKING.get()?.ifNot = [code, words]
+    }
+
     /** Work first queued while the commit itself writes the last rows out, too
      *  late for {@link #beforeCompletion} to see. */
     static void queuedLate(TransactionSynchronization work) {
@@ -102,7 +122,9 @@ class SaleWatch implements TransactionSynchronization {
             throw e
         } catch (Exception e) {
             if (outcome.landed) return (T) outcome.result
+            if (outcome.unknown && outcome.words) throw new SaleUnconfirmedException(outcome.words, e)
             if (outcome.unknown) throw new SaleUnconfirmedException(outcome.trade, e, outcome.sellerAsks)
+            if (outcome.ifNot) throw new SaleUnconfirmedException(outcome.ifNot[0], outcome.ifNot[1], e)
             throw e
         } finally {
             ASKING.remove()
@@ -133,6 +155,7 @@ class SaleWatch implements TransactionSynchronization {
             asking.unknown = true
             asking.trade = trade
             asking.sellerAsks = sellerAsks
+            asking.words = words
         }
         PooledTransactionManager.afterRelease(tm, { check() } as Runnable)
     }
@@ -145,12 +168,12 @@ class SaleWatch implements TransactionSynchronization {
             tt.timeout = 10
             there = tt.execute { isThere() }
         } catch (Exception e) {
-            log.error("A sale's or refund's commit gave no answer and it could not be looked up: ${e.message}")
+            log.error("The commit of a sale or trade step gave no answer and it could not be looked up: ${e.message}")
             return
         }
         settle(there)
         if (!there) return
-        log.warn('A sale or refund went through although its commit gave no answer; doing what waited for it')
+        log.warn('A sale or trade step went through although its commit gave no answer; doing what waited for it')
         waiting.findAll { !(ownBells && it instanceof AfterCommitWork && it.bell) }.each {
             // Nothing holds a connection here, so what waits for its release runs at once.
             try { it.afterCommit() } catch (Exception e) { log.warn("Work after a sale failed: ${e.message}") }

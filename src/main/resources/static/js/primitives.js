@@ -237,6 +237,10 @@ export const bootPictures = [...document.querySelectorAll('.boot-skel .item-img'
   return { imageUrl: url.replace(/(\/economy\/image\/[^?]+)\/\d+x\d+/, '$1') };
 });
 
+/** How wide a grid card's picture is on a phone (two columns, .listing-grid).
+ *  OpenGraphController.CARD_SIZES is the same, or the first ones load twice. */
+export const CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 256px';
+
 /**
  * Lazy-loading image with a proper skeleton and category-based fallback.
  * Variants:
@@ -245,7 +249,7 @@ export const bootPictures = [...document.querySelectorAll('.boot-skel .item-img'
  *   'card'   — 512x384   (grid cards, hero tabs)
  *   'hero'   — 1024x768  (modal hero)
  */
-export function ItemImage({ item, alt, variant = 'card', sizes = null }) {
+export function ItemImage({ item, alt, variant = 'card', sizes = null, first = false }) {
   // Which picture failed or arrived, not a bare flag: a React-recycled
   // ItemImage (same DOM slot, new `item` after a sort or refresh) must not
   // keep the last picture's answer. An effect that cleared flags ran after a
@@ -292,17 +296,19 @@ export function ItemImage({ item, alt, variant = 'card', sizes = null }) {
     }, posterGlyph(item));
   }
   return h('img', {
+    // On the first screen: ahead of the dozen others the browser asks for with it.
+    fetchPriority: first ? 'high' : undefined,
     src: url,
     // A card is 170 to 320 px wide, and Steam's 512 px PNG weighs about four
     // times its 256 px one. Let the browser take the size it will draw.
     ...(variant === 'card' && url !== item.imageUrl ? {
-      sizes: sizes || 'auto, (max-width: 760px) 50vw, 260px',
+      sizes: sizes || (first ? CARD_SIZES : 'auto, (max-width: 760px) 50vw, 260px'),
       srcSet: [192, 256, 384, 512].map(w => `${upscaleSteamImage(item.imageUrl, `${w}x${w}`)} ${w}w`).join(', ')
     } : null),
     alt: alt != null ? alt : (item.name || ''),
     // The item page's one big picture is what the visitor came for.
     // So are the front page's three, whose size is known up front (`sizes`).
-    loading: variant === 'hero' || sizes ? 'eager' : 'lazy',
+    loading: variant === 'hero' || sizes || first ? 'eager' : 'lazy',
     decoding: 'async',
     // Steam's CDN (steamcommunity-a.akamaihd.net) returns 403 for hotlinked
     // requests that carry a cross-origin `Referer` header — the dominant

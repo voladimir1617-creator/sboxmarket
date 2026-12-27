@@ -1435,7 +1435,7 @@ class BidService {
                     notificationService.push(listing.sellerUserId,
                         'AUCTION_EXPIRED_NO_BIDS',
                         "Auction ended with no bids · ${listing.item?.name ?: 'your auction'}",
-                        "The item is back in your inventory — relist it at a different price or as Buy Now.",
+                        botHeld(listing) ? BACK_TO_STEAM : "The item is back in your inventory — relist it at a different price or as Buy Now.",
                         listing.id,
                         '/sell')
                 } catch (Exception e) {
@@ -1477,7 +1477,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction closed without a valid winner · ${listing.item?.name ?: 'your auction'}",
-                        "The top bidder's account is no longer available. The item is back in your inventory.",
+                        "The top bidder's account is no longer available. ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push failed: ${e.message}")
@@ -1539,7 +1539,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
+                        "${WINNER_COULD_NOT_PAY} ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS (frozen/disputed) push to seller failed: ${e.message}")
@@ -1579,7 +1579,7 @@ class BidService {
                 try {
                     notificationService.push(listing.sellerUserId, 'AUCTION_EXPIRED_NO_BIDS',
                         "Auction winner couldn't pay · ${listing.item?.name ?: 'your auction'}",
-                        "${WINNER_COULD_NOT_PAY} The item is back in your inventory.".toString(),
+                        "${WINNER_COULD_NOT_PAY} ${itemIsWhere(listing)}".toString(),
                         listing.id, '/sell')
                 } catch (Exception e) {
                     log.warn("AUCTION_EXPIRED_NO_BIDS push to seller failed: ${e.message}")
@@ -1699,11 +1699,11 @@ class BidService {
 
         if (!winnerBell?.used) notificationService.push(winnerId, 'AUCTION_WON',
             "You won · ${listing.item?.name}",
-            "Final bid ${MoneyText.usd(listing.currentBid)}", listing.id,
+            "Final bid ${MoneyText.usd(listing.currentBid)}${listing.sellerUserId == null ? '. It is in your Platform Inventory now' : ''}", listing.id,
             // A house auction (no seller) opens no trade: the item lands in
             // the winner's Platform Inventory, same as PurchaseService's
             // ITEM_PURCHASED for a house listing. The Trades tab was empty.
-            listing.sellerUserId != null ? '/profile?tab=trades' : '/sell')
+            listing.sellerUserId != null ? '/profile?tab=trades' : '/sell?source=internal')
         // Ping the seller too (batch 397). Previously the auction closing
         // successfully was a silent event on the seller side — they'd
         // discover it only by noticing a new row on their Trades tab. The
@@ -1714,7 +1714,8 @@ class BidService {
             try {
                 notificationService.push(listing.sellerUserId, 'AUCTION_SOLD',
                     "Auction sold · ${listing.item?.name ?: 'your auction'}",
-                    "Won for ${MoneyText.usd(listing.currentBid)} — send the Steam trade offer to the winner.",
+                    "Won for ${MoneyText.usd(listing.currentBid)}${steamEscrowService?.botDelivers(listing.id)
+                        ? '. Our bot holds the item and sends it to the winner.' : ' — send the Steam trade offer to the winner.'}",
                     listing.id,
                     '/profile?tab=trades')
             } catch (Exception e) {
@@ -1991,6 +1992,20 @@ class BidService {
                 log.warn("Auction-not-charged email failed for user ${bidderId}: ${e.message}")
             }
         } as Runnable)
+    }
+
+    static final String BACK_TO_STEAM =
+        'Our bot sends the item back to your Steam with a trade offer. My Stall shows where it is.'
+
+    /** True when our bot took the item in, so it goes back by trade offer. */
+    private boolean botHeld(Listing listing) {
+        try {
+            return steamEscrowService?.escrowEnabled && steamEscrowService.hasCustodyRow(listing.id)
+        } catch (Exception ignore) { return false }
+    }
+
+    private String itemIsWhere(Listing listing) {
+        botHeld(listing) ? BACK_TO_STEAM : 'The item is back in your inventory.'
     }
 
     /** Fire AUCTION_EXPIRED email to the seller (batch 607). Shared by

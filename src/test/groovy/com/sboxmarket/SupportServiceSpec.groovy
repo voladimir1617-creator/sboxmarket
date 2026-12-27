@@ -181,7 +181,7 @@ class SupportServiceSpec extends Specification {
 
         then:
         def staffMsg = saved.find { it.author == 'STAFF' }
-        staffMsg.body.contains('a support agent will reply shortly')
+        staffMsg.body.contains('staff will reply here as soon as they can')
     }
 
     def "create refuses empty subject"() {

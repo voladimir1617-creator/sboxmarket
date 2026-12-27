@@ -160,6 +160,26 @@ class MarketQuickFiltersDbSpec extends Specification {
         response([:], viewer).getHeader('Cache-Control').contains('max-age=10')
     }
 
+    def "Affordable leaves out the money held for auctions the viewer is winning"() {
+        given: "10.00 in the wallet, 3.00 of it on a leading bid"
+        def viewer = viewerWith(10G)
+        def it = item('held')
+        def cheap = list(it, 7G)
+        list(it, 8G)
+        def led = list(it, 1G, [listingType: 'AUCTION', currentBid: 3G, currentBidderId: viewer, bidCount: 1,
+            expiresAt: System.currentTimeMillis() + HOUR])
+
+        expect: "7.00 is free: the 8.00 copy would be refused"
+        ids(get([sort: 'price_asc', aff: 1], viewer)) == [led.id, cheap.id]
+
+        when: "all of it is held"
+        led.currentBid = 10G
+        listingRepo.save(led)
+
+        then: "nothing is affordable, rather than everything"
+        get([aff: 1], viewer).total == 0
+    }
+
     def "Hide mine leaves out the signed-in viewer's own listings, and nobody else's"() {
         given:
         def it = item('mine')

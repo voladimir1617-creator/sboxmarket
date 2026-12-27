@@ -8,7 +8,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * order. Never a row or a price: whoever uses it reads the rows again and
  * ranks afresh when one of them is no longer for sale.
  *
- * Keys come from a small fixed set, never from a visitor's input.
+ * Keys come from a small fixed set, never from a visitor's input; a caller
+ * with more of them bounds the number itself ({@link SellerFigureCache}).
  */
 class RankCache<T> {
 
@@ -36,4 +37,8 @@ class RankCache<T> {
     void put(String key, T value, long now = System.currentTimeMillis()) {
         entries[key] = new Entry<T>(value: value, at: now)
     }
+
+    int size() { entries.size() }
+
+    void clear() { entries.clear() }
 }

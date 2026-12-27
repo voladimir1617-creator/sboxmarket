@@ -97,6 +97,9 @@ test.describe('defect pass 42', () => {
       { id: 7, itemName: 'Trade Hat', state: 'PENDING_BUYER_CONFIRM', buyerUserId: 1, sellerUserId: 2, updatedAt: Date.now() - 3 * 3_600_000 },
     ])));
     await page.goto('/market');
+    // The reminder belongs to pages opened after its answer is known.
+    await page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+    await page.reload();
     await expect(page.getByRole('link', { name: 'Open trade' })).toHaveAttribute('href', '/profile/trades?highlight=7', { timeout: 20_000 });
   });
 

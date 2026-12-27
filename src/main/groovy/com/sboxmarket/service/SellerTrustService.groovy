@@ -48,6 +48,9 @@ class SellerTrustService {
      *  sellers of the listings it shows. */
     static final int MAX_IDS = 50
 
+    /** [completed, failed] of big sellers, up to 30 s old. */
+    private final com.sboxmarket.util.SellerFigureCache<List<Long>> tradeRecords = new com.sboxmarket.util.SellerFigureCache<>()
+
     Map<Long, Map> recordFor(Collection<Long> sellerIds) {
         Map<Long, Map> out = [:]
         List<Long> ids = (sellerIds ?: []).findAll { it != null && it > 0L }.unique().take(MAX_IDS) as List<Long>
@@ -57,13 +60,20 @@ class SellerTrustService {
         List<Long> userIds = users.collect { it.id }
 
         Map<Long, List<Long>> record = [:]
+        userIds.each { id ->
+            def known = tradeRecords.get(id)
+            if (known != null) record[id] = known
+        }
+        def ask = userIds.findAll { !record.containsKey(it) }
         try {
-            (tradeRepository.tradeRecordForSellers(userIds) ?: []).each { Object[] row ->
+            (ask.isEmpty() ? [] : tradeRepository.tradeRecordForSellers(ask) ?: []).each { Object[] row ->
                 if (row == null || row[0] == null) return
-                record[(row[0] as Long)] = [
+                def counts = [
                     ((row[1] ?: 0) as Number).longValue(),
                     ((row[2] ?: 0) as Number).longValue()
                 ]
+                tradeRecords.put(row[0], counts, counts[0] + counts[1])
+                record[(row[0] as Long)] = counts
             }
         } catch (Exception e) {
             // A failed aggregate must not render as a spotless record: leave

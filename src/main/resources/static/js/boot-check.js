@@ -3,6 +3,20 @@
 // of its own error handling exists, so the loading skeleton stayed up forever.
 // The browser reports it as an `error` event on the <script> element.
 (function () {
+  // A browser set to block site data throws on the very name localStorage, which
+  // stopped the app on its first line. What is kept then lasts for this page only.
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { window[name].getItem('sb'); return; } catch (_) {}
+    var box = Object.create({
+      pageOnly: true,
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : null; },
+      setItem: function (k, v) { this[k] = String(v); },
+      removeItem: function (k) { delete this[k]; },
+      key: function (i) { return Object.keys(this)[i] || null; },
+      get length() { return Object.keys(this).length; }
+    });
+    try { Object.defineProperty(window, name, { value: box, configurable: true }); } catch (_) {}
+  });
   function show() {
     var root = document.getElementById('root');
     // Only while the skeleton is still there: a running app handles its own.

@@ -96,6 +96,21 @@ class FiguresAgreeDbSpec extends Specification {
         figures(i) == ['7.00', 1, true]
     }
 
+    def "the withdrawals waiting on staff come longest wait first"() {
+        given:
+        def u = user()
+        def ask = { long at -> txRepo.save(new Transaction(walletId: walletId(u), type: 'WITHDRAW', status: 'PENDING',
+            amount: 5G, currency: 'USD', createdAt: at, updatedAt: at)).id }
+        def today = ask(System.currentTimeMillis())
+        def old = ask(System.currentTimeMillis() - 3 * 86_400_000L)
+
+        expect:
+        adminService.listWithdrawals(null).findAll { it.id in [today, old] }*.id == [old, today]
+
+        cleanup:
+        txRepo.deleteAllById([today, old])
+    }
+
     def "a staff ban takes the seller's copies out of the figures at once"() {
         given:
         def admin = user('0', 'ADMIN'); def s = user(); def i = item()

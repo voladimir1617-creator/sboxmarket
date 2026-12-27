@@ -113,13 +113,14 @@ class DefectPassSevenSpec extends Specification {
         all.purchases == [amount: new BigDecimal('20.00'), count: 1L]
         all.protection == [amount: new BigDecimal('0.40'), count: 1L]
 
-        when: 'the payout is taken back: the money left again, still one item bought'
+        when: 'the payout is taken back: money left again, but nothing more was bought'
         row('REFUND', 'trade_protection_claim', '20.00')
         row('PURCHASE', 'trade_protection_reversal', '20.00')
         all = walletController.getActivitySummary(signedIn(u.id)).body.windows['all']
 
         then:
-        all.purchases == [amount: new BigDecimal('40.00'), count: 1L]
+        all.purchases == [amount: new BigDecimal('20.00'), count: 1L]
+        all.reversals == [amount: new BigDecimal('20.00'), count: 1L]
         all.refunds.amount == new BigDecimal('20.00')
     }
 

@@ -37,7 +37,7 @@ class ListingControllerStallVerifiedSpec extends Specification {
         steamUserRepository.findById(5L) >> Optional.of(new SteamUser(id: 5L, steamId64: '76561190000000005', displayName: 'Seller'))
         listingService.findActiveVisibleBySeller(5L, _) >> []
         listingService.countActiveBySeller(5L) >> 0L
-        listingService.countFinishedSales(5L, _) >> 12L
+        listingService.finishedSalesOf(5L) >> [total: 12L, last24h: 0L, last7d: 0L, last30d: 0L, lastSoldAt: null]
         reviewService.summaryForUser(5L) >> summary
         reviewService.summariesForUsers(_) >> [:]
         controller.publicStall(5L, null).body as Map

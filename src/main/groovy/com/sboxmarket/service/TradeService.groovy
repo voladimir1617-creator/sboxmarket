@@ -835,6 +835,9 @@ class TradeService {
             "Seller accepted ${t.itemName}",
             "The seller now has to send the Steam trade offer. If it isn't sent within ${sellerResponseDays} days of your purchase, the trade cancels and ${MoneyText.usd(t.price)} goes back to your wallet.".toString(),
             t.id, '/profile?tab=trades')
+        watchStep(t)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the sale may already be accepted. Check Trades before you try again.')
         t
     }
 
@@ -854,7 +857,11 @@ class TradeService {
                 "SkinBox's trade bot is holding this item and will send the Steam offer itself. Nothing to send by hand.")
         }
         if (t.state == 'PENDING_SELLER_SEND') requireBeforeSellerDeadline(t)
-        sellerMarkSent(sellerUserId, tradeId, tradeOfferUrl)
+        t = sellerMarkSent(sellerUserId, tradeId, tradeOfferUrl)
+        watchStep(t)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the item may already be marked as sent. Check Trades before you try again.')
+        t
     }
 
     @Transactional
@@ -956,6 +963,8 @@ class TradeService {
         // The moment the item is known to have arrived; release() saves it.
         t.deliveredAt = System.currentTimeMillis()
         release(t)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the seller may already have been paid. Check Trades before you try again.')
         t
     }
 
@@ -1022,6 +1031,7 @@ class TradeService {
         transitionTo(t, 'VERIFIED')
         t.settledAt = System.currentTimeMillis()
         tradeRepository.save(t)
+        Long paidId = null
 
         if (t.sellerWalletId == null) {
             log.warn("Trade #{} VERIFIED but sellerWalletId is null — seller credit skipped. " +
@@ -1046,7 +1056,7 @@ class TradeService {
                 def credit = (t.price - t.feeAmount)
                 sellerWallet.balance = sellerWallet.balance + credit
                 walletRepository.save(sellerWallet)
-                transactionRepository.save(new Transaction(
+                def sale = new Transaction(
                     walletId:        sellerWallet.id,
                     type:            'SALE',
                     status:          'COMPLETED',
@@ -1055,9 +1065,11 @@ class TradeService {
                     stripeReference: 'trade',
                     description:     "Sold ${t.itemName} (-\$${t.feeAmount} fee)",
                     listingId:       t.listingId
-                ))
+                )
+                paidId = transactionRepository.save(sale)?.id ?: sale.id
             }
         }
+        watchStep(t, paidId)
         // Book the platform's cut to a real account.
         //
         // Until this line existed the 2% was subtracted from the seller and
@@ -1264,7 +1276,11 @@ class TradeService {
         tradeRepository.flush()
         // Log the counterparty as the audit subject so admins can search by either side
         def disputeSubject = (actorUserId == t.buyerUserId) ? t.sellerUserId : t.buyerUserId
-        auditService?.log(AuditService.TRADE_DISPUTED, actorUserId, disputeSubject, t.id, "Disputed: ${t.note ?: '(none)'}")
+        def filed = auditService?.log(AuditService.TRADE_DISPUTED, actorUserId, disputeSubject, t.id, "Disputed: ${t.note ?: '(none)'}")
+        // By that row, not by the trade: staff may have ruled before we look.
+        watchStep(t, null, filed?.id)
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm your dispute, so it may already be open. Check Trades before you try again.')
         // Notify the counterparty so they know a dispute is live against
         // them — otherwise the only signal was a staff follow-up hours
         // later. Both sides also get it if a staff member escalates,
@@ -1388,6 +1404,15 @@ class TradeService {
                     tradeProtectionService?.autoClaim(t.id, 'Trade disputed by buyer')
                 } catch (Exception e) {
                     log.warn("Protection auto-claim failed for disputed trade ${t.id}: ${e.message}")
+                }
+                // The cover stays paid whatever becomes of our own commit.
+                def paid = tradeProtectionService?.coverPaid(t)
+                if (paid) {
+                    def cover = "Your Trade Protection cover of ${MoneyText.usd(paid)} was paid to your wallet, but "
+                    com.sboxmarket.config.SaleWatch.answerWith(t,
+                        "${cover}we could not confirm your dispute, so it may already be open. Check Trades before you try again.".toString())
+                    com.sboxmarket.config.SaleWatch.ifNotSaved('DISPUTE_NOT_SAVED',
+                        "${cover}your dispute was not saved. File it again so support can settle the trade. The cover is not paid twice.".toString())
                 }
             }
         }
@@ -1601,6 +1626,9 @@ class TradeService {
         // this method (ACTIVE → EXPIRED under the row lock), exactly like
         // the two auto-cancel paths. No separate expire() here: it runs in
         // REQUIRES_NEW and would block forever on the row lock this tx holds.
+        watchStep(t)   // no refund to go by: the cover had already paid the buyer
+        com.sboxmarket.config.SaleWatch.answerWith(t,
+            'We could not confirm this, so the trade may already be cancelled and the buyer refunded. Check Trades before you try again.')
         t
     }
 
@@ -1861,6 +1889,23 @@ class TradeService {
                 t.id, '/profile?tab=trades')
         }
         t
+    }
+
+    /** A commit that gives no answer: the bells and the rest are still done if
+     *  this step is there. {@code paidId}: the wallet row it wrote, if any;
+     *  {@code auditId}: the audit row it saved with itself, if any.
+     *  Does nothing when the refund is watched already. */
+    private void watchStep(Trade t, Long paidId = null, Long auditId = null) {
+        final Long tradeId = t.id
+        final String state = t.state
+        final Long at = t.updatedAt
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, t, true, false) {
+            // The lock first, as in PurchaseService.buy.
+            tradeRepository.findByIdForUpdate(tradeId)
+            if (paidId != null) return transactionRepository.existsById(paidId)
+            if (auditId != null) return auditLogRepository.existsById(auditId)
+            tradeRepository.existsByIdAndStateAndUpdatedAt(tradeId, state, at)
+        }
     }
 
     /** Refund the buyer wallet — shared by cancel() and the sweeper's banned-seller path. */
@@ -2190,12 +2235,17 @@ class TradeService {
                     log.debug("Slow-seller-warning claim lost for trade ${trade.id} — sibling pod or status change")
                     return
                 }
+                // Our bot holds the item: the wait is on it, not on the seller,
+                // who has nothing to send.
+                boolean botHeld = botDelivered(trade)
                 def hoursIdle = Math.max(24L, (long) ((System.currentTimeMillis() - (trade.createdAt ?: trade.updatedAt ?: 0L)) / 3_600_000L))
                 if (!bannedBuyers.contains(trade.buyerUserId)) {
                     notificationService?.push(trade.buyerUserId, 'TRADE_SLOW_SELLER',
                         // A seller who accepted has responded; the item is what's missing.
-                        "Trade #${trade.id} — seller hasn't ${trade.state == 'PENDING_SELLER_SEND' ? 'sent the item yet' : 'responded'}".toString(),
-                        "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark and refunds you; chat the seller or file a dispute if you suspect a problem.",
+                        (botHeld ? "Trade #${trade.id} — the item hasn't been sent yet"
+                            : "Trade #${trade.id} — seller hasn't ${trade.state == 'PENDING_SELLER_SEND' ? 'sent the item yet' : 'responded'}").toString(),
+                        botHeld ? "Our bot holds ${trade.itemName ?: 'your item'} and sends you the Steam offer itself; it hasn't gone out in ${hoursIdle}h. If that doesn't change, the trade auto-cancels at the ${sellerResponseDays}-day mark and refunds you.".toString()
+                            : "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark and refunds you; chat the seller or file a dispute if you suspect a problem.",
                         trade.id, "/profile?tab=trades&openChat=${trade.id}".toString())
                 }
                 // Seller-side nudge (batch 563). The existing warning only
@@ -2206,7 +2256,7 @@ class TradeService {
                 // `slowSellerWarnedAt` stamp above guards against repeat
                 // nudges on every sweep tick. Skipped when the seller is
                 // banned (banned users can't accept / send anyway).
-                if (trade.sellerUserId != null) {
+                if (trade.sellerUserId != null && !botHeld) {
                     def sellerBanned = false
                     try {
                         def seller = steamUserRepository?.findById(trade.sellerUserId)?.orElse(null)
@@ -2343,16 +2393,42 @@ class TradeService {
         if (sellerUserIds == null || sellerUserIds.isEmpty()) return out
         def ids = sellerUserIds.findAll { it != null }.toSet()
         if (ids.isEmpty()) return out
-        def since = System.currentTimeMillis() - (lookbackDays * 24L * 60L * 60L * 1000L)
-        List<Object[]> rows
         try {
-            rows = tradeRepository.findRecentShipMsForSellers(ids, since)
+            shipFiguresOf(ids, lookbackDays).each { uid, f -> if (f.median != null) out[uid] = f.median }
         } catch (Exception e) {
             log.debug("typicalShipMsBulk lookup failed: ${e.message}")
-            return out
         }
-        if (rows == null || rows.isEmpty()) return out
-        medianPerSeller(rows)
+        out
+    }
+
+    private final com.sboxmarket.util.SellerFigureCache<Map> shipFigures = new com.sboxmarket.util.SellerFigureCache<>()
+    private final com.sboxmarket.util.SellerFigureCache<Map> deliveryFigures = new com.sboxmarket.util.SellerFigureCache<>()
+
+    private Map<Long, Map> shipFiguresOf(Collection<Long> ids, int days) {
+        timeFigures(shipFigures, ids, days) { ask, since -> tradeRepository.findRecentShipMsForSellers(ask, since) }
+    }
+
+    /** `median` (null under 3 samples) and `samples` per seller with any, from
+     *  `[seller, ms, buyer]` rows. A big seller's are up to 30 s old
+     *  (SellerFigureCache). */
+    private static Map<Long, Map> timeFigures(com.sboxmarket.util.SellerFigureCache<Map> cache, Collection<Long> ids,
+                                              int days, Closure<List<Object[]>> read) {
+        Map<Long, Map> out = [:]
+        Set<Long> ask = [] as Set
+        ids.each { id ->
+            def known = cache.get("$id/$days")
+            if (known != null) out[id] = known else ask << id
+        }
+        if (ask.isEmpty()) return out
+        def rows = (read(ask, System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)) ?: []) as List<Object[]>
+        def medians = medianPerSeller(rows)
+        rows.countBy { it[0] as Long }.each { uid, n ->
+            if (uid == null) return
+            def f = [median: medians[uid], samples: n]
+            cache.put("$uid/$days", f, n as long)
+            out[uid] = f
+        }
+        out
     }
 
     /**
@@ -2367,32 +2443,39 @@ class TradeService {
         if (sellerUserIds == null || sellerUserIds.isEmpty()) return out
         def ids = sellerUserIds.findAll { it != null }.toSet()
         if (ids.isEmpty()) return out
-        def since = System.currentTimeMillis() - (lookbackDays * 24L * 60L * 60L * 1000L)
-        List<Object[]> rows
         try {
-            rows = tradeRepository.findRecentDeliveryMsForSellers(ids, since)
+            timeFigures(deliveryFigures, ids, lookbackDays) { ask, since ->
+                tradeRepository.findRecentDeliveryMsForSellers(ask, since)
+            }.each { uid, f -> if (f.median != null) out[uid] = f.median }
         } catch (Exception e) {
             log.debug("typicalDeliveryMsBulk lookup failed: ${e.message}")
-            return out
         }
-        if (rows == null || rows.isEmpty()) return out
-        medianPerSeller(rows)
+        out
     }
 
     /** {@code [seller, ms, buyer]} rows to one median per seller, absent under
      *  3 samples. Each buyer counts once (the median of theirs): one account
      *  buying cheap items and confirming days late set the figure alone. */
+    @groovy.transform.CompileStatic
     private static Map<Long, Long> medianPerSeller(List<Object[]> rows) {
+        Map<Long, Integer> samples = [:]
+        Map<Long, Map<Object, List<Long>>> perBuyer = [:]
+        for (Object[] r : rows) {   // a big seller has tens of thousands of these
+            if (r[0] == null || r[1] == null) continue
+            Long uid = ((Number) r[0]).longValue(), ms = ((Number) r[1]).longValue()
+            if (ms < 0L) continue
+            samples.merge(uid, 1, Integer.&sum)
+            perBuyer.computeIfAbsent(uid) { [:] as Map<Object, List<Long>> }
+                    .computeIfAbsent(r[2]) { [] as List<Long> }.add(ms)
+        }
         Map<Long, Long> out = [:]
-        rows.findAll { it[0] != null && it[1] != null && (it[1] as Long) >= 0L }
-            .groupBy { it[0] as Long }.each { uid, samples ->
-                if (samples.size() < 3) return
-                out[uid] = median(samples.groupBy { it[2] }.values()
-                    .collect { mine -> median(mine.collect { it[1] as Long }) })
-            }
+        perBuyer.each { Long uid, Map<Object, List<Long>> buyers ->
+            if (samples[uid] >= 3) out[uid] = median(buyers.values().collect { List<Long> mine -> median(mine) })
+        }
         out
     }
 
+    @groovy.transform.CompileStatic
     private static Long median(List<Long> values) {
         def v = values.sort(false)
         int mid = v.size().intdiv(2)
@@ -2404,10 +2487,8 @@ class TradeService {
      *  zero-volume seller. */
     int typicalShipSampleCount(Long sellerUserId, int lookbackDays = 90) {
         if (sellerUserId == null) return 0
-        def since = System.currentTimeMillis() - (lookbackDays * 24L * 60L * 60L * 1000L)
         try {
-            def samples = tradeRepository.findRecentShipMsForSeller(sellerUserId, since)
-            return samples == null ? 0 : samples.size()
+            return (shipFiguresOf([sellerUserId], lookbackDays)[sellerUserId]?.samples ?: 0) as int
         } catch (Exception ignored) {
             return 0
         }

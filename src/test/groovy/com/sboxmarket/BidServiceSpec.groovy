@@ -1175,11 +1175,12 @@ class BidServiceSpec extends Specification {
 
         then:
         listing.status == 'SOLD'
-        1 * notificationService.push(10L, 'AUCTION_WON', 'You won · Wizard Hat', _, 100L, path)
+        1 * notificationService.push(10L, 'AUCTION_WON', 'You won · Wizard Hat',
+            { it.contains('in your Platform Inventory now') == (seller == null) }, 100L, path)
 
         where:
         seller | path
-        null   | '/sell'
+        null   | '/sell?source=internal'
         99L    | '/profile?tab=trades'
     }
 
@@ -1808,6 +1809,8 @@ class BidServiceSpec extends Specification {
 
         then:
         1 * emails.sendAuctionWon('w@example.com', 'W', 'Wizard Hat', 50.00G, _, true, true)
+        1 * notificationService.push(99L, 'AUCTION_SOLD', _,
+            { it.contains('Our bot holds the item and sends it to the winner') && !it.contains('send the Steam trade offer') }, 100L, _)
 
         cleanup:
         service.steamEscrowService = null
@@ -2311,6 +2314,28 @@ class BidServiceSpec extends Specification {
         // Loser gets exactly one AUCTION_LOST push. It opens THIS auction: the
         // bare item page shows the item's next copy, still taking bids.
         1 * notificationService.push(20L, 'AUCTION_LOST', _, _, 100L, { it?.toString()?.endsWith('?listing=100') })
+    }
+
+    def "an unsold auction says where the item is: held by the bot #bot"() {
+        given:
+        service.steamEscrowService = Mock(com.sboxmarket.service.SteamEscrowService) {
+            isEscrowEnabled() >> true
+            hasCustodyRow(100L) >> bot
+        }
+        def listing = auctionListing(id: 100L, seller: 99L, expiresAt: System.currentTimeMillis() - 1000L)
+        listingRepository.findExpiredAuctions(_) >> [listing]
+        listingRepository.save(_) >> { Listing l -> l }
+
+        when:
+        service.sweepExpired()
+
+        then:
+        1 * notificationService.push(99L, 'AUCTION_EXPIRED_NO_BIDS', _, { it.toString().startsWith(says) }, 100L, _)
+
+        where:
+        bot   | says
+        true  | 'Our bot sends the item back to your Steam'
+        false | 'The item is back in your inventory'
     }
 
     def "settle returns a no-bid auction to the seller's inventory"() {

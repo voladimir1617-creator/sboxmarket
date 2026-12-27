@@ -44,21 +44,30 @@ import java.util.concurrent.atomic.AtomicLong
 class SaleLandedAnywayHttpSpec extends Specification {
 
     /** Cuts the connection at the next commit, on this thread, that holds a
-     *  PURCHASE row: 'landed' saves it first, 'gone' does not, 'down' saves it
-     *  and then lets nobody reach the database. */
+     *  wallet row or moves a trade: 'landed' saves it first, 'gone' does not,
+     *  'down' saves it and then lets nobody reach the database. */
     static class Cut {
         static final ThreadLocal<String> NEXT = new ThreadLocal<>()
         static final ThreadLocal<Boolean> DOWN = new ThreadLocal<>()
+        /** How many such commits to let through first. */
+        static final ThreadLocal<Integer> SKIP = new ThreadLocal<>()
+        /** What another thread does between the cut and the first look. */
+        static final ThreadLocal<Closure> THEN = new ThreadLocal<>()
 
         static Connection wrap(Connection real) {
             boolean sale = false
             Proxy.newProxyInstance(Cut.classLoader, [Connection] as Class[], { p, m, args ->
-                if (m.name == 'prepareStatement' && args[0].toString().toLowerCase().startsWith('insert into transactions')) sale = true
-                if (m.name == 'commit' && sale && NEXT.get()) {
+                if (m.name == 'prepareStatement' && args[0].toString().toLowerCase() =~ /^(insert into transactions|update trades) /) sale = true
+                if (m.name == 'commit' && sale && NEXT.get() && SKIP.get()) {
+                    SKIP.set(SKIP.get() - 1)
+                } else if (m.name == 'commit' && sale && NEXT.get()) {
                     def how = NEXT.get()
                     NEXT.remove()
                     if (how == 'gone') real.rollback() else real.commit()
                     if (how == 'down') DOWN.set(true)
+                    def then = THEN.get()
+                    THEN.remove()
+                    if (then) Thread.start(then).join(20_000)
                     throw new SQLException('An I/O error occurred while sending to the backend.', '08006')
                 }
                 try { return m.invoke(real, args) } catch (InvocationTargetException e) { throw e.targetException }
@@ -108,7 +117,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
         buyer = user(); seller = user(); copy = listing()
     }
 
-    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove() }
+    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove(); Cut.THEN.remove(); Cut.SKIP.remove() }
 
     private SteamUser user() {
         def n = SEQ.getAndIncrement()
@@ -318,6 +327,23 @@ class SaleLandedAnywayHttpSpec extends Specification {
         bells(buyer) == ['BUY_ORDER_FILLED']
     }
 
+    def "a buy order whose purchase was lost does not claim the one its buyer made by hand meanwhile"() {
+        given:
+        def order = orderRepo.save(new BuyOrder(buyerUserId: buyer.id, itemId: copy.item.id, maxPrice: 5G, quantity: 1, originalQuantity: 1))
+        def byHand = null
+
+        when:
+        Cut.NEXT.set('gone')
+        Cut.THEN.set({ byHand = buy(null) })
+        buyOrderService.tryMatch(copy)
+
+        then:
+        byHand.status == 200
+        soldOnce()
+        bells(buyer) == ['TRADE_OPENED']
+        orderRepo.findById(order.id).get().with { [it.status, it.quantity] } == ['ACTIVE', 1]
+    }
+
     // ── Offers ──
 
     private Offer offer(String author = 'USER') {
@@ -431,6 +457,236 @@ class SaleLandedAnywayHttpSpec extends Specification {
         cut      | status     | left | count | bell
         'landed' | 'ACCEPTED' | 96G  | 1     | 'TRADE_REQUESTED'
         'gone'   | 'PENDING'  | 100G | 0     | 'OFFER_RECEIVED'
+    }
+
+    @Unroll
+    def "an offer that may have been accepted by itself is not called pending (raised: #raised)"() {
+        given:
+        copy.maxDiscount = 0.5G
+        copy = listingRepo.save(copy)
+        def first = raised ? offerRepo.save(new Offer(offerFields() + [author: 'USER', status: 'PENDING', amount: 1G])) : null
+
+        when:
+        def r = raised ? post("/api/offers/${first.id}/raise", [amount: '4.00'], null, 'down')
+                       : post('/api/offers', [listingId: copy.id, amount: '4.00'], null, 'down')
+
+        then:
+        r.status == 500
+        r.json.code == 'REQUEST_UNKNOWN'
+        r.json.message == 'Your offer was high enough to be accepted at once, but we could not confirm the sale, so you may have been charged. Check Trades and Offers before you try again.'
+        balance() == 96G
+        txRepo.findAll().count { it.type == 'PURCHASE' && it.listingId == copy.id } == 1
+
+        where:
+        raised << [false, true]
+    }
+
+    // ── The other steps of a trade ──
+
+    private Trade openTrade(String state) {
+        buy(null)
+        def t = tradeRepo.findAll().find { it.listingId == copy.id }
+        t.state = state
+        tradeRepo.save(t)
+    }
+    private Map step(String what, Trade t, String cut) {
+        what.startsWith('admin/') ? post("/api/admin/trades/${t.id}/${what - 'admin/'}", [reason: 'x'], null, cut, null, staff())
+                                  : post("/api/trades/${t.id}/${what}", [reason: 'x'], null, cut, null, what in ['accept', 'sent'] ? seller : buyer)
+    }
+    private SteamUser staff() { def u = user(); u.role = 'ADMIN'; userRepo.save(u) }
+    private List money() {
+        [balance(), walletRepo.findByUsername("steam_${seller.steamId64}".toString()).balance,
+         txRepo.findAll().findAll { it.listingId == copy.id }.collect { [it.type, it.amount] }.sort { it.toString() }]
+    }
+
+    @Unroll
+    def "#what behind a cut connection is answered, paid and rung like an uncut one"() {
+        given: 'what an ordinary press answers, moves and rings'
+        def plain = step(what, openTrade(from), null)
+        def was = [money(), bells(buyer), bells(seller)]
+        buyer = user(); seller = user(); copy = listing()
+        def t = openTrade(from)
+
+        when:
+        def r = step(what, t, 'landed')
+
+        then:
+        plain.status == 200
+        r.status == 200
+        r.json.keySet() == plain.json.keySet()
+        r.json.state == plain.json.state && r.json.status == plain.json.status
+        tradeRepo.findById(t.id).get().state == to
+        [money(), bells(buyer), bells(seller)] == was
+
+        and: 'pressed again, it is refused and nothing moves'
+        step(what, t, null).status == 400
+        [money(), bells(buyer), bells(seller)] == was
+
+        where:
+        what            | from                    | to
+        'accept'        | 'PENDING_SELLER_ACCEPT' | 'PENDING_SELLER_SEND'
+        'sent'          | 'PENDING_SELLER_SEND'   | 'PENDING_BUYER_CONFIRM'
+        'cancel'        | 'PENDING_SELLER_ACCEPT' | 'CANCELLED'
+        'confirm'       | 'PENDING_BUYER_CONFIRM' | 'VERIFIED'
+        'dispute'       | 'PENDING_BUYER_CONFIRM' | 'DISPUTED'
+        'protection'    | 'PENDING_SELLER_ACCEPT' | 'PENDING_SELLER_ACCEPT'
+        'admin/release' | 'DISPUTED'              | 'VERIFIED'
+        'admin/cancel'  | 'DISPUTED'              | 'CANCELLED'
+    }
+
+    @Unroll
+    def "#what that saved nothing is an ordinary failure, and the next press does it"() {
+        given:
+        def t = openTrade(from)
+        def was = [money(), bells(buyer), bells(seller)]
+
+        when:
+        def r = step(what, t, 'gone')
+
+        then:
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        [money(), bells(buyer), bells(seller)] == was
+        tradeRepo.findById(t.id).get().state == from
+
+        and:
+        step(what, t, null).status == 200
+
+        where:
+        what            | from
+        'accept'        | 'PENDING_SELLER_ACCEPT'
+        'sent'          | 'PENDING_SELLER_SEND'
+        'cancel'        | 'PENDING_SELLER_ACCEPT'
+        'confirm'       | 'PENDING_BUYER_CONFIRM'
+        'dispute'       | 'PENDING_BUYER_CONFIRM'
+        'protection'    | 'PENDING_SELLER_ACCEPT'
+        'admin/release' | 'DISPUTED'
+        'admin/cancel'  | 'DISPUTED'
+    }
+
+    @Unroll
+    def "#what that nobody can look up says what may have happened"() {
+        given:
+        def t = openTrade(from)
+
+        when:
+        def r = step(what, t, 'down')
+
+        then:
+        r.status == 500
+        r.json.code == 'REQUEST_UNKNOWN'
+        r.json.message.contains(words)
+        r.json.message.endsWith('before you try again.')
+
+        where:
+        what            | from                    | words
+        'accept'        | 'PENDING_SELLER_ACCEPT' | 'the sale may already be accepted'
+        'sent'          | 'PENDING_SELLER_SEND'   | 'the item may already be marked as sent'
+        'cancel'        | 'PENDING_SELLER_ACCEPT' | 'the trade may already be cancelled and the buyer refunded'
+        'confirm'       | 'PENDING_BUYER_CONFIRM' | 'the seller may already have been paid'
+        'dispute'       | 'PENDING_BUYER_CONFIRM' | 'it may already be open'
+        'protection'    | 'PENDING_SELLER_ACCEPT' | 'you may have been charged for it'
+        'admin/release' | 'DISPUTED'              | 'the seller may already have been paid'
+        'admin/cancel'  | 'DISPUTED'              | 'the trade may already be cancelled and the buyer refunded'
+    }
+
+    @Unroll
+    def "a dispute staff rule on (#ruling) before its lost commit is looked up is still filed, and rings"() {
+        given:
+        def admin = staff()
+        def t = openTrade('PENDING_BUYER_CONFIRM')
+        def ruled = null
+
+        when:
+        Cut.THEN.set({ ruled = post("/api/admin/trades/${t.id}/${ruling}", [reason: 'x'], null, null, null, admin) })
+        def r = step('dispute', t, 'landed')
+
+        then:
+        ruled.status == 200
+        tradeRepo.findById(t.id).get().state == state
+        r.status == 200
+        bells(seller).count('TRADE_DISPUTED') == 1
+        bells(admin).count('TRADE_DISPUTED') == 1
+
+        where:
+        ruling    | state
+        'cancel'  | 'CANCELLED'
+        'release' | 'VERIFIED'
+    }
+
+    def "a dispute that was lost is not taken for the one the seller filed meanwhile"() {
+        given:
+        def t = openTrade('PENDING_BUYER_CONFIRM')
+        def other = null
+
+        when:
+        Cut.THEN.set({ other = post("/api/trades/${t.id}/dispute", [reason: 'y'], null, null, null, seller) })
+        def r = step('dispute', t, 'gone')
+
+        then:
+        other.status == 200
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        bells(seller).count('TRADE_DISPUTED') == 0
+        bells(buyer).count('TRADE_DISPUTED') == 1
+    }
+
+    private Trade covered() {
+        buy(null)
+        def t = tradeRepo.findAll().find { it.listingId == copy.id }
+        assert step('protection', t, null).status == 200
+        t = tradeRepo.findById(t.id).get()
+        t.state = 'PENDING_BUYER_CONFIRM'
+        tradeRepo.save(t)
+    }
+
+    def "a protected dispute that was lost after the cover was paid says so, and filing again pays nothing more"() {
+        given:
+        def t = covered()
+        def before = balance()
+
+        when: 'the cover is paid, then the dispute itself is lost'
+        Cut.SKIP.set(1)
+        def r = step('dispute', t, 'gone')
+
+        then:
+        balance() == before + 5G
+        tradeRepo.findById(t.id).get().state == 'PENDING_BUYER_CONFIRM'
+        r.status == 500
+        r.json.code == 'DISPUTE_NOT_SAVED'
+        r.json.message == 'Your Trade Protection cover of $5.00 was paid to your wallet, but your dispute was not saved. File it again so support can settle the trade. The cover is not paid twice.'
+        bells(seller).count('TRADE_DISPUTED') == 0
+
+        when:
+        def again = step('dispute', t, null)
+
+        then:
+        again.status == 200
+        again.json.state == 'DISPUTED'
+        balance() == before + 5G
+        bells(seller).count('TRADE_DISPUTED') == 1
+    }
+
+    @Unroll
+    def "a protected dispute whose own commit was #cut tells about the cover only when needed"() {
+        given:
+        def t = covered()
+        def before = balance()
+
+        when:
+        Cut.SKIP.set(1)
+        def r = step('dispute', t, cut)
+
+        then:
+        balance() == before + 5G
+        tradeRepo.findById(t.id).get().state == 'DISPUTED'
+        r.status == status
+        r.json.message == words
+
+        where:
+        cut      | status | words
+        'landed' | 200    | null
+        'down'   | 500    | 'Your Trade Protection cover of $5.00 was paid to your wallet, but we could not confirm your dispute, so it may already be open. Check Trades before you try again.'
     }
 
     // ── What else waits for the commit ──

@@ -912,7 +912,7 @@ class EmailServiceSpec extends Specification {
     }
 
     def "sendAuctionWon for SkinBox's own stock names no seller and no send window"() {
-        given: 'an auction of a listing with no seller, whose trade opens in PENDING_BUYER_CONFIRM'
+        given: 'an auction of a listing with no seller, which opens no trade'
         def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
 
         when:
@@ -923,6 +923,8 @@ class EmailServiceSpec extends Specification {
         then:
         1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
             f.text.contains("SkinBox's own stock, so there is no seller to wait on") &&
+            f.text.contains('is in your Platform Inventory now') && f.text.contains('/sell?source=internal') &&
+            !f.text.contains('Trades') &&
             !f.text.contains('seller has been notified') &&
             !f.text.contains('days to send')
         })

@@ -309,7 +309,7 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
 .cart-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto auto 40px; align-items: center; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .cart-row.is-gone .cart-thumb, .cart-row.is-gone .cart-price { opacity: .45; }
 .cart-info { min-width: 0; }
-.cart-name { overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.cart-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .cart-id { color: var(--ink-3); font-size: 13px; }
 .cart-id a, .loadout-slot-name a, .item-details a { padding-block: 5px; }
 .cart-id a { color: var(--ink-2); font-weight: 600; }
@@ -436,6 +436,6 @@ button.modal-demand-chip:hover { color: var(--ink); text-decoration: underline; 
   .item-layout { grid-template-columns: min(100dvh - 90px, 45%) minmax(0, 1fr); gap: 0 28px; }
   .modal-preview { position: sticky; top: 12px; width: auto; margin: 0; border-radius: var(--r-xl); }
   .item-panel { grid-area: 1 / 2; margin: 0; }
-  .item-layout > .modal-body { grid-column: 1 / -1; }
+  .item-layout > .modal-body { grid-column: 1 / -1; position: relative; background: var(--bg); }
   .modal-breadcrumb { margin-bottom: 12px; }
 }

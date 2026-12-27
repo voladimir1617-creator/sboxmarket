@@ -25,4 +25,21 @@ class FrontPagePictures {
     }
 
     List<String> addresses() { last }
+
+    private volatile List<String> market = [].asImmutable()
+
+    /** The first cards of the unfiltered market, dearest first, chosen like
+     *  dedupedListings in app.js: one card per item, its cheapest copy. */
+    void rememberMarket(List<Listing> rows) {
+        def cheapest = (rows ?: []).findAll { it?.item }.groupBy { it.item.id }.values()
+            .collect { copies -> copies.min { shownPrice(it) } }
+        market = cheapest.sort { -shownPrice(it) }.take(2)*.item*.imageUrl.findAll().asImmutable()
+    }
+
+    List<String> marketAddresses() { market }
+
+    /** What a card shows: an auction's top bid once there is one, else the price. */
+    static BigDecimal shownPrice(Listing l) {
+        (l.listingType == 'AUCTION' && l.currentBid ? l.currentBid : l.price) ?: BigDecimal.ZERO
+    }
 }

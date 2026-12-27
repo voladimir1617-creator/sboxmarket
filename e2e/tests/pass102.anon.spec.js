@@ -41,7 +41,10 @@ test.describe('pass 102 · banner dismiss focus', () => {
     const T = { id: 41, sellerUserId: 3, buyerUserId: 8, state: 'PENDING_SELLER_ACCEPT', itemName: 'Red Cap', createdAt: Date.now() - 5 * 3600_000, updatedAt: Date.now() - 5 * 3600_000 };
     await page.route('**/api/trades', (r) => r.fulfill(json([T])));
     await page.goto('/market');
-    // The trade reminder comes with its own answer: there must be a next banner to hand focus to.
+    // The reminder belongs to pages opened after its answer is known.
+    await page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+    await page.reload();
+    // There must be a next banner to hand focus to.
     await expect(page.getByRole('link', { name: 'Open trade' })).toBeVisible({ timeout: 20_000 });
     const close = page.getByRole('button', { name: 'Dismiss email verification reminder' });
     await close.focus({ timeout: 20_000 });
@@ -55,6 +58,9 @@ test.describe('pass 102 · banner dismiss focus', () => {
     const T = { id: 41, sellerUserId: 3, buyerUserId: 8, state: 'PENDING_SELLER_ACCEPT', itemName: 'Red Cap', createdAt: Date.now() - 5 * 3600_000, updatedAt: Date.now() - 5 * 3600_000 };
     await page.route('**/api/trades', (r) => r.fulfill(json([T])));
     await page.goto('/market');
+    // The reminder belongs to pages opened after its answer is known.
+    await page.waitForFunction(() => localStorage.getItem('sb_trade_wait'));
+    await page.reload();
     const close = page.getByRole('button', { name: 'Dismiss reminder' });
     await close.focus({ timeout: 20_000 });
     await page.keyboard.press('Enter');

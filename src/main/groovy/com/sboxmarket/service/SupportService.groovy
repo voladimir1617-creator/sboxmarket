@@ -75,8 +75,8 @@ class SupportService {
                        "and a delivered trade releases to the seller 8 days after it was marked sent if the buyer doesn't " +
                        "confirm. A staff member will reply here too."
             case 'REFUND':
-                return "Thanks — a refund specialist will review your trade details and the item delivery status, " +
-                       "then follow up here. Typical review turnaround is under 24 hours. If you have a screenshot " +
+                return "Thanks — staff will review your trade details and the item delivery status, " +
+                       "then follow up here as soon as they can. If you have a screenshot " +
                        "of the Steam trade offer (or the missing / mismatched item) paste a link to it in a reply."
             case 'ACCOUNT':
                 return "For account issues, please confirm the Steam ID64 shown in your Personal Info tab. We can " +
@@ -85,7 +85,7 @@ class SupportService {
                 return "Thanks for the bug report — tell us which browser you're on and the last action you took " +
                        "before it happened. A screenshot of the DevTools console helps too."
             default:
-                return "Thanks for reaching out, a support agent will reply shortly. In the meantime you can " +
+                return "Thanks for reaching out, staff will reply here as soon as they can. In the meantime you can " +
                        "browse the FAQ via the Help menu."
         }
     }

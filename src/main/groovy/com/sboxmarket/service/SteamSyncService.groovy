@@ -176,7 +176,8 @@ class SteamSyncService {
         // row can be removed before its turn comes. upsertUser below is
         // find-OR-CREATE: refreshing a vanished row would re-mint the account
         // with a fresh $0 wallet and a WELCOME push. A removed user stays removed.
-        if (user.id != null && !steamUserRepository.findById(user.id).isPresent()) {
+        // The id alone is not enough: on a rebuilt table it can belong to someone else.
+        if (user.id != null && steamUserRepository.findById(user.id).orElse(null)?.steamId64 != user.steamId64) {
             log.debug("Steam sync skipped for ${user.steamId64}: user row no longer exists")
             return
         }

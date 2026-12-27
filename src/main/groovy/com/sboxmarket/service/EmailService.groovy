@@ -448,8 +448,9 @@ A chargeback was filed against your ${MoneyText.usd(amount ?: BigDecimal.ZERO)} 
 deposit. While the dispute is open, your wallet cannot withdraw, buy, or
 send offers.
 
-If you filed this yourself: thanks for letting us know. The hold clears
-automatically once your bank closes the dispute.
+If you filed this yourself: the hold ends if the dispute is closed in our
+favour. If your bank returns the money to you, it stays until our staff
+have settled your wallet.
 
 If you DID NOT file this (the chargeback came from your bank without
 your say-so), somebody may have used your card or taken over your
@@ -459,8 +460,8 @@ account. Act now:
   2. Change your Steam password and review devices / sessions.
   3. Reply to this email and we'll review + lock the account for safety.
 
-Either way, the withdrawal hold stays in place until the dispute closes.
-This usually takes 7-14 business days on Stripe's side.
+Either way, the hold stays in place while the dispute is open. Your bank
+sets how long that takes.
 
 — The SkinBox team
 """.stripIndent()
@@ -856,7 +857,7 @@ Your cap was: ${usd(maxCap)}
 ${hasSeller ? """${botHeld ? BOT_DELIVERY : 'The seller has been notified to send the Steam trade offer.'} Track the trade here:
 ${publicUrl}/profile?tab=trades
 
-If anything looks off (wrong price, wrong item) open a dispute from the trade row and staff will review.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
+If anything looks off (wrong price, wrong item) open a dispute from the trade row and staff will review.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal\nYou can sell it again here, but it can't be moved to your Steam inventory."}
 
 — The SkinBox team
 """.stripIndent()
@@ -993,8 +994,8 @@ If the seller never sent the item (or sent the wrong one), open a
 ticket from:
 ${publicUrl}/profile?tab=trades
 
-Staff will review the case even after auto-release. Please act within
-30 days — older trades are harder to re-open.
+The seller has now been paid, so a refund is not certain, but staff will
+look at the case. Please write as soon as you can.
 
 — The SkinBox team
 """.stripIndent()
@@ -1112,8 +1113,8 @@ Anti-snipe rules: a bid in the final 30 seconds extends the close by another 30 
     }
 
     /** {@code hasSeller} is false for an auction of SkinBox's own stock
-     *  (listing.sellerUserId == null): TradeService.open starts that trade in
-     *  PENDING_BUYER_CONFIRM, so there is no seller and no send window. */
+     *  (listing.sellerUserId == null): no trade opens and the item is in the
+     *  winner's Platform Inventory at once. */
     void sendAuctionWon(String toEmail, String displayName, String itemName, BigDecimal finalPrice, String itemUrl,
                         boolean hasSeller, boolean botHeld = false) {
         if (!toEmail) return
@@ -1125,8 +1126,8 @@ You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.
 
 ${botHeld ? BOT_DELIVERY : hasSeller
     ? "The seller has been notified and has ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} to send the Steam\ntrade offer. If they don't, the trade cancels and you're refunded in full."
-    : "This item comes from SkinBox's own stock, so there is no seller to wait on."}
-You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}
+    : "This item comes from SkinBox's own stock, so there is no seller to wait on. It is in your Platform Inventory now:\n${publicUrl}/sell?source=internal\nYou can sell it again here, but it can't be moved to your Steam inventory."}
+${botHeld || hasSeller ? "You can track the trade from Profile → Trades${itemUrl ? ' or open the item: ' + absUrl(itemUrl) : '.'}" : itemUrl ? 'The item: ' + absUrl(itemUrl) : ''}
 
 — The SkinBox team
 """.stripIndent()
@@ -1257,12 +1258,12 @@ You purchased ${itemName ?: 'an item'}${sellerLine} for ${usd(price)}.
 ${botHeld ? """Your payment is held in escrow until you have the item. ${BOT_DELIVERY}
 
 Track the trade's status any time:
-${publicUrl}/profile?tab=trades""" : hasSeller ? """The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
+${publicUrl}/profile?tab=trades""" : hasSeller ? """The funds are held in escrow until the seller sends the Steam trade offer and you confirm receipt. If you do nothing, the seller is paid ${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} after marking the item sent, so if it is missing or wrong, open a dispute before then. Expect an email or bell notification when the seller marks it sent — then head to steamcommunity.com to accept the offer.
 
 Track the trade's status any time:
 ${publicUrl}/profile?tab=trades
 
-If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}, the trade auto-cancels and you'll be fully refunded.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal"}
+If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'}, the trade auto-cancels and the price goes back to your SkinBox wallet.""" : "It came from SkinBox's own stock and is in your Platform Inventory now:\n${publicUrl}/sell?source=internal\nYou can sell it again here, but it can't be moved to your Steam inventory."}
 
 — The SkinBox team
 """.stripIndent()

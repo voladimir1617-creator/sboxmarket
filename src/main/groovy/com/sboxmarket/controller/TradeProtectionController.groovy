@@ -82,7 +82,7 @@ class TradeProtectionController {
     @PostMapping('/api/trades/{id}/protection')
     ResponseEntity<TradeProtection> enable(@PathVariable Long id, HttpServletRequest req) {
         def uid = requireUser(req)
-        ResponseEntity.ok(tradeProtectionService.enable(uid, id))
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm { tradeProtectionService.enable(uid, id) })
     }
 
     /**
