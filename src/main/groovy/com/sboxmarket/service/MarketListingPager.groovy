@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional
  *
  * The order is exactly ListingService.getActiveListings' order: its base
  * query sorts by price then id, and its in-memory sorts are stable, so
- * every sort here ends in the same price-then-id tie-break.
+ * every sort here ends in the same price-then-id tie-break. A sort that
+ * names a price is in price order, for a search too.
  *
  * The query text is built only from the fixed strings below; every value a
  * visitor sends is a bound parameter.
@@ -100,6 +101,10 @@ class MarketListingPager {
             if (word.category != null) {
                 where << " OR i.category = :qc$n"
                 params["qc$n".toString()] = word.category
+            }
+            if (word.rarity != null) {
+                where << " OR i.rarity = :qr$n"
+                params["qr$n".toString()] = word.rarity
             }
             where << ')'
         }

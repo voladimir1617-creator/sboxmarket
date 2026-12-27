@@ -15,6 +15,8 @@ interface BidRepository extends JpaRepository<Bid, Long> {
            "ORDER BY b.amount DESC, CASE WHEN b.status IN ('WINNING', 'WON') THEN 0 ELSE 1 END, b.createdAt ASC, b.id ASC")
     List<Bid> findByListing(@Param("id") Long listingId)
 
+    boolean existsByListingIdAndBidderUserId(Long listingId, Long bidderUserId)
+
     /** Paged companion — a hot auction can attract hundreds of bid rows
      *  (snipe-bot territory); the bid-history UI only needs the top N.
      *  Sort order matches the unbounded variant. */

@@ -113,7 +113,7 @@ class CsrController {
         com.sboxmarket.util.InputLimits.requireMax(body, 'note',
             com.sboxmarket.util.InputLimits.MEDIUM_TEXT,
             'NOTE_TOO_LONG', 'note')
-        ResponseEntity.ok(csrService.issueGoodwillCredit(uid, id, amount, body.note as String))
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm { csrService.issueGoodwillCredit(uid, id, amount, body.note as String) })
     }
 
     // ── Flag listing for admin review ──────────────────────────────

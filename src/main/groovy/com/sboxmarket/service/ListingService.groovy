@@ -128,7 +128,7 @@ class ListingService {
         // One plain word is the query's own LIKE; anything else is matched
         // below by the rule MarketListingPager runs in the database.
         def words = com.sboxmarket.util.SearchWords.parse(com.sboxmarket.util.SearchWords.unescapeLike(search))
-        boolean plain = words.size() == 1 && words[0].category == null &&
+        boolean plain = words.size() == 1 && !com.sboxmarket.util.SearchWords.reachPastNames(words) &&
             words[0].text == com.sboxmarket.util.SearchWords.unescapeLike(search)
         def q    = plain ? search : ''
         def cat  = (category != null && category != 'All')     ? category : ''
@@ -139,7 +139,7 @@ class ListingService {
         def lt   = (listingType in ['BUY_NOW', 'AUCTION'])      ? listingType : ''
         def listings = listingRepository.findActivePublic(q, cat, rar, lt, minPrice, maxPrice)
         if (words && !plain) {
-            listings = listings.findAll { com.sboxmarket.util.SearchWords.matches(words, it.item?.name, it.item?.category) }
+            listings = listings.findAll { com.sboxmarket.util.SearchWords.matches(words, it.item?.name, it.item?.category, it.item?.rarity) }
         }
 
         // JPQL returns price ASC; flip/sort in-memory for the non-default
@@ -1306,7 +1306,6 @@ class ListingService {
         log.warn("User ${reporterUserId} reported listing ${listingId} (${cleanReason}); total reports=${listing.reportCount}")
         [
             id:           listing.id,
-            reportCount:  listing.reportCount,
             thanks:       "Report received — an admin will review it shortly."
         ]
     }

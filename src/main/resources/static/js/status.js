@@ -124,6 +124,10 @@ function render(results) {
                            'One or more services are unreachable. Trades in flight are safe — see below.';
   }
 
+  renderRows(grid, results);
+}
+
+function renderRows(grid, results) {
   grid.innerHTML = '';
   results.forEach(r => {
     const row = document.createElement('div');
@@ -135,12 +139,16 @@ function render(results) {
         '<div class="status-row-sub">' + subText + '</div>' +
       '</div>' +
       '<div class="status-row-badge ' + (r.status === 'offline' ? 'warn' : r.status) + '">' +
-        (r.status === 'up' ? 'OPERATIONAL' : r.status === 'warn' ? 'DEGRADED' : r.status === 'offline' ? 'NOT CHECKED' : 'DOWN') +
+        (r.status === 'up' ? 'OPERATIONAL' : r.status === 'wait' ? 'CHECKING' : r.status === 'warn' ? 'DEGRADED' : r.status === 'offline' ? 'NOT CHECKED' : 'DOWN') +
       '</div>';
     grid.appendChild(row);
   });
 }
 
+// Every service is listed from the start: seven rows arriving at once pushed
+// the footer half a screen down.
+const firstGrid = document.getElementById('grid');
+if (firstGrid) renderRows(firstGrid, CHECKS.map(c => ({ ...c, status: 'wait' })));
 runChecks();
 setInterval(runChecks, 30_000);
 // Back online: check straight away instead of leaving "You're offline" up for up to 30s.

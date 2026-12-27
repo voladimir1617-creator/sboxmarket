@@ -36,9 +36,10 @@ class SteamAuthController {
      *  else's browser (login CSRF). One use only. */
     static final String SESSION_LOGIN_STATE = "steamLoginState"
     private static final java.security.SecureRandom STATE_RANDOM = new java.security.SecureRandom()
-    /** Cap on the post-login next path. Long enough for `/profile/transactions?range=2026-04` style
-     *  deep links, short enough that an attacker can't smuggle anything large. */
-    static final int NEXT_MAX_LEN = 200
+    /** Cap on the post-login next path. Long enough for an item link carrying an
+     *  ad's own parameters (a gclid or fbclid with the utm_ names runs well past
+     *  200), short enough that an attacker can't smuggle anything large. */
+    static final int NEXT_MAX_LEN = 1024
 
     /** The body the dev-login GUARD returns when the deployment can move real
      *  money, so a shut door is provable rather than merely quiet. The other

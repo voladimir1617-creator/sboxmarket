@@ -1,6 +1,6 @@
 // The site's own question box, in place of the browser's confirm, prompt and
 // alert pop-ups. One <AskHost/> is mounted in App; everything else calls:
-//   askConfirm({ title, body, amount, confirmLabel, cancelLabel, danger }) -> true | false
+//   askConfirm({ title, body, amount, confirmLabel, cancelLabel, danger, careful }) -> true | false
 //     amount: { label, value, note }; the note says the dollars charged (approxNote)
 //   askForm({ title, body, fields, confirmLabel, ... })  -> { name: text } | null
 //   askText({ title, label, initial, required, ... })    -> text | null
@@ -104,8 +104,9 @@ function AskBox({ q }) {
     // showModal puts the box above every page and dialog and makes them inert.
     try { box.showModal(); } catch (_) { box.setAttribute('open', ''); }
     closeBox = () => { try { box.close(); } catch (_) { box.removeAttribute('open'); } };
-    // A destructive question starts on the way out, any other on its answer.
-    const first = box.querySelector('input, textarea') || box.querySelector(q.danger ? '.ask-cancel' : '.ask-confirm');
+    // A question that destroys something or moves money (it names an amount, or
+    // says careful) starts on the way out: Enter twice must not answer it.
+    const first = box.querySelector('input, textarea') || box.querySelector(q.danger || q.amount || q.careful ? '.ask-cancel' : '.ask-confirm');
     if (first) { first.focus({ preventScroll: true }); if (first.select) first.select(); }
 
     // The phone's Back gesture, or a browser closing the box by itself.

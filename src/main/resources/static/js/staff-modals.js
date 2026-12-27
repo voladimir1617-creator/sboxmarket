@@ -2446,6 +2446,11 @@ function AdminDashboardTab({ onNavTab }) {
   const prices = stats.steamPrices;
   // Nothing from Steam for two hours is broken: some listed item is always due sooner.
   const pricesDown = prices && prices.outOfDate > 0 && (!prices.lastAnswerAt || Date.now() - prices.lastAnswerAt > 7_200_000);
+  const byDay = Array.isArray(stats.earnedByDay) ? stats.earnedByDay : [];
+  const heldTrades = Number(stats.heldTrades || 0);
+  // Own stock counts at its sale price: what it cost SkinBox is not recorded.
+  const earned = (label, span) => Stat(label, fmt(stats['earned' + span] || 0), null, null, null,
+    `Fees ${fmt(stats['fees' + span] || 0)} · own stock sold ${fmt(stats['ownStock' + span] || 0)}`);
   const group = (title, ...cells) => h('section', { className: 'staff-group' },
     h('h2', { className: 'staff-h' }, title),
     h('div', { className: 'admin-stats-grid' }, ...cells));
@@ -2475,16 +2480,34 @@ function AdminDashboardTab({ onNavTab }) {
       // Money at risk: each one holds a user's withdrawals.
       Stat('Active Chargebacks',   Number(stats.activeChargebacks || 0),
            stats.activeChargebacks > 0 ? 'red' : '', null, 'disputes')),
-    group('Money',
-      // Every fee charged, card processing not yet taken off.
-      Stat('Fee income 24h',       fmt(stats.fees24h || 0)),
-      Stat('Fee income 7d',        fmt(stats.fees7d || 0)),
-      Stat('Fee income 30d',       fmt(stats.fees30d || 0)),
-      Stat('Left after costs 30d', fmt(stats.netMargin30d || 0), stats.netMargin30d < 0 ? 'red' : ''),
-      // The SALE rows: what sellers were credited, our fee already off.
-      Stat('Paid to sellers 24h',  fmt(stats.sales24h || 0), null, salesDelta, 'trades:VERIFIED'),
+    h('div', { className: 'staff-group' }, group('What SkinBox earned',
+      // A sale counts once it completes; a cancelled or refunded one never does.
+      earned('Earned 24h', '24h'),
+      earned('Earned 7d', '7d'),
+      earned('Earned 30d', '30d'),
+      earned('Earned in total', 'Total'),
+      Stat('Left after costs 30d', fmt(stats.netMargin30d || 0), stats.netMargin30d < 0 ? 'red' : '', null, null,
+           'Card fees, chargebacks and staff credits taken off')),
+    byDay.length > 0 && h('table', { className: 'db-table staff-block' },
+      h('thead', null, h('tr', null,
+        h('th', null, 'Day (UTC)'),
+        ...['Sale fees', 'Trade Protection', 'Own stock sold', 'Earned'].map(t => h('th', { key: t, className: 'right' }, t)))),
+      h('tbody', null, byDay.map((d, i) => h('tr', { key: d.day, className: 'db-row' },
+        h('td', null, new Date(d.day).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }), i === 0 ? ' (so far)' : ''),
+        ...[['Sale fees', d.saleFees], ['Trade Protection', d.protection], ['Own stock sold', d.ownStock], ['Earned', d.earned]]
+          .map(([t, v]) => h('td', { key: t, 'data-label': t, className: 'right db-mono' }, fmt(v || 0)))))))),
+    group('What SkinBox owes users',
+      Stat('In user wallets',      fmt(stats.totalEscrow || 0), null, null, null, 'Includes sale money still on hold'),
+      Stat('Held for open trades', fmt(stats.heldInTrades || 0), null, null, null, `${heldTrades} trade${heldTrades === 1 ? '' : 's'} not finished`),
+      Stat('Withdrawals to pay',   fmt(stats.pendingWithdrawalsAmount || 0), null, null, 'withdrawals'),
+      Stat('Owed in total',        fmt(stats.owedTotal || 0)),
+      Stat('Money on hand',        fmt(stats.moneyOnHand || 0), null, null, null, 'Deposits less refunds, payouts and card fees, from our records'),
+      // Below zero: users hold more than was ever paid in.
+      Stat('Left after paying everyone', fmt(stats.leftAfterOwed || 0), stats.leftAfterOwed < 0 ? 'red' : '', null, null, 'Money on hand less what is owed')),
+    group('Money moving',
       Stat('Deposits 24h',         fmt(stats.deposits24h || 0), null, depositDelta),
-      Stat('Total wallet balances', fmt(stats.totalEscrow || 0))),
+      // The SALE rows: what sellers were credited, our fee already off.
+      Stat('Paid to sellers 24h',  fmt(stats.sales24h || 0), null, salesDelta, 'trades:VERIFIED')),
     group('Trades in escrow',
       Stat('Escrow · awaiting seller accept', Number(stats.pendingSellerAccept || 0),
            null, null, 'trades:PENDING_SELLER_ACCEPT'),
@@ -3226,7 +3249,7 @@ function AdminUsersTab({ me }) {
     const verb = amt >= 0 ? 'CREDIT' : 'DEBIT';
     if (!await askConfirm({
       title: `${verb} ${usdAmount(Math.abs(amt))} ${amt >= 0 ? 'to' : 'from'} the wallet of ${label}?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
-      confirmLabel: `${amt >= 0 ? 'Credit' : 'Debit'} ${usdAmount(Math.abs(amt))}`, cancelLabel: 'Leave wallet as is', danger: amt < 0
+      confirmLabel: `${amt >= 0 ? 'Credit' : 'Debit'} ${usdAmount(Math.abs(amt))}`, cancelLabel: 'Leave wallet as is', danger: amt < 0, careful: true
     })) return;
     setBusy(true);
     try {
@@ -4485,7 +4508,7 @@ function CsrLookupTab() {
     // before it lands in the ledger.
     if (!await askConfirm({
       title: `CREDIT ${usdAmount(value)} to the wallet of ${label}?`, body: 'This adjusts the balance immediately and is logged in the audit trail.',
-      confirmLabel: `Credit ${usdAmount(value)}`, cancelLabel: "Don't credit"
+      confirmLabel: `Credit ${usdAmount(value)}`, cancelLabel: "Don't credit", careful: true
     })) return;
     setBusy(true);
     try {

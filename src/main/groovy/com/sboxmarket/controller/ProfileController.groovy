@@ -966,7 +966,7 @@ class ProfileController {
                 .collect { t -> [
                     id: t.id, type: t.type, status: t.status,
                     amount: t.amount, currency: t.currency,
-                    description: t.description, listingId: t.listingId,
+                    description: com.sboxmarket.util.StaffNotes.description(t.type, t.description), listingId: t.listingId,
                     stripeReference: com.sboxmarket.util.StaffNotes.reference(t.type, t.stripeReference), createdAt: t.createdAt
                 ] },
             // Batch 1082 — every listing the user has ever created, not
@@ -1161,10 +1161,12 @@ class ProfileController {
             // lifetime audit count and matches the existing /admin/audit
             // CSV export cap.
             auditLog: auditLogRepository?.bySubject(uid,
-                    org.springframework.data.domain.PageRequest.of(0, 1000))?.collect { a -> [
+                    org.springframework.data.domain.PageRequest.of(0, 1000))
+                // Rows of staff at work on the account stay with staff, as on /security-activity.
+                ?.findAll { !com.sboxmarket.util.StaffNotes.staffOnly(it.eventType) }?.collect { a -> [
                 id:         a.id,
                 eventType:  a.eventType,
-                summary:    a.summary,
+                summary:    com.sboxmarket.util.StaffNotes.auditSummary(a.eventType, a.summary),
                 // The row holds the address of whoever acted. Only the
                 // user's own belongs here: a sale, dispute or staff action
                 // carries the other person's IP and browser.

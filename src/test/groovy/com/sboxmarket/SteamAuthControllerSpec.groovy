@@ -130,6 +130,11 @@ class SteamAuthControllerSpec extends Specification {
         0 * ses.setAttribute(SteamAuthController.SESSION_NEXT, _)
     }
 
+    /** An item link as an ad opens it: over 200 characters, which used to send
+     *  the visitor to the front page after signing in. */
+    static final String AD_LINK = '/item/5?listing=9&utm_source=facebook&utm_medium=paid_social&utm_campaign=winter_hats' +
+        '&fbclid=' + 'IwZXh0bgNhZW0' * 12 + '&gclid=' + 'Cj0KCQiA' * 11
+
     def "sanitizeNext rejects every off-site / header-injection vector"() {
         expect:
         SteamAuthController.sanitizeNext(input) == expected
@@ -171,8 +176,9 @@ class SteamAuthControllerSpec extends Specification {
         '/..//evil.com'                  | '/'
         '/sell/../../x'                  | '/'
         '/market?q=a//b..c'              | '/market?q=a//b..c'
-        // Length cap (NEXT_MAX_LEN = 200).
-        ('/' + ('a' * 250))              | '/'
+        // An ad's own parameters stay within the cap (NEXT_MAX_LEN = 1024).
+        AD_LINK                          | AD_LINK
+        ('/' + ('a' * 1024))             | '/'
     }
 
     // ── /me ─────────────────────────────────────────────────────

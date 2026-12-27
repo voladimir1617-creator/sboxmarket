@@ -926,6 +926,10 @@ class ListingController {
          .replace('_', '\\_')
     }
 
+    // Known trade-off: a blocked seller's rows go even when they list
+    // anonymously, so someone who blocks an anonymous shop and compares the
+    // market before and after can tell which masked listings were its. Showing
+    // them instead would break the block, which matters more.
     private List<Listing> filterBlocked(List<Listing> rows, HttpServletRequest req) {
         if (rows == null || rows.isEmpty()) return rows
         def viewer = req?.session?.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
@@ -1145,6 +1149,8 @@ class ListingController {
         boolean anonymousStall = anonymousShopService?.isAnonymous(userId) &&
             viewerOf(req) != userId
         if (anonymousStall) visible = []
+        // The times and counts of those listings would tie them back just the same.
+        boolean tiesHidden = anonymousStall && anonymousShopService.hidesFrom(userId, viewerOf(req))
         decorateWithSellerRating(visible)
         // Derive away-mode: seller has active listings but all of them are
         // hidden. Lets the UI show "This seller is away" instead of an
@@ -1274,13 +1280,13 @@ class ListingController {
                 // live seller and a dormant one. Null when they have no
                 // active listings or when banned (same privacy posture
                 // as the rest of the seller block).
-                lastListedAt:      isBanned ? null : listingService.lastListedAtBySeller(userId),
+                lastListedAt:      isBanned || tiesHidden ? null : listingService.lastListedAtBySeller(userId),
                 // Batch 1047 — complement to lastListedAt: most-recent
                 // soldAt across the seller's SOLD listings. Listing
                 // activity and sales activity tell different stories —
                 // a seller who lists often but never sells is different
                 // from one who trades routinely. Buyers want both signals.
-                lastSoldAt:        isBanned ? null : sales.lastSoldAt,
+                lastSoldAt:        isBanned || tiesHidden ? null : sales.lastSoldAt,
                 // Optional self-written bio, sanitised + capped at 500
                 // chars on write. Null when the seller hasn't set one.
                 // Hidden for banned accounts — we don't want the
@@ -1294,9 +1300,10 @@ class ListingController {
             // instead of "no active listings".
             anonymousShop:    anonymousStall,
             // A COUNT, not the grid's size: the grid stops at 500 rows.
-            count:            Math.max(0L, totalActive - hiddenActive),
+            // Null (not 0, which would be untrue) when it must not be told.
+            count:            tiesHidden ? null : Math.max(0L, totalActive - hiddenActive),
             away:             away && !isBanned,
-            awayCount:        (away && !isBanned) ? awayCount : 0,
+            awayCount:        (away && !isBanned && !tiesHidden) ? awayCount : 0,
             // Scheduled "back on X" timestamp when the seller explicitly
             // set an until-date on the away toggle (batch 628). Null when
             // the seller just flipped away without a schedule. Future
@@ -1362,7 +1369,8 @@ class ListingController {
         if (body?.expectedPrice != null) {
             expected = com.sboxmarket.util.MoneyParse.parse(body.expectedPrice, 'expectedPrice', 'INVALID_PRICE')
             def lOpt = listingService.findById(id)
-            if (lOpt != null && lOpt.price != null && lOpt.price.compareTo(expected) != 0) {
+            // A hidden or not yet live listing gets buy()'s own refusal, without its price.
+            if (lOpt != null && !com.sboxmarket.util.ListingSight.offMarket(lOpt) && lOpt.price != null && lOpt.price.compareTo(expected) != 0) {
                 throw new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
                     "The price moved from \$${expected} to \$${lOpt.price}. You were not charged.")
             }
@@ -1408,7 +1416,7 @@ class ListingController {
      *  the listing is still for sale. Re-read it and say what happened. */
     private RuntimeException lostPurchaseRace(Long id, BigDecimal expected, RuntimeException lost) {
         def now = listingService.findById(id)
-        if (now == null || now.status != 'ACTIVE') return lost
+        if (now == null || now.status != 'ACTIVE' || Boolean.TRUE.equals(now.hidden)) return lost
         if (expected != null && now.price != null && now.price.compareTo(expected) != 0) {
             return new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
                 "The price moved from \$${expected} to \$${now.price}. You were not charged.")

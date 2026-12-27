@@ -82,11 +82,11 @@ class DatabaseControllerSpec extends Specification {
 
     def "falls back to `search` alias when canonical `q` is blank"() {
         given:
-        1 * itemRepository.searchCatalogue('hat', '', '', null, null, _) >> pageOf([])
+        1 * itemRepository.searchCatalogue('wizard', '', '', null, null, _) >> pageOf([])
         _ * itemRepository.count() >> 0L
 
         when:
-        controller.list('', 'hat', 'All', 'All', 'rarest', false, null, null, 60, 0)
+        controller.list('', 'wizard', 'All', 'All', 'rarest', false, null, null, 60, 0)
 
         then:
         true  // mock verifies the fallthrough value
@@ -94,11 +94,11 @@ class DatabaseControllerSpec extends Specification {
 
     def "uses canonical `q` when both q and search are provided"() {
         given:
-        1 * itemRepository.searchCatalogue('hat', '', '', null, null, _) >> pageOf([])
+        1 * itemRepository.searchCatalogue('wizard', '', '', null, null, _) >> pageOf([])
         _ * itemRepository.count() >> 0L
 
         when:
-        controller.list('hat', 'IGNORED', 'All', 'All', 'rarest', false, null, null, 60, 0)
+        controller.list('wizard', 'IGNORED', 'All', 'All', 'rarest', false, null, null, 60, 0)
 
         then:
         true
@@ -106,11 +106,11 @@ class DatabaseControllerSpec extends Specification {
 
     def "strips null bytes from q / category / rarity"() {
         given:
-        1 * itemRepository.searchCatalogue('hat', 'Hats', '', null, null, _) >> pageOf([])
+        1 * itemRepository.searchCatalogue('wizard', 'Hats', '', null, null, _) >> pageOf([])
         _ * itemRepository.count() >> 0L
 
         when: "caller sends embedded \\u0000 — must not reach the JPQL query"
-        controller.list('h\u0000at', null, 'Hat\u0000s', 'All', 'rarest', false, null, null, 60, 0)
+        controller.list('wiz\u0000ard', null, 'Hat\u0000s', 'All', 'rarest', false, null, null, 60, 0)
 
         then:
         true  // mock verifies the null byte was scrubbed
@@ -395,11 +395,11 @@ class DatabaseControllerSpec extends Specification {
         }
         _ * itemRepository.count() >> 0L
 
-        when: "caller sends '  hat  ' — padding must not survive into the LIKE term"
-        controller.list('  hat  ', null, 'All', 'All', 'rarest', false, null, null, 60, 0)
+        when: "caller sends '  wizard  ' — padding must not survive into the LIKE term"
+        controller.list('  wizard  ', null, 'All', 'All', 'rarest', false, null, null, 60, 0)
 
         then: 'core term reaches the query without the surrounding spaces'
-        capturedQ == 'hat'
+        capturedQ == 'wizard'
     }
 
     def "padded `search` alias is trimmed when it falls through for a blank `q`"() {
@@ -412,9 +412,9 @@ class DatabaseControllerSpec extends Specification {
         _ * itemRepository.count() >> 0L
 
         when: "q is blank so the padded `search` alias is adopted, then trimmed"
-        controller.list('', '  hat  ', 'All', 'All', 'rarest', false, null, null, 60, 0)
+        controller.list('', '  wizard  ', 'All', 'All', 'rarest', false, null, null, 60, 0)
 
         then:
-        capturedQ == 'hat'
+        capturedQ == 'wizard'
     }
 }

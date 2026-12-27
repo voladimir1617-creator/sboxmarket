@@ -100,8 +100,9 @@ class OfferController {
         def uid = requireUser(req)
         def user = steamUserRepository.findById(uid)
                 .orElseThrow { new UnauthorizedException("Unknown user") }
-        def offer = offerService.makeOffer(uid, user.displayName ?: "Player",
-            body.listingId, body.amount, body.message)
+        def offer = com.sboxmarket.config.SaleWatch.confirm {
+            offerService.makeOffer(uid, user.displayName ?: "Player", body.listingId, body.amount, body.message)
+        }
         refuseUnknown(offer)
         // Batch 881 — include itemName so the frontend toast can render
         // "Offered $X on '<item>'" instead of a generic "Offer sent".
@@ -148,7 +149,7 @@ class OfferController {
         def uid = requireUser(req)
         def amount = parseAmount(body?.amount)
         def message = body?.message as String
-        def counter = offerService.counterOffer(uid, id, amount, message)
+        def counter = com.sboxmarket.config.SaleWatch.confirm { offerService.counterOffer(uid, id, amount, message) }
         ResponseEntity.ok([id: counter.id, parentOfferId: counter.parentOfferId, amount: counter.amount, status: counter.status])
     }
 
@@ -162,7 +163,7 @@ class OfferController {
         def uid = requireUser(req)
         def amount = parseAmount(body?.amount)
         def message = body?.message as String
-        def raised = offerService.buyerRaise(uid, id, amount, message)
+        def raised = com.sboxmarket.config.SaleWatch.confirm { offerService.buyerRaise(uid, id, amount, message) }
         refuseUnknown(raised)
         ResponseEntity.ok([id: raised.id, parentOfferId: raised.parentOfferId, amount: raised.amount, status: raised.status])
     }

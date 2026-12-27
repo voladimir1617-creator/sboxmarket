@@ -11,8 +11,8 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=40';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, NearestNames, bootPictures } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=42';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=533'), import('./csfloat-modals.js'),
+      import('./modals.js?v=535'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -326,15 +326,19 @@ function cleanSearchText(raw) {
   return String(raw || '').replace(/[\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu, '').trim().replace(/\s+/g, ' ');
 }
 // SearchWords.groovy in the page, for the Buy orders board: every word in the
-// name in any order, a plural finds the singular, a category's name finds it.
-function nameMatchesSearch(raw, name, category) {
+// name in any order, a plural finds the singular, a category's or rarity's name
+// finds it. Without a category and rarity: whether the name alone says it all.
+const CATEGORY_WORDS = { hat: 'Hats', jacket: 'Jackets', shirt: 'Shirts', pant: 'Pants', glove: 'Gloves', boot: 'Boots', accessory: 'Accessories' };
+const RARITY_WORDS = { limited: 'Limited', standard: 'Standard', scarce: 'Off-Market' };
+const categoryOfWord = (w) => CATEGORY_WORDS[w] || Object.values(CATEGORY_WORDS).find(c => c.toLowerCase() === w);
+function nameMatchesSearch(raw, name, category, rarity) {
   const text = cleanSearchText(raw).toLowerCase().replace(/\u2019/g, "'");
   if (!text) return true;
   const words = text.split(/[\s\-\u2013\u2014,&]+/).map(w => w.replace(/^["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+$/g, '')).filter(Boolean).slice(0, 8);
   const low = String(name || '').toLowerCase();
   return (words.length ? words : [text]).every(w => {
     const one = w.length < 4 ? w : /(ch|sh|ss|x)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w;
-    return low.includes(one) || (['hats', 'jackets', 'shirts', 'pants', 'gloves', 'boots', 'accessories'].includes(w) && w === String(category || '').toLowerCase());
+    return low.includes(one) || (!!category && categoryOfWord(w) === category) || (!!rarity && RARITY_WORDS[w] === rarity);
   });
 }
 // A seller's Steam name of only blank characters (U+3164 and the like) is no
@@ -431,7 +435,7 @@ function PendingTradeReminder({ me }) {
     // Room only, until it is known whose page this is.
     me && mine && h('div', { className: 'announce-banner-text' },
       h('strong', null, !waiting ? 'No trade is waiting on you now.'
-        : many ? `${wait.ids.length} trades are waiting on you.`
+        : many ? [`${wait.ids.length} trades have waited over 2 hours`, h('span', { key: 'm', className: 'pending-trade-nudge-more' }, ' for you to act'), '.']
         : isSeller ? 'Buyer is waiting on you.' : 'Confirm your trade.'), ' ',
       // Seller states end in a cancel and buyer refund after the seller
       // response window (TradeService.sellerResponseDays); only the buyer's
@@ -1111,10 +1115,10 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
       setOpen(false);
       if (inPanel) { refocusRef.current = true; link.focus(); }
     };
-    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('pointerdown', onDocClick);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('pointerdown', onDocClick);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -1286,10 +1290,10 @@ function NavPicker({ label, note, ariaLabel, options, onSelect }) {
     if (!open) return;
     const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); chipRef.current?.focus(); } };
-    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('pointerdown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('pointerdown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -1455,10 +1459,10 @@ function SortPicker({ value, options, onChange }) {
     if (!open) return;
     const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); chipRef.current?.focus(); } };
-    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('pointerdown', onDoc);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('pointerdown', onDoc);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -1720,8 +1724,8 @@ function FindSellerBar() {
     const onDocClick = (e) => {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
     };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('pointerdown', onDocClick);
+    return () => document.removeEventListener('pointerdown', onDocClick);
   }, [open]);
   return h('section', { ref: rootRef, className: 'find-seller-bar', style: {
     margin: '16px auto 8px', maxWidth: 560, position: 'relative'
@@ -1820,7 +1824,8 @@ function FindSellerBar() {
             }, '✓')
           ),
           h('div', { style: { fontSize: 11, opacity: .7 } },
-            `${s.activeListings || 0} active · ${s.soldCount || 0} sold`,
+            // No count of what an anonymous shop has for sale.
+            (s.activeListings != null ? `${s.activeListings} active · ` : '') + `${s.soldCount || 0} sold`,
             // Batch 675 — inline rating chip. Only renders when the
             // seller has reviews so new sellers don't show a "0.00★"
             // deterrent.
@@ -1990,27 +1995,8 @@ function HottestRail({ watchlist, onToggleStar, onOpen, onAddToCart, cartHas }) 
   );
 }
 
-// "Did you mean" links under a search that found nothing: skins whose names
-// are a typo away ("wizzard"), or that match but nobody is selling.
-function NearestNames({ q }) {
-  const [rows, setRows] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    setRows([]);
-    fetch(`/api/items?q=${encodeURIComponent(q)}&near=true`, { credentials: 'same-origin' })
-      .then(r => (r.ok ? r.json() : []))
-      .then(d => { if (alive && Array.isArray(d)) setRows(d.slice(0, 3)); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [q]);
-  if (!rows.length) return null;
-  return h('div', { className: 'empty-state-actions', role: 'group', 'aria-label': 'Did you mean', 'data-testid': 'market-empty-near' },
-    h('span', null, 'Did you mean'),
-    rows.map(i => h('a', { key: i.id, className: 'btn btn-ghost', href: paths.item(i.id) }, i.name)));
-}
-
-// "boot", "limited hats" and "hats under 5" name filters, not skins: no name has
-// those words, so the search said nobody sells them with plenty for sale.
+// "limited hats under 5" and "hat auctions" name filters no skin holds as a
+// word, so the search said nobody sells them with plenty for sale.
 // Returns the market address that means the same, or null.
 const PRICE_WORDS = /(\b(?:under|below|less than|up to|over|above|more than)|[<>])\s*[^\w\s]*\s*(\d+(?:[.,]\d{1,2})?)(?![\w.,])\s*(?:[$€£]|usd\b|dollars?\b)?/g;
 function searchAsFilters(q) {
@@ -2023,15 +2009,13 @@ function searchAsFilters(q) {
     said.push(`${side === 'min' ? 'from' : 'up to'} ${currencySymbol()}${n}`);
     return ' ';
   });
-  const RARITY = { limited: 'Limited', standard: 'Standard', scarce: 'Off-Market' };
-  const CATEGORY = { hat: 'Hats', jacket: 'Jackets', shirt: 'Shirts', pant: 'Pants', glove: 'Gloves', boot: 'Boots', accessory: 'Accessories' };
   const left = [];
   for (const w of rest.split(/[\s,]+/).filter(Boolean)) {
-    if (RARITY[w]) { qs.set('rarity', RARITY[w]); said.unshift(w[0].toUpperCase() + w.slice(1)); }
+    if (RARITY_WORDS[w]) { qs.set('rarity', RARITY_WORDS[w]); said.unshift(w[0].toUpperCase() + w.slice(1)); }
     else if (/^auctions?$/.test(w)) { qs.set('type', 'AUCTION'); said.unshift('Auctions'); }
-    else left.push(CATEGORY[w] || Object.values(CATEGORY).find(c => c.toLowerCase() === w) || w);
+    else left.push(categoryOfWord(w) || w);
   }
-  if (left.length === 1 && Object.values(CATEGORY).includes(left[0])) { qs.set('category', left[0]); said.unshift(left[0]); }
+  if (left.length === 1 && Object.values(CATEGORY_WORDS).includes(left[0])) { qs.set('category', left[0]); said.unshift(left[0]); }
   else if (!said.length) return null;
   else if (left.length) { qs.set('q', left.join(' ')); said.unshift(`"${left.join(' ')}"`); }
   return { qs, said: said.join(' · ') };
@@ -2298,7 +2282,7 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
   const shown = useMemo(() => {
     if (!Array.isArray(rows)) return [];
     const out = rows.filter(r =>
-      nameMatchesSearch(search, r.itemName, r.category) &&
+      nameMatchesSearch(search, r.itemName, r.category, r.rarity) &&
       (!category || category === 'All' || r.category === category) &&
       (!rarity || rarity === 'All' || r.rarity === rarity));
     if (sort === 'price_asc') out.sort((a, b) => parseFloat(a.bestPrice) - parseFloat(b.bestPrice));
@@ -4605,19 +4589,19 @@ export function App() {
     let alive = true;
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}&near=true`, { credentials: 'same-origin', retryRefused: false });
+        const r = await fetch(`/api/items?q=${encodeURIComponent(q)}&near=true&limit=8`, { credentials: 'same-origin', retryRefused: false });
         if (!alive) return;
         // A failed lookup (429, 5xx) must not leave the previous query's
         // items under the new text, where Enter would open one of them.
         if (!r.ok) { setSuggest([]); return; }
         const items = await r.json();
         if (!alive) return;
-        // The endpoint sorts by price; rank by name match first so the item
-        // actually named what was typed isn't pushed out of the top 8.
+        // The endpoint puts the closest names first and sends eight; the same
+        // order here keeps the item actually named what was typed on top.
         const ql = q.toLowerCase();
         const rank = (it) => {
           const n = String(it?.name || '').toLowerCase();
-          return n === ql ? 0 : n.startsWith(ql) ? 1 : 2;
+          return n === ql ? 0 : n.startsWith(ql) ? 1 : nameMatchesSearch(ql, n) ? 2 : 3;
         };
         setSuggest(Array.isArray(items)
           ? items.map((it, i) => [it, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).slice(0, 8).map(x => x[0])
@@ -4637,8 +4621,9 @@ export function App() {
       // picked, and Enter opened that item instead of running the search.
       if (!e.target.closest?.('.search-wrap')) { setSuggestOpen(false); setSuggestIdx(-1); }
     };
-    document.addEventListener('click', onDoc);
-    return () => document.removeEventListener('click', onDoc);
+    // Not 'click': a phone sends none for a tap on an empty part of the page.
+    document.addEventListener('pointerdown', onDoc);
+    return () => document.removeEventListener('pointerdown', onDoc);
   }, []);
   const [category, setCategory]         = useState(__initialCategory);
   // The tab names the category as the page heading does ("Marketplace:
@@ -4926,6 +4911,10 @@ export function App() {
   // surfaces quickly without a page reload. Null = not-yet-fetched or
   // anonymous (no badge rendered).
   const [pendingActions, setPendingActions] = useState(null);
+  const tradesToDo = (pendingActions?.sellerTrades || 0) + (pendingActions?.buyerTrades || 0);
+  const tradeExtras = [['unreadChat', 'unread message', 'unread messages'], ['disputedTrades', 'dispute', 'disputes'], ['pendingReviews', 'to review', 'to review']]
+    .filter(([k]) => pendingActions?.[k] > 0)
+    .map(([k, one, many]) => `${pendingActions[k]} ${pendingActions[k] === 1 ? one : many}`.replace(/ /g, '\u00a0')).join(' · ');
   useEffect(() => {
     if (!me) { setPendingActions(null); return; }
     let alive = true;
@@ -5047,11 +5036,46 @@ export function App() {
   // re-read lands, or a slow one from the first of two quick replies dropped
   // the second reply from the page.
   const stallReviewsSeqRef = useRef(0);
+  // Sellers whose reviews changed here and have not been read again since. The
+  // browser's kept copies are older than the change: a visitor who left before
+  // the re-read landed came back to a stall without the review they had posted.
+  const staleStallsRef = useRef(new Set());
+  const rereadStallReviews = async (sid) => {
+    staleStallsRef.current.add(String(sid));
+    const seq = ++stallReviewsSeqRef.current;
+    const [reviews, eligible, stall] = await Promise.all([
+      fetchReviewsForUser(sid, { fresh: true }),
+      me ? fetchEligibleReviews(sid) : Promise.resolve(null),
+      // The rating header comes from the stall payload; refresh it too.
+      fetchPublicStall(sid, { fresh: true })
+    ]);
+    // Not onto another stall opened while these loaded.
+    if (String(stallLoadedIdRef.current) !== String(sid) || seq !== stallReviewsSeqRef.current) return;
+    // A failed refetch keeps the list already on screen instead of
+    // replacing it with "No reviews yet".
+    if (Array.isArray(reviews)) setStallReviews(reviews);
+    if (Array.isArray(eligible)) setEligibleTrades(eligible);
+    if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
+    // A stall still being opened finishes with an older answer: it reads again.
+    if (stallReadRef.current && Array.isArray(reviews) && stall && !stall.__error) staleStallsRef.current.delete(String(sid));
+  };
   // The reviews Retry stays on screen while it asks again: one request per press.
   const [stallRevRetryBusy, setStallRevRetryBusy] = useState(false);
   const stallRevRetryBusyRef = useRef(false);
   const [stallSold, setStallSold]       = useState([]);
   const [stallSoldFailed, setStallSoldFailed] = useState(false);
+  // The sales are the same for every viewer: learning who is signed in reads
+  // the stall again, but not these.
+  const stallSalesRef = useRef(null);
+  const readStallSales = (id) => {
+    if (stallSalesRef.current?.id === id) return stallSalesRef.current.rows;
+    // Deeper sample (200) so the stall-sales sparkline (batch 362)
+    // has meaningful data — the strip below still renders 10.
+    const read = { id, rows: fetchPublicStallSold(id, 200) };
+    stallSalesRef.current = read;
+    read.rows.then(rows => { if (rows === null && stallSalesRef.current === read) stallSalesRef.current = null; });
+    return read.rows;
+  };
   const [eligibleTrades, setEligibleTrades] = useState([]);
   // Star-rating filter for the recent-reviews strip. 0 = all.
   const [stallStarFilter, setStallStarFilter] = useState(0);
@@ -5125,7 +5149,7 @@ export function App() {
   };
   useEffect(() => {
     if (routeName !== 'stall' || !route.params?.id) {
-      stallLoadedIdRef.current = null; stallReadRef.current = false;
+      stallLoadedIdRef.current = null; stallReadRef.current = false; stallSalesRef.current = null;
       stallRetryBusyRef.current = false; setStallRetryBusy(false);
       setStallData(null); setStallReviews(null); setEligibleTrades([]); setStallSold([]); return;
     }
@@ -5174,19 +5198,24 @@ export function App() {
       // deleted account) the SPA still wasted 3 round trips fetching empty
       // arrays for a stall that doesn't exist. Adds one serial round trip
       // on the happy path; eliminates 3 wasted requests per dead link.
-      const stall = await fetchPublicStall(route.params.id);
-      if (!alive) return;
-      let reviews = null, eligible = [], sold = [];
-      if (stall && !stall.__error) {
-        [reviews, eligible, sold] = await Promise.all([
-          fetchReviewsForUser(route.params.id),
-          me ? fetchEligibleReviews(route.params.id) : Promise.resolve([]),
-          // Deeper sample (200) so the stall-sales sparkline (batch 362)
-          // has meaningful data — the strip below still renders 10.
-          fetchPublicStallSold(route.params.id, 200)
-        ]);
+      const stale = staleStallsRef.current, sid = String(route.params.id);
+      let stall, reviews, eligible, sold, fresh;
+      do {
+        fresh = stale.has(sid);
+        stall = await fetchPublicStall(route.params.id, { fresh });
         if (!alive) return;
-      }
+        reviews = null; eligible = []; sold = [];
+        if (stall && !stall.__error) {
+          [reviews, eligible, sold] = await Promise.all([
+            fetchReviewsForUser(route.params.id, { fresh }),
+            me ? fetchEligibleReviews(route.params.id) : Promise.resolve([]),
+            readStallSales(route.params.id)
+          ]);
+          if (!alive) return;
+        }
+        // A review sent before the visitor left can be saved while this reads.
+      } while (!fresh && stale.has(sid));
+      if (fresh && Array.isArray(reviews)) stale.delete(sid);
       // Distinguish "still loading" (null) from "loaded but 404"
       // ({ __notFound: true }) so the render can show a friendly
       // empty-state instead of spinning forever on a bad id.
@@ -5385,21 +5414,7 @@ export function App() {
           setReviewTradeId(null); setReviewText(''); setReviewStars(5);
         }
         // Refresh reviews + eligibility so the UI reflects the new state.
-        const seq = ++stallReviewsSeqRef.current;
-        const [reviews, eligible, stall] = await Promise.all([
-          fetchReviewsForUser(sid, { fresh: true }),
-          fetchEligibleReviews(sid),
-          // The rating header comes from the stall payload; refresh it too.
-          fetchPublicStall(sid, { fresh: true })
-        ]);
-        // A failed refetch keeps the list already on screen instead of
-        // replacing it with "No reviews yet".
-        // Not onto another stall opened while these loaded.
-        if (String(stallLoadedIdRef.current) === String(sid) && seq === stallReviewsSeqRef.current) {
-          if (Array.isArray(reviews)) setStallReviews(reviews);
-          if (Array.isArray(eligible)) setEligibleTrades(eligible);
-          if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
-        }
+        await rereadStallReviews(sid);
         showToast(who ? `Review posted for @${who}.` : 'Review posted.', 'ok');
       } else {
         // Pre-fix: a backend rejection (already-reviewed, validation failure,
@@ -5477,6 +5492,16 @@ export function App() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+  const cartMeRef = useRef(me);
+  cartMeRef.current = me;
+  // Rows this page found sold or taken down.
+  const cartGoneRef = useRef(new Set());
+  const dropServerCartRows = async (ids) => {
+    try {
+      const { removeCartItem } = await import('./api.js');
+      for (const id of ids) await removeCartItem(id);
+    } catch (_) {}
+  };
   // When the user lands on /cart, ping each cart-row's listing to make
   // sure it's still ACTIVE — if the listing was sold to someone else
   // (or force-cancelled) while it was sitting in this user's cart, we
@@ -5500,16 +5525,11 @@ export function App() {
       );
       if (goneIds.size === 0) return;
       setCart(c => c.filter(x => !goneIds.has(x.id)));
-      // Drop them from the server cart too (as removeStaleCartRows does),
-      // or the sync on the next load put the rows straight back.
-      if (me) {
-        (async () => {
-          try {
-            const { removeCartItem } = await import('./api.js');
-            for (const id of goneIds) await removeCartItem(id);
-          } catch (_) {}
-        })();
-      }
+      // Drop them from the server cart too, or the sync puts them straight
+      // back. On a full load this answers before we know who is signed in:
+      // the sync then finds them in cartGoneRef.
+      goneIds.forEach(id => cartGoneRef.current.add(id));
+      if (cartMeRef.current) dropServerCartRows([...goneIds]);
       // Not "sold": a seller hiding or cancelling the listing lands here too.
       showToast(`${goneIds.size} item${goneIds.size === 1 ? '' : 's'} removed — no longer available`, 'err');
     })();
@@ -5607,14 +5627,7 @@ export function App() {
     }));
     // A signed-in cart lives on the server too, and the sync on the next
     // load put the rows straight back. Drop them there as removeFromCart does.
-    if (me && stale.length) {
-      (async () => {
-        try {
-          const { removeCartItem } = await import('./api.js');
-          for (const id of stale) await removeCartItem(id);
-        } catch (_) {}
-      })();
-    }
+    if (me && stale.length) dropServerCartRows(stale);
   };
   // Added on this page. A sync that was already on its way does not know them.
   const cartAddsRef = useRef(new Set());
@@ -6025,6 +6038,11 @@ export function App() {
           serverIds = await fetchCartIds();
         }
         if (!alive || !Array.isArray(serverIds)) return;
+        const gone = serverIds.filter(id => cartGoneRef.current.has(id));
+        if (gone.length) {
+          serverIds = serverIds.filter(id => !gone.includes(id));
+          dropServerCartRows(gone);
+        }
         // Read the rows as they are NOW, not as this effect first saw them:
         // the listing lookups often fill a "Loading…" row in before this
         // answers, and the stale copy put the bare row back for good.
@@ -6570,6 +6588,13 @@ export function App() {
     const sid   = params.get('session_id');
     const login = params.get('login');
     let dirty = false;
+    // The address without what Steam and Stripe added to it: the rest (the
+    // auction a link opened, a stall's filters) is still the visitor's.
+    const cleaned = () => {
+      ['login', 'reason', 'deposit', 'session_id'].forEach(k => params.delete(k));
+      const q = params.toString();
+      return window.location.pathname + (q ? '?' + q : '') + window.location.hash;
+    };
     if (state === 'success' && sid) {
       // Stripe bounces back here after Checkout. Fire the confirm
       // POST (idempotent server-side) then refresh the wallet, and
@@ -6627,9 +6652,9 @@ export function App() {
         const back = sessionStorage.getItem('sb_login_return_url');
         sessionStorage.removeItem('sb_login_return_url');
         if (back && back !== '/' && !/[?&]login=/.test(back)) {
-          // Replace first so Back doesn't cycle through /?login=success.
-          window.history.replaceState({}, '', window.location.pathname);
-          navigate(back);
+          // Replace, not push: Back doesn't cycle through ?login=success, nor
+          // stop on a second copy of the page.
+          navigate(back, true);
           return;
         }
       } catch (_) { /* no sessionStorage — stay on / */ }
@@ -6639,7 +6664,7 @@ export function App() {
       try { sessionStorage.removeItem('sb_login_return_url'); } catch (_) {}
       dirty = true;
     }
-    if (dirty) window.history.replaceState({}, '', window.location.pathname);
+    if (dirty) window.history.replaceState({}, '', cleaned());
     // Back from Stripe on a top-up for an item: the wallet has the way back to it.
     if (state && buyReturn) navigate(paths.wallet());
   }, [loadWallet, loadMe]);
@@ -7143,6 +7168,20 @@ export function App() {
     document.addEventListener('visibilitychange', refresh);
     return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [routeName, route.params?.id]);
+  // A sale made while the page is open (an auction that ended, say) belongs in
+  // the chart too. A failed read keeps the chart already drawn.
+  const soldRef = useRef({});
+  useEffect(() => {
+    const { id, totalSold } = selected?.item || {};
+    const was = soldRef.current;
+    soldRef.current = { id, totalSold };
+    if (id == null || was.id !== id || was.totalSold === totalSold) return;
+    let alive = true;
+    fetchHistory(id).then(rows => {
+      if (alive && rows) setSelected(s => (s && s.item?.id === id) ? { ...s, history: rows, historyFailed: false } : s);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [selected?.item?.id, selected?.item?.totalSold]);
   // If the URL leaves /item/:id, clear the selection so the modal disappears.
   useEffect(() => { if (routeName !== 'item') setSelected(null); }, [routeName]);
 
@@ -8086,20 +8125,10 @@ export function App() {
                 h('div', { className: 'user-menu-divider' }),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: '/profile/trades', 'aria-current': menuCur('trades'), onClick: () => setMenuOpen(false) },
                   h(MaterialIcon, { name: 'swap_horiz', size: 18, fill: true, color: 'var(--ink-2)' }),
-                  'Trades',
-                  // Combined seller+buyer+disputed+unread-chat+pending-reviews
-                  // (batches 282, 338) — the number of things on the user's
-                  // Profile page that need their attention. Matches the avatar
-                  // badge total minus the incomingOffers + offerCounters counts
-                  // (which have their own per-item badge on Offers below).
-                  pendingActions && ((pendingActions.sellerTrades || 0) + (pendingActions.buyerTrades || 0) + (pendingActions.disputedTrades || 0) + (pendingActions.unreadChat || 0) + (pendingActions.pendingReviews || 0)) > 0 &&
-                    h('span', {
-                      className: 'filter-count',
-                                            title: [
-                        (pendingActions.unreadChat || 0) > 0 ? `${pendingActions.unreadChat} unread chat` : null,
-                        (pendingActions.pendingReviews || 0) > 0 ? `${pendingActions.pendingReviews} trade${pendingActions.pendingReviews === 1 ? '' : 's'} to review` : null
-                      ].filter(Boolean).join(' · ') || null
-                    }, (pendingActions.sellerTrades || 0) + (pendingActions.buyerTrades || 0) + (pendingActions.disputedTrades || 0) + (pendingActions.unreadChat || 0) + (pendingActions.pendingReviews || 0))
+                  // The number is the Trades tab's: trades waiting on this user.
+                  // The rest of the avatar's total is named, not added to it.
+                  h('span', null, 'Trades', tradeExtras && h('span', { className: 'dk-sub', style: { display: 'block' } }, tradeExtras)),
+                  tradesToDo > 0 && h('span', { className: 'filter-count', title: `${tradesToDo} trade${tradesToDo === 1 ? '' : 's'} waiting on you` }, tradesToDo)
                 ),
                 h('div', { className: 'user-menu-divider' }),
                 h('a', { role: 'menuitem', className: 'user-menu-item', href: paths.sell(),          'aria-current': menuCur('sell'), onClick: () => setMenuOpen(false) }, h(MaterialIcon, { name: 'sell', size: 18, fill: true, color: 'var(--ink-2)' }), 'Sell Items'),
@@ -9450,7 +9479,7 @@ export function App() {
                     ? 'No listings for "' + (q.length > 40 ? q.slice(0, 39) + '…' : q) + '"'
                     : 'No listings match your filters';
                   sub   = onlySearch
-                    ? 'No skin for sale has that in its name. Clear the filters, or place a buy order and sellers will see it.'
+                    ? 'We looked for every word in the names, categories and rarities of the skins for sale. A color is found only when it is in the name. Clear the filters, or place a buy order and sellers will see it.'
                     : q
                     ? 'Nothing matches the search together with your other filters. Clear the filters to see more.'
                     // No words were typed, so don't ask for a broader search.
@@ -9746,14 +9775,16 @@ export function App() {
                   h('div', { className: 'skeleton-line med' }),
                   h('div', { className: 'skeleton-line short' }))))))
         : stallData.__notFound
-          ? h('div', { className: 'empty-inline empty-state' },
+          // no-stall keeps the title above unseen, as while loading: shown, it
+          // said the same words twice and pushed the page down.
+          ? h('div', { className: 'no-stall' }, h('div', { className: 'empty-inline empty-state' },
               h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'storefront', size: 38 })),
               // The page title above already says it as the heading, so not a second heading.
               h('div', { className: 'empty-state-title' }, 'Stall not found'),
               h('div', { className: 'empty-state-sub' },
                 "This seller doesn't exist or has deactivated their account."),
               h('a', { className: 'btn btn-accent', href: '/market'}, 'Back to marketplace')
-            )
+            ), marketNowRail())
         : stallData.__error
           // Distinct from __notFound: a genuine fetch error (500/network) must NOT
           // tell a visitor a real seller "doesn't exist" — show a recoverable error
@@ -9979,7 +10010,8 @@ export function App() {
                     }, timeAgo(stallData.seller.lastSoldAt))
                   ),
                   // Active listings + followers — terminal stats.
-                  h('div', { className: 'stall-stat' },
+                  // An anonymous shop's count isn't sent.
+                  stallData.count != null && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Active listings'),
                     h('div', { className: 'stall-stat-val' },
                       Number(stallData.count).toLocaleString())
@@ -10559,18 +10591,7 @@ export function App() {
                             // failed refetch kept the old row on screen.
                             if (patch && patch.deleted) setStallReviews(list => Array.isArray(list) ? list.filter(x => x.id !== patch.id) : list);
                             else if (patch && 'sellerReply' in patch) setStallReviews(list => Array.isArray(list) ? list.map(x => x.id === patch.id ? { ...x, sellerReply: patch.sellerReply } : x) : list);
-                            const sid = stallData.seller.id;
-                            const seq = ++stallReviewsSeqRef.current;
-                            const [fresh, eligible, stall] = await Promise.all([
-                              fetchReviewsForUser(sid, { fresh: true }),
-                              me ? fetchEligibleReviews(sid) : Promise.resolve(null),
-                              fetchPublicStall(sid, { fresh: true })
-                            ]);
-                            // Not onto another stall opened while these loaded.
-                            if (String(stallLoadedIdRef.current) !== String(sid) || seq !== stallReviewsSeqRef.current) return;
-                            if (Array.isArray(fresh)) setStallReviews(fresh);
-                            if (Array.isArray(eligible)) setEligibleTrades(eligible);
-                            if (stall && !stall.__error) setStallData(d => (isStallOf(d, sid) ? stall : d));
+                            await rereadStallReviews(stallData.seller.id);
                           }
                         }))
                 ),
@@ -11365,7 +11386,7 @@ export function App() {
     }),
     routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: load }),
     routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: load, initialTab: route.params?.tab }),
-    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, onRefresh: () => { load(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
+    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, wallet, onRefresh: () => { load(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
     routeName === 'watchlist'     && h(WatchlistModal,  {
       onClose: () => navigate(paths.market()),
       me,

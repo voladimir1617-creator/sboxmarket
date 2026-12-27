@@ -73,6 +73,60 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
         @Param('since') Long since
     )
 
+    /** What buyers paid for SkinBox's own stock. Such a sale opens no trade, so
+     *  the buyer's PURCHASE row is its only record. */
+    @Query("""
+        SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t, com.sboxmarket.model.Listing l
+        WHERE l.id = t.listingId AND l.sellerUserId IS NULL
+          AND t.type = 'PURCHASE' AND t.status = 'COMPLETED'
+          AND t.stripeReference IN ('wallet', 'auction') AND t.createdAt >= :since
+          AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.id = t.walletId AND w.username = 'demo')
+    """)
+    BigDecimal sumOwnStockSoldSince(@Param('since') Long since)
+
+    /** [start of the UTC day in ms, own stock sold] since a cutoff. */
+    @Query("""
+        SELECT t.createdAt - MOD(t.createdAt, 86400000L), SUM(t.amount)
+        FROM Transaction t, com.sboxmarket.model.Listing l
+        WHERE l.id = t.listingId AND l.sellerUserId IS NULL
+          AND t.type = 'PURCHASE' AND t.status = 'COMPLETED'
+          AND t.stripeReference IN ('wallet', 'auction') AND t.createdAt >= :since
+          AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.id = t.walletId AND w.username = 'demo')
+        GROUP BY t.createdAt - MOD(t.createdAt, 86400000L)
+    """)
+    List<Object[]> ownStockSoldByDaySince(@Param('since') Long since)
+
+    /** [start of the UTC day in ms, amount] of one completed type since a cutoff. */
+    @Query("""
+        SELECT t.createdAt - MOD(t.createdAt, 86400000L), SUM(t.amount) FROM Transaction t
+        WHERE t.type = :type AND t.status = 'COMPLETED' AND t.createdAt >= :since
+        GROUP BY t.createdAt - MOD(t.createdAt, 86400000L)
+    """)
+    List<Object[]> sumByTypeByDaySince(@Param('type') String type, @Param('since') Long since)
+
+    /** Money that came in and has not gone out again, from the payment rows
+     *  alone: card deposits, less deposit refunds, payouts and what the
+     *  processor kept. Independent of wallets and trades, so set against what
+     *  users are owed it shows what is really SkinBox's.
+     *
+     *  A disputed deposit does not count: the bank has taken it back. A refund
+     *  with a listing is a trade refund between wallets, not money out. A
+     *  payout that came back cost only its fee, which the ledger books twice
+     *  (the cost, then the fee handed back), hence REVERSED adds it once. */
+    @Query("""
+        SELECT COALESCE(SUM(CASE
+            WHEN t.type = 'DEPOSIT' AND t.status = 'COMPLETED' THEN t.amount
+            WHEN t.type IN ('WITHDRAW', 'WITHDRAWAL') AND t.status = 'COMPLETED' THEN COALESCE(t.feeAmount, 0) - t.amount
+            WHEN t.type IN ('WITHDRAW', 'WITHDRAWAL') AND t.status = 'REVERSED' THEN COALESCE(t.feeAmount, 0)
+            WHEN t.type = 'REFUND' AND t.status = 'COMPLETED' AND t.listingId IS NULL THEN -t.amount
+            WHEN t.type IN ('PROCESSING_COST', 'DISPUTE_COST') AND t.status = 'COMPLETED' THEN -t.amount
+            ELSE 0 END), 0)
+        FROM Transaction t
+        WHERE t.type IN ('DEPOSIT', 'WITHDRAW', 'WITHDRAWAL', 'REFUND', 'PROCESSING_COST', 'DISPUTE_COST')
+          AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.id = t.walletId AND w.username = 'demo')
+    """)
+    BigDecimal sumMoneyOnHand()
+
     /** Same shape as `sumByTypeSinceCompleted` but bounded at both ends.
      *  Used by the admin dashboard 24h delta — compare last-24h vs the
      *  prior 24h window. One query per cell instead of loading rows. */

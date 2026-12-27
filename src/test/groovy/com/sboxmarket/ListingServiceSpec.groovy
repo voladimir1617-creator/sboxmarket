@@ -102,10 +102,10 @@ class ListingServiceSpec extends Specification {
 
     def "getActiveListings forwards search as the q param"() {
         given:
-        listingRepository.findActivePublic('hat', '', '', '', null, null) >> [listingFor()]
+        listingRepository.findActivePublic('wizard', '', '', '', null, null) >> [listingFor()]
 
         when:
-        def result = service.getActiveListings(null, null, null, null, null, 'hat', null)
+        def result = service.getActiveListings(null, null, null, null, null, 'wizard', null)
 
         then:
         result.size() == 1
@@ -1056,7 +1056,7 @@ class ListingServiceSpec extends Specification {
         def res = service.reportListing(1L, 42L, 'Suspicious pricing', 'looks fake')
 
         then:
-        res.reportCount == 1
+        !res.containsKey('reportCount')   // how many reports a listing has stays with staff
         l.reportCount == 1
         l.lastReportedAt != null
         1 * listingReportRepository.save({ r -> r.listingId == 1L && r.reporterUserId == 42L && r.reason == 'Suspicious pricing' })
@@ -1581,12 +1581,12 @@ class ListingServiceSpec extends Specification {
         // exact canonical args — proves no filter is dropped in the chain.
         def min = new BigDecimal('5')
         def max = new BigDecimal('500')
-        listingRepository.findActivePublic('hat', 'Hats', 'Limited', 'AUCTION', min, max) >>
+        listingRepository.findActivePublic('wizard', 'Hats', 'Limited', 'AUCTION', min, max) >>
             [listingFor(id: 7L)]
 
         when:
         def result = service.getActiveListings('price_asc', 'Hats', 'Limited',
-            min, max, 'hat', 'AUCTION')
+            min, max, 'wizard', 'AUCTION')
 
         then:
         result*.id == [7L]

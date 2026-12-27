@@ -44,10 +44,11 @@ import java.util.concurrent.atomic.AtomicLong
 class SaleLandedAnywayHttpSpec extends Specification {
 
     /** Cuts the connection at the next commit, on this thread, that holds a
-     *  wallet row or moves a trade: 'landed' saves it first, 'gone' does not,
+     *  wallet row or moves a trade (or writes what ON says): 'landed' saves it first, 'gone' does not,
      *  'down' saves it and then lets nobody reach the database. */
     static class Cut {
         static final ThreadLocal<String> NEXT = new ThreadLocal<>()
+        static final ThreadLocal<String> ON = new ThreadLocal<>()
         static final ThreadLocal<Boolean> DOWN = new ThreadLocal<>()
         /** How many such commits to let through first. */
         static final ThreadLocal<Integer> SKIP = new ThreadLocal<>()
@@ -57,7 +58,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
         static Connection wrap(Connection real) {
             boolean sale = false
             Proxy.newProxyInstance(Cut.classLoader, [Connection] as Class[], { p, m, args ->
-                if (m.name == 'prepareStatement' && args[0].toString().toLowerCase() =~ /^(insert into transactions|update trades) /) sale = true
+                if (m.name == 'prepareStatement' && args[0].toString().toLowerCase() =~ (ON.get() ?: /^(insert into transactions|update trades) /)) sale = true
                 if (m.name == 'commit' && sale && NEXT.get() && SKIP.get()) {
                     SKIP.set(SKIP.get() - 1)
                 } else if (m.name == 'commit' && sale && NEXT.get()) {
@@ -104,6 +105,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
     @Autowired BuyOrderRepository orderRepo
     @Autowired OfferRepository offerRepo
     @Autowired NotificationRepository bellRepo
+    @Autowired AuditLogRepository auditRepo
     @Autowired BidService bidService
     @Autowired BuyOrderService buyOrderService
 
@@ -117,7 +119,7 @@ class SaleLandedAnywayHttpSpec extends Specification {
         buyer = user(); seller = user(); copy = listing()
     }
 
-    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove(); Cut.THEN.remove(); Cut.SKIP.remove() }
+    def cleanup() { Cut.NEXT.remove(); Cut.DOWN.remove(); Cut.THEN.remove(); Cut.SKIP.remove(); Cut.ON.remove() }
 
     private SteamUser user() {
         def n = SEQ.getAndIncrement()
@@ -479,6 +481,224 @@ class SaleLandedAnywayHttpSpec extends Specification {
 
         where:
         raised << [false, true]
+    }
+
+    // ── A new offer ──
+
+    /** Writes an offer: a new one, a raise of the buyer's own, or the seller's counter. */
+    private Map write(String what, Offer first, String amount, String cut) {
+        Cut.ON.set(/^insert into offers /)
+        def path = what == 'new' ? '/api/offers' : "/api/offers/${first.id}/${what}".toString()
+        post(path, [listingId: copy.id, amount: amount], null, cut, null, what == 'counter' ? seller : buyer)
+    }
+    private Offer firstOffer(String what) {
+        what == 'new' ? null : offerRepo.save(new Offer(offerFields() + [author: 'USER', status: 'PENDING', amount: 1G]))
+    }
+    private List<Offer> liveOffers() { offerRepo.findAll().findAll { it.listingId == copy.id && it.status == 'PENDING' } }
+
+    @Unroll
+    def "an offer (#what) that went through behind a cut connection says so, and rings once"() {
+        given:
+        def first = firstOffer(what)
+
+        when:
+        def r = write(what, first, '3.00', 'landed')
+
+        then:
+        r.status == 200
+        r.json.status == 'PENDING'
+        liveOffers()*.id == [r.json.id as Long]
+        bells(what == 'counter' ? buyer : seller) == [bell]
+
+        and: 'pressed again, it is refused and there is still one'
+        write(what, first, '3.00', null).status in [400, 409]
+        liveOffers().size() == 1
+
+        where:
+        what      | bell
+        'new'     | 'OFFER_RECEIVED'
+        'raise'   | 'OFFER_RECEIVED'
+        'counter' | 'OFFER_COUNTERED'
+    }
+
+    @Unroll
+    def "an offer (#what) that saved nothing is an ordinary failure, and the next press sends it"() {
+        given:
+        def first = firstOffer(what)
+
+        when:
+        def r = write(what, first, '3.00', 'gone')
+
+        then:
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        liveOffers()*.id == (first ? [first.id] : [])
+        bells(seller) == [] && bells(buyer) == []
+
+        and:
+        write(what, first, '3.00', null).status == 200
+        liveOffers().size() == 1
+
+        where:
+        what << ['new', 'raise', 'counter']
+    }
+
+    @Unroll
+    def "an offer (#what) that nobody can look up says it may be there"() {
+        when:
+        def r = write(what, firstOffer(what), '3.00', 'down')
+
+        then:
+        r.status == 500
+        r.json.code == 'REQUEST_UNKNOWN'
+        r.json.message.contains(words)
+        r.json.message.endsWith('Check Offers before you try again.')
+
+        where:
+        what      | words
+        'new'     | 'it may already have been sent'
+        'raise'   | 'your offer may already be raised'
+        'counter' | 'it may already have been sent'
+    }
+
+    @Unroll
+    def "an offer (#what) high enough to be accepted by itself still is, when its own commit was cut"() {
+        given:
+        copy.maxDiscount = 0.5G
+        copy = listingRepo.save(copy)
+
+        when:
+        def r = write(what, firstOffer(what), '4.00', 'landed')
+
+        then: 'and the answer is the offer, not the sale'
+        r.status == 200
+        r.json.status == 'ACCEPTED'
+        offerRepo.findById(r.json.id as Long).get().status == 'ACCEPTED'
+        soldForFour()
+        bells(seller) == ['TRADE_REQUESTED']
+
+        where:
+        what << ['new', 'raise']
+    }
+
+    // ── A staff credit ──
+
+    private SteamUser person(String role) { def u = user(); u.role = role; userRepo.save(u) }
+    private Map credit(SteamUser by, String cut) {
+        post(by.role == 'CSR' ? "/api/csr/users/${buyer.id}/goodwill" : "/api/admin/users/${buyer.id}/credit", [amount: '3.00', note: 'sorry'], null, cut, null, by)
+    }
+    private List credits() {
+        def w = walletRepo.findByUsername("steam_${buyer.steamId64}".toString())
+        [w.balance, txRepo.findAll().count { it.walletId == w.id }, bells(buyer).size(),
+         auditRepo.findAll().count { it.subjectUserId == buyer.id }]
+    }
+
+    @Unroll
+    def "a #role credit that went through behind a cut connection says so, and is not pressed twice"() {
+        given: 'what an ordinary credit answers'
+        def by = person(role)
+        def plain = credit(by, null)
+        buyer = user()
+
+        when:
+        def r = credit(by, 'landed')
+
+        then:
+        plain.status == 200
+        r.status == 200
+        r.json.keySet() == plain.json.keySet()
+        (r.json.newBalance as BigDecimal) == 103G
+        credits() == [103G, 1, 1, 1]
+
+        where:
+        role << ['ADMIN', 'CSR']
+    }
+
+    @Unroll
+    def "a #role credit that saved nothing is an ordinary failure, and the next press pays it once"() {
+        given:
+        def by = person(role)
+
+        when:
+        def r = credit(by, 'gone')
+
+        then:
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        credits() == [100G, 0, 0, 0]
+
+        and:
+        credit(by, null).status == 200
+        credits() == [103G, 1, 1, 1]
+
+        where:
+        role << ['ADMIN', 'CSR']
+    }
+
+    @Unroll
+    def "a #role credit that nobody can look up says to check the balance first"() {
+        when:
+        def r = credit(person(role), 'down')
+
+        then:
+        r.status == 500
+        r.json.code == 'REQUEST_UNKNOWN'
+        r.json.message == 'We could not confirm this, so the wallet may already have been changed. Check the balance before you try again.'
+        balance() == 103G
+
+        where:
+        role << ['ADMIN', 'CSR']
+    }
+
+    // ── A new buy order ──
+
+    private Map placeOrder(String cut) {
+        Cut.ON.set(/^insert into buy_orders /)
+        post('/api/buy-orders', [itemId: copy.item.id, maxPrice: '5.00', quantity: 1], null, cut)
+    }
+    private List<BuyOrder> orders() { orderRepo.findAll().findAll { it.buyerUserId == buyer.id } }
+
+    def "a buy order that went through behind a cut connection says so, and buys once"() {
+        given: 'what an ordinary order rings'
+        assert placeOrder(null).json.status == 'FILLED'
+        def plainBells = bells(buyer)
+        buyer = user(); seller = user(); copy = listing()
+
+        when:
+        def r = placeOrder('landed')
+
+        then:
+        r.status == 200
+        r.json.status == 'FILLED'
+        orders()*.id == [r.json.id as Long]
+        soldOnce()
+        bells(buyer) == plainBells
+    }
+
+    def "a buy order that saved nothing is an ordinary failure, and buys nothing"() {
+        when:
+        def r = placeOrder('gone')
+
+        then:
+        r.status == 500
+        r.json.code == 'INTERNAL_ERROR'
+        orders() == []
+        nothingSold()
+
+        and:
+        placeOrder(null).status == 200
+        soldOnce()
+    }
+
+    def "a buy order that nobody can look up says it may be there"() {
+        when:
+        def r = placeOrder('down')
+
+        then:
+        r.status == 500
+        r.json.code == 'REQUEST_UNKNOWN'
+        r.json.message == 'We could not confirm this, so your buy order may already be placed. Check Buy Orders before you try again.'
+        orders().size() == 1
     }
 
     // ── The other steps of a trade ──

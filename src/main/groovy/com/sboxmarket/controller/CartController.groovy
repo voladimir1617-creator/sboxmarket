@@ -116,7 +116,8 @@ class CartController {
                     def lOpt = listingRepository.findById(id)
                     if (lOpt.isPresent()) {
                         def listing = lOpt.get()
-                        if (listing.price != null && listing.price.compareTo(expected) != 0) {
+                        if (!com.sboxmarket.util.ListingSight.offMarket(listing) &&
+                                listing.price != null && listing.price.compareTo(expected) != 0) {
                             results << [listingId: id, status: 'FAILED',
                                         code: 'PRICE_CHANGED',
                                         error: "The price moved from \$${expected} to \$${listing.price}. You were not charged.",
@@ -162,6 +163,7 @@ class CartController {
                 def now = null
                 try { now = listingRepository.findById(id)?.orElse(null) } catch (Exception ignored) { }
                 def expected = expectedPrices[id]
+                if (com.sboxmarket.util.ListingSight.offMarket(now)) now = null
                 if (now?.status == 'ACTIVE' && expected != null && now.price != null && now.price.compareTo(expected) != 0) {
                     results << [listingId: id, status: 'FAILED', code: 'PRICE_CHANGED',
                                 error: "The price moved from \$${expected} to \$${now.price}. You were not charged.",

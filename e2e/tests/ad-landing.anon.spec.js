@@ -62,3 +62,45 @@ test('a link to an ended auction does not call it up for auction', async ({ page
   await expect(page.locator('#main')).not.toContainText('Another copy, up for auction');
   await expect(page.locator('#main').getByRole('button', { name: /Sign in to buy/ }).first()).toBeVisible();
 });
+
+test('coming back from Steam keeps the auction and filters the address named', async ({ page }) => {
+  await page.goto('/item/4?listing=990&utm_source=ad&login=failed');
+  await expect(page.getByText('Steam sign-in failed. Please try again.')).toBeVisible();
+  await expect(page).toHaveURL(/\/item\/4\?listing=990&utm_source=ad$/);
+  await page.goto('/stall/1?order=newest&login=failed&reason=upsert');
+  await expect(page.getByText('Steam sign-in failed. Please try again.')).toBeVisible();
+  await expect(page).toHaveURL(/\/stall\/1\?order=newest$/);
+});
+
+test('one Back after signing in leaves the page signed in from', async ({ page }) => {
+  await page.goto('/help');
+  await page.evaluate(() => sessionStorage.setItem('sb_login_return_url', '/item/4?listing=990&gclid=1'));
+  await page.goto('/item/4?listing=990&gclid=1&login=success');
+  await expect(page).toHaveURL(/\/item\/4\?listing=990&gclid=1$/);
+  await expect(page.locator('#main h1').first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/help$/);
+});
+
+test('a link to a stall that is gone shows what is for sale, as a gone item does', async ({ page }) => {
+  for (const path of ['/stall/999999', '/item/999999']) {
+    await page.goto(path);
+    await expect(page.getByRole('region', { name: 'Listings on the market now' }).locator('a[href^="/item/"]').first()).toBeVisible();
+  }
+});
+
+test('a stall that is gone says so where the loading shapes were, without a jump', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__shift = 0;
+    new PerformanceObserver(l => l.getEntries().forEach(e => { window.__shift += e.value; })).observe({ type: 'layout-shift', buffered: true });
+  });
+  let answer;
+  const held = new Promise(r => { answer = r; });
+  await page.route('**/api/listings/stall/999999*', async r => { await held; await r.continue(); });
+  await page.goto('/stall/999999');
+  await expect(page.getByRole('status', { name: 'Loading stall' })).toBeVisible();
+  answer();
+  await expect(page.locator('.no-stall')).toContainText('Stall not found');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__shift)).toBeLessThan(0.02);
+});

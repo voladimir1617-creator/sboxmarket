@@ -85,27 +85,30 @@ class ItemService {
      *  rest are checked here. */
     private List<Item> byWords(String q) {
         def words = SearchWords.parse(q)
-        def named = words.findAll { it.category == null }.max { it.text.length() }
+        def named = words.findAll { it.category == null && it.rarity == null }.max { it.text.length() }
         List<Item> found
         if (named != null) {
             found = itemRepository.searchByName(named.text)
         } else {
-            found = (itemRepository.findByCategory(words[0].category) ?: []) +
-                    (itemRepository.searchByName(words[0].text) ?: [])
+            def word = words.find { it.category != null } ?: words[0]
+            found = (word.category != null ? itemRepository.findByCategory(word.category)
+                                           : itemRepository.findByRarity(word.rarity)) ?: []
+            found += itemRepository.searchByName(word.text) ?: []
             found = found.unique { it.id }
         }
         if (words.size() < 2) return found
         def plain = SearchWords.parse(SearchWords.unescapeLike(q))
-        found.findAll { SearchWords.matches(plain, it.name, it.category) }
+        found.findAll { SearchWords.matches(plain, it.name, it.category, it.rarity) }
     }
 
     /** Skins whose names are a typo away from {@code q} (plain text), closest
      *  first and ones for sale before ones that are not. For a search that
      *  found nothing: "wizzard" offers Wizard Hat. */
     List<Item> closestByName(String q, int limit) {
+        def words = SearchWords.parse(q.toLowerCase())
         def near = itemRepository.searchNames().collect { row ->
             [id: row[0] as Long, name: row[1] as String, unlisted: row[2] ? 0 : 1,
-             off: SearchWords.typoDistance(q, row[1] as String)]
+             off: SearchWords.typoDistance(words, row[1] as String, row[3] as String, row[4] as String)]
         }.findAll { it.off >= 0 }.sort { a, b ->
             a.off <=> b.off ?: a.unlisted <=> b.unlisted ?: a.name <=> b.name
         }.take(limit)
@@ -200,11 +203,16 @@ class ItemService {
             // undo that before comparing, or a name with _ % or \ never got
             // its exact-match boost.
             String needle = q.replaceAll(/\\(.)/, '$1').trim().toLowerCase()
-            sorted.sort(true) { a, b ->
-                int ra = (a.name?.toLowerCase() == needle) ? 0 : 1
-                int rb = (b.name?.toLowerCase() == needle) ? 0 : 1
-                ra <=> rb
+            // Then the names that open with it, then those holding every word,
+            // then what a category or rarity word found.
+            def words = SearchWords.parse(needle)
+            boolean past = SearchWords.reachPastNames(words)
+            Map<Item, Integer> rank = new IdentityHashMap<>()
+            sorted.each {
+                def name = (it.name ?: '').toLowerCase()
+                rank[it] = name == needle ? 0 : name.startsWith(needle) ? 1 : past && !SearchWords.allInName(words, name) ? 3 : 2
             }
+            sorted.sort(true) { a, b -> rank[a] <=> rank[b] }
         }
         sorted
     }

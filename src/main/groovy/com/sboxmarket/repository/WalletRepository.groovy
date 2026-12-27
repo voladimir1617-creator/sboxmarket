@@ -50,8 +50,12 @@ interface WalletRepository extends JpaRepository<Wallet, Long> {
      *  version-dependent and would fail at context-startup rather than at
      *  compile time. WalletRepositoryTreasuryExclusionSpec pins the literal
      *  against PlatformLedgerService.TREASURY_USERNAME so the two cannot
-     *  drift apart silently. */
-    @Query("SELECT COALESCE(SUM(w.balance), 0) FROM Wallet w WHERE w.username <> '__platform_treasury__'")
+     *  drift apart silently.
+     *
+     *  The seed wallet 'demo' is left out too: its $250 was never paid in and
+     *  belongs to nobody. By username, never by id: on a live database
+     *  wallet #1 is the first real user's. */
+    @Query("SELECT COALESCE(SUM(w.balance), 0) FROM Wallet w WHERE w.username <> '__platform_treasury__' AND w.username <> 'demo'")
     BigDecimal sumAllBalances()
 
     /** Pessimistic-write lock on one wallet row — SERIALIZES the rolling-24h

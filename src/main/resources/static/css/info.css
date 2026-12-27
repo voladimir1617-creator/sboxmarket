@@ -118,7 +118,7 @@
 .status-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
 .status-dot.up { background: var(--up); }
 .status-dot.down { background: var(--down); }
-.status-grid { border-top: 1px solid var(--line); }
+.status-grid { min-height: 526px; border-top: 1px solid var(--line); }
 .status-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-16); padding: var(--s-16) 0; border-bottom: 1px solid var(--line); }
 .status-row > div { min-width: 0; overflow-wrap: anywhere; }
 .status-row-name { font-size: var(--t-15); font-weight: 600; }

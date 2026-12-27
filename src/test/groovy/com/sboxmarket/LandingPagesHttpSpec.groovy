@@ -22,7 +22,7 @@ import spock.lang.Unroll
 @ActiveProfiles("test")
 class LandingPagesHttpSpec extends Specification {
 
-    static final String AD = 'utm_source=google&utm_medium=cpc&gclid=abc&gad_source=1'
+    static final String AD = 'utm_source=google&utm_medium=cpc&gclid=abc&gad_source=1&igsh=x&ref=mail'
 
     @Autowired MockMvc mockMvc
     @Autowired ItemRepository itemRepo
@@ -101,6 +101,36 @@ class LandingPagesHttpSpec extends Specification {
         !product(body).containsKey('offers')
         !body.contains('price:amount')
         !body.contains('og:availability')
+    }
+
+    def "a link to one copy is announced at that copy's price, and only while it is for sale"() {
+        given:
+        def cap = item(5G)
+        listing(item: cap, price: 5G)
+        def dear = listing(item: cap, price: 7G)
+        def auction = listing(item: cap, price: 2G, listingType: 'AUCTION', currentBid: 40G,
+            expiresAt: System.currentTimeMillis() + 3_600_000L)
+        def ended = listing(item: cap, price: 3G, listingType: 'AUCTION', expiresAt: System.currentTimeMillis() - 1000L)
+        def hidden = listing(item: cap, price: 8G, hidden: true)
+        def sold = listing(item: cap, price: 9G, status: 'SOLD')
+        def other = listing(item: itemRepo.save(new Item(name: "Other ${uniq}", category: 'Hats', rarity: 'Standard',
+            supply: 1, totalSold: 0, lowestPrice: 6G, isListed: true)), price: 6G)
+        def page = { l -> get("/item/${cap.id}?listing=${l instanceof Listing ? l.id : l}&fbclid=1".toString()).text }
+        def bare = get('/item/' + cap.id).text
+
+        expect:
+        with(page(auction) as String) {
+            contains("og:title\" content=\"Landing ${uniq} · Auction at \$40.00 · SkinBox\"")
+            contains('bidding at $40.00')
+            contains("/item/${cap.id}?listing=${auction.id}\">".toString())
+            !contains('og:price:amount')
+            // Search engines still file it under the item, with the item's own prices.
+            contains("/item/${cap.id}\">".toString())
+            product(it).offers.lowPrice == '5.00'
+        }
+        page(dear).contains("og:title\" content=\"Landing ${uniq} · \$7.00 · SkinBox\"")
+        page(dear).contains('<meta property="og:price:amount" content="7.00">')
+        [ended, hidden, sold, other, 0, 'x', '9' * 30].every { page(it) == bare }
     }
 
     @Unroll

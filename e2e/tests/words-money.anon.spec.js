@@ -20,8 +20,10 @@ async function offers(page, incoming, outgoing) {
   await page.route('**/api/offers/incoming*', (r) => r.fulfill(json(incoming)));
   await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json(outgoing)));
 }
+// One time for all: rows made a millisecond apart changed places.
+const NOW = Date.now();
 const offer = (id, more = {}) => ({ id, listingId: 70, itemId: 5, itemName: 'Red Hat', amount: '14.50', askingPrice: '20.00', status: 'PENDING',
-  author: 'USER', buyerUserId: 2, buyerName: 'bob', sellerUserId: 1, parentOfferId: null, createdAt: Date.now() - 3600_000, ...more });
+  author: 'USER', buyerUserId: 2, buyerName: 'bob', sellerUserId: 1, parentOfferId: null, createdAt: NOW - 3600_000, ...more });
 
 test('the offer drawer counts money held by bids as not there', async ({ page }) => {
   await signedIn(page, { balance: 70, bidsAmount: 60.8 });

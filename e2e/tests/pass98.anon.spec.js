@@ -190,40 +190,96 @@ test.describe('pass 98: stall reviews after posting one', () => {
     await page.addInitScript(() => {
       const real = window.fetch.bind(window);
       const store = new Map();
+      const writing = new Map();
       window.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : input.url;
         const method = (init && init.method) || 'GET';
         if (method !== 'GET' || !/\/api\/(reviews\/user\/\d+|listings\/stall\/\d+)$/.test(new URL(url, location.href).pathname)) return real(input, init);
         const mode = (init && init.cache) || 'default';
+        // Chromium holds a read of an address back while an earlier one is still writing its copy.
+        if (mode === 'default') await writing.get(url);
         const hit = store.get(url);
         if (mode === 'default' && hit && Date.now() - hit.at < 30000) return hit.res.clone();
-        const res = await real(input, init);
+        const asked = real(input, init);
+        if (mode !== 'no-store') writing.set(url, asked.catch(() => {}));
+        const res = await asked;
         if (mode !== 'no-store' && res.ok) store.set(url, { at: Date.now(), res: res.clone() });
         return res;
       };
     });
   }
   const SELLER = { id: 7, displayName: 'dave', joinedAt: now - 90 * 86400000, soldCount: 3, followerCount: 0, completedTrades: 3 };
-  test('a review the visitor just posted is still there when they come back', async ({ page }) => {
+  const COMMENT = 'Quick trade, thanks';
+  // The review in the list: getByText also finds the text still in the form's box.
+  const inList = (page) => page.locator('.stall-reviews-list').getByText(COMMENT);
+  const REV = { id: 501, rating: 4, comment: COMMENT, fromDisplayName: 'carol', itemName: 'Police Hat', createdAt: now, mine: true, helpfulCount: 0 };
+  /** The stall, its review sent. `slowly(kind)` is awaited before each answer once the review is sent. */
+  async function sendReview(page, slowly = async (/** @type {string} */ _) => {}) {
     await httpCache(page);
     await signedIn(page);
     let posted = false;
-    const REV = { id: 501, rating: 4, comment: 'Quick trade, thanks', fromDisplayName: 'carol', itemName: 'Police Hat', createdAt: now, mine: true, helpfulCount: 0 };
-    await page.route('**/api/listings/stall/7', (r) => r.fulfill(json({ seller: { ...SELLER, reviewCount: posted ? 1 : 0 }, listings: [] })));
-    await page.route('**/api/reviews/user/7', (r) => r.fulfill(json(posted ? [REV] : [])));
-    await page.route('**/api/reviews/eligible/7', (r) => r.fulfill(json([{ tradeId: 31, itemName: 'Police Hat', price: 4, settledAt: now - 3600000, reviewed: posted }])));
-    await page.route('**/api/reviews', (r) => { posted = true; return r.fulfill(json({ id: 501 })); });
+    const answer = async (r, kind, body) => {
+      const now = body();          // as the server stood when it was asked
+      if (posted) await slowly(kind);
+      return r.fulfill(json(now)).catch(() => {});
+    };
+    await page.route('**/api/listings/stall/7', (r) => answer(r, 'stall', () => ({ seller: { ...SELLER, reviewCount: posted ? 1 : 0 }, listings: [] })));
+    await page.route('**/api/reviews/user/7', (r) => answer(r, 'reviews', () => (posted ? [REV] : [])));
+    await page.route('**/api/reviews/eligible/7', (r) => answer(r, 'eligible', () => [{ tradeId: 31, itemName: 'Police Hat', price: 4, settledAt: now - 3600000, reviewed: posted }]));
+    await page.route('**/api/reviews', (r) => { posted = true; return answer(r, 'post', () => ({ id: 501 })); });
     await page.goto('/stall/7');
     await page.getByRole('button', { name: 'Write review' }).click({ timeout: 15_000 });
-    await page.getByRole('textbox', { name: 'Review comment (optional)' }).fill('Quick trade, thanks');
+    await page.getByRole('textbox', { name: 'Review comment (optional)' }).fill(COMMENT);
     await page.getByRole('button', { name: 'Submit review' }).click();
-    await expect(page.getByText('Quick trade, thanks')).toBeVisible();
-    // Leave inside the app (the cache lives for the tab) and come back.
+  }
+  /** Leave inside the app (the cache lives for the tab) and come back. */
+  async function leaveAndComeBack(page) {
     await page.evaluate(() => { history.pushState({}, '', '/help'); dispatchEvent(new PopStateEvent('popstate')); });
-    await expect(page.getByText('Quick trade, thanks')).toHaveCount(0);
+    await expect(page.locator('.stall-trust-panel')).toHaveCount(0);
     await page.goBack();
     await expect(page.getByText(/Leave a review/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Quick trade, thanks')).toBeVisible();
+  }
+  test('a review the visitor just posted is still there when they come back', async ({ page }) => {
+    await sendReview(page);
+    await expect(inList(page)).toBeVisible();
+    await leaveAndComeBack(page);
+    await expect(inList(page)).toBeVisible();
+  });
+  // Milliseconds the first answer of each kind takes once the review is sent.
+  for (const [what, late] of [
+    ['the review was saved', { post: 1500 }], ['the stall was read again', { stall: 1500 }],
+    ['the reviews were read again', { reviews: 1500 }], ['the trades were read again', { eligible: 1500 }],
+    // The stall opened again with the kept copies, then finished after the newer read.
+    ['the review was saved, and opens the stall slowly', { post: 1000, eligible: 2500 }],
+  ]) {
+    test(`a review is there for a visitor who left before ${what}`, async ({ page }) => {
+      const asked = [];
+      await sendReview(page, async (kind) => {
+        asked.push(kind);
+        if (late[kind] && asked.filter((k) => k === kind).length === 1) await new Promise((ok) => setTimeout(ok, late[kind]));
+      });
+      await expect.poll(() => asked).toContain(Object.keys(late)[0]);
+      await leaveAndComeBack(page);
+      await page.waitForTimeout(3000);   // every late answer has landed
+      await expect(inList(page)).toBeVisible();
+    });
+  }
+  test('a stall reads its recent sales once, signed in or not', async ({ page }) => {
+    await signedIn(page);
+    let sales = 0;
+    let answers = 0;
+    // Who is signed in is known only after the sales were asked for.
+    await page.route('**/api/auth/steam/me', async (r) => { while (!sales) await new Promise((ok) => setTimeout(ok, 50)); return r.fulfill(json(ME)); });
+    await page.route('**/api/listings/stall/7', (r) => r.fulfill(json({ seller: SELLER, listings: [] })));
+    await page.route('**/api/reviews/user/7', (r) => r.fulfill(json([])));
+    await page.route('**/api/reviews/eligible/7', (r) => { answers++; return r.fulfill(json([])); });
+    await page.route('**/api/listings/stall/7/recent-sales**', (r) => { sales++; return r.fulfill(json([{ listingId: 9, item: { id: 1, name: 'Police Hat' }, price: 4, soldAt: now - 3600000 }])); });
+    await page.goto('/stall/7');
+    await expect(page.getByRole('heading', { name: /Recent sales/ })).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => answers).toBeGreaterThan(0);   // read again for who is signed in
+    await page.waitForTimeout(300);
+    await expect(page.locator('.stall-recent-sales .recent-sales-row')).toHaveCount(1);
+    expect(sales).toBe(1);
   });
 });
 

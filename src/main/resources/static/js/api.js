@@ -866,7 +866,7 @@ export async function fetchListingById(id, { fresh = false } = {}) {
   return safeJson(`${API}/listings/${id}`, fresh ? { cache: 'no-store' } : undefined, { expect: [404] });
 }
 
-/** User-facing report. Returns { reportCount, thanks } on success, or
+/** User-facing report. Returns { id, thanks } on success, or
  *  { error / code, message } on refusal (self-report, duplicate, rate-limit). */
 export async function reportListing(id, reason, note) {
   return writeJson(`${API}/listings/${id}/report`, {
@@ -3225,6 +3225,22 @@ export async function updateStallListing(id, patch) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch)
   });
+}
+
+/** {id: value} from a bulk read that takes 200 ids per call and drops the
+ *  rest, so a seller with 300 skins asks in parts. null when a part failed. */
+export async function fetchByIds(path, ids) {
+  const all = [...new Set(ids)];
+  const parts = [];
+  for (let i = 0; i < all.length; i += 200) parts.push(all.slice(i, i + 200));
+  try {
+    const maps = await Promise.all(parts.map(async part => {
+      const r = await fetch(`${API}${path}?ids=${part.join(',')}`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }));
+    return Object.assign({}, ...maps);
+  } catch (_) { return null; }
 }
 
 export async function setAwayMode(hidden, untilEpochMs) {

@@ -56,6 +56,13 @@ class AdminAuthorization {
         user?.role == 'ADMIN' && !Boolean.TRUE.equals(user?.banned)
     }
 
+    /** Admins and support staff, for read-only views; the same limits as {@link #isAdmin}. */
+    boolean isStaff(Long userId) {
+        if (userId == null || viaApiKey()) return false
+        def user = steamUserRepository.findById(userId).orElse(null)
+        user?.role in ['ADMIN', 'CSR'] && !Boolean.TRUE.equals(user?.banned)
+    }
+
     /** True when the current request was authenticated by an API key. */
     static boolean viaApiKey() {
         def attrs = RequestContextHolder.getRequestAttributes()

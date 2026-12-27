@@ -514,6 +514,25 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     """)
     BigDecimal sumFeesSince(@Param("since") Long since)
 
+    /** [start of the UTC day in ms, sale fees] since a cutoff. */
+    @Query("""
+        SELECT t.settledAt - MOD(t.settledAt, 86400000L), SUM(t.feeAmount) FROM Trade t
+        WHERE t.state = 'VERIFIED' AND t.settledAt >= :since
+        GROUP BY t.settledAt - MOD(t.settledAt, 86400000L)
+    """)
+    List<Object[]> feesByDaySince(@Param("since") Long since)
+
+    /** [price, number] of the trades still holding the buyer's money: it goes
+     *  to the seller or back to the buyer. A trade whose Trade Protection claim
+     *  is paid holds nothing, the claim was paid out of it. */
+    @Query("""
+        SELECT COALESCE(SUM(t.price), 0), COUNT(t) FROM Trade t
+        WHERE t.state NOT IN ('VERIFIED', 'CANCELLED')
+          AND NOT EXISTS (SELECT p.id FROM com.sboxmarket.model.TradeProtection p
+                          WHERE p.tradeId = t.id AND p.status = 'CLAIMED')
+    """)
+    List<Object[]> heldInOpenTrades()
+
     /** Lifetime platform fees paid by a single seller (batch 709). Drives
      *  the MyStall Earnings card — sellers can see "you've paid $X in
      *  platform fees across your lifetime on SkinBox", which pairs with

@@ -6,9 +6,11 @@ package com.sboxmarket.util
  *
  * Every word must appear in the skin's name, in any order, so "hat wizard"
  * and "wizard-hat" find Wizard Hat. A plural finds the singular ("hoodies"
- * finds Halloween Hoodie), and a category's own name ("boots", "pants") also
- * finds that category's skins. Quotes, brackets and stops around a word are
- * not part of it: "wizard, hat" and "(hat)". The search page's copy for the Buy orders
+ * finds Halloween Hoodie). A word that names a category, one or many ("boot",
+ * "boots"), or a rarity ("limited") also finds that category's or rarity's
+ * skins, so "red hat" finds a Red Beanie. A colour counts only where the name
+ * says it: SkinBox holds no colour of a skin. Quotes, brackets and stops
+ * around a word are not part of it: "wizard, hat" and "(hat)". The search page's copy for the Buy orders
  * board is nameMatchesSearch in app.js.
  */
 final class SearchWords {
@@ -25,7 +27,17 @@ final class SearchWords {
         String text
         /** The category this word names, or null. */
         String category
+        /** The rarity this word names, or null. */
+        String rarity
+
+        boolean inName(String lowerName) { lowerName.contains(text.toLowerCase()) }
+        boolean isFact(String itemCategory, String itemRarity) {
+            (category != null && category == itemCategory) || (rarity != null && rarity == itemRarity)
+        }
     }
+
+    /** Off-Market goes by "Scarce" on every page. */
+    private static final Map<String, String> RARITY_WORDS = [limited: 'Limited', standard: 'Standard', scarce: 'Off-Market'].asImmutable()
 
     static List<Word> parse(String raw) {
         // A phone types a curly apostrophe; skin names carry the straight one.
@@ -35,9 +47,26 @@ final class SearchWords {
         // Only punctuation: look for it as typed rather than match everything.
         if (parts.isEmpty()) parts = [text]
         parts.take(MAX_WORDS).collect { String part ->
-            def category = ListingEnums.canonEnum(part, ListingEnums.CATEGORIES, null)
-            new Word(text: singular(part), category: category == 'All' ? null : category)
+            new Word(text: singular(part), category: categoryOf(part), rarity: RARITY_WORDS[part.toLowerCase()])
         }
+    }
+
+    /** "hat" and "hats" are Hats, "accessory" and "accessories" Accessories. */
+    private static String categoryOf(String word) {
+        def low = word.toLowerCase()
+        def many = low.endsWith('y') ? low[0..-2] + 'ies' : low + 's'
+        ListingEnums.CATEGORIES.find { it != 'All' && it.toLowerCase() in [low, many] }
+    }
+
+    /** Whether some word can match without being in the name. Suggestions then
+     *  put skins with every word in the name first (see allInName). */
+    static boolean reachPastNames(List<Word> words) {
+        words.any { it.category != null || it.rarity != null }
+    }
+
+    static boolean allInName(List<Word> words, String name) {
+        def low = (name ?: '').toLowerCase()
+        words.every { it.inName(low) }
     }
 
     /** Always a prefix of the word, so nothing the plural matched is lost. */
@@ -48,13 +77,13 @@ final class SearchWords {
     }
 
     /** @param raw plain text, not LIKE-escaped */
-    static boolean matches(String raw, String name, String category) {
-        matches(parse(raw), name, category)
+    static boolean matches(String raw, String name, String category, String rarity) {
+        matches(parse(raw), name, category, rarity)
     }
 
-    static boolean matches(List<Word> words, String name, String category) {
+    static boolean matches(List<Word> words, String name, String category, String rarity) {
         def low = (name ?: '').toLowerCase()
-        words.every { low.contains(it.text.toLowerCase()) || (it.category != null && it.category == category) }
+        words.every { it.inName(low) || it.isFact(category, rarity) }
     }
 
     static String unescapeLike(String escaped) {
@@ -62,26 +91,39 @@ final class SearchWords {
     }
 
     /** Whether a typo or two could turn every typed word into part of this
-     *  name. Lower is closer; -1 is not close. */
-    static int typoDistance(String raw, String name) {
-        def typed = parse(raw.toLowerCase())*.text
+     *  name, or into its category or rarity. Lower is closer; -1 is not close. */
+    static int typoDistance(String raw, String name, String category = null, String rarity = null) {
+        typoDistance(parse(raw.toLowerCase()), name, category, rarity)
+    }
+
+    /** @param words from lower-case text: one parse for a whole catalogue */
+    static int typoDistance(List<Word> words, String name, String category, String rarity) {
+        def typed = words*.text
         def named = (name ?: '').toLowerCase().split(/[\s\-]+/).findAll { !it.isEmpty() }
         if (typed.isEmpty() || named.isEmpty()) return -1
         // "wizardhat"
         if (named.join('').contains(typed.join(''))) return 0
+        def kind = singular(category ?: '').toLowerCase()
+        def facts = [kind, kind.endsWith('ie') ? kind[0..-3] + 'y' : null, RARITY_WORDS.find { it.value == rarity }?.key].findAll()
         int total = 0
-        for (String t : typed) {
+        for (Word w : words) {
+            String t = w.text
             int allowed = t.length() < 4 ? 0 : t.length() < 6 ? 1 : 2
             int best = named.collect { String n ->
                 n.contains(t) ? 0 : Math.min(edits(t, n), edits(t, n.take(t.length())))
             }.min()
-            if (best > allowed) return -1
+            if (best > allowed) {
+                // One worse than the same typo in a name, so names come first.
+                best = w.isFact(category, rarity) ? 1 : facts.collect { edits(t, it) }.findAll { it <= allowed }.min()?.plus(1) ?: -1
+                if (best < 0) return -1
+            }
             total += best
         }
         total
     }
 
     /** Letters added, dropped, changed, or swapped with their neighbour. */
+    @groovy.transform.CompileStatic
     private static int edits(String a, String b) {
         int[][] d = new int[a.length() + 1][b.length() + 1]
         for (int i = 0; i <= a.length(); i++) d[i][0] = i

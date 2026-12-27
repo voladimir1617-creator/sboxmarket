@@ -1099,3 +1099,22 @@ export function PriceFreshnessChip({ compact = false }) {
     text
   );
 }
+
+// "Did you mean" links under a search that found nothing: skins whose names
+// are a typo away ("wizzard"), or that match but nobody is selling.
+export function NearestNames({ q }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    setRows([]);
+    fetch(`/api/items?q=${encodeURIComponent(q)}&near=true`, { credentials: 'same-origin' })
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => { if (alive && Array.isArray(d)) setRows(d.slice(0, 3)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [q]);
+  if (!rows.length) return null;
+  return h('div', { className: 'empty-state-actions', role: 'group', 'aria-label': 'Did you mean', 'data-testid': 'market-empty-near' },
+    h('span', null, 'Did you mean'),
+    rows.map(i => h('a', { key: i.id, className: 'btn btn-ghost', href: `/item/${i.id}` }, i.name)));
+}

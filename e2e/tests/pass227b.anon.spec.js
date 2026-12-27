@@ -33,6 +33,33 @@ async function useJar(page) {
 const goInApp = (page, path) => page.evaluate((p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }, path);
 
 test.describe('pass227b · item page Share and recently viewed (real jar, writes stubbed)', () => {
+  // Only a fixed price is "listed from": the item's own lowest figure also counts bids.
+  for (const [sold, keep, said] of [
+    ['by auction with a bid', ['bid'], /up for auction on SkinBox, bid \$2\.50$/],
+    ['by auction with no bid', ['start'], /up for auction on SkinBox, starting bid \$2\.00$/],
+    ['both ways, the bid lower', ['bid', 'fixed'], /listed from \$9\.00 on SkinBox$/],
+    ['by nobody', [], /^[^—]+ on SkinBox$/],
+  ]) {
+    test(`Share says what is true of an item sold ${sold}`, async ({ page }) => {
+      await useJar(page);
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'share', { value: async (d) => { window['shared'] = d.text; }, configurable: true });
+      });
+      await page.route('**/api/listings/item/1', async (r) => {
+        const resp = await r.fetch();
+        const base = (await resp.json())[0];
+        const item = { ...base.item, lowestPrice: keep.length ? 2 : 0 };
+        const auction = { ...base, item, id: 990001, listingType: 'AUCTION', price: 2, bidCount: 0, currentBid: null, expiresAt: Date.now() + 86400000 };
+        const rows = { bid: { ...auction, bidCount: 1, currentBid: 2.5 }, start: auction, fixed: { ...base, item, id: 990002, listingType: 'BUY_NOW', price: 9 } };
+        await r.fulfill({ response: resp, json: keep.map((k) => rows[k]) });
+      });
+      await page.goto(`${JAR}/item/1`);
+      if (keep.length) await expect(page.locator('.modal-listing-row').first()).toBeVisible({ timeout: 20_000 });
+      await page.locator('button[title="Share this item"]').click({ timeout: 20_000 });
+      await expect.poll(() => page.evaluate(() => window['shared'])).toMatch(said);
+    });
+  }
+
   test('Share clicked again while it shows Copied keeps Copied for the second copy', async ({ page }) => {
     await useJar(page);
     // A clipboard that always takes the link, and no native share sheet.

@@ -74,6 +74,8 @@ class AdminService {
     @Autowired SteamUserRepository steamUserRepository
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
+    /** Null when the service is built with `new` in a unit test. */
+    @Autowired(required = false) org.springframework.transaction.PlatformTransactionManager transactionManager
     @Autowired ListingRepository listingRepository
     @Autowired(required = false) com.sboxmarket.repository.ListingReportRepository listingReportRepository
     @Autowired ItemRepository itemRepository
@@ -224,6 +226,20 @@ class AdminService {
         def since30d     = now - 30L * 86_400_000L
         def fees7d       = feeIncome(since7d)
         def fees30d      = feeIncome(since30d)
+        def feesTotal    = feeIncome(0L)
+        // SkinBox's own stock opens no trade and posts no fee, so the fee
+        // figures alone showed nothing for it.
+        def ownStock     = { long since -> (transactionRepository.sumOwnStockSoldSince(since) ?: BigDecimal.ZERO) as BigDecimal }
+        def ownStock24h  = ownStock(since24h)
+        def ownStock7d   = ownStock(since7d)
+        def ownStock30d  = ownStock(since30d)
+        def ownStockTotal = ownStock(0L)
+        // Owed to users: their wallets, the money held for open trades, and
+        // withdrawals already taken off a wallet but not paid yet.
+        def held         = tradeRepository?.heldInOpenTrades()?.getAt(0)
+        def heldInTrades = (held?.getAt(0) ?: BigDecimal.ZERO) as BigDecimal
+        def owedTotal    = (totalEscrow as BigDecimal) + heldInTrades + (pendingAmt as BigDecimal)
+        def moneyOnHand  = (transactionRepository.sumMoneyOnHand() ?: BigDecimal.ZERO) as BigDecimal
         // Trade-state probes for the dashboard action cards. DISPUTED
         // is the one that most urgently wants admin attention; PENDING_*
         // counts are there so the dashboard can surface "N trades are
@@ -286,6 +302,9 @@ class AdminService {
         // sees, which is how it went unbooked for as long as it did.
         def disputeCost30d      = transactionRepository.sumByTypeSinceCompleted(
                 com.sboxmarket.service.PlatformLedgerService.TYPE_DISPUTE_COST, 'COMPLETED', since30d) ?: BigDecimal.ZERO
+        // Credit staff gave users for nothing, less what they took back.
+        def staffCredits30d     = ((transactionRepository.sumByTypeSinceCompleted('ADJUSTMENT_CREDIT', 'COMPLETED', since30d) ?: BigDecimal.ZERO) as BigDecimal) -
+                                  ((transactionRepository.sumByTypeSinceCompleted('ADJUSTMENT_DEBIT', 'COMPLETED', since30d) ?: BigDecimal.ZERO) as BigDecimal)
         // Share of the last 30 days' VERIFIED sale volume that the top 5
         // sellers made. Null when nothing sold, so the tile shows a dash.
         BigDecimal top5Share30d = null
@@ -305,7 +324,8 @@ class AdminService {
         def netMargin30d = ((feeRevenue30d as BigDecimal) + (protectionRevenue30d as BigDecimal)
                           + (protectionReversal30d as BigDecimal) + (processingRecovery30d as BigDecimal)
                           - (processingCost30d as BigDecimal) - (protectionCost30d as BigDecimal)
-                          - (disputeCost30d as BigDecimal))
+                          - (disputeCost30d as BigDecimal)
+                          + ownStock30d - staffCredits30d)
 
         [
             users:                    steamUserRepository.count(),
@@ -329,6 +349,22 @@ class AdminService {
             fees24h:                  (fees24h as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             fees7d:                   (fees7d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
             fees30d:                  (fees30d as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
+            feesTotal:                (feesTotal as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP),
+            ownStock24h:              ownStock24h.setScale(2, BigDecimal.ROUND_HALF_UP),
+            ownStock7d:               ownStock7d.setScale(2, BigDecimal.ROUND_HALF_UP),
+            ownStock30d:              ownStock30d.setScale(2, BigDecimal.ROUND_HALF_UP),
+            ownStockTotal:            ownStockTotal.setScale(2, BigDecimal.ROUND_HALF_UP),
+            earned24h:                (fees24h + ownStock24h).setScale(2, BigDecimal.ROUND_HALF_UP),
+            earned7d:                 (fees7d + ownStock7d).setScale(2, BigDecimal.ROUND_HALF_UP),
+            earned30d:                (fees30d + ownStock30d).setScale(2, BigDecimal.ROUND_HALF_UP),
+            earnedTotal:              (feesTotal + ownStockTotal).setScale(2, BigDecimal.ROUND_HALF_UP),
+            earnedByDay:              earnedByDay(now),
+            heldInTrades:             heldInTrades.setScale(2, BigDecimal.ROUND_HALF_UP),
+            heldTrades:               (held?.getAt(1) ?: 0L) as Long,
+            owedTotal:                owedTotal.setScale(2, BigDecimal.ROUND_HALF_UP),
+            moneyOnHand:              moneyOnHand.setScale(2, BigDecimal.ROUND_HALF_UP),
+            leftAfterOwed:            (moneyOnHand - owedTotal).setScale(2, BigDecimal.ROUND_HALF_UP),
+            staffCredits30d:          staffCredits30d.setScale(2, BigDecimal.ROUND_HALF_UP),
             disputedTrades:           disputedTrades,
             reportedListings:         listingRepository.countReportedOpen(),
             pendingSellerAccept:      pendingSellerAct,
@@ -346,6 +382,21 @@ class AdminService {
             top5Share30d:             top5Share30d,
             zeroResultSearches:       zeroResultSearches
         ]
+    }
+
+    /** What each of the last seven UTC days earned, today first. */
+    private List<Map> earnedByDay(long now) {
+        long today = now - now % 86_400_000L
+        long since = today - 6L * 86_400_000L
+        def byDay = { List<Object[]> rows -> (rows ?: []).collectEntries { [((it[0] as Number).longValue()): it[1] as BigDecimal] } }
+        def sale  = byDay(tradeRepository?.feesByDaySince(since))
+        def cover = byDay(transactionRepository.sumByTypeByDaySince(PlatformLedgerService.TYPE_PROTECTION_FEE, since))
+        def stock = byDay(transactionRepository.ownStockSoldByDaySince(since))
+        (0..6).collect { int i ->
+            long day = today - i * 86_400_000L
+            def at = { Map m -> ((m[day] ?: BigDecimal.ZERO) as BigDecimal).setScale(2, BigDecimal.ROUND_HALF_UP) }
+            [day: day, saleFees: at(sale), protection: at(cover), ownStock: at(stock), earned: at(sale) + at(cover) + at(stock)]
+        }
     }
 
     /** A trade the hourly sweeps should have closed a day ago. */
@@ -2308,7 +2359,7 @@ class AdminService {
         }
         walletRepository.save(wallet)
 
-        transactionRepository.save(new Transaction(
+        final Long paidId = transactionRepository.save(new Transaction(
             walletId:        wallet.id,
             type:            amount > BigDecimal.ZERO ? 'ADJUSTMENT_CREDIT' : 'ADJUSTMENT_DEBIT',
             status:          'COMPLETED',
@@ -2324,7 +2375,7 @@ class AdminService {
             // (errs toward letting a credit through) until then.
             stripeReference: "admin_${adminUserId}",
             description:     "Admin adjustment: " + cleanNote
-        ))
+        ))?.id
 
         notificationService?.push(targetUserId,
             amount > BigDecimal.ZERO ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
@@ -2334,7 +2385,17 @@ class AdminService {
         auditService?.log(AuditService.ADMIN_CREDIT, adminUserId, targetUserId, wallet.id,
             "Adjusted wallet ${wallet.username} by \$${amount}: ${cleanNote}")
         log.info("Admin ${adminUserId} adjusted wallet ${wallet.id} by \$${amount}")
-        [walletId: wallet.id, newBalance: wallet.balance]
+        // A commit that gives no answer: a second press would credit again.
+        final Long walletId = wallet.id
+        def answer = [walletId: wallet.id, newBalance: wallet.balance]
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, answer, false, false) {
+            // The lock first, as in PurchaseService.buy.
+            walletRepository.findByIdForUpdate(walletId)
+            transactionRepository.existsById(paidId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the wallet may already have been changed. Check the balance before you try again.')
+        answer
     }
 
     /**
