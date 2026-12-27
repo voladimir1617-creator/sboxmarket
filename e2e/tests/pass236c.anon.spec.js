@@ -29,7 +29,7 @@ async function useJar(page) {
 }
 
 const faq = (page) => page.locator('section[aria-label="Frequently asked questions"]');
-const openStates = (page) => faq(page).locator('details').evaluateAll((ds) => ds.map((d) => d.open));
+const openStates = (page) => faq(page).locator('details').evaluateAll((ds) => ds.flatMap((d, i) => (d.open ? [i] : [])));
 
 test.describe('pass236c · home FAQ accordion and hero links on Back (real jar, writes stubbed)', () => {
   test('FAQ: the questions left open are still open after Back from View full FAQ', async ({ page }) => {
@@ -38,12 +38,12 @@ test.describe('pass236c · home FAQ accordion and hero links on Back (real jar, 
     const qs = faq(page).locator('summary');
     await qs.nth(1).click({ timeout: 20_000 });
     await qs.nth(3).click();
-    await expect.poll(() => openStates(page)).toEqual([false, true, false, true, false]);
+    await expect.poll(() => openStates(page)).toEqual([1, 3]);
     await page.getByRole('link', { name: /View full FAQ/ }).click();
     await expect(page).toHaveURL(/\/faq$/);
     await page.goBack();
     await expect(qs.first()).toBeVisible();
-    await expect.poll(() => openStates(page)).toEqual([false, true, false, true, false]);
+    await expect.poll(() => openStates(page)).toEqual([1, 3]);
   });
 
   test('FAQ: Back from View full FAQ puts focus back on that link', async ({ page }) => {

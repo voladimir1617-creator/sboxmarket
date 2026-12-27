@@ -346,7 +346,7 @@ class OpenGraphController {
     }
 
     /** Same as CARD_SIZES in primitives.js, or a phone fetches these twice. */
-    static final String CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 260px'
+    static final String CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 256px'
 
     /**
      * Name the pictures of the first two cards of a grid in the page head. On a

@@ -239,7 +239,7 @@ export const bootPictures = [...document.querySelectorAll('.boot-skel .item-img'
 
 /** How wide a grid card's picture is on a phone (two columns, .listing-grid).
  *  OpenGraphController.CARD_SIZES is the same, or the first ones load twice. */
-export const CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 260px';
+export const CARD_SIZES = '(max-width: 760px) calc(50vw - 22px), 256px';
 
 /**
  * Lazy-loading image with a proper skeleton and category-based fallback.
