@@ -94,7 +94,7 @@ for (const [width, height] of [[1440, 900], [820, 1180], [390, 844], [844, 390]]
     await expect(nudge).toContainText('Confirm your trade', { timeout: 20_000 });
     await expect(title).toBeVisible();
     before = await at();
-    await expect(nudge).toContainText('2 trades are waiting on you');
+    await expect(nudge).toContainText('2 trades have waited over 2 hours for you to act');
     expect(await at()).toEqual(before);
     // Same place in every frame, the loading shapes included.
     expect(await page.evaluate(() => [...new Set(window['navY'])])).toEqual([before[0]]);
@@ -121,7 +121,7 @@ test('one reminder counts the waiting trades, one dismissal ends it, and the Tra
   const nudge = page.locator('.pending-trade-nudge');
   await expect(nudge).toHaveCount(0);
   await page.goto('/market');
-  await expect(nudge).toContainText('5 trades are waiting on you', { timeout: 20_000 });
+  await expect(nudge).toContainText('5 trades have waited over 2 hours for you to act', { timeout: 20_000 });
   await nudge.getByRole('button', { name: 'Dismiss reminder' }).click();
   await expect(nudge).toHaveCount(0);
   const answer = page.waitForResponse('**/api/trades');
@@ -134,7 +134,7 @@ test('one reminder counts the waiting trades, one dismissal ends it, and the Tra
   await page.reload();
   await known(page);
   await page.goto('/market');
-  await expect(nudge).toContainText('6 trades are waiting on you', { timeout: 20_000 });
+  await expect(nudge).toContainText('6 trades have waited over 2 hours for you to act', { timeout: 20_000 });
 });
 
 test('phone on its side: dismissing the reminder does not throw the page back to the top', async ({ page }) => {

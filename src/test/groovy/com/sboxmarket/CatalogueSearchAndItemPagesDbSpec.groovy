@@ -9,7 +9,9 @@ import com.sboxmarket.model.SteamUser
 import com.sboxmarket.repository.ItemRepository
 import com.sboxmarket.repository.ListingRepository
 import com.sboxmarket.repository.SteamUserRepository
+import com.sboxmarket.service.ItemService
 import com.sboxmarket.service.ListingService
+import com.sboxmarket.service.MarketListingPager.QuickFilters
 import com.sboxmarket.service.UserBlockService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -27,6 +29,8 @@ class CatalogueSearchAndItemPagesDbSpec extends Specification {
 
     @Autowired DatabaseController database
     @Autowired ListingController listings
+    @Autowired ListingService listingService
+    @Autowired ItemService itemService
     @Autowired ItemRepository itemRepo
     @Autowired ListingRepository listingRepo
     @Autowired SteamUserRepository userRepo
@@ -72,6 +76,54 @@ class CatalogueSearchAndItemPagesDbSpec extends Specification {
         search(q: "$tag wizard boots") == []
         and: 'a typed wildcard is still a plain character'
         search(q: "$tag w%d") == []
+    }
+
+    def "market and Database keep a search in the order of the sort, suggestions put names first: #q"() {
+        given: 'the name match is the cheapest'
+        [["Red $tag Hat", 'Hats', 'Standard', 2G], ["Red $tag Beanie", 'Hats', 'Limited', 9G], ["Blue $tag Cap", 'Hats', 'Limited', 8G],
+         ["Red $tag Shirt", 'Shirts', 'Standard', 7G], ["Black $tag Jacket", 'Jackets', 'Standard', 3G],
+         ["Black $tag Coat", 'Jackets', 'Off-Market', 6G]].each { name, category, rarity, price ->
+            listing(item(name as String, [category: category, rarity: rarity, lowestPrice: price]), price as BigDecimal)
+        }
+        def text = "$q $tag".toString()
+        def full = { List names -> names.collect { (it as String).replace('_', " $tag ").toString() } }
+        def want = full(dearestFirst)
+        def market = { String sort, QuickFilters quick -> listingService.getActiveListingsPage(sort, 'All', 'All', null, null, text, null, [], 0, 50, quick).items*.item*.name }
+
+        expect:
+        market('price_desc', null) == want
+        market('price_desc', new QuickFilters(byItem: true)) == want
+        market('price_asc', null) == want.reverse()
+        listingService.getActiveListings('price_desc', 'All', 'All', null, null, text, null)*.item*.name == want
+        itemService.search(text, 'All', 'All', 'price_desc', null, null)*.name == full(suggested)
+
+        and:
+        search(q: text, sort: 'price_desc') == want
+        search(q: text, sort: 'price_asc') == want.reverse()
+        search(q: text, sort: 'price_desc', listed: true) == want
+        search(q: text, sort: 'price_asc', listed: true) == want.reverse()
+
+        where:
+        q              | dearestFirst                   | suggested
+        'red hat'      | ['Red_Beanie', 'Red_Hat']      | ['Red_Hat', 'Red_Beanie']
+        'hats red'     | ['Red_Beanie', 'Red_Hat']      | ['Red_Hat', 'Red_Beanie']
+        'black jacket' | ['Black_Coat', 'Black_Jacket'] | ['Black_Jacket', 'Black_Coat']
+        'limited hat'  | ['Red_Beanie', 'Blue_Cap']     | ['Red_Beanie', 'Blue_Cap']
+        'scarce'       | ['Black_Coat']                 | ['Black_Coat']
+        'green hat'    | []                             | []
+    }
+
+    def "fewest listings stays in that order for a search that names a category"() {
+        given:
+        def named = item("Red $tag Hat", [supply: 2])
+        def other = item("Red $tag Beanie", [supply: 1])
+        [named, named, other].each { listing(it, 3G) }
+
+        expect:
+        search(q: "red hat $tag", sort: 'rarest', listed: listed) == [other, named]*.name
+
+        where:
+        listed << [false, true]
     }
 
     def "filters, sorts and pages still apply to a search of several words"() {

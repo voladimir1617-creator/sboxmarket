@@ -44,7 +44,7 @@ test.describe('defect pass 39', () => {
     await expect(main).not.toContainText('$7.00');
   });
 
-  test('"Remove unavailable" also drops the rows from a signed-in server cart', async ({ page }) => {
+  test('a row that is gone also leaves the signed-in server cart', async ({ page }) => {
     await signedIn(page);
     await page.addInitScript((cart) => {
       localStorage.setItem('sb_cart', JSON.stringify(cart));
@@ -60,8 +60,9 @@ test.describe('defect pass 39', () => {
       return r.fulfill(json({ ok: true }));
     });
     await page.goto('/cart');
-    await page.getByRole('button', { name: 'Remove unavailable' }).click({ timeout: 20_000 });
-    await expect(page.getByText('Gone Hat')).toHaveCount(0);
+    // The check on opening the cart takes it out by itself and says so.
+    await expect(page.getByText('Live Hat').first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.cart-row', { hasText: 'Gone Hat' })).toHaveCount(0);
     await expect.poll(() => deleted).toEqual(['501']);
   });
 

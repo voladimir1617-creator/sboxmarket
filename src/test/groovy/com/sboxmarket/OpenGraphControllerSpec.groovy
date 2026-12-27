@@ -879,6 +879,9 @@ class OpenGraphControllerSpec extends Specification {
         null                                             | '/api/listings?sort=price_desc'
         'utm_source=ad&gclid=1'                          | '/api/listings?sort=price_desc'
         'q=hat&utm_source=ad'                            | '/api/listings?sort=price_desc&search=hat'
+        // Names no list of ad parameters had: Instagram's, Facebook's, a newsletter's own.
+        'igsh=MzRl&mibextid=wwXI'                        | '/api/listings?sort=price_desc'
+        'category=Hats&ref=newsletter&li_fat_id=1'       | '/api/listings?sort=price_desc&category=Hats'
         'q=wizard+hat'                                   | '/api/listings?sort=price_desc&search=wizard+hat'
         'q=wizard%20%20hat&category=hats'                | '/api/listings?sort=price_desc&category=Hats&search=wizard+hat'
         'max=5.50&min=1&type=auction&sort=PRICE_ASC'     | '/api/listings?sort=price_asc&listingType=AUCTION&minPrice=1&maxPrice=5.5'
@@ -890,6 +893,16 @@ class OpenGraphControllerSpec extends Specification {
         'deals=1'                                        | null
         'q=%3Cscript%3E'                                 | null
         'q=%zz'                                          | null
+    }
+
+    def "every filter name the market reads from its address is one the server knows"() {
+        given:
+        def js = new File('src/main/resources/static/js/app.js').text
+        def keys = (js =~ /(?s)const FILTER_KEYS = \[([^\]]*)\]/)[0][1].replaceAll(/['\s]/, '').split(',').toList()
+
+        expect: 'or an address with filters would be taken for the plain page'
+        keys.size() > 10
+        OpenGraphController.PAGE_PARAMS.containsAll(keys)
     }
 
     def "the filter lists the server reads a market address with are the page's own"() {

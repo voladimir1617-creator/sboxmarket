@@ -462,7 +462,7 @@ class ListingsHttpSpec extends Specification {
         // 'Spaceships' isn't a real category — canonEnum collapses it to
         // 'All' (no filter) rather than 400ing or returning an empty grid.
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('category', 'Spaceships')
+            MockMvcRequestBuilders.get('/api/listings').param('category', 'Spaceships').param('search', 'SpecItem-')
         ).andReturn()
 
         then:
@@ -521,7 +521,8 @@ class ListingsHttpSpec extends Specification {
         when:
         // Junk listingType → canonListingType returns null → filter off.
         def result = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').param('listingType', '<script>')
+            // Searched for by name: other specs' rows share the first page.
+            MockMvcRequestBuilders.get('/api/listings').param('listingType', '<script>').param('search', 'SpecItem-')
         ).andReturn()
 
         then:

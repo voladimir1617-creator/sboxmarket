@@ -29,6 +29,7 @@ class ReviewController {
 
     @Autowired ReviewService reviewService
     @Autowired SteamUserRepository steamUserRepository
+    @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
 
     private Long requireUser(HttpServletRequest req) {
         def uid = req.session.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
@@ -86,13 +87,16 @@ class ReviewController {
         int cap = parseLimit(req, 200, 200)
         def rows = reviewService.listForUser(id)
         if (rows.size() > cap) rows = rows.take(cap)
+        def shown = reviewService.decorateWithHelpful(rows, viewer)
+        // The item sold would name an anonymous shop's listing.
+        if (anonymousShopService?.hidesFrom(id, viewer)) shown = shown.collect { it + [itemName: null] }
         // `private` — the per-row viewerHasVoted flag diverges per
         // viewer. 60s cap; reviews trickle in slowly (one per verified
         // trade), so 60s of staleness is well below any human perception
         // of "new review landed."
         ResponseEntity.ok()
             .header('Cache-Control', 'private, max-age=60')
-            .body(reviewService.decorateWithHelpful(rows, viewer))
+            .body(shown)
     }
 
     /** Reviews the signed-in user has AUTHORED (as a buyer) — powers

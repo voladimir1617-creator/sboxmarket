@@ -60,6 +60,8 @@ class CsrService {
     @Autowired SteamUserRepository steamUserRepository
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
+    /** Null when the service is built with `new` in a unit test. */
+    @Autowired(required = false) org.springframework.transaction.PlatformTransactionManager transactionManager
     @Autowired ListingRepository listingRepository
     @Autowired(required = false) ListingReportRepository listingReportRepository
     @Autowired OfferRepository offerRepository
@@ -505,7 +507,7 @@ class CsrService {
         walletRepository.save(wallet)
 
         def csr = steamUserRepository.findById(csrUserId).orElse(null)
-        transactionRepository.save(new Transaction(
+        final Long paidId = transactionRepository.save(new Transaction(
             walletId:        wallet.id,
             type:            'ADJUSTMENT_CREDIT',
             status:          'COMPLETED',
@@ -513,7 +515,7 @@ class CsrService {
             currency:        wallet.currency,
             stripeReference: "csr_${csrUserId}",
             description:     "CSR goodwill by ${csr?.displayName ?: csrUserId}: ${note.take(200)}"
-        ))
+        ))?.id
 
         notificationService?.push(targetUserId, 'CSR_CREDIT',
             "Goodwill credit · +${com.sboxmarket.util.MoneyText.usd(amount)}",
@@ -531,7 +533,17 @@ class CsrService {
             log.warn("CSR_CREDIT audit-log failed for csr=${csrUserId} target=${targetUserId}: ${e.message}")
         }
         log.info("CSR ${csrUserId} issued goodwill \$${amount} to user ${targetUserId}: ${note}")
-        [walletId: wallet.id, newBalance: wallet.balance, cap: cap]
+        // A commit that gives no answer: a second press would credit again.
+        final Long walletId = wallet.id
+        def answer = [walletId: wallet.id, newBalance: wallet.balance, cap: cap]
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, answer, false, false) {
+            // The lock first, as in PurchaseService.buy.
+            walletRepository.findByIdForUpdate(walletId)
+            transactionRepository.existsById(paidId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(answer,
+            'We could not confirm this, so the wallet may already have been changed. Check the balance before you try again.')
+        answer
     }
 
     // ── Flag listing for admin review ───────────────────────────────

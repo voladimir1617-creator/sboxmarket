@@ -36,6 +36,7 @@ class SellerStatsController {
     @Autowired TradeRepository    tradeRepository
     @Autowired SteamUserRepository steamUserRepository
     @Autowired(required = false) ReviewRepository reviewRepository
+    @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
     @Autowired(required = false) com.sboxmarket.service.TradeService tradeService
 
@@ -287,6 +288,9 @@ class SellerStatsController {
                 log.debug("search rating aggregate failed: ${e.message}")
             }
         }
+        // How many an anonymous shop has for sale would help tie its masked
+        // listings to it. Null for everyone: this answer is shared-cached.
+        def anonymous = anonymousShopService?.anonymousAmong(ids) ?: ([] as Set<Long>)
         def out = rows.collect { r ->
             def id = r[0] as Long
             long sold = (soldBy[id] ?: 0L) as long
@@ -298,7 +302,7 @@ class SellerStatsController {
                 sellerUserId:    id,
                 displayName:     r[1],
                 avatarUrl:       r[2],
-                activeListings:  activeBy[id] ?: 0L,
+                activeListings:  anonymous.contains(id) ? null : (activeBy[id] ?: 0L),
                 soldCount:       sold,
                 verified:        verified,
                 // Batch 675 — rating surface in the search dropdown.
@@ -322,7 +326,7 @@ class SellerStatsController {
             if (bc != 0) return bc
             def sc = (b.soldCount as long) <=> (a.soldCount as long)
             if (sc != 0) return sc
-            def ac = (b.activeListings as long) <=> (a.activeListings as long)
+            def ac = ((b.activeListings ?: 0L) as long) <=> ((a.activeListings ?: 0L) as long)
             if (ac != 0) return ac
             (a.displayName as String ?: '') <=> (b.displayName as String ?: '')
         }.take(lim)

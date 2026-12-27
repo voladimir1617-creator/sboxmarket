@@ -121,7 +121,8 @@ test.describe('pass 105: truncated names on a phone', () => {
     const name = page.locator('.recent-sales-row').getByText(LONG, { exact: true });
     await name.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await expect(name).toBeInViewport();
-    expect(await name.evaluate(cut)).toBe(true);
+    // The name wraps on a phone now: nothing is cut.
+    expect(await name.evaluate(cut)).toBe(false);
     expect(await name.evaluate(hoverText)).toContain(LONG);
   });
 });

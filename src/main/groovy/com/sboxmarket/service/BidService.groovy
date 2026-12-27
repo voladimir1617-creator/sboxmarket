@@ -107,6 +107,7 @@ class BidService {
     @Autowired(required = false) com.sboxmarket.repository.WatchlistAlertRepository watchlistAlertRepository
     @Autowired(required = false) PriceHistoryService priceHistoryService
     @Autowired(required = false) com.sboxmarket.repository.ItemRepository itemRepository
+    @Autowired(required = false) com.sboxmarket.service.security.AdminAuthorization adminAuthorization
     @Autowired BanGuard banGuard
     @Autowired TextSanitizer textSanitizer
     // Bot-escrow custody — on a no-bid auction expiry, return the bot-held
@@ -817,8 +818,16 @@ class BidService {
      * Capped at HISTORY_PAGE_SIZE via the paged repository variant — the
      * unbounded findByListing call could ship hundreds of rows per
      * request on a hot auction, and the endpoint is unauthenticated.
+     *
+     * A hidden or not yet live listing answers like one without bids, except
+     * to its seller, its bidders and buyer, and staff.
      */
     List<Bid> historyFor(Long listingId, Long viewerUserId = null) {
+        def listing = listingRepository.findById(listingId)?.orElse(null)
+        if (com.sboxmarket.util.ListingSight.offMarket(listing) && (viewerUserId == null ||
+                !(viewerUserId in [listing.sellerUserId, listing.buyerUserId] ||
+                  bidRepository.existsByListingIdAndBidderUserId(listingId, viewerUserId) ||
+                  adminAuthorization?.isStaff(viewerUserId)))) return []
         def all = bidRepository.findByListing(listingId,
             org.springframework.data.domain.PageRequest.of(0, HISTORY_PAGE_SIZE))
         Map<Long, String> handles = [:]

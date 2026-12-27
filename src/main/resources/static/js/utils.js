@@ -532,6 +532,12 @@ export function discountPct(listingPrice, steamPrice) {
   return Math.min(99, Math.floor((sc - pc) * 100 / sc));
 }
 
+/** The saving against Steam a listing card may claim: 0 for an auction, whose
+ *  bid is not a price anyone can buy at (the "Biggest discount" sort's rule too), and
+ *  for an item with no listing of its own whose lowest price is such a bid. */
+export const listingSaving = (l) => (!l || !l.item || l.listingType === 'AUCTION' || (l.__noListing && l.item.priceIsBid)
+  ? 0 : discountPct(l.price, l.item.steamPrice));
+
 /** One line on where an item's Steam price stands, from the API's Steam
  *  fields. `item.steamPrice` is null unless the quote is fresh, so this is
  *  also what says why it is missing. */

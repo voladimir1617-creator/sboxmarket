@@ -155,11 +155,25 @@ class OpenGraphController {
         def stockLine = !inStock ? 'out of stock on SkinBox right now.'
             : auctionOnly ? "s&box skin up for auction on SkinBox, bidding at ${priceStr}."
             : "s&box skin from ${priceStr} on SkinBox."
+        // A link to one copy (My Stall's Link button) opens on that copy: it
+        // was announced at the price of the cheapest one.
+        def asked = askedCopy(item, req)
+        String shareUrl = url
+        BigDecimal cardPrice = lowest
+        boolean cardAuction = auctionOnly
+        if (asked != null) {
+            cardAuction = asked.listingType == 'AUCTION'
+            cardPrice = FrontPagePictures.shownPrice(asked)
+            priceStr = '$' + cardPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
+            stockLine = cardAuction ? "s&box skin up for auction on SkinBox, bidding at ${priceStr}."
+                : "s&box skin for ${priceStr} on SkinBox."
+            shareUrl = url + '?listing=' + asked.id
+        }
         def desc = "${name} — ${stockLine}" +
                    (inStock ? ' Your payment is held until the item is yours.'
                             : ' Set an alert for this s&box skin and hear when it is listed again.')
         def image = item.imageUrl ?: (base + '/img/favicon-512.png')
-        def title = "${name} · ${auctionOnly ? 'Auction at ' : ''}${priceStr} · SkinBox"
+        def title = "${name} · ${cardAuction ? 'Auction at ' : ''}${priceStr} · SkinBox"
 
         // String-replace the static OG + Twitter tags + <title>. Cheap
         // text substitution — avoids pulling in a full templating engine
@@ -186,7 +200,7 @@ class OpenGraphController {
             .replaceFirst(/\s*<meta property="og:image:type"[^>]*>/,   '')
             // The home card is a wide banner; this picture is square.
             .replaceFirst(/<meta name="twitter:card"[^>]*>/, '<meta name="twitter:card" content="summary">')
-            .replaceFirst(/<meta property="og:url"[^>]*>/,         Q("<meta property=\"og:url\" content=\"${escape(url)}\">"))
+            .replaceFirst(/<meta property="og:url"[^>]*>/,         Q("<meta property=\"og:url\" content=\"${escape(shareUrl)}\">"))
             .replaceFirst(/<meta property="og:type"[^>]*>/,        Q("<meta property=\"og:type\" content=\"product\">"))
             // Batch 783 — per-item canonical URL. Google collapses
             // duplicate URLs (e.g. /item/42?utm_source=twitter) onto
@@ -225,10 +239,10 @@ class OpenGraphController {
         ogProductTags.append('  <meta property="og:image:alt" content="').append(escape(name)).append(' on SkinBox">\n')
         // A bid is not a price anyone can buy at: an item with nothing but
         // auctions gets no shopping tags at all.
-        if (auctionOnly) {
+        if (cardAuction) {
             // nothing to claim
         } else if (inStock) {
-            def priceAmt = lowest.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
+            def priceAmt = cardPrice.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString()
             ogProductTags.append('  <meta property="og:price:amount" content="').append(priceAmt).append('">\n')
             ogProductTags.append('  <meta property="og:price:currency" content="USD">\n')
             ogProductTags.append('  <meta property="product:price:amount" content="').append(priceAmt).append('">\n')
@@ -248,6 +262,21 @@ class OpenGraphController {
             // see CorrelationIdFilter.HTML_CACHE_CONTROL.
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)
             .body(out)
+    }
+
+    /** The copy an item address names (?listing=), while it is still for sale. */
+    private com.sboxmarket.model.Listing askedCopy(com.sboxmarket.model.Item item, HttpServletRequest req) {
+        String id = addressFilters(req).listing
+        if (listingRepository == null || !(id ==~ /\d{1,18}/)) return null
+        try {
+            def l = listingRepository.findById(id as Long).orElse(null)
+            boolean live = l != null && l.item?.id == item.id && l.status == 'ACTIVE' && !l.hidden &&
+                (l.listingType != 'AUCTION' || l.expiresAt == null || l.expiresAt > System.currentTimeMillis())
+            return live && FrontPagePictures.shownPrice(l) > BigDecimal.ZERO ? l : null
+        } catch (Exception e) {
+            log.debug("OG copy lookup failed for listing ${id}: ${e.message}")
+            return null
+        }
     }
 
     /** What is for sale right now: lowest, highest, offers (copies at a fixed
@@ -404,15 +433,18 @@ class OpenGraphController {
     static final String FRONT_PAGE_LINK =
         '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8&amp;showcase=true">'
 
-    /** What ads and shared links add to an address. The app reads none of it,
-     *  so a visit from an ad opens the same page as the plain address. */
-    private static final java.util.regex.Pattern CAMPAIGN_PARAM =
-        ~/(?i)(utm_[a-z_]+|gclid|gclsrc|gbraid|wbraid|dclid|gad_[a-z]+|srsltid|fbclid|msclkid|ttclid|twclid|rdt_cid|igshid|mc_[ce]id|_gl)/
+    /** Everything app.js reads from the address of a public page. Whatever else
+     *  is there was added by an ad or by the app a link was shared in, and each
+     *  of those has its own names, so the page is told by these and not by them. */
+    static final List<String> PAGE_PARAMS = [
+        'q', 'search', 'query', 'category', 'rarity', 'min', 'max', 'minPrice', 'maxPrice', 'type', 'listingType',
+        'deals', 'new', 'aff', 'discount', 'sort', 'view',           // market
+        'filter', 'order', 'name', 'stars', 'leaveReview',           // stall
+        'listing',                                                   // item
+        'login', 'deposit', 'session_id'].asImmutable()              // back from Steam or Stripe
 
     /** True when the address asks for nothing beyond the page itself. */
-    static boolean plainVisit(HttpServletRequest req) {
-        (req.queryString ?: '').split('&').every { !it || CAMPAIGN_PARAM.matcher(it.split('=', 2)[0]).matches() }
-    }
+    static boolean plainVisit(HttpServletRequest req) { addressFilters(req).isEmpty() }
 
 
     /** The front page's headline, as app.js writes it before /api/custody has
@@ -490,7 +522,7 @@ class OpenGraphController {
         Map<String, String> found = [:]
         for (String pair in (req.queryString ?: '').split('&')) {
             def (key, value) = (pair + '=').split('=', -1)
-            if (!key || found.containsKey(key) || CAMPAIGN_PARAM.matcher(key).matches()) continue
+            if (!PAGE_PARAMS.contains(key) || found.containsKey(key)) continue
             try { found[key] = URLDecoder.decode(value, 'UTF-8') }
             catch (IllegalArgumentException ignored) { found[key] = '%' } // unreadable: matches nothing below
         }

@@ -38,6 +38,7 @@ class AnonymousShopService {
     static final String HOUSE_LABEL = 'SkinBox'
 
     @Autowired SteamUserRepository steamUserRepository
+    @Autowired(required = false) com.sboxmarket.service.security.AdminAuthorization adminAuthorization
 
     /** The ids among `sellerIds` that have Anonymous shop on. */
     Set<Long> anonymousAmong(Collection<Long> sellerIds) {
@@ -48,6 +49,13 @@ class AnonymousShopService {
 
     boolean isAnonymous(Long sellerId) {
         sellerId != null && !anonymousAmong([sellerId]).isEmpty()
+    }
+
+    /** True when what ties this seller to their masked listings (listing and
+     *  sale times, counts for sale, item names) must stay out of the viewer's
+     *  answer: everyone but the seller and staff. */
+    boolean hidesFrom(Long sellerId, Long viewerId) {
+        isAnonymous(sellerId) && viewerId != sellerId && !adminAuthorization?.isStaff(viewerId)
     }
 
     /** Masks every listing whose seller is anonymous and is not the viewer. */

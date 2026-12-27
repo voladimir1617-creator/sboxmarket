@@ -68,7 +68,7 @@ class BidController {
         if (body?.expectedPrice != null) {
             BigDecimal expected = com.sboxmarket.util.MoneyParse.parse(body.expectedPrice, 'expectedPrice', 'INVALID_PRICE')
             def lOpt = listingRepository?.findById(id)?.orElse(null)
-            if (lOpt != null && lOpt.buyNowPrice != null &&
+            if (lOpt != null && !com.sboxmarket.util.ListingSight.offMarket(lOpt) && lOpt.buyNowPrice != null &&
                     lOpt.buyNowPrice.compareTo(expected) != 0) {
                 throw new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
                     "The Buy Now price moved from \$${expected} to \$${lOpt.buyNowPrice}. You were not charged.")

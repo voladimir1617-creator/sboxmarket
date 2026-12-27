@@ -119,6 +119,9 @@ class TreasuryWalletTableInvariantsSpec extends Specification {
         expect: "the platform's own margin is not money it owes its users"
         jpql.contains(PlatformLedgerService.TREASURY_USERNAME)
         jpql.contains('username <>')
+
+        and: "nor is the seed wallet's starting balance, found by username and never by id"
+        jpql.contains("username <> 'demo'")
     }
 
     def "the literal in the JPQL matches the constant the service posts against"() {

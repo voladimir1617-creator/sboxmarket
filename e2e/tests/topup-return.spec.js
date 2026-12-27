@@ -67,6 +67,33 @@ for (const path of ['/offers/outgoing', '/profile/offers']) {
   });
 }
 
+for (const path of ['/offers/outgoing', '/profile/offers?view=outgoing']) {
+  test(`a counter-offer that can't be accepted during a claim says so before the press (${path})`, async ({ page }) => {
+    const state = { balance: 50, claimHoldCount: 1 };
+    const { l, me } = await setup(page, state, null);
+    const offer = { id: 991, listingId: l.id, itemId: l.item.id, itemName: 'Stub Hat', amount: 4, askingPrice: 15, status: 'PENDING', author: 'SELLER',
+      buyerUserId: me.id, buyerName: 'me', sellerUserId: 2, sellerName: 'sam', createdAt: Date.now() - 60_000, expiresAt: Date.now() + 86400_000 };
+    const accepted = [];
+    await page.route(/\/api\/offers\/incoming/, (r) => r.fulfill(json([])));
+    await page.route(/\/api\/offers\/outgoing/, (r) => r.fulfill(json([offer])));
+    await page.route(/\/api\/offers\/991\/accept$/, (r) => { accepted.push(1); return r.fulfill(json({ code: 'STUB', message: 'stub' }, 400)); });
+    await page.goto(path);
+    const accept = page.locator('.buy-btn').filter({ hasText: 'Accept' });
+    await expect(accept).toBeVisible();
+    await expect(page.getByTestId('counter-paused')).toContainText('paused while a protection claim of yours is waiting');
+    await accept.click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText("You can't accept this counter-offer yet");
+    await dialog.locator('.ask-confirm').click();
+    await expect(dialog).toHaveCount(0);
+    expect(accepted).toEqual([]);
+    // Resolved while the page stays open: the press asks the wallet afresh.
+    state.claimHoldCount = 0;
+    await accept.click();
+    await expect(dialog).toContainText('Buy "Stub Hat" for $4.00?');
+  });
+}
+
 test('the reminder goes when the wallet page is left with enough money', async ({ page }) => {
   const state = { balance: 5 };
   const { l } = await setup(page, state);
@@ -156,6 +183,8 @@ test('an auction ending on the open page updates the sold count and the last sal
   await page.route('**/api/items/5', r => r.fulfill(json(now())));
   await page.route('**/api/items/batch?*', r => r.fulfill(json([now()])));
   await page.route('**/api/items/5/velocity', r => r.fulfill(json({ soldLast24h: sold ? 1 : 0, soldLast7d: 1, soldLast30d: 1, volumeLast30d: 12, lastSoldPrice: sold ? 20 : 12, lastSoldAt: Date.now() - 60_000 })));
+  const day = (n, price) => ({ id: n, price, volume: 1, dayLabel: `d${n}`, recordedAt: Date.now() - n * 86400_000 });
+  await page.route('**/api/items/5/history', r => r.fulfill(json([day(3, 10), day(2, 12), ...(sold ? [day(0, 20)] : [])])));
   await page.route('**/api/items/5/recent-sales*', r => r.fulfill(json(sold ? [{ listingId: 71, price: 20, soldAt: Date.now() - 1000 }] : [])));
   await page.route('**/api/listings/item/5*', r => r.fulfill(json(sold ? [] : [row])));
   await page.route(/\/api\/listings\/71(\?|$)/, r => r.fulfill(json(sold ? { ...row, status: 'SOLD', expiresAt: Date.now() - 1000 } : row)));
@@ -164,6 +193,8 @@ test('an auction ending on the open page updates the sold count and the last sal
   const body = page.locator('.modal-body');
   await expect(body).toContainText('7 sold');
   await expect(body).toContainText('Last sold · $12.00');
+  const chart = page.locator('.item-section', { has: page.getByRole('heading', { name: 'Price history' }) });
+  await expect(chart).toContainText('30-day range · $10.00 – $12.00');
   sold = true;
   await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)),
     { listingId: 71, currentBid: '20.00', bidCount: 1, expiresAt: Date.now() - 100, status: 'SOLD' });
@@ -171,4 +202,6 @@ test('an auction ending on the open page updates the sold count and the last sal
   await expect(body).toContainText('8 sold', { timeout: 6000 });
   await expect(body).toContainText('Last sold · $20.00');
   await expect(body).toContainText('Recent sales on SkinBox (1)');
+  // The chart takes the sale in as well.
+  await expect(chart).toContainText('30-day range · $10.00 – $20.00');
 });

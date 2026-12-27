@@ -14,12 +14,15 @@ async function staff(page, role) {
 const failing = () => ({ windowMs: 900000, badSignatureTotal: 0, badSignatureInWindow: 0, lastBadSignatureAt: null, permanentAckTotal: 2, permanentAckInWindow: 0, lastPermanentAckAt: Date.now() - 3 * HOUR });
 const stats = () => ({
   openTickets: 5, ticketsWaiting: 2, stuckTrades: 1, fees24h: 2.5, fees7d: 6.75, fees30d: 15.05, netMargin30d: -1.2,
+  ownStock24h: 10, earned24h: 12.5, earned30d: 25.05, earnedTotal: 99.5,
+  earnedByDay: [{ day: Date.UTC(2026, 11, 27), saleFees: 2, protection: 0.5, ownStock: 10, earned: 12.5 }, { day: Date.UTC(2026, 11, 26), saleFees: 0, protection: 0, ownStock: 0, earned: 0 }],
+  totalEscrow: 300, heldInTrades: 45, heldTrades: 1, pendingWithdrawalsAmount: 20, owedTotal: 365, moneyOnHand: 400, leftAfterOwed: 35,
   steamPrices: { outOfDate: 3, listed: 39, lastAnswerAt: Date.now() - 5 * HOUR, enabled: true, blockedUntil: 0 },
   opsAlerts: { stripeWebhook: failing(), stuckEscrow: { overdueEscrowHolds: 1, missingFromBotInventory: 0 }, steamBot: { configured: true, online: false } },
 });
 
 for (const width of [1440, 390]) {
-  test(`what needs action and the fee income are on the first screen at ${width}`, async ({ page }) => {
+  test(`what needs action and what was earned are on the first screen at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await staff(page, 'ADMIN');
     await page.route('**/api/admin/stats', (r) => r.fulfill(json(stats())));
@@ -31,9 +34,11 @@ for (const width of [1440, 390]) {
     await expect(tile('Steam prices out of date')).toContainText('3 of 39');
     await expect(tile('Steam prices out of date')).toContainText('Last answer 5h ago');
     await expect(tile('Steam bot')).toContainText('Offline');
-    await expect(tile('Fee income 24h')).toContainText('$2.50');
-    await expect(tile('Fee income 30d')).toContainText('$15.05');
-    for (const label of ['Open Tickets', 'Open Disputes', 'Stuck Trades', 'Payment Problems', 'Steam prices out of date', 'Fee income 24h']) await expect(tile(label)).toBeInViewport();
+    await expect(tile('Earned 24h')).toContainText('$12.50');
+    await expect(tile('Earned 24h')).toContainText('Fees $2.50 · own stock sold $10.00');
+    await expect(tile('Earned 30d')).toContainText('$25.05');
+    await expect(tile('Earned in total')).toContainText('$99.50');
+    for (const label of ['Open Tickets', 'Open Disputes', 'Stuck Trades', 'Payment Problems', 'Steam prices out of date', 'Earned 24h']) await expect(tile(label)).toBeInViewport();
     // Only tickets that need an answer count as work in the tab row.
     await expect(page.getByRole('tab', { name: /^Tickets/ })).toHaveText('Tickets2');
     let asked = '';
@@ -41,6 +46,28 @@ for (const width of [1440, 390]) {
     await tile('Stuck Trades').click();
     await expect.poll(() => asked).toBe('STUCK');
     await expect(page.getByRole('button', { name: 'Stuck', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`what is owed to users, what is left and each day are shown at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await staff(page, 'ADMIN');
+    await page.route('**/api/admin/stats', (r) => r.fulfill(json(stats())));
+    await page.goto('/admin');
+    const owed = page.locator('.staff-group').filter({ has: page.getByRole('heading', { name: 'What SkinBox owes users' }) });
+    const tile = (label) => owed.locator('.admin-stat').filter({ has: page.getByText(label, { exact: true }) });
+    await expect(tile('In user wallets')).toContainText('$300.00');
+    await expect(tile('Held for open trades')).toContainText('$45.00');
+    await expect(tile('Held for open trades')).toContainText('1 trade not finished');
+    await expect(tile('Withdrawals to pay')).toContainText('$20.00');
+    await expect(tile('Owed in total')).toContainText('$365.00');
+    await expect(tile('Money on hand')).toContainText('$400.00');
+    await expect(tile('Left after paying everyone')).toContainText('$35.00');
+    const day = page.getByRole('row').filter({ hasText: 'Dec 27' });
+    await expect(day).toContainText('(so far)');
+    await expect(day.locator('[data-label="Earned"]')).toHaveText('$12.50');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }
 

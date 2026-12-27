@@ -22,8 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate
  * there: the waiting work is done now, once, as the commit never ran it. It is
  * not: nothing happened and the failure stands. Asking failed too: nobody knows.
  *
- * The steps of a trade that move money (refund, payout, dispute, cover) are
- * watched the same way.
+ * The steps of a trade that move money (refund, payout, dispute, cover), a
+ * staff credit, a new offer and a new buy order are watched the same way.
  *
  * {@link #confirm} is for whoever has to answer the buyer.
  */
@@ -174,9 +174,17 @@ class SaleWatch implements TransactionSynchronization {
         settle(there)
         if (!there) return
         log.warn('A sale or trade step went through although its commit gave no answer; doing what waited for it')
-        waiting.findAll { !(ownBells && it instanceof AfterCommitWork && it.bell) }.each {
-            // Nothing holds a connection here, so what waits for its release runs at once.
-            try { it.afterCommit() } catch (Exception e) { log.warn("Work after a sale failed: ${e.message}") }
+        // The answer stands. A sale among the waiting work (an offer accepted by
+        // itself) must not put its own in the place of it.
+        def answered = ASKING.get()
+        ASKING.remove()
+        try {
+            waiting.findAll { !(ownBells && it instanceof AfterCommitWork && it.bell) }.each {
+                // Nothing holds a connection here, so what waits for its release runs at once.
+                try { it.afterCommit() } catch (Exception e) { log.warn("Work after a sale failed: ${e.message}") }
+            }
+        } finally {
+            if (answered != null) ASKING.set(answered)
         }
     }
 

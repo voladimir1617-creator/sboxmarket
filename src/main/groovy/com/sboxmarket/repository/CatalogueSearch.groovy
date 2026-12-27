@@ -17,7 +17,7 @@ final class CatalogueSearch {
 
     /** Whether one plain LIKE on the text answers the same as its words do. */
     static boolean isPlain(String escaped, List<SearchWords.Word> words) {
-        words.isEmpty() || (words.size() == 1 && words[0].category == null && words[0].text == escaped)
+        words.isEmpty() || (words.size() == 1 && !SearchWords.reachPastNames(words) && words[0].text == escaped)
     }
 
     /**
@@ -31,8 +31,10 @@ final class CatalogueSearch {
                                   boolean listedOnly, String zeroLast) {
         { root, query, cb ->
             List<Predicate> where = words.collect { w ->
-                def named = cb.like(cb.lower(root.get('name')), '%' + w.text.toLowerCase() + '%', '\\' as char)
-                w.category == null ? named : cb.or(named, cb.equal(root.get('category'), w.category))
+                def any = [cb.like(cb.lower(root.get('name')), '%' + w.text.toLowerCase() + '%', '\\' as char)]
+                if (w.category != null) any << cb.equal(root.get('category'), w.category)
+                if (w.rarity != null)   any << cb.equal(root.get('rarity'), w.rarity)
+                cb.or(any as Predicate[])
             }
             if (category) where << cb.equal(root.get('category'), category)
             if (rarity)   where << cb.equal(root.get('rarity'), rarity)

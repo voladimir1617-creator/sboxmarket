@@ -140,8 +140,13 @@ class BuyOrderService {
      *  anything is bought, so a purchase always has an order to show for it. */
     BuyOrder create(Long buyerUserId, String buyerName, Long itemId, String category,
                     String rarity, BigDecimal maxPrice, Integer quantity) {
-        BuyOrder saved = null
-        runInIsolatedTx { saved = place(buyerUserId, buyerName, itemId, category, rarity, maxPrice, quantity) }
+        // A commit that gives no answer: told it failed, the buyer places the
+        // order again and buys twice.
+        BuyOrder saved = com.sboxmarket.config.SaleWatch.confirm {
+            BuyOrder placed = null
+            runInIsolatedTx { placed = place(buyerUserId, buyerName, itemId, category, rarity, maxPrice, quantity) }
+            placed
+        }
         // Best-effort: a failed fill leaves the order standing.
         try {
             tryFillFromExisting(saved)
@@ -279,7 +284,16 @@ class BuyOrderService {
             quantity:         q,
             originalQuantity: q
         )
-        buyOrderRepository.save(order)
+        def placed = buyOrderRepository.save(order)
+        final Long orderId = placed?.id
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, placed, false, false) {
+            // The lock first, as in PurchaseService.buy.
+            lockOpenOrders(buyerUserId)
+            buyOrderRepository.existsById(orderId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(placed,
+            'We could not confirm this, so your buy order may already be placed. Check Buy Orders before you try again.')
+        placed
     }
 
     /**

@@ -396,7 +396,7 @@ class SavedSearchService {
             preset.rarity != item.rarity) return false
         // Text query — the market grid's own rule
         def q = (preset.q ?: '').trim()
-        if (q && !com.sboxmarket.util.SearchWords.matches(q, item.name, item.category)) {
+        if (q && !com.sboxmarket.util.SearchWords.matches(q, item.name, item.category, item.rarity)) {
             return false
         }
         // Price bounds — both stored as strings (legacy localStorage shape)

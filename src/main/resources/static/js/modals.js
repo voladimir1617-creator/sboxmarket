@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy, askNotice } from './ask.js';
 import { h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent, asStored, useMoneySettled } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=40';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=42';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -15,7 +15,7 @@ import { SellerPayoutsCard } from './seller-payouts.js';
 import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
 export { useDialogA11y, fmtDelay };
 import {
-  fetchInventory, fetchInventoryWithTotal, fetchMyStall, fetchMyStallWithTotal, fetchMyPendingEscrow, fetchMyBotCustody, fetchPendingActions, fetchMyStallSold, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, relistItem, cancelListing, fetchMyVerificationProgress, fetchMyStallEarnings,
+  fetchByIds, fetchInventory, fetchInventoryWithTotal, fetchMyStall, fetchMyStallWithTotal, fetchMyPendingEscrow, fetchMyBotCustody, fetchPendingActions, fetchMyStallSold, fetchMyStallSoldWithTotal, fetchBestOfferPerListing, bulkAdjustStall, relistItem, cancelListing, fetchMyVerificationProgress, fetchMyStallEarnings,
   fetchIncomingOffers, fetchOutgoingOffers, markLapsedOffers, acceptOffer, rejectOffer, cancelOffer, counterOffer,
   fetchOfferThread, fetchSimilar, fetchItemVelocity, reportListing, fetchReportReasons,
   depositFunds, withdrawFunds, cancelPendingWithdrawal, fetchConnectStatus, connectOnboard, updateStallListing, setAwayMode,
@@ -45,6 +45,8 @@ export { InfoModal };
 const askAcceptCounter = async (offer, onTopUp) => {
   const pay = parseFloat(offer.amount) || 0;
   const w = await fetchWallet();
+  const paused = purchasesPausedText(w);
+  if (paused) { await askNotice("You can't accept this counter-offer yet", paused); return false; }
   const bal = w ? parseFloat(w.balance) : NaN;
   const held = w ? parseFloat(w.bidsAmount) || 0 : 0;
   const short = missingFor(w, pay);
@@ -70,6 +72,16 @@ const askAcceptCounter = async (offer, onTopUp) => {
     amount: { label: 'Charged to your wallet', value: fmt(pay), note: approxNote(pay) },
     confirmLabel: `Buy for ${fmt(pay)}`, cancelLabel: 'Not now'
   });
+};
+// Accepting a counter is a purchase, so a pause on purchases is said above the
+// offers before the press. The press itself asks the wallet afresh.
+const counterPausedNote = (wallet, outgoing) => {
+  const why = purchasesPausedText(wallet);
+  return why && (outgoing || []).some(o => o.status === 'PENDING' && o.author === 'SELLER')
+    ? h('div', { className: 'item-note is-bad', 'data-testid': 'counter-paused' },
+        h('span', null, why, " You can't accept a counter-offer until then."),
+        h('a', { href: '/profile/trades', className: 'btn btn-sm' }, 'Open Trades'))
+    : null;
 };
 // An accepted offer whose payment failed ends CLOSED. So does a countered one,
 // but that one has the seller's counter under it. Lists come newest first, so
@@ -1636,7 +1648,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
   const paused = me ? purchasesPausedText(wallet) : null;
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
-  const saving = discountPct(floorPrice, item.steamPrice);
+  // Only against a price someone can buy at: an auction's bid is not one.
+  const saving = discountPct(askPrice, item.steamPrice);
   const hasVolume = !!slicedHistory && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0);
   const narrow = typeof window !== 'undefined' && window.innerWidth < 760;
 
@@ -1870,12 +1883,13 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 e.stopPropagation();
                 const url = window.location.origin + '/item/' + item.id;
                 const title = item.name + ` · ${BRAND.name}`;
-                // An unlisted / sold-out item comes back with lowestPrice 0
-                // (not null) — don't share "listed from $0.00 on SkinBox".
-                // Same 0-floor guard as the Listing-price stat above.
-                const _lp = parseFloat(item.lowestPrice);
-                const text  = (Number.isFinite(_lp) && _lp > 0)
-                  ? `${item.name} — listed from ${fmt(item.lowestPrice)} on ${BRAND.name}`
+                // The price on this page. item.lowestPrice also counts an
+                // auction's bid, which nobody can buy at.
+                const auction = liveAuction || auctions[0];
+                const text = askPrice > 0
+                  ? `${item.name} — listed from ${fmt(askPrice)} on ${BRAND.name}`
+                  : auction
+                  ? `${item.name} — up for auction on ${BRAND.name}, ${bidWord(auction).toLowerCase()} ${fmt(auction.currentBid || auction.price)}`
                   : `${item.name} on ${BRAND.name}`;
                 const btn = e.currentTarget;
                 const flashCopied = () => {
@@ -2092,8 +2106,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       (l.bidCount ?? 0) > 0 ? 'top bid' : 'opening bid'),
                     (() => {
                       const ref = parseFloat(item.steamPrice) || 0;
-                      // An auction is priced at its current bid, not its start price.
-                      const p = parseFloat(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price) || 0;
+                      // A bid is not a price to buy at, so an auction claims no saving.
+                      const p = l.listingType === 'AUCTION' ? 0 : parseFloat(l.price) || 0;
                       if (ref <= 0 || p <= 0 || p >= ref) return null;
                       const pct = discountPct(p, ref);
                       if (pct < 5) return null;
@@ -4811,7 +4825,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
       tab === 'buyorders'   && h(ProfileBuyOrdersTab, { me }),
       tab === 'autobids'    && h(ProfileAutoBidsTab, null),
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
-      tab === 'offers'      && h(ProfileOffersTab, { onTopUp }),
+      tab === 'offers'      && h(ProfileOffersTab, { onTopUp, wallet }),
       tab === 'reviews'     && h(ProfileReviewsTab, { me }),
       tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
@@ -5754,6 +5768,15 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     if (was.email && !editingEmail) emailEditRef.current?.focus();
     editorsWereOpen.current = { trade: editingTradeUrl, email: editingEmail };
   }, [editingTradeUrl, editingEmail]);
+  // /profile?set=trade-url, from the Sell page: open the box he came for. The
+  // row is two screens down on a phone.
+  useEffect(() => {
+    if (!profile || new URLSearchParams(window.location.search).get('set') !== 'trade-url') return;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (hasTradeUrl) return;
+    setEditingTradeUrl(true);
+    requestAnimationFrame(() => document.getElementById('profile-trade-url-input')?.scrollIntoView({ block: 'center' }));
+  }, [profile]);
   // Verify, Delete account and Cancel deletion request go away with the state
   // they change, which dropped keyboard focus to <body>: hand it to the email
   // row's Edit button, or to the deletion button that takes their place.
@@ -10350,7 +10373,7 @@ function setViewParam(v, key = 'view') {
     window.history.replaceState(window.history.state, '', window.location.pathname + (next ? '?' + next : ''));
   } catch (_) {}
 }
-function ProfileOffersTab({ onTopUp }) {
+function ProfileOffersTab({ onTopUp, wallet }) {
   // Two tabs (incoming / outgoing) with accept / reject / counter / cancel
   // buttons right on each row. Countering opens an inline input, so the user
   // never leaves the list. Reject + cancel confirm via native prompt.
@@ -11070,6 +11093,7 @@ function ProfileOffersTab({ onTopUp }) {
             )
       );
     })(),
+    tab === 'outgoing' && counterPausedNote(wallet, data.outgoing),
     list.length === 0 && offersDateOn && rawList.length > 0
       ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -12909,7 +12933,10 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     if (fields.includes(errField)) { setErrorText(''); setErrField(null); }
     else if (errField == null) setErrField('');
   };
-  const typePrice = (v) => { setPrice(v); fieldEdited('Asking price', 'Starting bid'); };
+  // The price box still holds our own guess, not a live floor or his number,
+  // so the recent sales the suggestion is based on may replace it.
+  const priceGuessRef = useRef(false);
+  const typePrice = (v) => { priceGuessRef.current = false; setPrice(v); fieldEdited('Asking price', 'Starting bid'); };
   const [syncing, setSyncing]     = useState(false);
   // Double-click latch: the syncing state lags a re-render, so a quick second click ran a second Steam sync.
   const resyncBusyRef = useRef(false);
@@ -13047,6 +13074,17 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     });
   };
 
+  // Fill the selection up to one call's 20, skins with a price to go by first.
+  const selectMore = (rows) => {
+    const has = (si) => priceAnchorFor(si, true).value > 0;
+    const room = 20 - (steamData?.items || []).filter(si => bulkSelected.has(si.assetId) && !steamRowBlock(si))
+      .reduce((n, si) => n + (bulkCounts[si.assetId] || 1), 0);
+    if (room <= 0) { toast('You can list up to 20 items at once.', 'warn'); return; }
+    const free = rows.filter(si => !bulkSelected.has(si.assetId));
+    const add = [...free.filter(has), ...free.filter(si => !has(si))].slice(0, room);
+    setBulkSelected(prev => new Set([...prev, ...add.map(si => si.assetId)]));
+  };
+
   const loadSteam = useCallback(async () => {
     const d = await fetchSteamInventory();
     // A failed refresh keeps a grid that already loaded; only a first
@@ -13132,12 +13170,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     if (ids.length === 0) { setInventoryBuyOrderDemand({}); return; }
     let alive = true;
     (async () => {
-      try {
-        const r = await fetch(`/api/buy-orders/count/bulk?ids=${ids.join(',')}`, { credentials: 'same-origin' });
-        if (!alive || !r.ok) return;
-        const data = await r.json();
-        if (data && typeof data === 'object') setInventoryBuyOrderDemand(data);
-      } catch (_) { /* silent — chip just stays hidden */ }
+      const data = await fetchByIds('/buy-orders/count/bulk', ids);
+      if (alive && data) setInventoryBuyOrderDemand(data);   // on a failure the chip just stays hidden
     })();
     return () => { alive = false; };
   }, [me?.id,
@@ -13228,6 +13262,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         : cents[mid]) / 100;
       if (ask !== priceProbeRef.current) return true;
       setPickedRecentMedian(median);
+      if (priceGuessRef.current && median > 0) setPrice(median.toFixed(2));
       setPickedRecentCount(prices.length);
       return true;
     } catch (_) { return false; }
@@ -13355,6 +13390,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // "Price must be at least $0.01" if he trusts it. An empty box with a
     // placeholder says what is true: we do not have a price for this yet.
     const seed = priceAnchorFor(si, true);
+    priceGuessRef.current = seed.basis !== 'floor';
     setPrice(seed.value > 0 ? seed.value.toFixed(2) : '');
     setError('');
     // The catalogue item id on a Steam inventory row is `catalogueId`
@@ -13383,6 +13419,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     // NaN but is still a price nobody quoted; now an unknown price seeds
     // an EMPTY field and says so above it.
     const seed = priceAnchorFor(l?.item, false);
+    priceGuessRef.current = seed.basis !== 'floor';
     setPrice(seed.value > 0 ? seed.value.toFixed(2) : '');
     setError('');
     setPickedItemId(l?.item?.id ?? null);
@@ -14202,7 +14239,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         h('strong', null, 'Steam trade URL needed.'),
         ' Set your Steam trade URL in Profile before listing — our bot needs it to collect the item from you.'),
       h('a', {
-        href: '/profile',
+        href: '/profile?set=trade-url',
         className: 'btn btn-accent btn-sm',
         onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
       }, 'Open Profile')
@@ -14557,6 +14594,14 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             'aria-pressed': sellRarityFilter === r,
             onClick: () => setSellRarityFilter(r)
           }, `${r === 'Off-Market' ? 'Scarce' : r} · ${steamList.filter(s => (s.rarity || 'Standard') === r).length}`))),
+          (() => {
+            const rows = filtered.filter(si => !steamRowBlock(si));
+            return rows.length > 1 && h('button', {
+              type: 'button', className: 'btn btn-ghost btn-sm', 'data-testid': 'bulk-select-more',
+              title: 'Select items to list together, up to 20 at a time',
+              onClick: () => selectMore(rows)
+            }, `Select ${Math.min(20, rows.length)} to list`);
+          })(),
           h('input', {
             className: 'sell-filter-search',
             placeholder: 'Search items…',
@@ -15091,6 +15136,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     try { return localStorage.getItem('sb_mystall_filter') || 'ALL'; }
     catch { return 'ALL'; }
   });
+  const [stallSearch, setStallSearch] = useState('');
   const setStallTypeFilterPersist = (v) => {
     setStallTypeFilter(v);
     try { localStorage.setItem('sb_mystall_filter', v); } catch (_) {}
@@ -15349,21 +15395,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     const ids = stall.map(l => l?.item?.id).filter(Boolean);
     if (ids.length === 0) return;
     (async () => {
-      try {
-        const [wRes, bRes] = await Promise.all([
-          fetch(`/api/watchlist/counts?ids=${ids.join(',')}`, { credentials: 'same-origin' }),
-          fetch(`/api/buy-orders/count/bulk?ids=${ids.join(',')}`, { credentials: 'same-origin' })
-        ]);
-        if (!alive) return;
-        if (wRes.ok) {
-          const w = await wRes.json();
-          if (w && typeof w === 'object') setStallWatcherCounts(w);
-        }
-        if (bRes.ok) {
-          const b = await bRes.json();
-          if (b && typeof b === 'object') setStallBuyOrderDemand(b);
-        }
-      } catch (_) {}
+      const [w, b] = await Promise.all([
+        fetchByIds('/watchlist/counts', ids), fetchByIds('/buy-orders/count/bulk', ids)
+      ]);
+      if (!alive) return;
+      if (w) setStallWatcherCounts(w);
+      if (b) setStallBuyOrderDemand(b);
     })();
     return () => { alive = false; };
   }, [stall && stall.map(l => l?.item?.id).join(',')]);
@@ -16384,8 +16421,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
                 role: 'row',
                 className: 'an-row' },
                 h('div', { role: 'cell', className: 'an-item' },
-                  // A failed image falls back to the category glyph, not a broken-image box.
-                  row.imageUrl && h('div', { className: 'item-thumb plate', 'aria-hidden': 'true'},
+                  // No image, or a failed one, shows the category glyph: every name starts in line.
+                  h('div', { className: 'item-thumb plate', 'aria-hidden': 'true'},
                     h(ItemImage, { item: { name: row.itemName, imageUrl: row.imageUrl, category: row.category }, variant: 'mini' })),
                   h('div', null,
                     // Name wraps: on a phone the column is ~80px and an ellipsis left
@@ -16598,6 +16635,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         h('strong', null, stallTotal),
         ' active listings. Use Export CSV for the full list.')
     ),
+    tab === 'active' && (stall.length > 20 || stallSearch) && h('div', { className: 'sell-filter-bar' },
+      h('input', {
+        className: 'sell-filter-search', type: 'search',
+        placeholder: 'Search your listings…', 'aria-label': 'Search your listings',
+        value: stallSearch, onChange: e => setStallSearch(e.target.value)
+      })),
     // Batch 772 — active-tab filter chips. Counts compute over the
     // full stall so the chip labels stay truthful regardless of
     // which chip is active. Only rendered on the active tab and when
@@ -16686,11 +16729,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             // UNRECOVERABLY. Same crash class + fix as the WatchlistModal
             // null-item guard (commit 7166d3e). Filtering here (not just at
             // the .map) keeps the length-check empty-state honest too.
-            const filtered = filteredByType.filter(l => l?.item);
+            const find = stallSearch.trim().toLowerCase();
+            const filtered = filteredByType.filter(l => l?.item && (!find || (l.item.name || '').toLowerCase().includes(find)));
             return filtered.length === 0
               ? [h('div', { key: 'empty', className: 'empty-inline' },
                   h('div', { className: 'empty-state-title' },
-                    `No ${typeFilter === 'ALL' ? 'active' : typeFilter.toLowerCase().replace('_', ' ')} listings.`))]
+                    find ? 'No listings match your search.' : `No ${typeFilter === 'ALL' ? 'active' : typeFilter.toLowerCase().replace('_', ' ')} listings.`))]
               : filtered.map(l => h('div', { key: l.id, 'data-listing-id': l.id, className: `stall-row ${l.hidden ? 'hidden-listing' : ''}` },
             h('div', { className: 'item-thumb plate' }, h(ItemImage, { item: l.item, alt: '', variant: 'thumb' })),
             h('div', { className: 'stall-row-main' },
@@ -17086,7 +17130,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
 }
 
 // ── Offers (incoming/outgoing) ───────────────────────────────────
-export function OffersModal({ onClose, me, onRefresh, onTopUp, initialTab }) {
+export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTab }) {
   const [tab, setTab]       = useState(initialTab || 'incoming');
   const [incoming, setIn]   = useState(null);
   const [outgoing, setOut]  = useState(null);
@@ -17753,6 +17797,7 @@ export function OffersModal({ onClose, me, onRefresh, onTopUp, initialTab }) {
       id: tab === 'outgoing' ? 'offers-modal-panel-outgoing' : 'offers-modal-panel-incoming',
       'aria-labelledby': tab === 'outgoing' ? 'offers-modal-tab-outgoing' : 'offers-modal-tab-incoming'
     },
+    tab === 'outgoing' && counterPausedNote(wallet, outgoing),
     loadErr
       // Load-failure branch — replaces the old never-ending spinner with a
       // retryable message so a transient network error is recoverable.

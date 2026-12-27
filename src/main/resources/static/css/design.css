@@ -341,8 +341,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .nav-picker-row > .mi, .sort-picker-row > .mi:last-child { margin-left: auto; }
 .nav-picker-soon { margin-left: auto; color: var(--ink-4); font-size: 12px; }
 .user-menu-item.danger:hover { color: var(--down); }
-.pending-actions-badge { min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
-.user-menu-item > .filter-count { min-width: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.pending-actions-badge, .user-menu-item > .filter-count { flex: none; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
 .user-chip-avatar > .pending-actions-badge { position: absolute; top: -6px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; line-height: 17px; box-shadow: 0 0 0 2px var(--bg); }
 
 /* bell */
@@ -517,9 +516,9 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .item-lightbox-cap { font-size: 16px; font-weight: 600; }
 
 /* toasts: top right, under the nav, one line of fact */
-.toast-stack { position: fixed; top: calc(var(--nav-h) + 16px); right: 24px; z-index: 300; display: grid; gap: 10px; pointer-events: none; }
+.toast-stack, .site-root > .sale-toast { position: fixed; top: calc(var(--nav-h) + 16px); right: 24px; z-index: 300; }
+.toast-stack { display: grid; gap: 10px; pointer-events: none; }
 .sale-toast { display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(400px, calc(100vw - 32px)); padding: 13px 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-2); box-shadow: var(--shadow-2); cursor: pointer; pointer-events: auto; animation: rise .2s var(--ease); }
-.site-root > .sale-toast { position: fixed; top: calc(var(--nav-h) + 16px); right: 24px; z-index: 300; }
 .sale-toast-thumb { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--up-soft); color: var(--up); font-size: 13px; font-weight: 700; }
 .sale-toast.err .sale-toast-thumb { background: var(--down-soft); color: var(--down); }
 .sale-toast.warn .sale-toast-thumb { background: var(--warn-soft); color: var(--warn); }
@@ -530,6 +529,8 @@ body:has(.cart-confirm-backdrop), body:has(.shortcuts-backdrop), body:has(.item-
 .sale-toast-close:hover { background: var(--bg-3); color: var(--ink); }
 /* a site-wide line pushes the nav down; so do the toasts, or they cover it */
 body:has(.announce-banner) :is(.toast-stack, .sale-toast) { top: calc(var(--nav-h) + 74px); }
+/* clear of a purchase being confirmed: over the strip above it */
+body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 @media (min-width: 761px) { .toast-stack { justify-items: end; } }
 .toast-out { opacity: 0; transition: opacity .18s; }
 

@@ -19,11 +19,11 @@ class SearchWordsSpec extends Specification {
     @Unroll
     def "'#q' #verb #name (#category)"() {
         expect:
-        SearchWords.matches(q, name, category) == found
+        SearchWords.matches(q, name, category, 'Limited') == found
 
         and: 'a saved search alerts on what the grid shows'
         SavedSearchService.matches(new SavedSearch(q: q),
-            new Listing(item: new Item(name: name, category: category), price: 1G)) == found
+            new Listing(item: new Item(name: name, category: category, rarity: 'Limited'), price: 1G)) == found
 
         where:
         q                | name                    | category      | found
@@ -47,7 +47,18 @@ class SearchWordsSpec extends Specification {
         '"'              | 'Wizard Hat'            | 'Hats'        | false
         '&'              | 'Wizard Hat'            | 'Hats'        | false
         '100%'           | 'Wizard Hat'            | 'Hats'        | false
-        'hat'            | 'Faux hawk Hair'        | 'Hats'        | false
+        // One hat or many: both name the category.
+        'hat'            | 'Faux hawk Hair'        | 'Hats'        | true
+        'red hat'        | 'Red Beanie'            | 'Hats'        | true
+        'Black Jacket'   | 'Black Leather Coat'    | 'Jackets'     | true
+        'gold accessory' | 'Gold Earrings'         | 'Accessories' | true
+        'limited boot'   | 'Banana Slippers'       | 'Boots'       | true
+        'limited lunar jacket' | 'Lunar Jacket 2026' | 'Jackets'   | true
+        // Its picture may be red; no field says so.
+        'red hat'        | 'Santa Cap'             | 'Hats'        | false
+        'red hat'        | 'Red Shirt'             | 'Shirts'      | false
+        'scarce hat'     | 'Wizard Hat'            | 'Hats'        | false
+        'all'            | 'Wizard Hat'            | 'Hats'        | false
         'wizard hats'    | 'Wizard Gown'           | 'Jackets'     | false
         'wizard hats'    | 'Chef Hat'              | 'Workshop'    | false
         '-'              | 'Wizard Hat'            | 'Hats'        | false
@@ -74,12 +85,28 @@ class SearchWordsSpec extends Specification {
         '%%%%'           | []
     }
 
+    @Unroll
+    def "'#q' forgives a typo in a category or rarity too"() {
+        expect:
+        [['Red Beanie', 'Hats', 'Standard'], ['Leather Coat', 'Jackets', 'Limited'], ['Gold Earrings', 'Accessories', 'Standard']].findAll {
+            SearchWords.typoDistance(q, it[0], it[1], it[2]) >= 0
+        }*.first() == near
+
+        where:
+        q               | near
+        'lether jaket'  | ['Leather Coat']
+        'limted coat'   | ['Leather Coat']
+        'gold accesory' | ['Gold Earrings']
+        'baenie hat'    | ['Red Beanie']
+        'blue hat'      | []
+    }
+
     def "suggestions match word by word, and names near a typo put skins for sale first"() {
         given:
         def hat  = new Item(id: 1L, name: 'Wizard Hat',  category: 'Hats',    lowestPrice: 7G, isListed: false)
         def gown = new Item(id: 2L, name: 'Wizard Gown', category: 'Jackets', lowestPrice: 6G, isListed: true)
         def shoe = new Item(id: 3L, name: 'Mob Shoes',   category: 'Boots',   lowestPrice: 1G, isListed: true)
-        List<Object[]> names = [hat, gown, shoe].collect { [it.id, it.name, it.isListed] as Object[] }
+        List<Object[]> names = [hat, gown, shoe].collect { [it.id, it.name, it.isListed, it.category, it.rarity] as Object[] }
         def repo = Stub(ItemRepository) {
             searchByName('wizard') >> [hat, gown]
             searchByName('boot')   >> []
@@ -92,6 +119,7 @@ class SearchWordsSpec extends Specification {
         expect:
         service.search('hats wizard', 'All', 'All', 'price_desc', null, null)*.name == ['Wizard Hat']
         service.search('boots', 'All', 'All', 'price_desc', null, null)*.name == ['Mob Shoes']
+        service.search('boot', 'All', 'All', 'price_desc', null, null)*.name == ['Mob Shoes']
         service.closestByName('wizzard', 5)*.name == ['Wizard Gown', 'Wizard Hat']
     }
 }

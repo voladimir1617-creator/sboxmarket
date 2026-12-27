@@ -6,7 +6,7 @@
 import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import { h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast, focusPastOnUnmount, walletChanged, failedWrite, highlightMatch, currencySymbol, approxNote, fxToUsd, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, itemBidTag, ReactDOM } from './utils.js';
-import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer, LineIcon } from './primitives.js';
+import { ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, Sparkline, ReasonDrawer, LineIcon, NearestNames } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
 import { kindIcon } from './nav-widgets.js';
@@ -608,7 +608,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
             h('div', { className: 'empty-state-sub' },
               hasFilters
                 ? (dbQ && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice
-                    ? 'No catalogue item names match your search. Check the spelling or clear the search.'
+                    ? 'We looked for every word in the names, categories and rarities of all skins. A color is found only when it is in the name. Check the spelling or clear the search.'
                     : (() => {
                         // Name only the filters that are on.
                         const on = [dbQ && 'search', category !== 'All' && 'category', rarity !== 'All' && 'rarity',
@@ -619,6 +619,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                 : 'Every skin listed on SkinBox gets its own page here, with its price and sales history.'),
             !hasFilters && h('div', { className: 'empty-state-actions' },
               h('a', { className: 'btn btn-accent', href: '/sell' }, 'Sell Items')),
+            dbQ.length > 1 && category === 'All' && rarity === 'All' && !listedOnly && !minPrice && !maxPrice && h(NearestNames, { q: dbQ }),
             hasFilters && h('div', { className: 'empty-state-actions' },
               h('button', {
                 className: 'btn btn-ghost btn-sm',
@@ -2464,8 +2465,9 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
             focusPastOnUnmount(e.currentTarget, '.loadout-tabs [role="tab"][aria-selected="true"]'); load();
           } }, 'Retry'))
       : list === null
-      // The cards' own size, so the page does not move when they arrive.
-      ? h('div', { className: 'loadout-loading', role: 'status', 'aria-label': 'Loading loadouts' },
+      // The cards' own size, so the page does not move when they arrive. Its own
+      // key: placeholders 1-3 were reused as loadouts 1-3 and moved to their places.
+      ? h('div', { key: 'loading', className: 'loadout-loading', role: 'status', 'aria-label': 'Loading loadouts' },
           [0, 1, 2, 3].map(i => h('div', { key: i, className: 'skeleton-card', 'aria-hidden': 'true' },
             h('div', { className: 'skeleton-thumb' }),
             h('div', { className: 'skeleton-body' },

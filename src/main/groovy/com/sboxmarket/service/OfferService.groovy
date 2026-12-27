@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -51,6 +50,7 @@ class OfferService {
     @Autowired(required = false) com.sboxmarket.repository.TransactionRepository transactionRepository
     @Autowired SteamUserRepository steamUserRepository
     @Autowired PurchaseService purchaseService
+    @Autowired(required = false) com.sboxmarket.service.security.AdminAuthorization adminAuthorization
     @Autowired BanGuard banGuard
     @Autowired TextSanitizer textSanitizer
     @Autowired(required = false) NotificationService notificationService
@@ -327,6 +327,7 @@ class OfferService {
             message     : cleanMessage
         )
         def saved = offerRepository.save(offer)
+        watchNew(saved, 'We could not confirm your offer, so it may already have been sent. Check Offers before you try again.')
         log.info("Offer ${saved.id} created: $buyerName offered \$${amount} on listing $listingId")
         // Auto-accept check. Sellers can set listing.maxDiscount (0..1,
         // stored as a fraction) on the stall edit page — offers at or
@@ -371,8 +372,8 @@ class OfferService {
             }
         }
         }
-        def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
         closeIfListingWentMeanwhile(saved)
+        def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
         if (autoAccepted != null) return autoAccepted
         notifySeller()
         saved
@@ -444,40 +445,36 @@ class OfferService {
         // seller only gets the "new offer" ping if the accept fails.
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
             Long sellerId = listing.sellerUserId
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        boolean accepted = false
-                        boolean unknown = false
-                        try {
-                            banGuard.assertNotBanned(sellerId)
-                            runInIsolatedTx { acceptOffer(sellerId, saved.id) }
-                            // acceptOffer only returns once the row is ACCEPTED.
-                            saved.status = 'ACCEPTED'
-                            accepted = true
-                        } catch (Exception e) {
-                            // A connection cut at the commit fails the same way
-                            // although the item is sold: ask the row itself.
-                            try {
-                                accepted = inTx { lockedStatus(saved) == 'ACCEPTED' }
-                                if (accepted) saved.status = 'ACCEPTED'
-                            } catch (Exception lookup) {
-                                unknown = true
-                                saved.saleUnknown = true
-                                log.warn("Offer ${saved.id} could not be looked up: ${lookup.message}")
-                            }
-                            if (!accepted) log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
-                        }
-                        if (!accepted && !unknown && notifyPending != null) {
-                            try {
-                                runInIsolatedTx { notifyPending() }
-                            } catch (Exception e) {
-                                log.warn("Offer ${saved.id} seller notification failed: ${e.message}")
-                            }
-                        }
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager) {
+                boolean accepted = false
+                boolean unknown = false
+                try {
+                    banGuard.assertNotBanned(sellerId)
+                    runInIsolatedTx { acceptOffer(sellerId, saved.id) }
+                    // acceptOffer only returns once the row is ACCEPTED.
+                    saved.status = 'ACCEPTED'
+                    accepted = true
+                } catch (Exception e) {
+                    // A connection cut at the commit fails the same way
+                    // although the item is sold: ask the row itself.
+                    try {
+                        accepted = inTx { lockedStatus(saved) == 'ACCEPTED' }
+                        if (accepted) saved.status = 'ACCEPTED'
+                    } catch (Exception lookup) {
+                        unknown = true
+                        saved.saleUnknown = true
+                        log.warn("Offer ${saved.id} could not be looked up: ${lookup.message}")
+                    }
+                    if (!accepted) log.warn("Auto-accept failed for offer ${saved.id}: ${e.message} — leaving in PENDING")
+                }
+                if (!accepted && !unknown && notifyPending != null) {
+                    try {
+                        runInIsolatedTx { notifyPending() }
+                    } catch (Exception e) {
+                        log.warn("Offer ${saved.id} seller notification failed: ${e.message}")
                     }
                 }
-            })
+            }
             return saved
         }
         try {
@@ -637,6 +634,7 @@ class OfferService {
             message      : cleanMessage
         )
         def saved = offerRepository.save(raised)
+        watchNew(saved, 'We could not confirm this, so your offer may already be raised. Check Offers before you try again.')
         // Auto-accept the raise if it crosses listing.maxDiscount.
         // Mirrors the makeOffer auto-accept path so a buyer who raises
         // past the seller's auto-accept threshold gets the same instant
@@ -676,8 +674,8 @@ class OfferService {
             }
         }
         }
-        def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
         closeIfListingWentMeanwhile(saved)
+        def autoAccepted = tryAutoAccept(listing, saved, amount, notifySeller)
         if (autoAccepted != null) return autoAccepted
         notifySeller()
         saved
@@ -775,6 +773,7 @@ class OfferService {
             message      : cleanMessage
         )
         def saved = offerRepository.save(counter)
+        watchNew(saved, 'We could not confirm your counter, so it may already have been sent. Check Offers before you try again.')
         closeIfListingWentMeanwhile(saved)
 
         // Notify the buyer that the seller has come back with a counter.
@@ -830,6 +829,11 @@ class OfferService {
         def listing = listingRepository.findById(listingId).orElse(null)
         def isSeller = listing != null && listing.sellerUserId != null && listing.sellerUserId == viewerUserId
         if (isSeller) return all
+        // A hidden or not yet live listing answers like one without offers,
+        // except to the people in the thread, its buyer and staff.
+        if (com.sboxmarket.util.ListingSight.offMarket(listing) && (viewerUserId == null ||
+                !(viewerUserId == listing.buyerUserId || all.any { it.buyerUserId == viewerUserId } ||
+                  adminAuthorization?.isStaff(viewerUserId)))) return []
         // Anonymous shop: the thread is public and loads on the item page,
         // so it must not carry the seller's id (it would name the shop).
         boolean anonSeller = listing?.sellerUserId != null && anonymousShopService?.isAnonymous(listing.sellerUserId)
@@ -1805,21 +1809,33 @@ class OfferService {
      */
     private void closeIfListingWentMeanwhile(Offer saved) {
         if (transactionManager == null || !TransactionSynchronizationManager.isSynchronizationActive()) return
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override void afterCommit() {
-                try {
-                    runInIsolatedTx {
-                        def l = listingRepository.findById(saved.listingId).orElse(null)
-                        if (l != null && l.status in ['SOLD', 'RELISTED'] && saved.status != 'ACCEPTED'
-                                && closeOffersOnSoldListing(l.id, l.buyerUserId) > 0) {
-                            saved.status = 'EXPIRED'
-                        }
+        com.sboxmarket.config.AfterCommitWork.queue(transactionManager) {
+            try {
+                runInIsolatedTx {
+                    def l = listingRepository.findById(saved.listingId).orElse(null)
+                    if (l != null && l.status in ['SOLD', 'RELISTED'] && saved.status != 'ACCEPTED'
+                            && closeOffersOnSoldListing(l.id, l.buyerUserId) > 0) {
+                        saved.status = 'EXPIRED'
                     }
-                } catch (Exception e) {
-                    log.warn("Post-commit listing check failed for offer ${saved.id}: ${e.message}")
                 }
+            } catch (Exception e) {
+                log.warn("Post-commit listing check failed for offer ${saved.id}: ${e.message}")
             }
-        })
+        }
+    }
+
+    /** A commit that gives no answer: the seller's bell and an accept that goes
+     *  by itself still happen if the offer is there. {@code words}: for when
+     *  that can't be seen. */
+    private void watchNew(Offer saved, String words) {
+        final Long offerId = saved?.id
+        final Long parentId = saved?.parentOfferId
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, saved, false, false) {
+            // The lock first, as in PurchaseService.buy: a raise or a counter holds the offer it answers.
+            if (parentId != null) offerRepository.findByIdForUpdate(parentId)
+            offerRepository.existsById(offerId)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(saved, words)
     }
 
     long countPendingIncoming(Long sellerUserId) {

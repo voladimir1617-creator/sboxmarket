@@ -1,5 +1,5 @@
 // Item card components: grid, table row, trending carousel.
-import { h, useState, useEffect, fmt, timeAgo, discountPct, signInWithSteam, highlightMatch, steamPriceNote, serverNow, bidTag, itemBidTag } from './utils.js';
+import { h, useState, useEffect, fmt, timeAgo, listingSaving, signInWithSteam, highlightMatch, steamPriceNote, serverNow, bidTag, itemBidTag } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
 import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
@@ -84,14 +84,8 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
   const item = listing?.item;
   if (!item) return null;
   const isAuction = listing.listingType === 'AUCTION' && listing.expiresAt;
-  // Discount must anchor against what the buyer would actually pay right
-  // now. For an auction that's been bid up, the live top bid (currentBid)
-  // is the real cost — using the static reserve `listing.price` made the
-  // −N% chip claim a saving the buyer can no longer get (e.g. a $50
-  // reserve bid up to $95 still flashed "−50%" next to the $95 figure).
-  // Mirrors ListingRow's `effectivePrice` baseline.
   const effectivePrice = isAuction && listing.currentBid ? listing.currentBid : listing.price;
-  const disc = discountPct(effectivePrice, item.steamPrice);
+  const disc = listingSaving(listing);
   // The watchlist reuses this market card for a WATCHED item that may have
   // no active listing — it comes through with price 0 (item.lowestPrice).
   // Without this guard the footer rendered a misleading "$0.00 $$" (price +
@@ -462,10 +456,9 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
   const isAuction = listing.listingType === 'AUCTION' && listing.expiresAt;
   const hasBids = isAuction && (listing.bidCount || 0) > 0;
   // For auctions the headline figure is the live top bid once bidding has
-  // started, otherwise the seller's starting/reserve price. discountPct
-  // anchors against whatever the buyer would actually pay right now.
+  // started, otherwise the seller's starting/reserve price.
   const effectivePrice = isAuction && listing.currentBid ? listing.currentBid : listing.price;
-  const disc = discountPct(effectivePrice, item.steamPrice);
+  const disc = listingSaving(listing);
   // The row opens the item for a mouse click anywhere on it; the keyboard
   // and screen-reader way in is the item name, a real link. A
   // role="button" row hid the price, seller and discount cells behind one

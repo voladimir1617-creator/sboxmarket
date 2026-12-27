@@ -54,7 +54,12 @@ for (const state of Object.keys(STATES)) {
     const box = page.locator('.item-steam');
     await expect(box).toContainText(NOTE[state], { timeout: 20_000 });
     await expect(box.locator('.grid-discount')).toHaveCount(state === 'fresh' ? 1 : 0);
-    await expect(page.locator('.listing-cost-note.is-up')).toHaveCount(state === 'fresh' ? await page.locator('.listing-cost').count() : 0);
+    // Every copy with a price to buy at; an auction's bid is not one.
+    const bids = page.locator('.listing-cost', { hasText: /top bid|opening bid/ });
+    const copies = await page.locator('.listing-cost').count() - await bids.count();
+    expect(copies).toBeGreaterThan(0);
+    await expect(page.locator('.listing-cost-note.is-up')).toHaveCount(state === 'fresh' ? copies : 0);
+    await expect(bids.locator('.listing-cost-note.is-up')).toHaveCount(0);
   });
 }
 

@@ -36,15 +36,52 @@ test('with more pages to load, the listing count says "+" like the item count', 
   await expect(page.locator('.results-meta')).toHaveText('40+ items found · 100+ listings', { timeout: 20_000 });
 });
 
+test('a word for a category or rarity finds its skins, dearest first as the sort says', async ({ page }) => {
+  const names = page.locator('.listing-grid .grid-card-link');
+  await page.goto(`${JAR}/market?q=boot`);
+  await expect(names.first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.listing-grid')).toContainText('Banana Slippers');
+  await page.goto(`${JAR}/market?q=limited%20lunar`);
+  await expect(page.locator('.listing-grid')).toContainText('Lunar', { timeout: 20_000 });
+  await page.goto(`${JAR}/market?q=hat`);
+  await expect(page.locator('.listing-grid')).toContainText('Wizard Hat', { timeout: 20_000 });
+  const shown = await page.locator('.listing-grid .grid-card-link').evaluateAll(a => a.map(x => x.getAttribute('aria-label') || x.textContent));
+  const said = shown.map(t => /\bhat\b/i.test(t));
+  expect(said).toContain(true);
+  expect(said).toContain(false);
+  const falls = async (cells) => {
+    const prices = (await cells.allTextContents()).map(t => parseFloat((t.match(/\$([\d,]+\.\d\d)/) || [])[1]?.replace(/,/g, ''))).filter(n => n > 0);
+    expect(prices.length).toBeGreaterThan(3);
+    expect(prices).toEqual([...prices].sort((a, b) => b - a));
+  };
+  await falls(page.locator('.listing-grid .grid-price'));
+  await page.goto(`${JAR}/db?q=hat&sort=price_desc`);
+  await expect(page.getByRole('link', { name: /Open Wizard Hat detail/ })).toBeVisible({ timeout: 20_000 });
+  await falls(page.locator('tbody td.accent'));
+});
+
+test('suggestions still put the skins named what was typed first', async ({ page }) => {
+  const rows = await (await page.request.get('/api/items?q=hat&near=true&limit=8')).json();
+  const said = rows.map((r) => /hat/i.test(r.name));
+  expect(said[0]).toBe(true);
+  expect(said.lastIndexOf(true)).toBeLessThan(said.includes(false) ? said.indexOf(false) : said.length);
+});
+
+test('nothing found says what was searched, on the market and the Database', async ({ page }) => {
+  await page.goto(`${JAR}/market?q=purple%20hat`);
+  await expect(page.locator('.empty-state')).toContainText('A color is found only when it is in the name', { timeout: 20_000 });
+  await page.goto(`${JAR}/db?q=wizzard`);
+  await expect(page.locator('.empty-state')).toContainText('names, categories and rarities', { timeout: 20_000 });
+  await expect(page.getByTestId('market-empty-near').getByRole('link', { name: 'Wizard Hat' })).toBeVisible();
+});
+
 test('words that name a filter lead to it, not to "nobody sells that"', async ({ page }) => {
   const offer = page.getByTestId('market-empty-filters').getByRole('link');
   for (const [q, address] of [
-    ['boot', { category: 'Boots' }],
-    ['accessory', { category: 'Accessories' }],
-    ['limited hats', { category: 'Hats', rarity: 'Limited' }],
     ['boots under $5', { category: 'Boots', max: '5' }],
+    ['limited hats under 50', { category: 'Hats', rarity: 'Limited', max: '50' }],
     ['under 5', { max: '5' }],
-    ['limited lunar', { q: 'lunar', rarity: 'Limited' }],
+    ['limited lunar over 1', { q: 'lunar', rarity: 'Limited', min: '1' }],
   ]) {
     await page.goto(`${JAR}/market?q=${encodeURIComponent(q)}`);
     await expect(offer, q).toHaveCount(1, { timeout: 20_000 });
@@ -56,7 +93,7 @@ test('words that name a filter lead to it, not to "nobody sells that"', async ({
   }
   // Back returns to what was typed.
   await page.goBack();
-  await expect(page).toHaveURL(/q=limited(\+|%20)lunar/);
+  await expect(page).toHaveURL(/q=limited(\+|%20)lunar(\+|%20)over/);
   // Nothing for sale either way: no offer.
   await page.goto(`${JAR}/market?q=boots%20over%20999`);
   await expect(page.getByTestId('market-empty')).toBeVisible();

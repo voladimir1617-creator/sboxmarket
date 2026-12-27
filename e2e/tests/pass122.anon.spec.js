@@ -166,7 +166,7 @@ test.describe('Database search with no matches', () => {
       await page.goto(`${base}/database`);
       await page.getByRole('searchbox', { name: 'Search items in catalogue' }).fill('zzqqxxnomatch');
       await expect(page.getByText(/No items match your filters/)).toBeVisible();
-      await expect(page.getByText(/match your search\. Check the spelling or clear the search/)).toBeVisible();
+      await expect(page.getByText(/names, categories and rarities of all skins\. .*Check the spelling or clear the search/)).toBeVisible();
       await expect(page.getByText(/Try clearing the category, rarity, or price range/)).toHaveCount(0);
     });
   }

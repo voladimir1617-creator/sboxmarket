@@ -725,7 +725,7 @@ class AdminController {
         BigDecimal amt = com.sboxmarket.util.MoneyParse.parse(body.amount, 'amount', 'INVALID_AMOUNT')
         InputLimits.requireMax(body, 'note',
             InputLimits.MEDIUM_TEXT, 'NOTE_TOO_LONG', 'note')
-        ResponseEntity.ok(adminService.creditWallet(uid, id, amt, body.note as String))
+        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm { adminService.creditWallet(uid, id, amt, body.note as String) })
     }
 
     /** Freeze a user's wallet — refuses money-in/out without nuking the

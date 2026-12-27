@@ -6,8 +6,8 @@ import com.sboxmarket.model.Transaction
  * What the account owner reads in place of a note staff wrote for each other.
  *
  * The stored rows keep the note: staff read it on the user's transactions and
- * in the audit log. The owner's own screens (wallet history, its CSV and the
- * security feed) go through here, so rows written before this existed are
+ * in the audit log. The owner's own screens (wallet history, its CSV, the
+ * security feed and the data export) go through here, so rows written before this existed are
  * covered too.
  */
 class StaffNotes {
@@ -49,11 +49,19 @@ class StaffNotes {
         type in ['ADJUSTMENT_CREDIT', 'ADJUSTMENT_DEBIT'] && stored ==~ /(csr|admin)(_\d+)?/ ? null : stored
     }
 
-    /** Audit summaries of the events the security feed shows whose text ends in a staff note. */
+    /** Events that only tell the owner staff reviewed, flagged or noted something. */
+    static boolean staffOnly(String eventType) {
+        eventType in ['LISTING_FLAGGED', 'LISTING_REPORTS_DISMISSED', 'ADMIN_NOTES_UPDATED', 'EARLY_FRAUD_WARNING']
+    }
+
+    /** Audit summaries as the owner reads them, for the events whose text ends in a staff note. */
     static String auditSummary(String eventType, String summary) {
         switch (eventType) {
             case 'TWOFA_RESET':     return 'SkinBox staff turned off two-step sign-in on your account'
             case 'DISPUTE_CLEARED': return 'SkinBox staff lifted the chargeback hold on a deposit'
+            case 'CSR_CREDIT':      return GOODWILL
+            case 'ADMIN_CREDIT':    return ADJUSTED
+            case 'REVIEW_DELETED_STAFF': return 'SkinBox staff removed a review from your stall'
             default:                return summary
         }
     }
