@@ -308,20 +308,22 @@ class OpenGraphController {
                 count = null
             }
         }
-        [lowest: item.lowestPrice, highest: highest, offers: count, copies: count,
-         auctionOnly: item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO && isAuctionOnly(item.id)]
+        // The item's stored price counts bids too, so "from" takes the Buy Now
+        // floor; an empty answer means there is nothing but auctions.
+        def floors = buyNowFloors(item.id)
+        [lowest: floors ? floors.get(0)[1] as BigDecimal : item.lowestPrice, highest: highest, offers: count, copies: count,
+         auctionOnly: floors != null && floors.isEmpty() && item.lowestPrice != null && item.lowestPrice > BigDecimal.ZERO]
     }
 
-    /** True when copies are for sale but none at a Buy Now price. False when
-     *  the lookup can't answer, which keeps the plain "from" wording. */
-    private boolean isAuctionOnly(Long itemId) {
-        if (listingRepository == null) return false
+    /** [itemId, cheapest Buy Now price] rows, or null when the lookup can't
+     *  answer, which keeps the stored price and the plain "from" wording. */
+    private List<Object[]> buyNowFloors(Long itemId) {
+        if (listingRepository == null) return null
         try {
-            def floors = listingRepository.buyNowFloorsForItems([itemId])
-            return floors != null && floors.isEmpty()
+            return listingRepository.buyNowFloorsForItems([itemId])
         } catch (Exception e) {
             log.debug("OG buy-now lookup failed for item ${itemId}: ${e.message}")
-            return false
+            return null
         }
     }
 
@@ -520,7 +522,7 @@ class OpenGraphController {
      *  repeated name, as URLSearchParams.get gives it. */
     private static Map<String, String> addressFilters(HttpServletRequest req) {
         Map<String, String> found = [:]
-        for (String pair in (req.queryString ?: '').split('&')) {
+        for (String pair in (req?.queryString ?: '').split('&')) {
             def (key, value) = (pair + '=').split('=', -1)
             if (!PAGE_PARAMS.contains(key) || found.containsKey(key)) continue
             try { found[key] = URLDecoder.decode(value, 'UTF-8') }

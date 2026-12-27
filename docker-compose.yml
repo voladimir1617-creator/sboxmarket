@@ -170,7 +170,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_AUTH: ${SMTP_AUTH:-true}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
-      APP_EMAIL_FROM: ${APP_EMAIL_FROM:-onboarding@resend.dev}
+      APP_EMAIL_FROM: ${APP_EMAIL_FROM:-${EMAIL_FROM:-onboarding@resend.dev}}
       # HMAC secret that signs one-click email unsubscribe links. application-prod.yml
       # references ${APP_UNSUBSCRIBE_SECRET} with NO default, so emailService (and the
       # apiKeyService -> apiKeyAuthFilter chain that injects it) fails to construct

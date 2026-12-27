@@ -27,8 +27,9 @@ class OfferResponseRateClosedCounterSpec extends Specification {
         given:
         def repo = ctx.getBean(OfferRepository)
         long seller = 8_000_000_000L + (System.nanoTime() % 1_000_000_000L)
+        // The seller's number is no listing's: another spec's sale of a real one would drop the lapsed offer.
         def seed = { String status, long buyer ->
-            repo.save(new Offer(listingId: 1L, buyerUserId: buyer, sellerUserId: seller,
+            repo.save(new Offer(listingId: seller, buyerUserId: buyer, sellerUserId: seller,
                 amount: new BigDecimal('5.00'), askingPrice: new BigDecimal('6.00'),
                 status: status, author: 'USER'))
         }

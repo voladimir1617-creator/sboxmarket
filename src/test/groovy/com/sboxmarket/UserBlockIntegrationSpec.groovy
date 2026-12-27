@@ -106,20 +106,20 @@ class UserBlockIntegrationSpec extends Specification {
         userBlockService.block(blocker.id, blockedSeller.id)
 
         when:
-        def anon = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings'))
+        def anon = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings').param('search', item.name))
             .andReturn()
         def asBlocker = mockMvc.perform(
-            MockMvcRequestBuilders.get('/api/listings').session(blockerSession)
+            MockMvcRequestBuilders.get('/api/listings').param('search', item.name).session(blockerSession)
         ).andReturn()
 
         then:
         anon.response.status == 200
         asBlocker.response.status == 200
         // Anonymous caller sees the listing — no session, no block applied.
-        anon.response.contentAsString.contains("BlockTestItem")
+        anon.response.contentAsString.contains(item.name)
         // Blocker does NOT see the listing — the controller-level filter
         // stripped the row based on sellerUserId ∈ blocklist.
-        !asBlocker.response.contentAsString.contains("BlockTestItem-${item.name.split('-')[1]}")
+        !asBlocker.response.contentAsString.contains(item.name)
     }
 
     def "GET /api/listings/item/{itemId} block-filters for the blocker too"() {

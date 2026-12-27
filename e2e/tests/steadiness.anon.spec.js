@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Public pages that used to jump as their data arrived. Each test holds the
 // data back, notes where something below sits at first paint, lets the data
@@ -74,11 +75,13 @@ test('item page keeps the seller card\'s size while the trade record loads', asy
 });
 
 test('the front window does not swap its items when its own read lands last', async ({ page }) => {
-  await page.route(/showcase=true/, async (r) => { await new Promise((d) => setTimeout(d, 1500)); await r.continue(); });
+  const showcase = gate();
+  await page.route(/showcase=true/, async (r) => { await showcase.wait; await r.continue(); });
   await page.goto('/');
   const names = page.locator('.hero-window .hero-tag');
   await expect(page.locator('.csfloat-home-preview-row .grid-card').first()).toBeVisible({ timeout: 20_000 });
   expect(await names.count(), 'the full list came first').toBe(0);
+  showcase.open();
   await expect(names.first()).toBeVisible({ timeout: 10_000 });
   const first = await names.allTextContents();
   await page.waitForTimeout(800);

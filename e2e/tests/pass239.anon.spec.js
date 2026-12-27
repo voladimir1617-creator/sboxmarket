@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 // Defect pass 239: the Item Database page's keyboard focus.
 //  - Back from an item opened off the list left focus on <body>; a keyboard
@@ -10,7 +11,6 @@ const { test, expect } = require('@playwright/test');
 const JAR = process.env.JAR || process.env.E2E_BASE_URL || 'http://localhost:8082';
 // Local runs serve the static copy under test from STATIC; in CI the jar serves its own.
 const STATIC = process.env.STATIC || '';
-const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 // Real jar for reads; every write is stubbed, so no server data changes.
@@ -47,10 +47,11 @@ test.describe('pass239 · Item Database focus (real jar, writes stubbed)', () =>
   });
 
   test('a Retry that fails again leaves focus on the new Retry, not the search box', async ({ page }) => {
+    let answered = Promise.resolve();
     await useJar(page, {
       read: async (p) => {
         if (p !== '/api/database') return null;
-        await later(300);
+        await answered;
         return json({ error: 'down' }, 503);
       },
     });
@@ -58,9 +59,12 @@ test.describe('pass239 · Item Database focus (real jar, writes stubbed)', () =>
     const retry = page.getByRole('button', { name: 'Retry' });
     await expect(retry).toBeVisible({ timeout: 20_000 });
     await retry.focus();
+    const again = gate();
+    answered = again.wait;
     await page.keyboard.press('Enter');
     // The loading rows show, then the panel comes back.
     await expect(page.getByRole('status', { name: 'Loading database' })).toBeVisible();
+    again.open();
     await expect(retry).toBeVisible();
     await expect(retry).toBeFocused();
     await expect(page.getByRole('searchbox', { name: 'Search items in catalogue' })).not.toBeFocused();

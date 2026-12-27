@@ -149,20 +149,22 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=427">
+  <link rel="stylesheet" href="/css/design.css?v=430">
   <link rel="stylesheet" href="/css/item.css?v=17">
-  <link rel="stylesheet" href="/css/account.css?v=15">
-  <link rel="stylesheet" href="/css/sell.css?v=19">
-  <link rel="stylesheet" href="/css/info.css?v=8">
-  <link rel="stylesheet" href="/css/staff.css?v=5">
+  <!-- What the first paint waits for besides the stylesheets, ahead of the app's
+       code. boot-line.js stands in the body, so the browser only asked for it
+       after all of that, and the page stayed dark until the last of it. -->
+  <link rel="preload" as="script" href="/js/boot-line.js">
+  <link rel="preload" as="image" fetchpriority="high" href="/img/logo.svg">
+  <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/fonts/archivo-latin.woff2">
   <!-- After the stylesheets: nothing is drawn until those are in, and named
        first the scripts took the connection from them. -->
-  <link rel="modulepreload" href="/js/main.js?v=559">
-  <link rel="modulepreload" href="/js/app.js?v=588">
+  <link rel="modulepreload" href="/js/main.js?v=562">
+  <link rel="modulepreload" href="/js/app.js?v=591">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=42">
+  <link rel="modulepreload" href="/js/cards.js?v=45">
   <link rel="modulepreload" href="/js/nav-widgets.js">
   <link rel="modulepreload" href="/js/router.js">
   <link rel="modulepreload" href="/js/info-modal.js">
@@ -178,7 +180,7 @@
   <style>
     :root { color-scheme: dark; }
     html, body { background: #0e0f11; color: #f5f6f7; margin: 0; min-height: 100%; }
-    body { font-family: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    body { font-family: 'Archivo', Arial, sans-serif; }
     #root { min-height: 100vh; }
     .boot-skel { display: flex; flex-direction: column; min-height: 100vh; }
     .boot-skel-link { width: 60px; height: 12px; border-radius: 3px; background: #1c1f23; margin-left: 18px; }
@@ -188,6 +190,10 @@
     .boot-skel-line.lg { height: 32px; max-width: 360px; }
     .boot-skel-line.md { height: 18px; max-width: 540px; }
     @keyframes bootShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    /* boot-line.js: words wait for their typeface, or they were drawn in
+       another one and moved when it came. */
+    .boot-type .boot-skel .nav-logo-text, .boot-type .boot-skel .boot-skel-link,
+    .boot-type .boot-skel .csfloat-home-hero { visibility: hidden; }
     /* React's createRoot.render() removes #root's children synchronously, so
        the skeleton is replaced in one frame. A tiny CSS fade-in on the new
        content turns the swap from a snap into a 200ms ease — no FOUC. */
@@ -197,7 +203,7 @@
     @keyframes bootFadeIn { from { opacity: 0.4; } to { opacity: 1; } }
     /* The front page's skeleton is its real opening (OpenGraphController), so
        the app takes over in place: fading it would dim what is already read. */
-    #root.boot-front > *:not(.boot-skel) { animation: none; }
+    #root.boot-front > *:not(.boot-skel), .reduce-motion #root > *:not(.boot-skel) { animation: none; }
     /* Boss QA cycle 30 — respect prefers-reduced-motion. Users with the OS
        "Reduce motion" toggle on (or assistive-tech equivalents) get the
        static dark skeleton + an instant React mount instead of the shimmer
@@ -247,6 +253,13 @@
       </div>
     </div>
   </div>
+  <!-- Pages behind the first paint: no opening above is drawn from these, so
+       they stand after it and do not hold it back. The scripts below wait for
+       them, so the app never draws without its styles. Same order as ever. -->
+  <link rel="stylesheet" href="/css/account.css?v=16">
+  <link rel="stylesheet" href="/css/sell.css?v=21">
+  <link rel="stylesheet" href="/css/info.css?v=10">
+  <link rel="stylesheet" href="/css/staff.css?v=7">
   <noscript>
     <div style="max-width:560px;margin:80px auto;padding:28px 32px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#e2e7f5;background:#0d1320;border:1px solid #1e2840;border-radius:10px;text-align:center;">
       <h1 style="margin:0 0 10px;font-size:20px;color:#1ea5ff;">JavaScript required</h1>
@@ -272,6 +285,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=559"></script>
+  <script type="module" src="/js/main.js?v=562"></script>
 </body>
 </html>

@@ -747,8 +747,8 @@ class SavedSearchServiceSpec extends Specification {
         service.notifyMatchingForListing(listingFor())   // seller = 99, Hats/Limited/$15
 
         then:
-        1 * notifications.push(11L, 'LISTING_MATCH', _, _, 100L, '/item/1')
-        1 * notifications.push(12L, 'LISTING_MATCH', _, _, 100L, '/item/1')
+        1 * notifications.push(11L, 'LISTING_MATCH', _, _, 100L, '/item/1?listing=100')
+        1 * notifications.push(12L, 'LISTING_MATCH', _, _, 100L, '/item/1?listing=100')
         0 * notifications.push(13L, _, _, _, _, _)
         0 * notifications.push(99L, _, _, _, _, _)
     }
@@ -887,7 +887,7 @@ class SavedSearchServiceSpec extends Specification {
         then:
         1 * notifications.push(11L, 'LISTING_MATCH', _, _, _, _)
         1 * emails.sendSavedSearchMatch('alice@x.test', 'Alice',
-            'limited hats', 'Wizard Hat', _ as BigDecimal, '/item/1')
+            'limited hats', 'Wizard Hat', _ as BigDecimal, { it.startsWith('/item/1?listing=') })
     }
 
     def "a burst of matching listings rings the bell each time but emails once"() {

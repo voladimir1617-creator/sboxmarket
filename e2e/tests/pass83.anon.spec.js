@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { written } = require('./steady');
 
 // Defect pass 83.
 
@@ -85,7 +86,7 @@ test.describe('defect pass 83 · stall-reply', () => {
     await page.getByRole('button', { name: '+ Add a bio' }).click();
     await page.getByRole('textbox', { name: 'Stall bio' }).fill('Fast trades');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Fast trades')).toBeVisible();
+    await expect(written(page, 'Fast trades')).toBeVisible();
     await expect(page.getByRole('button', { name: /Edit$/ })).toBeFocused();
   });
 });

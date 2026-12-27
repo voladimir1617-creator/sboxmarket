@@ -13,7 +13,7 @@ async function setup(page, state, to = {}) {
   const rows = await (await page.request.get('/api/listings?sort=price_asc')).json();
   const l = rows.find((r) => r.listingType === 'BUY_NOW' && r.sellerUserId !== me.id && Number(r.price) > 1.5
     && rows.find((x) => x.item.id === r.item.id && x.listingType === 'BUY_NOW').id === r.id);
-  await page.route(/\/api\/wallet$/, (r) => r.fulfill(json({ ...real, depositsClosed: null, bidsAmount: 0, claimHoldCount: 0, ...state })));
+  await page.route(/\/api\/wallet$/, (r) => r.fulfill(json({ ...real, depositsClosed: null, bidsAmount: 0, claimHoldCount: 0, disputeHoldCount: 0, ...state })));
   if (to) {
     await page.addInitScript((kept) => {
       if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); sessionStorage.setItem('sb_buy_return', kept); }
@@ -67,9 +67,14 @@ for (const path of ['/offers/outgoing', '/profile/offers']) {
   });
 }
 
-for (const path of ['/offers/outgoing', '/profile/offers?view=outgoing']) {
-  test(`a counter-offer that can't be accepted during a claim says so before the press (${path})`, async ({ page }) => {
-    const state = { balance: 50, claimHoldCount: 1 };
+for (const [path, hold, words, link] of [
+  ['/offers/outgoing', 'claimHoldCount', 'paused while a protection claim of yours is waiting', 'Open Trades'],
+  ['/profile/offers?view=outgoing', 'claimHoldCount', 'paused while a protection claim of yours is waiting', 'Open Trades'],
+  ['/offers/outgoing', 'disputeHoldCount', 'paused while a deposit of yours is disputed', 'Open Wallet'],
+  ['/profile/offers?view=outgoing', 'disputeHoldCount', 'paused while a deposit of yours is disputed', 'Open Wallet']
+]) {
+  test(`a counter-offer that can't be accepted during a hold says so before the press (${path}, ${hold})`, async ({ page }) => {
+    const state = { balance: 50, [hold]: 1 };
     const { l, me } = await setup(page, state, null);
     const offer = { id: 991, listingId: l.id, itemId: l.item.id, itemName: 'Stub Hat', amount: 4, askingPrice: 15, status: 'PENDING', author: 'SELLER',
       buyerUserId: me.id, buyerName: 'me', sellerUserId: 2, sellerName: 'sam', createdAt: Date.now() - 60_000, expiresAt: Date.now() + 86400_000 };
@@ -80,7 +85,8 @@ for (const path of ['/offers/outgoing', '/profile/offers?view=outgoing']) {
     await page.goto(path);
     const accept = page.locator('.buy-btn').filter({ hasText: 'Accept' });
     await expect(accept).toBeVisible();
-    await expect(page.getByTestId('counter-paused')).toContainText('paused while a protection claim of yours is waiting');
+    await expect(page.getByTestId('counter-paused')).toContainText(words);
+    await expect(page.getByTestId('counter-paused').getByRole('link')).toHaveText(link);
     await accept.click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toContainText("You can't accept this counter-offer yet");
@@ -88,7 +94,7 @@ for (const path of ['/offers/outgoing', '/profile/offers?view=outgoing']) {
     await expect(dialog).toHaveCount(0);
     expect(accepted).toEqual([]);
     // Resolved while the page stays open: the press asks the wallet afresh.
-    state.claimHoldCount = 0;
+    state[hold] = 0;
     await accept.click();
     await expect(dialog).toContainText('Buy "Stub Hat" for $4.00?');
   });

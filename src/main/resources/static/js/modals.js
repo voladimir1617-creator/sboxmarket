@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy, askNotice } from './ask.js';
 import { h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct, signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite, linkifyText, highlightMatch, useTestMode, testModeCopy, ReactDOM, currencySymbol, approxNote, fxConvertUsd, platformFee, sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText, missingFor, depositFor, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag, heldOnBids, unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent, asStored, useMoneySettled } from './utils.js';
 import { ItemImage, RarityBadge, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange, PriceFreshnessChip, Money, LoadFailedNote, csvLabel } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=42';
+import { GridCard, BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=45';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep } from './router.js';
@@ -73,6 +73,10 @@ const askAcceptCounter = async (offer, onTopUp) => {
     confirmLabel: `Buy for ${fmt(pay)}`, cancelLabel: 'Not now'
   });
 };
+// Where a pause is explained: a disputed deposit on the Wallet page, a claim on its trade.
+const pausedLink = (wallet) => wallet.disputeHoldCount > 0
+  ? h('a', { href: '/wallet', className: 'btn btn-sm' }, 'Open Wallet')
+  : h('a', { href: '/profile/trades', className: 'btn btn-sm' }, 'Open Trades');
 // Accepting a counter is a purchase, so a pause on purchases is said above the
 // offers before the press. The press itself asks the wallet afresh.
 const counterPausedNote = (wallet, outgoing) => {
@@ -80,7 +84,7 @@ const counterPausedNote = (wallet, outgoing) => {
   return why && (outgoing || []).some(o => o.status === 'PENDING' && o.author === 'SELLER')
     ? h('div', { className: 'item-note is-bad', 'data-testid': 'counter-paused' },
         h('span', null, why, " You can't accept a counter-offer until then."),
-        h('a', { href: '/profile/trades', className: 'btn btn-sm' }, 'Open Trades'))
+        pausedLink(wallet))
     : null;
 };
 // An accepted offer whose payment failed ends CLOSED. So does a countered one,
@@ -194,7 +198,7 @@ const okToSellForOffer = async (offer) => {
  * states on the page and in the tests, not the same sentence.
  */
 
-export function DeliveryExpectation({ sellerUserId, days, compact, auction }) {
+export function DeliveryExpectation({ sellerUserId, days, confirmDays, compact, auction }) {
   const custody = useCustodyCopy();
   // THREE states, not two. `null` is the platform's own inventory — a real
   // answer. `undefined` means we never resolved the listing row, and
@@ -236,7 +240,13 @@ export function DeliveryExpectation({ sellerUserId, days, compact, auction }) {
             ? h('span', null, ', and if it is never sent the purchase cancels itself and you are refunded in full.')
             : h('span', null, ', and if it has not been sent within ',
                 h('strong', null, days, days === 1 ? ' day' : ' days'),
-                ' the purchase cancels itself and you are refunded in full.')
+                ' the purchase cancels itself and you are refunded in full.'),
+          // Only in the dialog that takes the money: what to do about a Steam
+          // hold, against our own clock. Steam's hold length is not ours to state.
+          compact && h('span', { 'data-testid': 'steam-hold-advice' },
+            " If Steam holds the trade and the item still hasn't reached you, open a dispute ",
+            confirmDays == null ? 'before the seller is paid automatically.'
+              : `within ${confirmDays} ${confirmDays === 1 ? 'day' : 'days'} of it being marked sent. After that the seller is paid automatically.`)
         )
       : h('span', null,
           h('strong', null, 'Delivered in-platform. '),
@@ -244,27 +254,9 @@ export function DeliveryExpectation({ sellerUserId, days, compact, auction }) {
   );
 }
 
-/**
- * One fetch of the delivery deadline per mount, shared by the item rail and
- * the Buy Now confirm so the two cannot disagree. `null` while in flight AND
- * on failure — both render the number-free sentence, which is true in either
- * case; only the deadline itself is withheld.
- */
-export function useDeliveryPolicy() {
-  const [days, setDays] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    fetchDeliveryPolicy()
-      .then(p => { if (alive && p) setDays(p.sellerResponseDays); })
-      .catch(() => { /* stays null — the copy degrades, it does not invent */ });
-    return () => { alive = false; };
-  }, []);
-  return days;
-}
-
-/** The whole trade policy: `{ sellerResponseDays, buyerConfirmDays }`, or
- *  null until it lands and forever if the lookup fails. Same rule as above:
- *  a missing figure is left out of the copy, never guessed. */
+/** The trade policy: `{ sellerResponseDays, buyerConfirmDays }`, or null
+ *  until it lands and forever if the lookup fails: a missing figure is left
+ *  out of the copy, never guessed. */
 export function useTradePolicy() {
   const [policy, setPolicy] = useState(null);
   useEffect(() => {
@@ -640,7 +632,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // delivery line and the Buy Now confirm — one number, so the page and the
   // dialog it opens cannot quote different deadlines. Null until it lands,
   // and null forever if the lookup fails; see DeliveryExpectation.
-  const deliveryDays = useDeliveryPolicy();
+  const tradePolicy = useTradePolicy();
+  const deliveryDays = tradePolicy?.sellerResponseDays ?? null;
   // Open the confirm dialog instead of buying immediately. `listingItem`
   // is the listing's own item when present (Active Listings rows carry
   // l.item); falls back to the modal's main `item` so the dialog always
@@ -1645,6 +1638,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // auction on show when nothing can be bought outright.
   const panelListing = cheapestBuyNow || liveAuction;
   const needsUrlNote = !!me && !auctionOnly && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
+    // A copy SkinBox holds needs no trade URL; the other copies ask for it on their own buttons.
+    !(panelListing && panelListing.sellerUserId == null) &&
     listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
   const paused = me ? purchasesPausedText(wallet) : null;
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
@@ -1858,7 +1853,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           // on a person's listing, so say it before the click.
           paused && listings.some(l => l && !mine(l)) && h('div', { className: 'item-note is-bad', 'data-testid': 'purchases-paused' },
             h('span', null, paused),
-            h('a', { href: '/profile/trades', className: 'btn btn-sm' }, 'Open Trades')),
+            pausedLink(wallet)),
           needsUrlNote && h('div', { className: 'item-note is-warn' },
             h('span', null, h('strong', null, 'Steam trade URL needed.'),
               ' Sellers can\'t send you the item without it. Add yours before buying or bidding.'),
@@ -2161,7 +2156,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                     // try to buy themselves (the server also rejects but the UI
                     // should surface it up front).
                     l.listingType === 'AUCTION' && !isMine
-                      ? h('button', {
+                      ? h(BidButton, {
+                          expiresAt: l.expiresAt,
                           className: 'buy-btn',
                           onClick: () => {
                             // Point the bid panel at THIS auction, then scroll
@@ -2176,7 +2172,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                             requestAnimationFrame(() => document.querySelector('[data-auction-panel] input')?.focus({ preventScroll: true }));
                           },
                           title: 'Place or update your bid in the auction panel above'
-                        }, 'Bid')
+                        })
                       : !me
                         ? h('button', {
                             className: 'buy-btn',
@@ -3036,6 +3032,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               // "nothing to wait on" about a listing we failed to look up.
               sellerUserId: row ? row.sellerUserId : undefined,
               days: deliveryDays,
+              confirmDays: tradePolicy?.buyerConfirmDays,
               compact: true
             });
           })(),
@@ -3092,7 +3089,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           !(missing > 0) && !buyConfirmIsHouse && tradeProtection < parseFloat(price) && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
             'Optional, after purchase and until the item is sent: Trade Protection (',
             tpFloored ? fmt(tradeProtection) + ' minimum' : '2%',
-            '). If you then open a dispute, you\u2019re refunded at once instead of waiting for staff review, unless Steam shows the trade offer was accepted or our bot\u2019s offer is still open. Cancelled and timed-out trades are refunded either way.'
+            '). If you then open a dispute, you\u2019re refunded at once instead of waiting for staff review, unless Steam shows the trade offer was accepted or our bot\u2019s offer is still open. That refund pauses all your purchases and withdrawals until staff decide, and it is taken back if they decide for the seller. The fee is not refunded, and it covers only this trade. Cancelled and timed-out trades are refunded either way.'
           ),
           h('div', { className: 'cart-confirm-actions' },
             h('button', {
@@ -3314,10 +3311,8 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted, meId }) 
 // live validation (mirrors the server-side regex in
 // `TradeService.sellerMarkSent` so users see green-ticked valid URLs
 // before submit), shows the trade context (buyer + item + price) so
-// a seller with multiple open trades doesn't mis-mark, and has an
-// explicit "Skip for now" button so the legacy "dismiss = still
-// marks sent" behaviour stays available for sellers who already
-// messaged the buyer a link over Discord.
+// a seller with multiple open trades doesn't mis-mark. The URL is
+// optional. Only "Mark sent" marks it; every other way out changes nothing.
 function MarkSentDrawer({ trade, onCancel, onSubmit }) {
   // Batch 1167 — replaced useEscapeToClose with useDialogA11y so the
   // drawer now also traps Tab inside the panel and restores focus to
@@ -3335,8 +3330,8 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
   useDialogA11y(panelRef, stableCancel);
   const [url, setUrl]   = useState('');
   const [busy, setBusy] = useState(false);
-  // Synchronous re-entrancy latch — a same-tick double-click on "Mark sent" /
-  // "Skip for now" must not fire onSubmit twice before React commits busy=true
+  // Synchronous re-entrancy latch — a same-tick double-click on "Mark sent"
+  // must not fire onSubmit twice before React commits busy=true
   // (the disabled attr is async). Parent submitMarkSent already guards, but every
   // money-adjacent submit gets its own ref latch (matches ReportCounterpartyDrawer).
   const busyRef = useRef(false);
@@ -3360,22 +3355,12 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
     }).catch(() => { /* denied — silent */ });
     return () => { alive = false; };
   }, []);
-  const submit = async (override) => {
-    // `override` lets the "Skip for now" button reuse the same busy-flag
-    // guard (and short-circuit URL validation) without duplicating the
-    // try/finally. Without this, rapid double-clicks on Skip fired
-    // submitMarkSent twice before React tore down the drawer.
-    // Only a STRING override (the "" from Skip-for-now) counts. The primary
-    // button is wired `onClick: () => submit()`, but harden here too: if a
-    // caller ever passes the click SyntheticEvent, treat it as no override so
-    // we validate + send the typed URL instead of `event.trim()`-ing a crash.
-    const hasOverride = typeof override === 'string';
-    const value = hasOverride ? override : trimmed;
-    if (!hasOverride && !valid) { setErr('That doesn\'t look like a Steam trade-offer URL.'); return; }
+  const submit = async () => {
+    if (!valid) { setErr('That doesn\'t look like a Steam trade-offer URL.'); return; }
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    try { await onSubmit(value); }
+    try { await onSubmit(trimmed); }
     finally { setBusy(false); busyRef.current = false; }
   };
   return h('div', {
@@ -3392,10 +3377,10 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
     },
       h('div', { id: 'mark-sent-title-' + trade.id, className: 'cart-confirm-title' }, 'Mark trade as sent'),
       h('div', { className: 'cart-confirm-sub' },
-        'You just sent the Steam offer to ',
+        'Press Mark sent only after you have sent the Steam offer to ',
         h('strong', null, trade.counterpartyName || `#${trade.buyerUserId || '?'}`),
         trade.itemName ? h('span', null, ' for ', h('strong', null, trade.itemName)) : null,
-        trade.price ? h('span', null, ' (', fmt(trade.price), ')') : null, '.'),
+        trade.price ? h('span', null, ' (', fmt(trade.price), ')') : null, ". It starts the buyer's time to confirm."),
       // Inset like ReportListingDrawer: the panel itself has no padding.
       h('div', { className: 'dlg-body' },
       h('div', { className: 'dlg-label' },
@@ -3420,7 +3405,7 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
                : 'var(--red)' }
       },
         trimmed.length === 0
-          ? 'Paste the URL from the Steam offer you just sent — lets the buyer open it in one click. Skip if you can\'t grab it easily.'
+          ? 'Paste the URL from the Steam offer you just sent — lets the buyer open it in one click. You can leave this empty.'
           : valid
             ? 'Looks valid. Submit to mark the trade sent and ping the buyer.'
             : trimmed.length > 200
@@ -3432,14 +3417,7 @@ function MarkSentDrawer({ trade, onCancel, onSubmit }) {
           className: 'btn btn-ghost',
           disabled: busy,
           onClick: onCancel
-        }, 'Cancel'),
-        h('button', {
-          className: 'btn btn-ghost',
-          style: { marginLeft: 'auto' },
-          disabled: busy,
-          onClick: () => submit(''),
-          title: 'Mark sent without attaching a URL — buyer sees the generic Steam inbox link'
-        }, 'Skip for now'),
+        }, 'Not sent yet'),
         h('button', {
           className: 'btn btn-accent',
           disabled: busy || !valid,
@@ -3615,6 +3593,17 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller, meId }) {
     }).catch(() => {});
     return () => { live = false; };
   }, [trade.id, isSeller]);
+  // Not sent yet: left alone, the trade refunds the buyer by itself
+  // (TradeRepository.findStaleSellerPending). A dispute takes it out of that
+  // sweep, so both sides hear it before they file.
+  const unsentNote = (() => {
+    if (!['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(trade.state)) return null;
+    const on = trade.expiresAt > serverNow() ? ' on ' + new Date(trade.expiresAt).toLocaleString(undefined,
+      { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ' soon';
+    return isSeller
+      ? `This item has not been marked as sent. If it isn't, the trade cancels itself${on} and the buyer is refunded. A dispute stops that automatic refund: the buyer's money stays held, and you are not paid, until staff decide. If you can't send the item, cancel the trade instead.`
+      : `This item has not been marked as sent. If it isn't, the trade cancels itself${on} and ${fmt(trade.price)} goes back to your wallet without a dispute. A dispute stops that automatic refund until staff decide.`;
+  })();
   // The trade stores "reason — details" in a 500-character
   // note. The box used to allow 1500, and everything past ~450 was cut off
   // without a word, so staff lost the evidence. Cap it at what fits.
@@ -3670,9 +3659,9 @@ function DisputeTradeDrawer({ trade, onCancel, onSubmitted, isSeller, meId }) {
       h('div', { className: 'dlg-body' },
       h('div', {
         className: 'acct-note bad'
-      }, cover != null
+      }, unsentNote && h('strong', { 'data-testid': 'dispute-unsent' }, unsentNote, ' '), cover != null
         ? `Your Trade Protection refunds ${fmt(cover)} to your wallet at once, unless Steam shows the offer was accepted or our bot’s offer is still open. Your purchases and withdrawals are paused until staff settle the dispute. `
-        : 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
+        : unsentNote ? null : 'Disputing freezes the escrow — funds stay locked until staff reviews. ',
         'Use this only when the counterparty has actually broken the deal. False disputes are tracked.'),
       h('div', { className: 'dlg-label' }, 'Reason'),
       h('select', {
@@ -4745,7 +4734,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
       ),
       h('div', { className: 'profile-stat' },
         h('div', { className: 'profile-stat-label' }, 'Total purchased'),
-        h('div', { className: 'profile-stat-val' }, statAmt(profile?.stats?.totalPurchased))
+        h('div', { className: 'profile-stat-val' }, statAmt(profile?.stats?.totalPurchased)),
+        // "of it": a purchase counts in the total from the moment it is paid.
+        parseFloat(profile?.stats?.purchasesInEscrow) > 0 && h('div', { className: 'wallet-activity-sub' }, statAmt(profile.stats.purchasesInEscrow) + ' of it in\u00a0escrow')
       ),
       h('div', { className: 'profile-stat' },
         h('div', { className: 'profile-stat-label', title: 'Sales received minus purchases, since you joined. Deposits and withdrawals are not counted.' }, 'Sales minus purchases'),
@@ -8740,6 +8731,7 @@ function ProfileTradesTab({ me, privacy }) {
   // Trades tab. Hoisted them to before the early return so the count is
   // stable across renders.
   const [markSentTrade, setMarkSentTrade] = useState(null);
+  const tradePolicy = useTradePolicy();
   const [confirmTrade, setConfirmTrade] = useState(null);
   const [disputeTrade, setDisputeTrade] = useState(null);
 
@@ -9070,7 +9062,7 @@ function ProfileTradesTab({ me, privacy }) {
       return `Your ${money} is held in escrow. If the item is not sent by ${by}, the trade cancels and the money goes back to your wallet.`;
     }
     if (t.state === 'PENDING_BUYER_CONFIRM') {
-      return `Your ${money} is held in escrow. Accept the offer in Steam, then press Confirm receipt. If you do nothing, the money goes to the seller automatically ${over ? 'at any moment now' : 'on ' + by}; if the item is missing or wrong, open a dispute first.`;
+      return `Your ${money} is held in escrow. Accept the offer in Steam, then press Confirm receipt. If you do nothing, the money goes to the seller automatically ${over ? 'at any moment now' : 'on ' + by}; if the item is missing or wrong, open a dispute first. If Steam holds the trade, don't confirm until the item arrives, and open a dispute before then if it still hasn't.`;
     }
     return null;
   };
@@ -9084,7 +9076,7 @@ function ProfileTradesTab({ me, privacy }) {
     const by = !over && new Date(t.expiresAt).toLocaleString(undefined,
       { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     if (['PENDING_SELLER_ACCEPT', 'PENDING_SELLER_SEND'].includes(t.state)) {
-      return by ? `Send the item by ${by}, or the trade cancels and the buyer is refunded. You get ${pay} once the buyer confirms.` : null;
+      return by ? `Send the item by ${by}, or the trade cancels and the buyer is refunded. You get ${pay} once the buyer confirms${tradePolicy?.buyerConfirmDays ? `, or automatically ${tradePolicy.buyerConfirmDays} ${tradePolicy.buyerConfirmDays === 1 ? 'day' : 'days'} after you mark it sent` : ''}.` : null;
     }
     if (t.state === 'PENDING_BUYER_CONFIRM') {
       return `Waiting for the buyer. You get ${pay} when they confirm, or automatically ${by ? 'on ' + by : 'at any moment now'}.`;
@@ -9107,7 +9099,8 @@ function ProfileTradesTab({ me, privacy }) {
       : (covered ? `Trade Protection has already refunded your ${paid}. If support decides for the seller, that refund is taken back.`
         : `Your ${paid} stays in escrow until support decides: it either comes back to your wallet or goes to the seller.`);
     return {
-      mine, money: `${who} ${money}`,
+      // Never sent: the refund that would have come by itself waits too.
+      mine, money: `${who} ${money}` + (t.disputedBy && !t.sentAt && !covered ? ' The item was not marked as sent, but the automatic refund is stopped until then.' : ''),
       how: `Support can read this trade's chat, so ${mine ? 'put your proof there' : 'answer there'}: ` + (isSeller
         ? 'say what you sent and when, and paste a link to the Steam trade offer or a screenshot of it.'
         : 'say what arrived or did not, and paste a link to a screenshot of the Steam offer or your inventory.')
@@ -9826,7 +9819,14 @@ function ProfileTradesTab({ me, privacy }) {
                 // through the state machine"). Report is for "this
                 // counterparty behaved badly — scam, harassment" and
                 // should be escalated to support outside the trade.
-                (isSeller || isBuyer) && !['VERIFIED','CANCELLED'].includes(t.state) &&
+                // SkinBox's own sale has no person to report: that is a support question.
+                !isSeller && isBuyer && t.sellerUserId == null && !['VERIFIED','CANCELLED'].includes(t.state) &&
+                  h('a', {
+                    className: 'btn btn-ghost btn-sm',
+                    href: '/support?topic=trade&trade=' + t.id,
+                    'aria-label': `Contact support about ${rowName}`
+                  }, 'Contact support'),
+                (isSeller || (isBuyer && t.sellerUserId != null)) && !['VERIFIED','CANCELLED'].includes(t.state) &&
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
                     disabled: busy,
@@ -10312,7 +10312,7 @@ function ProfileTradesTab({ me, privacy }) {
       },
         h('div', { className: 'cart-confirm-title', id: 'refund-drawer-title' }, 'Request a refund'),
         h('div', { className: 'cart-confirm-sub' },
-          'Files a support ticket with the trade details pre-attached. Staff will answer as soon as they can.'),
+          'The seller has already been paid for this trade, so a refund is not certain. This sends support a ticket with the trade details, and staff will answer as soon as they can.'),
         h('div', { className: 'dlg-body' },
         h('div', {
           className: 'acct-note'
@@ -12058,7 +12058,8 @@ function ProfileSupportTab({ me }) {
       } else if (topic === 'refund') {
         draft = { subject: 'Refund request', category: 'PAYMENT', body: '' };
       } else if (topic === 'trade') {
-        draft = { subject: 'Trade issue', category: 'TRADE',   body: '' };
+        const id = qs.get('trade');
+        draft = { subject: /^\d+$/.test(id || '') ? `Help with trade #${id}` : 'Trade issue', category: 'TRADE', body: '' };
       } else if (topic === 'bug') {
         draft = {
           subject: 'Bug report',
@@ -12084,7 +12085,7 @@ function ProfileSupportTab({ me }) {
       }
       // Clean the URL so a refresh / back-nav doesn't keep firing.
       if (qs.get('topic')) {
-        qs.delete('topic'); qs.delete('kind'); qs.delete('used'); qs.delete('cap');
+        qs.delete('topic'); qs.delete('trade'); qs.delete('kind'); qs.delete('used'); qs.delete('cap');
         const next = qs.toString();
         window.history.replaceState({}, '', window.location.pathname + (next ? '?' + next : ''));
       }
@@ -12710,7 +12711,8 @@ function ProfileDevelopersTab() {
           h('div', { role: 'heading', 'aria-level': 2, style: { fontSize: 14, color: 'var(--text-secondary)' } }, 'Could not load your API keys.'),
           h('button', { className: 'btn btn-ghost', style: { marginTop: 8 }, onClick: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setKeysErr(false); load(); } }, 'Retry'))
     : keys === null
-      ? h('div', { className: 'spinner' })
+      // Keyed: the answer is a new block, not the spinner grown and moved.
+      ? h('div', { key: 'wait', className: 'spinner' })
       : keys.length === 0
         ? h('div', { className: 'empty-inline acct-empty' },
             h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -13660,7 +13662,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
       }
       // A held listing is not on the market yet. My Stall shows it under
       // "Waiting for your item" with the code the bot's offer carries.
-      if (held) { await onRefresh(); navigate('/me/stall'); return; }
+      if (held) { await onRefresh(); arriveAtHeld = res.id ?? null; navigate('/me/stall'); return; }
       // Otherwise back to his items, where the next one can be listed.
       if (picking.kind !== 'steam') setInternal(rows => (rows || []).filter(l => l.id !== picking.listingId));
       pickReturnRef.current = 'listed';
@@ -15066,6 +15068,9 @@ function BotSecurityCode({ code, botSteamId, botName }) {
 /** Copies of one stack a single bulk list can take; 1 when the server named none. */
 const bulkCopiesMax = (si) => Math.max(1, Math.min(20, (si.listableAssetIds || []).length));
 
+/** The listing just reserved on Sell: My Stall opens with the focus on its row. */
+let arriveAtHeld = null;
+
 /** Away-mode writes in flight (double-click latch on the My Stall switch). */
 const awayInFlight = new Set();
 export function MyStallModal(props) {
@@ -15222,6 +15227,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // resolves; typicalResponseMs can be null even after fetch if there
   // aren't 3+ resolved offers yet (noise floor on the backend service).
   const [selfStats, setSelfStats] = useState(null);
+  // Its strip sits above the Analytics table, so the table waits for it (briefly).
+  const [selfStatsIn, setSelfStatsIn] = useState(false);
   // Verification-progress widget data (batch 595). Shows "N sales until
   // ✓ Verified" — drives the small green/amber progress strip below the
   // response-stats strip. Nulls until the first fetch lands.
@@ -15312,6 +15319,16 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     if (document.activeElement && document.activeElement !== document.body) return;
     document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]')?.focus();
   }, [stall, stripsIn]);
+  // Arriving from Sell, whose form took the focused button with it.
+  const heldUnread = useRef(held).current;
+  useEffect(() => {
+    if (arriveAtHeld == null || stall == null || !stripsIn || (held === heldUnread && !heldFailed)) return;
+    const id = arriveAtHeld;
+    arriveAtHeld = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (document.querySelector(`.stall-held-row[data-listing-id="${id}"]`)
+      || document.querySelector('.mystall-tabs [role="tab"][aria-selected="true"]'))?.focus();
+  }, [stall, stripsIn, held, heldFailed]);
   // A saved type chip whose bucket has emptied (or whose chip row is gone)
   // shows as All; forget it too, or hiding one listing later brought the
   // old Hidden filter back and every other listing vanished from the list.
@@ -15377,10 +15394,12 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         const r = await fetch(`/api/listings/stall/${me.id}`, { credentials: 'same-origin' });
         if (!alive || !r.ok) return;
         const data = await r.json();
-        if (data && data.seller) setSelfStats(data.seller);
-      } catch (_) {}
+        if (alive && data && data.seller) setSelfStats(data.seller);
+      } catch (_) {
+      } finally { if (alive) setSelfStatsIn(true); }
     })();
-    return () => { alive = false; };
+    const cap = setTimeout(() => setSelfStatsIn(true), 3000);
+    return () => { alive = false; clearTimeout(cap); };
   }, [me?.id]);
   // Bulk-fetch watcher counts for the items the seller has on stall —
   // surfaces "👁 N watchers" on each row so a seller sees which items
@@ -16055,7 +16074,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         const e = row.escrow || {};
         const failed = e.custodyState === 'FAILED';
         const step = (e.custodyState === 'IN_ESCROW_HOLD' || e.custodyState === 'IN_TRADE_PROTECTION') ? 2 : (e.offerSent ? 1 : 0);
-        return h('div', { key: l.id, className: 'stall-held-row bot-offer-row' },
+        return h('div', { key: l.id, 'data-listing-id': l.id, tabIndex: -1, className: 'stall-held-row bot-offer-row' },
           h('div', { className: 'item-thumb plate bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
           h('div', { className: 'bot-offer-main' },
             h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
@@ -16299,7 +16318,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // Only shows when at least one metric is populated (backend nulls
     // below the 3/5 offer noise floors) — silent for new sellers so the
     // empty-stall view stays clean.
-    tab === 'analytics' && selfStats && (selfStats.typicalResponseMs != null || selfStats.responseRatePct != null) && (() => {
+    tab === 'analytics' && (analytics !== null || analyticsErr) && selfStats && (selfStats.typicalResponseMs != null || selfStats.responseRatePct != null) && (() => {
       const hrs = selfStats.typicalResponseMs != null
         ? (selfStats.typicalResponseMs / 3_600_000)
         : null;
@@ -16376,8 +16395,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, 'Could not load your listing analytics.'),
             // The panel turns into a spinner; keep focus on the selected tab, not <body>.
             h('button', { className: 'btn btn-ghost btn-sm', onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.mystall-tabs [role="tab"][aria-selected="true"]'); setAnalyticsErr(false); } }, 'Retry'))
-      : analytics === null
-        ? h('div', { className: 'spinner' })
+      : analytics === null || !selfStatsIn
+        // Keyed: the table is a new block, not the spinner grown and moved.
+        ? h('div', { key: 'wait', className: 'spinner' })
         : analytics.length === 0
           ? h('div', { className: 'empty-inline empty-state' },
               h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'analytics', size: 38 })),
@@ -16635,17 +16655,11 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         h('strong', null, stallTotal),
         ' active listings. Use Export CSV for the full list.')
     ),
-    tab === 'active' && (stall.length > 20 || stallSearch) && h('div', { className: 'sell-filter-bar' },
-      h('input', {
-        className: 'sell-filter-search', type: 'search',
-        placeholder: 'Search your listings…', 'aria-label': 'Search your listings',
-        value: stallSearch, onChange: e => setStallSearch(e.target.value)
-      })),
     // Batch 772 — active-tab filter chips. Counts compute over the
     // full stall so the chip labels stay truthful regardless of
     // which chip is active. Only rendered on the active tab and when
     // there's more than one type of listing to bother filtering.
-    tab === 'active' && stall.length > 3 && (() => {
+    tab === 'active' && (stall.length > 3 || stallSearch) && (() => {
       const counts = {
         ALL:      stall.length,
         BUY_NOW:  stall.filter(l => l.listingType !== 'AUCTION' && !l.hidden).length,
@@ -16655,23 +16669,29 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       // Skip the chip row when the seller only has one kind — no value in
       // offering a filter with a single non-zero bucket.
       const nonZero = ['BUY_NOW','AUCTION','HIDDEN'].filter(k => counts[k] > 0).length;
-      if (nonZero <= 1) return null;
       // A saved chip whose bucket emptied shows as All (the list does too).
       const activeChip = (stallTypeFilter !== 'ALL' && counts[stallTypeFilter] > 0) ? stallTypeFilter : 'ALL';
-      return h('div', { role: 'group', 'aria-label': 'Listing type', className: 'dk-chips stall-types' },
-        [
-          { id: 'ALL',     label: 'All' },
-          { id: 'BUY_NOW', label: 'Buy Now' },
-          { id: 'AUCTION', label: 'Auctions' },
-          { id: 'HIDDEN',  label: 'Hidden' }
-        ].map(opt => h('button', {
-          key: opt.id,
-          className: `wallet-tx-filter-chip ${activeChip === opt.id ? 'active' : ''}`,
-          'aria-pressed': activeChip === opt.id,
-          onClick: () => setStallTypeFilterPersist(opt.id),
-          disabled: counts[opt.id] === 0 && opt.id !== 'ALL'
-        }, `${opt.label} · ${counts[opt.id]}`))
-      );
+      const kinds = stall.length > 3 && nonZero > 1, search = stall.length > 20 || stallSearch;
+      if (!kinds && !search) return null;
+      return h('div', { className: 'sell-filter-bar' },
+        kinds && h('div', { role: 'group', 'aria-label': 'Listing type', className: 'dk-chips stall-types' },
+          [
+            { id: 'ALL',     label: 'All' },
+            { id: 'BUY_NOW', label: 'Buy Now' },
+            { id: 'AUCTION', label: 'Auctions' },
+            { id: 'HIDDEN',  label: 'Hidden' }
+          ].map(opt => h('button', {
+            key: opt.id,
+            className: `wallet-tx-filter-chip ${activeChip === opt.id ? 'active' : ''}`,
+            'aria-pressed': activeChip === opt.id,
+            onClick: () => setStallTypeFilterPersist(opt.id),
+            disabled: counts[opt.id] === 0 && opt.id !== 'ALL'
+          }, `${opt.label} · ${counts[opt.id]}`))),
+        search && h('input', {
+          className: 'sell-filter-search', type: 'search',
+          placeholder: 'Search your listings…', 'aria-label': 'Search your listings',
+          value: stallSearch, onChange: e => setStallSearch(e.target.value)
+        }));
     })(),
     tab === 'active' && (stall.length === 0
       ? h('div', { className: 'empty-inline empty-state' },
@@ -19377,6 +19397,8 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
         !privacy && currencySymbol() !== '$' && h('div', { className: 'wallet-hero-user' },
           'US dollars · approx. ' + fmt(wallet.balance)),
         wallet.username && h('div', { className: 'wallet-hero-user' }, '@' + wallet.username),
+        parseFloat(wallet.escrowAmount) > 0 && h('div', { className: 'wallet-hero-user', 'data-testid': 'wallet-in-escrow' },
+          maskMoney(wallet.escrowAmount) + ' more is held in escrow for items you bought'),
         // Pending in-flight chips. Renders only when there's an actual
         // pending row so the wallet hero stays clean for users without
         // any outstanding deposits/withdrawals. Numbers come straight
@@ -20073,7 +20095,16 @@ export function WalletModal({ wallet, transactions, me, onClose, onRefresh, init
                         // and card money and money backing leading bids.
                         'You have ',
                         h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(wallet.withdrawableNow ?? wallet.balance)),
-                        ' available to withdraw.'
+                        ' available to withdraw.',
+                        // With wallet.new-withdrawal-rules on, the figure above
+                        // already leaves this money out and nothing overlaps.
+                        (() => {
+                          const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+                          const both = cents(wallet.withdrawableNow ?? wallet.balance) + cents(wallet.bidsAmount) - cents(wallet.balance);
+                          return cents(wallet.bidsAmount) > 0 && both > 0 && h('span', { 'data-testid': 'withdraw-includes-bids' },
+                            ' ', h('strong', null, fmtUsd(both / 100)),
+                            " of it is backing auctions you're winning. If you withdraw that part, you can lose the auction.");
+                        })()
                       )
                     )
                   )

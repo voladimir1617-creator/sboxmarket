@@ -296,6 +296,9 @@ class SellerFollowService {
         def itemName = listing.item?.name ?: 'a new item'
         def priceStr = listing.price != null ? "\$${listing.price.toPlainString()}" : ''
         def body = "${itemName} · ${priceStr}".trim()
+        // ?listing= outlines this seller's copy: the bare item page leads
+        // with the cheapest one, often another seller's.
+        def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
         // Filter out followers who muted this seller's listing pings
         // (V36 / batch 279). They stay in the follower count + the
         // discovery-feed inclusion, just don't get the bell + email.
@@ -356,7 +359,7 @@ class SellerFollowService {
                 notificationService?.push(f.followerUserId, 'NEW_LISTING_FROM_SELLER',
                     "${sellerName} just listed something",
                     body, listing.id,
-                    listing.item?.id != null ? "/item/${listing.item.id}" : null)
+                    itemUrl)
             } catch (Exception e) {
                 log.warn("Follower notification failed for user ${f.followerUserId}: ${e.message}")
             }
@@ -365,9 +368,6 @@ class SellerFollowService {
             // operational.
             try {
                 if (emailService != null && emailService.canSendTo(follower, 'FOLLOWS')) {
-                    def itemUrl = listing.item?.id != null
-                        ? "/item/${listing.item.id}".toString()
-                        : null
                     emailService.sendNewListingFromSeller(follower.email, follower.displayName,
                         sellerName, listing.item?.name, listing.price, itemUrl)
                 }

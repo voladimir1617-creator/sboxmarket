@@ -271,9 +271,9 @@ class PublicEndpointsHttpSpec extends Specification {
         r.response.contentAsString == '[]'
     }
 
-    def "GET /api/bids/listing/999 returns 200 + empty list for anonymous viewer"() {
+    def "GET /api/bids/listing/999999999 returns 200 + empty list for anonymous viewer"() {
         when:
-        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/bids/listing/999')).andReturn()
+        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/bids/listing/999999999')).andReturn()
 
         then:
         r.response.status == 200
@@ -911,31 +911,21 @@ class PublicEndpointsHttpSpec extends Specification {
     // filter path.
 
     def "GET /api/listings?listingType=auction (lowercase) is equivalent to AUCTION"() {
-        when:
-        def lower = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('listingType', 'auction').param('limit', '5')).andReturn()
-        def upper = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('listingType', 'AUCTION').param('limit', '5')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        // Both must return the same payload (empty in seed data; either
-        // way the bodies match since the normaliser treats them
-        // identically).
-        lower.response.status == 200
-        upper.response.status == 200
-        lower.response.contentAsString == upper.response.contentAsString
+        expect:
+        filtered(fx, '/api/listings', 'listingType', 'auction') == [fx.boot]
+        filtered(fx, '/api/listings', 'listingType', 'AUCTION') == [fx.boot]
     }
 
     def "GET /api/listings?listingType=BuY_NoW (mixed case) routes to BUY_NOW"() {
-        when:
-        def mixed = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('listingType', 'BuY_NoW').param('limit', '3')).andReturn()
-        def upper = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('listingType', 'BUY_NOW').param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        mixed.response.status == 200
-        mixed.response.contentAsString == upper.response.contentAsString
+        expect:
+        filtered(fx, '/api/listings', 'listingType', 'BuY_NoW') == [fx.hat]
+        filtered(fx, '/api/listings', 'listingType', 'BUY_NOW') == [fx.hat]
     }
 
     // ── ListingController category/rarity case-normalisation (batch 657) ─
@@ -944,42 +934,30 @@ class PublicEndpointsHttpSpec extends Specification {
     // the canonical `Hats` form. Same for rarity.
 
     def "GET /api/listings?category=hats (lowercase) matches the canonical 'Hats' filter"() {
-        when:
-        def lower = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('category', 'hats').param('limit', '3')).andReturn()
-        def title = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('category', 'Hats').param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        lower.response.status == 200
-        title.response.status == 200
-        lower.response.contentAsString == title.response.contentAsString
+        expect:
+        filtered(fx, '/api/listings', 'category', 'hats') == [fx.hat]
+        filtered(fx, '/api/listings', 'category', 'Hats') == [fx.hat]
     }
 
     def "GET /api/listings?rarity=standard (lowercase) matches the canonical 'Standard' filter"() {
-        when:
-        def lower = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('rarity', 'standard').param('limit', '3')).andReturn()
-        def title = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('rarity', 'Standard').param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        lower.response.status == 200
-        title.response.status == 200
-        lower.response.contentAsString == title.response.contentAsString
+        expect:
+        filtered(fx, '/api/listings', 'rarity', 'standard') == [fx.hat]
+        filtered(fx, '/api/listings', 'rarity', 'Standard') == [fx.hat]
     }
 
     def "GET /api/listings?rarity=off-market (lowercase with hyphen) matches 'Off-Market'"() {
-        when:
-        def lower = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('rarity', 'off-market').param('limit', '3')).andReturn()
-        def canon = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('rarity', 'Off-Market').param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        lower.response.status == 200
-        canon.response.status == 200
-        lower.response.contentAsString == canon.response.contentAsString
+        expect:
+        filtered(fx, '/api/listings', 'rarity', 'off-market') == [fx.boot]
+        filtered(fx, '/api/listings', 'rarity', 'Off-Market') == [fx.boot]
     }
 
     def "GET /api/items?sort=PRICE_ASC matches price_asc (batch 661)"() {
@@ -1059,6 +1037,31 @@ class PublicEndpointsHttpSpec extends Specification {
         [uniq: uniq, items: made]
     }
 
+    /** A Hats/Standard/BUY_NOW listing and a Boots/Off-Market/AUCTION one that only a
+     *  search for `uniq` finds, so two reads in a row see the same rows whatever
+     *  another spec or the floor refresh does to theirs in between. */
+    private Map filterCaseFixture() {
+        def uniq = 'FilterCase' + System.nanoTime()
+        [['hat', 'Hats', 'Standard', 'BUY_NOW'], ['boot', 'Boots', 'Off-Market', 'AUCTION']].each { tag, cat, rar, type ->
+            def item = itemRepo.save(new com.sboxmarket.model.Item(
+                name: "${uniq}-${tag}", category: cat, rarity: rar, supply: 1, totalSold: 0,
+                lowestPrice: new BigDecimal('4.00'), isListed: true, iconEmoji: '🎩'))
+            listingRepo.save(new com.sboxmarket.model.Listing(item: item, price: new BigDecimal('4.00'),
+                status: 'ACTIVE', sellerName: "${uniq}-seller", rarityScore: BigDecimal.ZERO, listingType: type,
+                expiresAt: type == 'AUCTION' ? System.currentTimeMillis() + 3_600_000L : null))
+        }
+        [uniq: uniq, hat: "${uniq}-hat".toString(), boot: "${uniq}-boot".toString()]
+    }
+
+    /** The names a filter lets through, among the two rows of the fixture. */
+    private List<String> filtered(Map fx, String url, String param, String value) {
+        def q = MockMvcRequestBuilders.get(url).with(sortIp()).param('search', fx.uniq as String).param('q', fx.uniq as String)
+        def r = mockMvc.perform(param ? q.param(param, value) : q).andReturn().response
+        assert r.status == 200
+        def parsed = new groovy.json.JsonSlurper().parseText(r.contentAsString)
+        (parsed instanceof List ? parsed : parsed.items).collect { (it.item?.name ?: it.name) as String }.sort()
+    }
+
     private static int sortIpSeq = 0
     private static org.springframework.test.web.servlet.request.RequestPostProcessor sortIp() {
         int n = ++sortIpSeq
@@ -1117,16 +1120,12 @@ class PublicEndpointsHttpSpec extends Specification {
     }
 
     def "GET /api/items?category=hats (lowercase) matches 'Hats' (batch 658)"() {
-        when:
-        def lower = mockMvc.perform(MockMvcRequestBuilders.get('/api/items')
-            .param('category', 'hats').param('limit', '3')).andReturn()
-        def canon = mockMvc.perform(MockMvcRequestBuilders.get('/api/items')
-            .param('category', 'Hats').param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
-        lower.response.status == 200
-        canon.response.status == 200
-        lower.response.contentAsString == canon.response.contentAsString
+        expect:
+        filtered(fx, '/api/items', 'category', 'hats') == [fx.hat]
+        filtered(fx, '/api/items', 'category', 'Hats') == [fx.hat]
     }
 
     def "GET /api/database?category=hats (lowercase) matches 'Hats' (batch 658)"() {
@@ -1158,17 +1157,14 @@ class PublicEndpointsHttpSpec extends Specification {
     }
 
     def "GET /api/listings?category=gibberish falls through to All (no filter)"() {
-        when:
-        def bogus = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('category', 'gibberish').param('limit', '3')).andReturn()
-        def noArg = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings')
-            .param('limit', '3')).andReturn()
+        given:
+        def fx = filterCaseFixture()
 
-        then:
+        expect:
         // Unknown category → canonEnum returns 'All' → no filter, same as
         // passing no category param at all.
-        bogus.response.status == 200
-        bogus.response.contentAsString == noArg.response.contentAsString
+        filtered(fx, '/api/listings', 'category', 'gibberish') == [fx.boot, fx.hat]
+        filtered(fx, '/api/listings', null, null) == [fx.boot, fx.hat]
     }
 
     // ── SteamInventoryController list endpoints (batch 646/648) ─────
@@ -1376,9 +1372,9 @@ class PublicEndpointsHttpSpec extends Specification {
 
     // ── Review endpoint is public for reads ───────────────────────
 
-    def "GET /api/reviews/user/999 returns 200 + empty list (public)"() {
+    def "GET /api/reviews/user/999999999 returns 200 + empty list (public)"() {
         when:
-        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/reviews/user/999')).andReturn()
+        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/reviews/user/999999999')).andReturn()
 
         then:
         r.response.status == 200
@@ -1955,9 +1951,9 @@ class PublicEndpointsHttpSpec extends Specification {
 
     // ── Item-specific listing endpoint (bug #80 regression) ───────
 
-    def "GET /api/listings/item/999 returns 200 + empty array for unknown item"() {
+    def "GET /api/listings/item/999999999 returns 200 + empty array for unknown item"() {
         when:
-        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings/item/999')).andReturn()
+        def r = mockMvc.perform(MockMvcRequestBuilders.get('/api/listings/item/999999999')).andReturn()
 
         then:
         r.response.status == 200

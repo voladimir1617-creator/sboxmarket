@@ -33,12 +33,12 @@ const consent = (page) => page.addInitScript(() => {
 const devLogin = (page, userId = 1) => page.request.get(`${base}/api/auth/steam/dev-login?userId=${userId}&next=/`);
 
 // The submit sits on Cancel's row (same top edge) at its own width.
-async function expectRowButtons(dlg, submitName) {
+async function expectRowButtons(dlg, submitName, cancelName = 'Cancel') {
   // The drawer slides up as it opens; measure once it has stopped.
   await expect(dlg).toBeVisible();
   await expect.poll(() => dlg.evaluate((el) => el.getAnimations({ subtree: true }).concat(el.parentElement.getAnimations()).filter((a) => a.playState === 'running').length)).toBe(0);
   const submit = await dlg.getByRole('button', { name: submitName }).boundingBox();
-  const cancel = await dlg.getByRole('button', { name: 'Cancel', exact: true }).boundingBox();
+  const cancel = await dlg.getByRole('button', { name: cancelName, exact: true }).boundingBox();
   expect(Math.abs(submit.y - cancel.y)).toBeLessThanOrEqual(2);
   expect(submit.width).toBeLessThan(200);
 }
@@ -65,8 +65,8 @@ test.describe('Drawer submit buttons inside full pages sit beside Cancel', () =>
     await page.goto('/profile/trades');
     await page.getByRole('button', { name: /^Mark Sent for/ }).click();
     const sent = page.getByRole('dialog', { name: 'Mark trade as sent' });
-    await expectRowButtons(sent, /^Mark sent$/);
-    await sent.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expectRowButtons(sent, /^Mark sent$/, 'Not sent yet');
+    await sent.getByRole('button', { name: 'Not sent yet', exact: true }).click();
     await page.getByRole('button', { name: /^Report dave on/ }).click();
     await expectRowButtons(page.getByRole('dialog', { name: 'Report counterparty' }), 'File report');
   });

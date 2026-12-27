@@ -2,6 +2,7 @@
 // My Stall > Sold and Analytics keep their figures in line and whole, and the
 // Loadout Lab's cards arrive where their placeholders stood.
 const { test, expect } = require('@playwright/test');
+const { gate } = require('./steady');
 
 const ME = { id: 1, steamId64: '76561202255232729', displayName: 'Me', signedIn: true, sessionEpoch: 0, emailVerified: true };
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -63,13 +64,15 @@ for (const width of [390, 768]) {
         if (e.sources.some((s) => s.node && s.node.closest && s.node.closest('.loadout-list, .loadout-loading'))) window.__moved += e.value;
       })).observe({ type: 'layout-shift', buffered: true });
     });
+    const cards = gate();
     await page.route('**/api/loadouts/discover*', async (r) => {
-      await new Promise((ok) => setTimeout(ok, 700));
+      await cards.wait;
       // Most liked first, so ids 1 to 3 are not in their own places.
       await r.fulfill(json([loadout(4, 6, 6.25), loadout(3, 5, 1103.21), loadout(1, 4, 9), loadout(2, 3, 12)]));
     });
     await page.goto('/loadout');
     await expect(page.locator('.loadout-loading')).toBeVisible();
+    cards.open();
     await expect(page.locator('.loadout-card')).toHaveCount(4);
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => window.__moved)).toBeLessThan(0.02);
@@ -86,12 +89,14 @@ for (const width of [390, 768]) {
 
 test('the status page lists its services from the start, so its footer stays put', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/**', async (r) => { await new Promise((ok) => setTimeout(ok, 900)); await r.fulfill(json({})); });
+  const checks = gate();
+  await page.route('**/api/**', async (r) => { await checks.wait; await r.fulfill(json({})); });
   await page.goto('/status.html');
   const foot = page.locator('.status-foot').first();
   await expect(page.locator('.status-row')).toHaveCount(7);
   await expect(page.locator('.status-row-badge').first()).toHaveText('CHECKING');
   const before = (await foot.boundingBox())?.y;
+  checks.open();
   await expect(page.locator('.status-row-badge').first()).toHaveText('OPERATIONAL');
   expect(Math.abs(((await foot.boundingBox())?.y || 0) - (before || 0))).toBeLessThan(2);
 });

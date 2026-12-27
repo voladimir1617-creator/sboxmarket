@@ -37,11 +37,13 @@ test('a cart row filled in before the cart sync answers stays filled, and checko
     body: JSON.stringify([{ id: ID, active: true, price: LISTING.price }]),
   }));
 
+  // Listened for from the start: on a slow machine it is answered before the row is drawn.
+  const synced = page.waitForResponse((r) => /\/api\/cart$/.test(r.url()) && r.request().method() === 'GET');
   await page.goto('/cart');
   const row = page.locator('.cart-name').filter({ hasText: 'Race Test Hat' });
   await expect(row).toBeVisible({ timeout: 10_000 });
   // Past the slow cart sync: the filled row must survive it.
-  await page.waitForResponse(/\/api\/cart$/);
+  await synced;
   await page.waitForTimeout(500);
   await expect(row).toBeVisible();
   await expect(page.locator('.cart-name').filter({ hasText: 'Loading…' })).toHaveCount(0);

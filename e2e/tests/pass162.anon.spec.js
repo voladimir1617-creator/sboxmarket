@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { written } = require('./steady');
 const { confirmAll } = require('./ask');
 
 // Defect pass 162.
@@ -144,7 +145,7 @@ test.describe('Stall owner saves when the refetch fails', () => {
     await page.getByRole('button', { name: /^Reply to erin/ }).click({ timeout: 20_000 });
     await page.getByRole('textbox', { name: 'Public reply to this review' }).fill('Thanks, come again');
     await page.getByRole('button', { name: 'Post reply' }).click();
-    await expect(page.getByText('Thanks, come again')).toBeVisible();
+    await expect(written(page, 'Thanks, come again')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Edit reply to erin/ })).toBeVisible();
   });
 

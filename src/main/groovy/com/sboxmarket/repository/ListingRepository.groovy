@@ -589,12 +589,14 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
      *  (expires_at WHERE status='ACTIVE' AND listing_type='AUCTION' AND
      *  ending_soon_notified=false) makes the scan touch only the tiny
      *  tail of unnotified active auctions each tick, not the whole
-     *  listings table. */
+     *  listings table. A hidden auction nobody bid on is left out: it is
+     *  picked up if its seller shows it again before it ends. */
     @Query("""
         SELECT l FROM Listing l JOIN FETCH l.item
         WHERE l.status = 'ACTIVE'
           AND l.listingType = 'AUCTION'
           AND l.endingSoonNotified = false
+          AND (l.hidden IS NULL OR l.hidden = false OR l.bidCount > 0)
           AND l.expiresAt IS NOT NULL
           AND l.expiresAt > :now
           AND l.expiresAt <= :cutoff

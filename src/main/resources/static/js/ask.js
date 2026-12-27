@@ -108,6 +108,8 @@ function AskBox({ q }) {
     // says careful) starts on the way out: Enter twice must not answer it.
     const first = box.querySelector('input, textarea') || box.querySelector(q.danger || q.amount || q.careful ? '.ask-cancel' : '.ask-confirm');
     if (first) { first.focus({ preventScroll: true }); if (first.select) first.select(); }
+    // showModal scrolls to the first button: a long list opened with its title cut off.
+    if (q.kind === 'confirm' || q.kind === 'notice') box.scrollTop = 0;
 
     // The phone's Back gesture, or a browser closing the box by itself.
     const onCancel = (e) => { e.preventDefault(); dismiss(q); };

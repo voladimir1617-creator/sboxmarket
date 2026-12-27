@@ -107,12 +107,25 @@ class FrontPageOpeningSpec extends Specification {
         app.contains('const HERO_SIZES = [' + OpenGraphController.HERO_SIZES.collect { "'${it}'" }.join(', ') + '];')
     }
 
-    def "stylesheets are named before the app's scripts: nothing is drawn until they are in"() {
+    def "what the first paint needs is named before the app's scripts, and nothing else holds it back"() {
         given:
         def html = new File('src/main/resources/static/index.html').text
+        def sheets = (html =~ /<link rel="stylesheet" href="\/css\/(\w+)\.css/).collect { it[1] }
+        int head = html.indexOf('</head>')
+        int code = html.indexOf('<link rel="modulepreload"')
+        int opening = html.indexOf('<div id="root">')
 
-        expect:
-        html.lastIndexOf('<link rel="stylesheet"') < html.indexOf('<link rel="modulepreload"')
+        expect: 'the sheets the openings are drawn from, then the one script inside the opening, its logo and its typeface'
+        ['/css/fonts.css', '/css/design.css', '/css/item.css'].every { html.indexOf("href=\"${it}") in 0..<code }
+        ['/js/boot-line.js', '/img/logo.svg', '/fonts/archivo-latin.woff2'].every {
+            html =~ /<link rel="preload"[^>]* href="${it}"/ && html.indexOf("href=\"${it}\">") in 0..<code
+        }
+        code < head
+
+        and: 'the other sheets after the opening and before the scripts that wait for them, in the same order as before'
+        sheets == ['fonts', 'design', 'item', 'account', 'sell', 'info', 'staff']
+        html.indexOf('href="/css/account.css') > opening
+        html.lastIndexOf('<link rel="stylesheet"') < html.indexOf('<script src="/js/boot-check.js">')
     }
 
     @Unroll

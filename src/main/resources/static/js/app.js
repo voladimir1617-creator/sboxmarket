@@ -12,7 +12,7 @@ import {
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setMoneyUser, ACCOUNT_SWITCHED_KEY
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailedNote, NearestNames, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=42';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=45';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -31,7 +31,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=535'), import('./csfloat-modals.js'),
+      import('./modals.js?v=538'), import('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -5577,9 +5577,9 @@ export function App() {
   // merged via /api/cart/bulk-merge — the server returns ids only, so
   // newly-arriving rows (e.g. user added on desktop, opened cart on
   // mobile) show "Loading… $0.00" until this effect backfills them.
-  // Market and home hydrate too, so the cart tray's total is real.
+  // On every page: the header's cart menu shows these rows and their total.
   useEffect(() => {
-    if (!['cart', 'market', 'home'].includes(routeName) || cart.length === 0) return;
+    if (cart.length === 0) return;
     const stubs = cart.filter(it => !it.name || it.name === 'Loading…' || !it.itemId);
     if (stubs.length === 0) return;
     let alive = true;
@@ -11189,6 +11189,8 @@ export function App() {
                   'Your wallet is charged now and the item comes to you as a Steam trade offer' + custodyCopy().offerFrom + '. ',
                   'Your money stays in escrow until the item is yours — and if it is never sent, ',
                   'the purchase cancels itself and you are refunded in full.',
+                  // trade.auto-release-days, as in the FAQ above (BuyerDoubtsDbSpec).
+                  " If Steam holds the trade and the item still hasn't reached you, open a dispute within 8 days of it being marked sent. After that the seller is paid automatically.",
                   // A mixed cart: the house items do not wait on anyone, and
                   // the copy above alone told the buyer they all did.
                   (() => {

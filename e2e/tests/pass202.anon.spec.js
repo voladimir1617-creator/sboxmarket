@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+const { written, gate } = require('./steady');
 
 // Defect pass 202.
 
@@ -60,12 +61,13 @@ test.describe('pass202 · stall seller replies (real jar, writes stubbed)', () =
   test('two quick replies both stay on the page', async ({ page }) => {
     const replies = { 501: null, 502: null };
     let posted = 0;
+    const reread = gate();
     await useJar(page, {
       read: async (p) => {
         if (p !== '/api/reviews/user/2') return null;
         const list = [review(501, 'Abe', { sellerReply: replies[501] }), review(502, 'Bea', { sellerReply: replies[502] })];
         // The re-read after the first reply answers after the second one's.
-        if (posted === 1) await later(1500);
+        if (posted === 1) await reread.wait;
         return json(list);
       },
       write: (p, req) => {
@@ -80,13 +82,16 @@ test.describe('pass202 · stall seller replies (real jar, writes stubbed)', () =
     await page.getByRole('button', { name: /^Reply to Abe.s review$/ }).click({ timeout: 20_000 });
     await box.fill('Thanks Abe');
     await page.getByRole('button', { name: 'Post reply' }).click();
+    // The first box is there, locked, until its reply is saved.
+    await expect(box).toHaveCount(0);
     await page.getByRole('button', { name: /^Reply to Bea.s review$/ }).click();
     await box.fill('Thanks Bea');
     await page.getByRole('button', { name: 'Post reply' }).click();
     await expect(page.getByRole('button', { name: /^Edit reply to Bea.s review$/ })).toBeVisible();
-    await page.waitForTimeout(2000);
-    await expect(page.getByText('Thanks Abe', { exact: true })).toBeVisible();
-    await expect(page.getByText('Thanks Bea', { exact: true })).toBeVisible();
+    reread.open();
+    await page.waitForTimeout(500);
+    await expect(written(page, 'Thanks Abe', { exact: true })).toBeVisible();
+    await expect(written(page, 'Thanks Bea', { exact: true })).toBeVisible();
   });
 
   test('a failed Remove reply does not mark the reply box opened next', async ({ page }) => {

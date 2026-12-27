@@ -561,7 +561,9 @@ class SavedSearchService {
                 def title = "Match for \"${preset.name}\""
                 def priceStr = listing.price != null ? "\$${listing.price.toPlainString()}" : ''
                 def body = "${listing.item?.name ?: 'a new item'} · ${priceStr}".trim()
-                def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}".toString() : null
+                // ?listing= outlines the copy named here: the bare item page
+                // leads with the cheapest one, at another price.
+                def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
                 notificationService.push(preset.userId, 'LISTING_MATCH',
                     title.toString(), body.toString(), listing.id, itemUrl)
                 notified << (preset.userId as Long)

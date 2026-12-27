@@ -36,6 +36,7 @@ class WatchlistAlertService {
     @Autowired(required = false) EmailService emailService
     @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
+    @Autowired(required = false) UserBlockService userBlockService
 
     /** Hard cap per user. Protects the sweeper from one-user-creates-
      *  a-million-alerts abuse and keeps the watchlist UI sane. */
@@ -341,6 +342,17 @@ class WatchlistAlertService {
         }
     }
 
+    /** Lowest price this user can see: not their own listing, not a blocked
+     *  seller's. An auction counts only for a restock alert, as in findTriggered. */
+    private BigDecimal floorWithout(WatchlistAlert a, List<Long> blocked) {
+        def seen = (listingRepository.findActiveForItemIds([a.itemId]) ?: []).findAll {
+            it.sellerUserId != a.userId && !blocked.contains(it.sellerUserId)
+        }
+        def fixed = seen.findAll { it.listingType != 'AUCTION' }*.price.findAll { it != null }.min()
+        if (fixed != null || a.targetPrice < 99999G) return fixed
+        seen.collect { it.currentBid ?: it.price }.findAll { it != null }.min()
+    }
+
     /** Fires a single triggered row — notification + email + FIRED flip.
      *  Extracted so both the periodic sweep and the per-item synchronous
      *  sweep share the same logic. Returns true when the row was fired
@@ -386,7 +398,12 @@ class WatchlistAlertService {
             // The user's own listing is not a price drop for them. If it is
             // what reached the target, wait for another seller's listing
             // instead of using the alert up on it.
-            if (listingRepository != null && a.targetPrice != null) {
+            // Nor is a copy from a seller they blocked: the item page hides it.
+            def blocked = (listingRepository != null && a.targetPrice != null ? userBlockService?.blockedIdsFor(a.userId) : null) ?: []
+            if (!blocked.isEmpty()) {
+                currentFloor = floorWithout(a, blocked)
+                if (currentFloor == null || currentFloor.compareTo(a.targetPrice) > 0) return false
+            } else if (listingRepository != null && a.targetPrice != null) {
                 BigDecimal own = listingRepository.minPriceForItemBySeller(a.itemId, a.userId)
                 if (own != null && own.compareTo(a.targetPrice) <= 0) {
                     BigDecimal others = listingRepository.minPriceForItemExcludingSeller(a.itemId, a.userId)

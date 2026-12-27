@@ -70,7 +70,7 @@ test.describe('pass 96: trade rows', () => {
     await tradesTab(page, () => [sent ? { ...SENDING, state: 'PENDING_BUYER_CONFIRM', sentAt: Date.now() } : SENDING]);
     await page.route('**/api/trades/42/sent', (r) => { sent = true; return slow({ id: 42, state: 'PENDING_BUYER_CONFIRM' }, 300)(r); });
     await page.locator('#trade-42 .trade-actions .buy-btn').click();
-    await page.getByRole('dialog', { name: 'Mark trade as sent' }).getByRole('button', { name: 'Skip for now' }).click();
+    await page.getByRole('dialog', { name: 'Mark trade as sent' }).getByRole('button', { name: 'Mark sent' }).click();
     await expect(page.locator('#trade-42 .trade-state')).toContainText(/Awaiting buyer confirm/);
     await expect.poll(() => page.evaluate(() => document.getElementById('trade-42').contains(document.activeElement))).toBe(true);
   });

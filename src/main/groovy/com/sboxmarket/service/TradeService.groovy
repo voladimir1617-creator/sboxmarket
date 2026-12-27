@@ -1236,6 +1236,7 @@ class TradeService {
         // reverseClaim to claw back) or BLOCKS on the lock and re-reads
         // EXPIRED after we commit (its `status != ACTIVE` gate bails).
         // No double payout window remains.
+        boolean coverTakenBack = false
         try {
             boolean alreadyClaimed = tradeProtectionService
                     ?.lockAndExpireIfActiveOrReportClaimed(t.id) ?: false
@@ -1244,6 +1245,7 @@ class TradeService {
                 // the claim to claw it back, otherwise the seller credit
                 // above PLUS the standing buyer payout double-pays the buyer.
                 tradeProtectionService.reverseClaim(t.id, 'Trade released as valid')
+                coverTakenBack = true
             }
             // The false branch is already handled: ACTIVE was consumed
             // ACTIVE → EXPIRED inline under the lock by
@@ -1251,6 +1253,22 @@ class TradeService {
             // (unprotected trade) is a no-op there as well.
         } catch (Exception e) {
             log.warn("Protection resolve-on-release failed for trade ${t.id}: ${e.message}")
+        }
+        // The buyer pressed nothing here, and often lost a dispute over it. A
+        // bell was all they got, while the seller also had an email. Once: a
+        // VERIFIED trade is never released again.
+        if (forced && t.buyerUserId != null) {
+            try {
+                if (emailService != null && steamUserRepository != null) {
+                    def buyer = steamUserRepository.findById(t.buyerUserId)?.orElse(null)
+                    if (emailService.canSendTo(buyer, 'TRADES')) {
+                        emailService.sendTradeReleasedByStaff(buyer.email, buyer.displayName,
+                            t.itemName, t.price, t.id, staffNote, coverTakenBack)
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Staff-release email to buyer ${t.buyerUserId} failed: ${e.message}")
+            }
         }
     }
 
@@ -1269,6 +1287,8 @@ class TradeService {
         // slip `<img src=x onerror=...>` into a trade note that an admin
         // would render on the dispute review page.
         t.note = textSanitizer.medium(reason)
+        // From here sweepStaleSellerResponse no longer refunds it by itself.
+        boolean unsent = t.state != 'PENDING_BUYER_CONFIRM'
         transitionTo(t, 'DISPUTED')
         // Write it out before any money moves. The protection claim below commits
         // in its own transaction; left to our commit, a failing version check
@@ -1295,7 +1315,8 @@ class TradeService {
                 notificationService?.push(disputeSubject, 'TRADE_DISPUTED',
                     "Trade disputed · ${itemName}",
                     // Opens the chat: it is what support reads and the only place to answer.
-                    ((bodySnippet.isEmpty() ? '' : "\"${bodySnippet}\" ") + 'Answer in the trade chat, where support can read it.').toString(),
+                    ((bodySnippet.isEmpty() ? '' : "\"${bodySnippet}\" ") + 'Answer in the trade chat, where support can read it.' +
+                        (unsent ? ' The item was not marked as sent; the automatic refund is stopped until staff decide.' : '')).toString(),
                     t.id, "/profile?tab=trades&openChat=${t.id}".toString())
             } catch (Exception e) {
                 log.warn("TRADE_DISPUTED push to counterparty ${disputeSubject} failed: ${e.message}")
@@ -1310,7 +1331,9 @@ class TradeService {
                     def cp = steamUserRepository.findById(disputeSubject).orElse(null)
                     if (emailService.canSendTo(cp, 'TRADES')) {
                         def filerRole = (actorUserId == t.buyerUserId) ? 'BUYER' : 'SELLER'
-                        emailService.sendTradeDisputed(cp.email, cp.displayName,
+                        if (unsent) emailService.sendTradeDisputed(cp.email, cp.displayName,
+                            itemName, filerRole, t.note, t.id, true)
+                        else emailService.sendTradeDisputed(cp.email, cp.displayName,
                             itemName, filerRole, t.note, t.id)
                     }
                 }
@@ -2245,7 +2268,7 @@ class TradeService {
                         (botHeld ? "Trade #${trade.id} — the item hasn't been sent yet"
                             : "Trade #${trade.id} — seller hasn't ${trade.state == 'PENDING_SELLER_SEND' ? 'sent the item yet' : 'responded'}").toString(),
                         botHeld ? "Our bot holds ${trade.itemName ?: 'your item'} and sends you the Steam offer itself; it hasn't gone out in ${hoursIdle}h. If that doesn't change, the trade auto-cancels at the ${sellerResponseDays}-day mark and refunds you.".toString()
-                            : "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark and refunds you; chat the seller or file a dispute if you suspect a problem.",
+                            : "Idle ${hoursIdle}h on ${trade.itemName ?: 'your trade'}. Auto-cancels at the ${sellerResponseDays}-day mark and refunds you, so you don't have to do anything. You can ask the seller in the trade chat.",
                         trade.id, "/profile?tab=trades&openChat=${trade.id}".toString())
                 }
                 // Seller-side nudge (batch 563). The existing warning only

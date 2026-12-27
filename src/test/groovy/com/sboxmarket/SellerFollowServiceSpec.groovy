@@ -186,9 +186,9 @@ class SellerFollowServiceSpec extends Specification {
         service.notifyFollowersOfNewListing(listing)
 
         then:
-        1 * notificationService.push(1L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7')
-        1 * notificationService.push(2L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7')
-        1 * notificationService.push(3L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7')
+        1 * notificationService.push(1L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7?listing=100')
+        1 * notificationService.push(2L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7?listing=100')
+        1 * notificationService.push(3L, 'NEW_LISTING_FROM_SELLER', _, _, 100L, '/item/7?listing=100')
     }
 
     def "notifyFollowersOfNewListing is a no-op when no one follows the seller"() {
@@ -559,7 +559,7 @@ class SellerFollowServiceSpec extends Specification {
 
         then:
         1 * emailService.sendNewListingFromSeller('alice@example.com', 'Alice', 'Bob',
-            'Wizard Hat', new BigDecimal('15.00'), '/item/7')
+            'Wizard Hat', new BigDecimal('15.00'), '/item/7?listing=123')
     }
 
     def "notifyFollowersOfNewListing does not email a follower who muted the FOLLOWS bucket"() {
