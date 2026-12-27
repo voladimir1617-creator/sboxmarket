@@ -351,10 +351,15 @@ class GlobalExceptionHandler {
 
     /** The database is away (restarting, moving, out of connections). A 503 makes
      *  the page say the site is having trouble; a 500 with a reference number
-     *  read as a fault of this one button. */
+     *  read as a fault of this one button.
+     *  A change cut off while it was being saved is not that: SaleWatch and
+     *  LostReplyFilter have looked up whether it landed, and answer 500. */
     @ExceptionHandler([org.springframework.transaction.CannotCreateTransactionException,
                        org.springframework.dao.DataAccessResourceFailureException])
     ResponseEntity<ErrorResponse> handleDatabaseAway(Exception ex, HttpServletRequest req) {
+        if (ex instanceof org.springframework.dao.DataAccessResourceFailureException && !(req.method in ['GET', 'HEAD'])) {
+            return handleAny(ex, req)
+        }
         log.warn("Database away at ${req.method} ${req.requestURI}: ${ex.message}")
         def body = new ErrorResponse(
             code         : 'DATABASE_AWAY',
