@@ -50,6 +50,23 @@ class PublicBaseUrl {
             !LOCAL_HOST.matcher(base.substring('https://'.length())).matches()
     }
 
+    /** The name the visitor typed, without port, in small letters; null when unusable. */
+    static String askedHost(HttpServletRequest req) {
+        String host = req?.getHeader('X-Forwarded-Host') ?: req?.serverName
+        host && SAFE_HOST.matcher(host).matches() ? host.toLowerCase(Locale.ROOT).replaceFirst(/:\d+$/, '') : null
+    }
+
+    /** `https://name` of a real site's address, or null for any other value. */
+    static String originOf(String address) {
+        if (!isRealSite(address)) return null
+        String host = address.substring('https://'.length()).split('[/?#]', 2)[0]
+        SAFE_HOST.matcher(host).matches() ? 'https://' + host.toLowerCase(Locale.ROOT) : null
+    }
+
+    static String hostOf(String address) {
+        originOf(address)?.substring('https://'.length())?.replaceFirst(/:\d+$/, '')
+    }
+
     /** Point a shipped file's built-in address at this site. Local servers
      *  keep the file as written. */
     static String rebase(String text, String base) {

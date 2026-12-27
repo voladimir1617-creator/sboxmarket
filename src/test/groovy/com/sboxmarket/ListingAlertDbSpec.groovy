@@ -23,6 +23,7 @@ import org.spockframework.spring.SpringSpy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.data.domain.PageRequest
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -46,6 +47,7 @@ class ListingAlertDbSpec extends Specification {
     @Autowired UserBlockRepository blockRepo
     @Autowired NotificationRepository bellRepo
     @Autowired PlatformTransactionManager tm
+    @Autowired JdbcTemplate jdbc
     @SpringSpy EmailService emails
 
     String uniq = String.valueOf(System.nanoTime())
@@ -109,6 +111,31 @@ class ListingAlertDbSpec extends Specification {
         mail().size() == 1
         [seller.displayName, 'saved search "caps"', '$6.00 price alert', "?listing=${l.id}"].every { mail()[0].body.contains(it) }
         alertRepo.findAll().find { it.userId == buyer.id }.status == 'FIRED'
+    }
+
+    def "a price alert still rings when the read of #table fails (price cut: #cut)"() {
+        given:
+        def i = item()
+        priceAlert(i)
+        def l = listing(i)
+        jdbc.execute("ALTER TABLE ${table} RENAME TO ${table}_away".toString())
+
+        when:
+        new TransactionTemplate(tm).executeWithoutResult { cut ? alerts.announcePriceCut(l, 9.00G) : alerts.announce(l) }
+
+        then:
+        bells()*.kind == ['WATCHLIST_PRICE_DROP']
+        mail().size() == 1
+        alertRepo.findAll().find { it.userId == buyer.id }.status == 'FIRED'
+
+        cleanup:
+        jdbc.execute("ALTER TABLE ${table}_away RENAME TO ${table}".toString())
+
+        where:
+        table            | cut
+        'saved_searches' | false
+        'seller_follows' | false
+        'saved_searches' | true
     }
 
     def "one reason keeps its own bell and email"() {

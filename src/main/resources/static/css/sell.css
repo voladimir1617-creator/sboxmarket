@@ -187,6 +187,8 @@
 .stall-edit-fields .dk-field { white-space: nowrap; }
 
 /* sold and analytics */
+.ask-rows li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.ask-rows strong { flex: none; color: var(--ink); }
 .stall-rollup { margin: 14px 0 26px; }
 .stall-rollup .is-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 26px; letter-spacing: -.01em; }
 .mystall-sold-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }

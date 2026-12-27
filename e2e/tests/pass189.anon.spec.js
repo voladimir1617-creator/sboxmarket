@@ -138,6 +138,7 @@ test.describe('pass189 · stall review form keyboard focus (real jar)', () => {
     await page.goto(`${JAR}/stall/2`);
     await page.getByRole('button', { name: 'Write review' }).click({ timeout: 20_000 });
     await page.getByRole('textbox', { name: 'Review comment (optional)' }).fill('Quick and friendly.');
+    await page.getByRole('button', { name: '5 stars' }).click();
     await page.getByRole('button', { name: 'Submit review' }).press('Enter');
     await expect(page.getByText('Reviewed', { exact: true })).toBeVisible();
     await expect(page.getByText(/Review posted for @AtlasTrades/).first()).toBeVisible();

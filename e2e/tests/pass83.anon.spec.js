@@ -121,6 +121,7 @@ test.describe('defect pass 83 · mark-sent', () => {
     await page.goto('/profile/trades');
     await page.getByRole('button', { name: /^Leave Review for / }).click();
     const dlg = page.getByRole('dialog', { name: 'Leave a review' });
+    await dlg.getByRole('radio', { name: '5 stars' }).click();
     await dlg.getByRole('button', { name: 'Submit review' }).click();
     await expect(dlg.getByText('Review service is down')).toBeVisible();
     await expect(dlg.getByRole('alert').filter({ hasText: /Review service is down/ })).toBeVisible();

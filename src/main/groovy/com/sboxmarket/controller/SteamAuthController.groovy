@@ -35,6 +35,8 @@ class SteamAuthController {
      *  not match it, so nobody can finish their own Steam sign-in in someone
      *  else's browser (login CSRF). One use only. */
     static final String SESSION_LOGIN_STATE = "steamLoginState"
+    /** Marks a sign-in already sent on to the name Steam returns to. */
+    static final String LOGIN_MOVED = 'moved'
     private static final java.security.SecureRandom STATE_RANDOM = new java.security.SecureRandom()
     /** Cap on the post-login next path. Long enough for an item link carrying an
      *  ad's own parameters (a gclid or fbclid with the utm_ names runs well past
@@ -151,6 +153,20 @@ class SteamAuthController {
     void login(@RequestParam(name = 'next', required = false) String next,
                HttpServletRequest req, HttpServletResponse resp) {
         String safeNext = sanitizeNext(next)
+        // Steam sends people back to one name, and the session below belongs to
+        // the name it is made on. Asked on another one (the new domain before
+        // APP_PUBLIC_URL is set, the old address after), every sign-in came back
+        // as failed. So start it on the name it ends on. Once only: a proxy that
+        // rewrites the host must not loop.
+        String signInSite = com.sboxmarket.config.PublicBaseUrl.originOf(steamAuthService.returnUrl)
+        String asked = signInSite == null ? null : com.sboxmarket.config.PublicBaseUrl.askedHost(req)
+        if (asked != null && asked != com.sboxmarket.config.PublicBaseUrl.hostOf(signInSite) &&
+                req.getParameter(LOGIN_MOVED) == null) {
+            resp.setHeader('Cache-Control', 'no-store')
+            resp.sendRedirect(signInSite + '/api/auth/steam/login?' + LOGIN_MOVED + '=1' +
+                (safeNext != '/' ? '&next=' + URLEncoder.encode(safeNext, 'UTF-8') : ''))
+            return
+        }
         // Stash on the pre-login session so /return can retrieve it
         // BEFORE invalidating the session on success. We deliberately
         // don't pass it to Steam itself — keeping it server-side avoids

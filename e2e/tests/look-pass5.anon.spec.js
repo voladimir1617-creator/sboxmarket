@@ -10,7 +10,7 @@ test('sidebar Clear Filters is off until a filter is set, and off again after it
   await expect(clear).toBeVisible({ timeout: 15_000 });
   await expect(clear).toBeDisabled();
 
-  await page.locator('.sidebar').getByRole('button', { name: /^\$2\.00/ }).first().click();
+  await page.locator('.sidebar').getByRole('button', { name: /^\$2\D/ }).first().click();
   await expect(clear).toBeEnabled();
 
   await clear.click();

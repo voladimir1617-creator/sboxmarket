@@ -45,7 +45,7 @@ test.afterAll(async () => {
 
 test('three people top up their wallets at the same moment, to the cent', async () => {
   const before = await Promise.all([atlas, pixel, ghost].map(H.balanceCents));
-  await Promise.all([atlas, pixel, ghost].map((u) => H.depositViaUi(u, '$100.00')));
+  await Promise.all([atlas, pixel, ghost].map((u) => H.depositViaUi(u, '$100')));
   const after = await Promise.all([atlas, pixel, ghost].map(H.balanceCents));
   after.forEach((c, i) => expect(c, `wallet ${i}`).toBe(before[i] + 10000));
   for (const [i, u] of [atlas, pixel, ghost].entries()) await H.expectHeaderBalance(u, after[i]);

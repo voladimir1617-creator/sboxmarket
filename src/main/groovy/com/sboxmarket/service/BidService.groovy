@@ -618,7 +618,7 @@ class BidService {
                         "Outbid on ${listing.item?.name} by auto-bid",
                         bMax >= raised
                             ? "Another bidder's auto-bid goes just as high as yours and was there first, so it leads at ${MoneyText.usd(raised)}.".toString()
-                            : "The previous top bidder's auto-cap out-raised you to ${MoneyText.usd(raised)}.".toString(),
+                            : "Another bidder's auto-bid raised to ${MoneyText.usd(raised)} to stay in front.".toString(),
                         listingId,
                         listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null
                     )
@@ -1368,6 +1368,7 @@ class BidService {
                 final def itemUrl = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
                 final BigDecimal topBid = listing.currentBid ?: listing.price ?: BigDecimal.ZERO
                 final def recipientIds = recipients
+                final boolean hasBids = listing.currentBid != null
                 final long minsLeft = (long) mins
                 final String itemNameF = itemName
                 def sendEmails = {
@@ -1376,8 +1377,10 @@ class BidService {
                         eligible.each { u ->
                             try {
                                 if (emailService.canSendTo(u, 'AUCTIONS')) {
-                                    emailService.sendAuctionEnding(u.email, u.displayName,
+                                    if (hasBids) emailService.sendAuctionEnding(u.email, u.displayName,
                                         itemNameF, topBid, minsLeft, itemUrl)
+                                    else emailService.sendAuctionEnding(u.email, u.displayName,
+                                        itemNameF, topBid, minsLeft, itemUrl, false)
                                 }
                             } catch (Exception inner) {
                                 log.warn("AUCTION_ENDING email failed for uid=${u.id}: ${inner.message}")

@@ -48,7 +48,7 @@ test.describe('defect pass 38', () => {
     await page.route('**/api/listings?**', (r) => { urls.push(r.request().url()); return r.fulfill(json([listing(1, 11)])); });
     await page.goto('/market');
     await expect(page.locator('.results-meta')).toContainText('1 item found', { timeout: 20_000 });
-    await page.getByRole('button', { name: /^\$2\.00\s*–\s*\$5\.00$/ }).first().click();
+    await page.getByRole('button', { name: /^\$2–\$5$/ }).first().click();
     await expect.poll(() => urls.some((u) => /maxPrice=4\.99/.test(u))).toBe(true);
   });
 

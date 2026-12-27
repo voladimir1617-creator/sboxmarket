@@ -540,6 +540,7 @@ class ProdConfigValidator implements EnvironmentPostProcessor, Ordered {
                     'it must be exactly prod, in small letters and without quotes. With any other word the site ' +
                     'runs on the developer settings.')
             }
+            if (env.acceptsProfiles(Profiles.of('demo'))) ProdSettingCleaner.cleanAddress(env)
             return
         }
         List<String> cleanedNames = ProdSettingCleaner.apply(env)

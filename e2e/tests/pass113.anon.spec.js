@@ -116,6 +116,7 @@ test.describe('Stall reviews on an expired session (real jar)', () => {
     await page.goto(`${JAR}/stall/1`);
     await page.getByRole('button', { name: 'Write review' }).click();
     await page.getByRole('textbox', { name: /Review comment/ }).fill('Sent just as the page was closed');
+    await page.getByRole('button', { name: '5 stars' }).click();
     // The save is never answered.
     let asked = false;
     await page.route(`${JAR}/api/reviews`, (r) => { asked = true; });
@@ -191,6 +192,7 @@ test.describe('Refused submits keep keyboard focus (real jar)', () => {
     await devLogin(page, 3);
     await page.goto(`${JAR}/stall/1`);
     await page.getByRole('button', { name: 'Write review' }).click();
+    await page.getByRole('button', { name: '5 stars' }).click();
     const submit = page.getByRole('button', { name: /Submit review|Sending/ });
     await submit.focus();
     await page.keyboard.press('Enter');

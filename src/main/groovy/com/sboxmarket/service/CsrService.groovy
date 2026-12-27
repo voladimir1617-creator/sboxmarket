@@ -375,6 +375,7 @@ class CsrService {
         } catch (Exception e) {
             log.warn("TICKET_REPLIED audit-log failed for csr=${csrUserId} ticket=${ticketId}: ${e.message}")
         }
+        SupportService.watchReply(transactionManager, supportTicketRepository, supportMessageRepository, msg)
         msg
     }
 

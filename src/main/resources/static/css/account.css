@@ -370,6 +370,8 @@ a.trade-party:hover { color: var(--ink); }
 @media (max-width: 760px) {
   .profile-stat, .wallet-activity-tile, .admin-stat { flex-basis: 40%; }
   :is(.profile-stat, .wallet-activity-tile, .admin-stat):nth-child(odd) { padding-left: 0; border-left: 0; }
+  .tx-figures > .admin-stat { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; padding: 0; border: 0; }
+  .tx-figures .admin-stat-val { margin: 0; font-size: 18px; white-space: nowrap; }
   .acct-main .db-table--list thead { display: none; }
   .acct-main .db-table--list tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .acct-main .db-table--list td { padding: 0; border: 0; text-align: left; }

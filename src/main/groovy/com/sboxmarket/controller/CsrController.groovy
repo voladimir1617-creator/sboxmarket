@@ -80,7 +80,9 @@ class CsrController {
             com.sboxmarket.util.InputLimits.LONG_TEXT,
             'BODY_TOO_LONG', 'body')
         def seen = body.lastSeenMessageId?.toString()
-        def msg = seen?.isLong() ? csrService.reply(uid, id, body.body as String, seen as Long) : csrService.reply(uid, id, body.body as String)
+        def msg = com.sboxmarket.config.SaleWatch.confirm {
+            seen?.isLong() ? csrService.reply(uid, id, body.body as String, seen as Long) : csrService.reply(uid, id, body.body as String)
+        }
         ResponseEntity.ok([id: msg.id, body: msg.body])
     }
 

@@ -37,9 +37,9 @@ class MarketListingPager {
     /** The market's quick filters. Each rule is the one its button states;
      *  a null or false field filters nothing. */
     static class QuickFilters {
-        /** Shown price below a fresh Steam price (auctions included). */
+        /** Shown price below a fresh Steam price (an auction once it has a bid). */
         boolean deals
-        /** At least this many percent below a fresh Steam price; 0 = off. */
+        /** At least this many percent below, by the same rule; 0 = off. */
         int minDiscountPct
         /** Listed in the last 24 hours. */
         boolean newOnly
@@ -123,6 +123,9 @@ class MarketListingPager {
         boolean vsSteam = quick != null && (quick.deals || quick.minDiscountPct > 0)
         if (vsSteam) {
             where << ' AND i.steamUpdatedAt >= :freshSince AND i.steamPrice > 0'
+            // A starting bid is not a price anyone can pay yet, so it is no
+            // discount: a card shows none for it.
+            where << " AND (l.listingType IS NULL OR l.listingType <> 'AUCTION' OR l.currentBid IS NOT NULL)"
             params.freshSince = freshSince
         }
         if (quick?.deals) where << " AND ($SHOWN_PRICE) < i.steamPrice"

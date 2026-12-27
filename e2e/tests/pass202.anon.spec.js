@@ -129,6 +129,7 @@ test.describe('pass202 · stall Leave a review late answer (real jar, writes stu
     await page.getByRole('button', { name: 'Write review' }).first().click({ timeout: 20_000 });
     const box = page.getByRole('textbox', { name: /^Review comment/ });
     await box.fill('Great seller');
+    await page.getByRole('button', { name: '5 stars' }).click();
     await page.getByRole('button', { name: 'Submit review' }).click();
     await expect.poll(() => reviewPosts).toBe(1);
     // Off to Help (the g h shortcut) and straight Back to the stall.

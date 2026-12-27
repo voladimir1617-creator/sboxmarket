@@ -82,7 +82,7 @@ class MarketQuickFiltersDbSpec extends Specification {
 
     private static List<Long> ids(Map page) { page.items*.id*.longValue() }
 
-    /** Every edge of the rules, one listing each. */
+    /** Every edge of the rules, one listing each. A starting bid (noBid) is no discount. */
     private Map<String, Listing> stock() {
         long now = System.currentTimeMillis()
         def steam10 = item('steam ten', 10G)
@@ -127,14 +127,14 @@ class MarketQuickFiltersDbSpec extends Specification {
 
         where:
         params                               || kept
-        [deals: 1]                           || ['noBid', 'off50', 'bidLow', 'off20', 'off19', 'off10', 'justUnder']
-        [discount: 10]                       || ['noBid', 'off50', 'bidLow', 'off20', 'off19', 'off10']
-        [discount: 20]                       || ['noBid', 'off50', 'bidLow', 'off20']
-        [discount: 50]                       || ['noBid', 'off50']
+        [deals: 1]                           || ['off50', 'bidLow', 'off20', 'off19', 'off10', 'justUnder']
+        [discount: 10]                       || ['off50', 'bidLow', 'off20', 'off19', 'off10']
+        [discount: 20]                       || ['off50', 'bidLow', 'off20']
+        [discount: 50]                       || ['off50']
         [new: 1]                             || ['off19', 'same']
         [deals: 1, new: 1]                   || ['off19']
         [deals: 1, discount: 20, minPrice: 6] || ['bidLow', 'off20']
-        [discount: 20, listingType: 'AUCTION'] || ['noBid', 'bidLow']
+        [discount: 20, listingType: 'AUCTION'] || ['bidLow']
     }
 
     def "Affordable uses the signed-in balance, against the price a card shows"() {

@@ -67,6 +67,13 @@ itself.
 
 ## For whoever maintains this
 
+- Own domain: point it at the service first, and set
+  `APP_PUBLIC_URL=https://skinbox.market` only once it opens there. That one
+  value moves sign-in, links and the sitemap, and turns on
+  `MainAddressFilter`: `www.` and the `onrender.com` address then send page
+  visits to it (302), never `/api` (health checks, webhooks, live updates).
+  Unset, nothing moves. A malformed value stops the start.
+
 - `render.yaml` is the Blueprint. It builds `Dockerfile` and runs it with
   `SPRING_PROFILES_ACTIVE=demo`.
 - `application-demo.yml` is the demo profile: Postgres through Flyway, port

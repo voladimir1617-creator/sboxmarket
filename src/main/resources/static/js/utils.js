@@ -532,6 +532,9 @@ export function discountPct(listingPrice, steamPrice) {
   return Math.min(99, Math.floor((sc - pc) * 100 / sc));
 }
 
+/** Why a review can't be sent yet: no star is chosen for the buyer. */
+export const REVIEW_NEEDS_STARS = 'Choose 1 to 5 stars to submit your review.';
+
 /** The saving against Steam a listing card may claim: 0 for an auction, whose
  *  bid is not a price anyone can buy at (the "Biggest discount" sort's rule too), and
  *  for an item with no listing of its own whose lowest price is such a bid. */
@@ -888,15 +891,39 @@ export function signInWithSteam() {
   window.location.href = url;
 }
 
+/** The button a guest gets instead of Buy, Bid or Offer. While it is still asked
+ *  who is signed in (`check` 'loading'), or when no answer came ('failed'), it
+ *  says so: it sent signed-in buyers to Steam. `say(text, true)` keeps the width
+ *  of `text`, for a button that is as wide as its words. */
+export function guestGate(check, retry) {
+  const wait = check === 'loading';
+  const failed = check === 'failed';
+  return {
+    wait: wait || undefined,
+    title: failed ? "We couldn't check whether you are signed in. Press to try again." : undefined,
+    press: wait ? () => {} : failed ? () => retry() : () => signInWithSteam(),
+    say: (text, inline) => {
+      if (!wait && !failed) return text;
+      if (!inline) return wait ? 'Checking sign-in…' : "Couldn't check sign-in. Retry";
+      return h('span', { style: { display: 'grid', textAlign: 'center' } },
+        h('span', { style: { gridArea: '1 / 1', visibility: 'hidden' }, 'aria-hidden': true }, text),
+        h('span', { style: { gridArea: '1 / 1' } }, wait ? 'Checking…' : 'Retry'));
+    }
+  };
+}
+
 // ── Buying with too little money ──────────────────────────────
 const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+/** Money promised to auctions the viewer is winning, also what goes past the
+ *  balance (`bidsAmount` stops there, `bidsOverBalance` is the rest): the server wants a price on top of it all. */
+export const promised = (wallet) => (cents(wallet?.bidsAmount) + cents(wallet?.bidsOverBalance)) / 100;
 /** What the wallet can spend: the balance less the money held for auctions. */
-export const spendable = (wallet) => Math.max(0, cents(wallet?.balance) - cents(wallet?.bidsAmount)) / 100;
+export const spendable = (wallet) => Math.max(0, cents(wallet?.balance) - cents(promised(wallet))) / 100;
 /** What is missing to pay `price`, in dollars. Money held on auctions the
  *  viewer is winning can't be spent, so it counts as missing too. */
 export function missingFor(wallet, price) {
   if (!wallet) return 0;
-  return Math.max(0, cents(price) - cents(wallet.balance) + cents(wallet.bidsAmount)) / 100;
+  return Math.max(0, cents(price) - cents(wallet.balance) + cents(promised(wallet))) / 100;
 }
 /** The deposit that leaves at least `missing` in the wallet: never under the
  *  minimum, and with the card fee added where one is taken off. */
@@ -910,6 +937,13 @@ export function depositFor(wallet, missing) {
   let c = Math.max(100, cents(s && s.minDeposit), need);
   while (left(c) < need) c++;
   return (c / 100).toFixed(2);
+}
+/** Why the deposit asked for is more than what is missing, or null when it is the same. */
+export function depositWhy(wallet, missing) {
+  const dep = depositFor(wallet, missing);
+  if (dep === (cents(missing) / 100).toFixed(2)) return null;
+  const min = Math.max(100, cents(wallet && wallet.feeSchedule && wallet.feeSchedule.minDeposit));
+  return cents(dep) > min ? `Adding ${fmt(dep)} leaves enough after the card fee.` : `The smallest deposit is ${fmt(dep)}.`;
 }
 /** Why this account can't buy or bid right now, or null (PURCHASE_DISPUTE_HOLD, PURCHASE_CLAIM_HOLD). */
 export const purchasesPausedText = (wallet) => (wallet && wallet.disputeHoldCount > 0

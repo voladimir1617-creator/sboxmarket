@@ -132,4 +132,45 @@ class PublicDemoSpec extends Specification {
         yml.app.'steam-price-sync'.enabled == '${STEAM_PRICE_SYNC_ENABLED:true}'
         yml.server.port == '${PORT:${SERVER_PORT:8082}}'
     }
+
+    @Unroll
+    def "the demo #verdict APP_PUBLIC_URL '#address'"() {
+        expect:
+        PublicDemoGuard.findViolations(envWith([APP_PUBLIC_URL: address])).any { it.contains('APP_PUBLIC_URL') } == refused
+
+        where:
+        address                       || refused
+        'https://skinbox.market'      || false
+        'https://www.skinbox.market'  || false
+        'http://localhost:10000'      || false
+        'skinbox.market'              || true
+        'http://skinbox.market'       || true
+        'https://skinbox.market/'     || true
+        'https://skinbox.market/shop' || true
+        ''                            || true
+        verdict = refused ? 'refuses' : 'accepts'
+    }
+
+    @Unroll
+    def "a pasted demo address '#pasted' is read as the plain one"() {
+        given:
+        def env = new PastedEnvironment(pasted: [APP_PUBLIC_URL: pasted])
+        env.propertySources.replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+            new MapPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env.pasted))
+        env.setActiveProfiles('demo')
+
+        when:
+        new ProdConfigValidator().postProcessEnvironment(env, null)
+
+        then:
+        env.getProperty('APP_PUBLIC_URL') == 'https://skinbox.market'
+
+        where:
+        pasted << ['https://skinbox.market', 'https://skinbox.market/', ' "https://skinbox.market/" ']
+    }
+
+    static class PastedEnvironment extends StandardEnvironment {
+        Map<String, Object> pasted
+        @Override Map<String, Object> getSystemEnvironment() { pasted ?: [:] }
+    }
 }

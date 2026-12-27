@@ -4,14 +4,14 @@ import { BRAND } from './brand.js';
 import { askConfirm, askCopy } from './ask.js';
 import {
   h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct,
-  signInWithSteam, toast, focusPastOnUnmount, ReactDOM, approxNote, useCustodyCopy, parseMoneyInput,
-  moneyInputError, missingFor, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag,
-  keptUnsent, dropUnsent, sendKept, useMoneySettled
+  guestGate, toast, focusPastOnUnmount, ReactDOM, approxNote, useCustodyCopy, parseMoneyInput,
+  moneyInputError, missingFor, promised, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag,
+  keptUnsent, dropUnsent, sendKept, useMoneySettled, serverNow
 } from './utils.js';
 import {
-  ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote
+  ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote, TradeUrlField
 } from './primitives.js';
-import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=45';
+import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { followInternalLink } from './router.js';
 import { AuctionBidPanel, AuctionCopies } from './auction-panel.js';
 import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
@@ -188,7 +188,7 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
   // A Steam name of only filler characters (U+3164) drew "Sold by" over nothing.
   const name = shownName(listing.sellerName, 'Seller');
   const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
-  const online = !!(rec && rec.lastSeenAt && (Date.now() - Number(rec.lastSeenAt)) < PRESENCE_WINDOW_MS);
+  const online = !!(rec && rec.lastSeenAt && (serverNow() - Number(rec.lastSeenAt)) < PRESENCE_WINDOW_MS);
   const since = rec && rec.memberSince
     ? new Date(rec.memberSince).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
     : null;
@@ -326,7 +326,7 @@ function SteamHistory({ item, chartRange, narrow }) {
 const inCatalogueAt = new Map();
 const IN_CATALOGUE_MS = 10 * 60_000;
 
-export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
+export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, meCheck = 'done', onRetryMe, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
   // CSFloat-1:1 — the buy / offer surfaces must target the cheapest
   // BUY_NOW listing, not listings[0]. Listings come back sorted
   // price-ascending, so an auction sitting on a low current bid can
@@ -1012,6 +1012,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const [offerAmt, setOfferAmt]   = useState('');
   const [offerErr, setOfferErr]   = useState('');
   const [offerBusy, setOfferBusy] = useState(false);
+  const [offerUrlErr, setOfferUrlErr] = useState('');
   // Synchronous re-entrancy latch for the offer POST. A ref (not state) so a
   // fast double-click on "Send Offer" can't fire two POST /api/offers before
   // React commits setOfferBusy(true) and disables the button. Every other money
@@ -1437,16 +1438,19 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         ? `Bidding on this copy is over. The ${fmt(cheapestBuyNow.price)} copy above is still for sale.`
         : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
-    auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, wallet,
+    auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet,
       onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
   const endedRow = gone?.row;
+  // Taken down before its end; with no bids it reads SOLD back to the seller.
+  const endedCancelled = !!endedRow && (endedRow.status === 'CANCELLED' ||
+    (endedRow.unsold && endedRow.listingType === 'AUCTION' && !endedRow.bidCount && endedRow.soldAt < endedRow.expiresAt));
   // With no other copy to tell apart, the panel's own result says it once.
   const endedNote = gone && !pickedFixed && !(auctionOver && listings.length === 0) && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
     h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
       // A cancelled or unpaid auction has a last bid too, but no price it ended at.
       h('span', null, h('strong', null, !endedRow ? 'The listing you opened is not available'
-        : endedRow.status === 'CANCELLED' ? 'The auction you opened was cancelled' : 'The auction you opened has ended'),
-        endedRow?.status === 'SOLD' && !endedRow.unsold && endedRow.currentBid != null ? ` at ${fmt(endedRow.currentBid)}. ` : endedRow?.unsold ? ' without a sale. ' : '. ',
+        : endedCancelled ? 'The auction you opened was cancelled' : 'The auction you opened has ended'),
+        endedRow?.status === 'SOLD' && !endedRow.unsold && endedRow.currentBid != null ? ` at ${fmt(endedRow.currentBid)}. ` : endedRow?.unsold && !endedCancelled ? ' without a sale. ' : '. ',
         listings.length > 0 && 'The listings here are other copies.'));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
@@ -1456,6 +1460,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     !(panelListing && panelListing.sellerUserId == null) &&
     listings.some(l => l && l.sellerUserId != null && l.sellerUserId !== me.id);
   const paused = me ? purchasesPausedText(wallet) : null;
+  const guest = guestGate(me ? 'done' : meCheck, onRetryMe);
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
   // Only against a price someone can buy at: an auction's bid is not one.
   const saving = discountPct(askPrice, item.steamPrice);
@@ -1549,7 +1554,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             // before the click, instead of bouncing off a 402.
             // Money held for auctions the viewer is winning can't be spent.
             const gap = me && wallet && !youOwn && !paused ? missingFor(wallet, cheap.price) : 0;
-            const held = wallet ? parseFloat(wallet.bidsAmount) || 0 : 0;
+            const held = promised(wallet);
             const cheapInCart = !!(cartHas && cartHas(cheap.id));
             return h(React.Fragment, null,
               /* Phone Buy bar: same handlers as the row below, so Buy opens
@@ -1576,11 +1581,13 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 }, h(MaterialIcon, { name: cheapInCart ? 'check' : 'shopping_cart', size: 18 })),
                 h('button', {
                   className: 'item-buy-bar-buy',
+                  'aria-disabled': guest.wait,
+                  title: guest.title,
                   onClick: () => {
-                    if (!me) { signInWithSteam(); return; }
+                    if (!me) { guest.press(); return; }
                     requestBuy(cheap.id, cheap.price, cheap.item);
                   }
-                }, me ? 'Buy now' : 'Sign in to buy')
+                }, me ? 'Buy now' : guest.say('Sign in to buy', true))
               ), document.body),
               h('div', { className: 'item-rail-actions', ref: setBuyRailEl },
                 h('button', {
@@ -1594,15 +1601,16 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                     // round-trip was wasteful, and the toast text
                     // ("Sign in required") was less actionable than a
                     // direct redirect to the OpenID handshake.
-                    if (!me) { signInWithSteam(); return; }
+                    if (!me) { guest.press(); return; }
                     requestBuy(cheap.id, cheap.price, cheap.item);
                   },
                   disabled: !!youOwn,
-                  title: youOwn ? 'You are the seller of the cheapest listing' : null
+                  'aria-disabled': guest.wait,
+                  title: youOwn ? 'You are the seller of the cheapest listing' : guest.title
                 },
                   me
                     ? h('span', null, 'Buy now · ', fmt(cheap.price))
-                    : h('span', null, 'Sign in to buy · ', fmt(cheap.price))
+                    : h('span', null, guest.say(`Sign in to buy · ${fmt(cheap.price)}`))
                 ),
                 h('button', {
                   className: 'item-rail-actions-cart',
@@ -1620,14 +1628,16 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 !youOwn && h('button', {
                   className: 'item-rail-actions-bargain',
                   'aria-expanded': me ? offerOpen : undefined,
+                  'aria-disabled': guest.wait,
+                  title: guest.title,
                   onClick: () => {
-                    if (!me) { signInWithSteam(); return; }
+                    if (!me) { guest.press(); return; }
                     setOfferListingId(null);
                     setOfferOpen(o => !o);
                   }
                 },
                   h(MaterialIcon, { name: 'forum', size: 18 }),
-                  me ? (offerOpen ? 'Close' : 'Make an offer') : 'Sign in to offer'
+                  me ? (offerOpen ? 'Close' : 'Make an offer') : guest.say('Sign in to offer', true)
                 )
               ),
               twoCopies && liveAuction && liveAuction.status === 'ACTIVE' && h('div', { className: 'item-note', 'data-testid': 'other-copy-note' },
@@ -1660,7 +1670,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   onCreateBuyOrder && h('button', { className: 'btn btn-accent', onClick: () => onCreateBuyOrder(item) }, 'Place Buy Order'),
                   renderAlertButton('btn btn-ghost'))
               : h(React.Fragment, null,
-                  h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in for a restock alert'),
+                  h('button', { className: 'btn btn-accent', 'aria-disabled': guest.wait, title: guest.title, onClick: guest.press }, guest.say('Sign in for a restock alert')),
                   // Someone who came for this skin and is not signed in: a way on, not only a sign-in.
                   h('a', { className: 'btn btn-ghost', href: '/market' }, 'See what is for sale'))),
           // Without a trade URL the server refuses a purchase, bid or offer
@@ -1949,9 +1959,10 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       'data-testid': 'listing-offer-btn',
                       'aria-label': me ? `Make an offer on listing #${l.id}` : `Sign in with Steam to make an offer on listing #${l.id}`,
                       'aria-expanded': me ? !!(offerOpen && offerTarget && offerTarget.id === l.id) : undefined,
-                      title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : 'Sign in with Steam to make an offer',
+                      title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : guest.title || 'Sign in with Steam to make an offer',
+                      'aria-disabled': guest.wait,
                       onClick: () => {
-                        if (!me) { signInWithSteam(); return; }
+                        if (!me) { guest.press(); return; }
                         if (offerOpen && offerTarget && offerTarget.id === l.id) { setOfferOpen(false); return; }
                         setOfferListingId(l.id);
                         setOfferAmt('');
@@ -1990,9 +2001,10 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       : !me
                         ? h('button', {
                             className: 'buy-btn',
-                            onClick: () => signInWithSteam(),
-                            title: 'Sign in with Steam to buy'
-                          }, 'Sign in to buy')
+                            onClick: guest.press,
+                            'aria-disabled': guest.wait,
+                            title: guest.title || 'Sign in with Steam to buy'
+                          }, guest.say('Sign in to buy', true))
                         : me.id === l.sellerUserId
                           ? h('a', {
                               className: 'buy-btn is-own',
@@ -2217,8 +2229,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                           }, 'Create a new order'))
                         : h('button', {
                             className: 'btn btn-sm',
-                            onClick: () => signInWithSteam()
-                          }, 'Sign in to place one'))
+                            onClick: guest.press, 'aria-disabled': guest.wait, title: guest.title
+                          }, guest.say('Sign in to place one', true)))
                   : h('table', { 'data-testid': 'buy-offers-book', className: 'item-book' },
                       h('caption', { className: 'visually-hidden' }, 'Open buy orders for this item, grouped by price'),
                       h('thead', null,
@@ -2249,8 +2261,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               // A visitor sees the book too; the same action, behind sign-in.
               !me && buyOrderRows && buyOrderRows.length > 0 && h('button', {
                 className: 'btn btn-ghost item-more',
-                onClick: () => signInWithSteam()
-              }, 'Sign in to place a buy order')
+                onClick: guest.press, 'aria-disabled': guest.wait, title: guest.title
+              }, guest.say('Sign in to place a buy order'))
             ),
             recentSales && recentSales.length > 0 && h('section', { className: 'item-section' },
               h('h2', { className: 'modal-section-title' },
@@ -2469,6 +2481,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         // upfront with a clear "View / raise it instead" route so the
         // user doesn't type a price, hit Send, and bounce off a 400.
         const myLive = offerTarget ? myOffersByListing[offerTarget.id] : null;
+        // SkinBox's own copies (sellerUserId null) need no trade URL.
+        const needsOfferUrl = !!me && !!offerTarget && offerTarget.sellerUserId !== null && !(me.tradeUrl && String(me.tradeUrl).trim());
         return h('div', { className: 'item-offer-drawer', role: 'dialog', 'aria-labelledby': 'offer-drawer-title' },
         h('div', { className: 'offer-drawer-head' },
           h('h2', { id: 'offer-drawer-title' }, 'Make an offer'),
@@ -2592,6 +2606,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           }),
           h('div', { className: 'offer-drawer-count' }, `${offerMsg.length}/280`)
         ),
+        needsOfferUrl && !myLive && h(TradeUrlField, { id: 'offer-tradeurl', value: confirmTradeUrl, error: offerUrlErr,
+          onChange: (v) => { setConfirmTradeUrl(v); setOfferUrlErr(''); } }),
         h('div', { className: 'offer-drawer-send' },
           (() => {
             // Batch 791 — gate Send Offer on trade-URL presence. If the
@@ -2601,23 +2617,24 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             // auto-accept. Blocking up front matches the preflight on
             // the cart (batches 788-790) + the ItemModal banner at the
             // top of the modal.
-            const hasTradeUrl = me && me.tradeUrl && String(me.tradeUrl).trim();
+            // It is asked for right above, so the typed offer is not lost on
+            // the way to Profile and back.
+            const urlTyped = !needsOfferUrl || !!confirmTradeUrl.trim();
             // One reason, shown under the button as well as on hover: a
             // disabled Send with no explanation read as broken.
-            const whyDisabled = !hasTradeUrl
-              ? 'Add your Steam trade URL in Profile before making offers.'
-              : myLive
+            const whyDisabled = myLive
                 ? 'You already have an active offer on this listing.'
                 : !offerAmt
                   ? 'Enter an amount below ' + fmtUsd(ask) + '.'
                   : amtErr ? amtErr
                   : atOrAboveAsk
                     ? 'Offers must be below the asking price.'
+                    : !urlTyped ? 'Paste your Steam trade URL above.'
                     : undefined;
             return h(React.Fragment, null, h('button', {
               className: 'btn btn-accent',
               'data-offer-send': '',
-              disabled: offerBusy || !offerAmt || atOrAboveAsk || !!myLive || !hasTradeUrl,
+              disabled: offerBusy || !offerAmt || atOrAboveAsk || !!myLive || !urlTyped,
               title: whyDisabled,
               onClick: async () => {
                 setOfferErr('');
@@ -2632,6 +2649,15 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 offerBusyRef.current = true;
                 setOfferBusy(true);
                 try {
+                  // Saved first: a refused URL keeps the drawer open with the reason.
+                  if (needsOfferUrl) {
+                    const saved = await setTradeUrl(confirmTradeUrl.trim());
+                    if (!saved || saved.error || saved.code) {
+                      setOfferUrlErr((saved && (saved.message || saved.error)) || 'That trade URL was not accepted. Check it and try again.');
+                      return;
+                    }
+                    try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the offer does not depend on it */ }
+                  }
                   const res = await onMakeOffer(offerTarget?.id, amt, offerMsg);
                   if (res && res.error) { setOfferErr(res.message || res.error); return; }
                   setOfferOpen(false);
@@ -2648,7 +2674,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   }
                 } finally { offerBusyRef.current = false; setOfferBusy(false); }
               }
-            }, offerBusy ? 'Sending…' : 'Send Offer'),
+            }, offerBusy ? 'Sending…' : needsOfferUrl && !myLive ? 'Save trade URL & send offer' : 'Send Offer'),
               whyDisabled && !offerBusy && h('span', { className: 'offer-drawer-why', 'data-testid': 'offer-why-disabled' }, whyDisabled));
           })()
         ),
@@ -2665,7 +2691,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             const bal = parseFloat(wallet && wallet.balance);
             if (!me || !Number.isFinite(bal)) return null;
             const short = amt > 0 && !atOrAboveAsk ? missingFor(wallet, amt) : 0;
-            const held = parseFloat(wallet.bidsAmount) || 0;
+            const held = promised(wallet);
             return h('span', { className: 'offer-drawer-balance' + (short > 0 ? ' is-short' : '') },
               short > 0
                 ? ` Your balance is ${fmtUsd(bal)}${held > 0 ? `, but ${fmtUsd(held)} is held for auctions you're winning` : ''}. You are ${fmtUsd(short)} short: top up before they accept, or the offer lapses.`
@@ -2797,7 +2823,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         && !(me.tradeUrl && String(me.tradeUrl).trim());
       // Said before the press, not after it.
       const missing = me && !paused ? missingFor(wallet, price) : 0;
-      const held = wallet ? parseFloat(wallet.bidsAmount) || 0 : 0;
+      const held = promised(wallet);
       const closed = depositsClosedText(wallet);
       return h('div', {
         className: 'cart-confirm-backdrop',
@@ -2853,31 +2879,10 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           missing > 0 && h('div', { className: 'item-note is-bad', 'data-testid': 'buy-confirm-short' },
             h('span', null, h('strong', null, 'Not enough balance. '),
               `You have ${fmt(wallet.balance)}. ${held > 0 ? `${fmt(held)} is held for auctions you're winning. ` : ''}`,
-              closed || `${fmt(missing)} is missing. Add it, then come back here to finish. Nothing is bought until you confirm.`)),
+              closed || `${fmt(missing)} is missing. ${depositWhy(wallet, missing) ? depositWhy(wallet, missing) + ' ' : ''}Add it, then come back here to finish. Nothing is bought until you confirm.`)),
           paused && h('div', { className: 'item-note is-bad', 'data-testid': 'buy-confirm-paused' }, paused),
-          !(missing > 0) && !paused && needsTradeUrl && h('div', { className: 'buy-confirm-tradeurl', 'data-testid': 'buy-confirm-tradeurl' },
-            h('label', { htmlFor: 'buy-confirm-tradeurl-input', className: 'buy-confirm-tradeurl-label' },
-              'Where should the item be sent?'),
-            h('div', { className: 'buy-confirm-tradeurl-hint' },
-              'Paste your Steam trade URL. The item is sent to it, and it is saved to your profile for next time. Find it on ',
-              h('a', { href: 'https://steamcommunity.com/my/tradeoffers/privacy', target: '_blank', rel: 'noopener noreferrer' },
-                'Steam \u2192 Trade offers \u2192 Who can send me offers'),
-              '.'),
-            h('input', {
-              id: 'buy-confirm-tradeurl-input',
-              type: 'url',
-              className: 'wallet-amount-input',
-              inputMode: 'url',
-              autoComplete: 'off',
-              spellCheck: false,
-              placeholder: 'https://steamcommunity.com/tradeoffer/new/?partner=\u2026&token=\u2026',
-              value: confirmTradeUrl,
-              'aria-invalid': confirmTradeUrlErr ? 'true' : undefined,
-              'aria-describedby': confirmTradeUrlErr ? 'buy-confirm-tradeurl-err' : undefined,
-              onChange: (e) => { setConfirmTradeUrl(e.target.value); setConfirmTradeUrlErr(''); }
-            }),
-            confirmTradeUrlErr && h('div', { id: 'buy-confirm-tradeurl-err', className: 'wallet-error', role: 'alert' }, confirmTradeUrlErr)
-          ),
+          !(missing > 0) && !paused && needsTradeUrl && h(TradeUrlField, { value: confirmTradeUrl, error: confirmTradeUrlErr,
+            onChange: (v) => { setConfirmTradeUrl(v); setConfirmTradeUrlErr(''); } }),
           // Price breakdown — only what this click charges. The optional Trade
           // Protection used to sit IN the breakdown as a priced line ($0.25)
           // between the item price and a total that did not include it, so
@@ -2920,7 +2925,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 const row = bc.listingId === cheapestBuyNow?.id ? '' : `?listing=${bc.listingId}`;
                 onTopUp({ href: `/item/${confirmItem?.id}${row}`, label: confirmItem?.name || 'the item', listingId: bc.listingId, price });
               }
-            }, `Add ${fmt(missing)}`) : h('button', {
+            }, `Add ${fmt(depositFor(wallet, missing))}`) : h('button', {
               className: 'btn btn-accent',
               disabled: buyConfirmBusy || (needsTradeUrl && !confirmTradeUrl.trim()),
               title: needsTradeUrl && !confirmTradeUrl.trim() ? 'Paste your Steam trade URL first' : undefined,

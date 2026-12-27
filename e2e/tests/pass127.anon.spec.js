@@ -45,6 +45,7 @@ test.describe('Leave a review from a completed trade', () => {
   test('Submit review keeps focus while it sends and after a failed save', async ({ page }) => {
     const dlg = await tradesWithReview(page, (r) => slow({ code: 'REVIEW_WINDOW', message: 'Review window closed' }, 700)(r));
     await dlg.getByRole('textbox').fill('Fast and friendly');
+    await dlg.getByRole('radio', { name: '5 stars' }).click();
     const submit = dlg.getByRole('button', { name: /Submit review|Submitting/ });
     await submit.click();
     await expect(dlg.getByRole('button', { name: /Submitting/ })).toBeFocused();
@@ -55,6 +56,7 @@ test.describe('Leave a review from a completed trade', () => {
   test('a click outside the review form while it sends does not close it or lose the error', async ({ page }) => {
     const dlg = await tradesWithReview(page, (r) => slow({ code: 'REVIEW_WINDOW', message: 'Review window closed' }, 700)(r));
     await dlg.getByRole('textbox').fill('Fast and friendly');
+    await dlg.getByRole('radio', { name: '5 stars' }).click();
     await dlg.getByRole('button', { name: 'Submit review' }).click();
     await page.locator('.modal-backdrop').filter({ has: dlg }).last().click({ position: { x: 5, y: 5 } });
     await expect(dlg.getByRole('alert')).toHaveText(/Review window closed/);

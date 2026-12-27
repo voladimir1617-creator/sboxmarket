@@ -187,7 +187,8 @@ class WalletController {
             .inject(BigDecimal.ZERO) { sum, t -> sum + (t.amount ?: BigDecimal.ZERO) }
         def pendingDepositAmt = pendingRows
             .findAll { it.type == 'DEPOSIT' }
-            .inject(BigDecimal.ZERO) { sum, t -> sum + (t.amount ?: BigDecimal.ZERO) }
+            // What will reach the balance, not what the card is charged.
+            .inject(BigDecimal.ZERO) { sum, t -> sum + (t.amount ?: BigDecimal.ZERO) - (t.feeAmount ?: BigDecimal.ZERO) }
         // 24h withdrawal-cap usage (batch 357) — exposes how much of
         // the rolling daily cap the user has already committed so the
         // Withdraw form can render "You have $X remaining today" up
@@ -248,6 +249,8 @@ class WalletController {
             withdrawableNow:    disputeHoldCount + claimHoldCount > 0L ? BigDecimal.ZERO : hold?.withdrawable,
             heldAmount:         hold?.held,
             bidsAmount:         hold?.onBids,
+            // What leading bids promise past the balance: a purchase needs that too.
+            bidsOverBalance:    hold?.onBidsOver,
             // Paid for items still on their way: out of the balance, not the seller's yet.
             escrowAmount:       user != null ? (tradeRepository?.sumBuyerEscrow(user.id) ?: BigDecimal.ZERO) : BigDecimal.ZERO,
             heldNextFreeAt:     hold?.nextFreeAt,
@@ -913,6 +916,18 @@ class WalletController {
         ResponseEntity.ok(stripeService.connectStatus(wallet.id))
     }
 
+    /** The customer pressed Back on Stripe's page. Nothing is cancelled once paid. */
+    @PostMapping("/deposit/cancel")
+    ResponseEntity<Map> cancelDeposit(@RequestBody(required = false) Map body, HttpServletRequest req) {
+        def user = currentUser(req)
+        if (user == null) throw new UnauthorizedException("Sign in to cancel a deposit")
+        banGuard?.assertNotBanned(user.id)
+        String sessionId = (body?.get('sessionId') as String)?.trim() ?: ''
+        com.sboxmarket.util.InputLimits.requireMax(
+            sessionId, com.sboxmarket.util.InputLimits.SHORT_LABEL, "INVALID_SESSION_ID", "sessionId")
+        ResponseEntity.ok([status: stripeService.cancelUnpaidDeposit(currentWallet(req).id, sessionId)])
+    }
+
     @PostMapping("/confirm-deposit")
     ResponseEntity<Map> confirmDeposit(@RequestBody(required = false) Map body, HttpServletRequest req) {
         // sessionId moved from a query PARAM to the request BODY so the Stripe
@@ -971,6 +986,10 @@ class WalletController {
         // post-credit balance. Any other exception still propagates.
         try {
             stripeService.completeDeposit(sessionId)
+        } catch (com.sboxmarket.exception.DepositNotCreditedException e) {
+            def tx = transactionRepository.findByStripeReference(sessionId)
+            throw new com.sboxmarket.exception.BadRequestException(e.code,
+                e.customerMessage(tx?.walletId == wallet?.id ? tx?.id : null))
         } catch (org.springframework.dao.OptimisticLockingFailureException raceLost) {
             log.info("confirm-deposit for session ${sessionId} lost the credit race to the webhook — deposit already applied")
         }
@@ -986,6 +1005,10 @@ class WalletController {
         def credited = (wallet?.id != null)
             ? walletRepository.findById(wallet.id).orElse(wallet)
             : wallet
-        ResponseEntity.ok([newBalance: credited?.balance ?: BigDecimal.ZERO])
+        // completeDeposit returns quietly for a deposit that already ended, paid
+        // or not: say which, so a failed one is not announced as complete.
+        def own = transactionRepository.findByStripeReference(sessionId)
+        ResponseEntity.ok([newBalance: credited?.balance ?: BigDecimal.ZERO,
+                           status    : own != null && own.walletId == wallet?.id ? own.status : null])
     }
 }

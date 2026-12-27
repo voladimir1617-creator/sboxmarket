@@ -52,7 +52,7 @@ test('a winning bid stays on its own copy through the refresh, a reload and Back
   const u = await H.signIn(browser, baseURL, 4);
   const { page } = u;
   await H.setTradeUrlViaApi(u);
-  await H.depositViaUi(u, '$100.00');
+  await H.depositViaUi(u, '$100');
   const { id, auctions } = await manyCopies(page, 4);
   const first = auctions[0];
   await page.goto(`/item/${id}`);

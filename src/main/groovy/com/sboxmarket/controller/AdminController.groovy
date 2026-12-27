@@ -852,7 +852,9 @@ class AdminController {
         InputLimits.requireMax(body, 'body',
             InputLimits.LONG_TEXT, 'BODY_TOO_LONG', 'body')
         def seen = body.lastSeenMessageId?.toString()
-        def msg = seen?.isLong() ? adminService.staffReply(uid, id, body.body as String, seen as Long) : adminService.staffReply(uid, id, body.body as String)
+        def msg = com.sboxmarket.config.SaleWatch.confirm {
+            seen?.isLong() ? adminService.staffReply(uid, id, body.body as String, seen as Long) : adminService.staffReply(uid, id, body.body as String)
+        }
         ResponseEntity.ok([id: msg.id, body: msg.body])
     }
 

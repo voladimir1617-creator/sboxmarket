@@ -432,6 +432,8 @@ class SavedSearchService {
         // under Steam, the same rule as the market grid's Deals toggle;
         // minDiscountPct is the user-picked floor; both apply together.
         if (Boolean.TRUE.equals(preset.dealsOnly) || (preset.minDiscountPct ?: 0) > 0) {
+            // A starting bid is not a price anyone can pay yet, so no discount.
+            if (listing.listingType == 'AUCTION' && listing.currentBid == null) return false
             def steamPrice = listing.item?.steamPrice
             if (steamPrice == null || steamPrice <= BigDecimal.ZERO) return false
             if (price >= steamPrice) return false

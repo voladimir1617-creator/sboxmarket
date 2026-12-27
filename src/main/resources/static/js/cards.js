@@ -413,7 +413,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         (() => {
           const PRESENCE_WINDOW_MS = 15 * 60 * 1000;
           const isOnline = listing.sellerLastSeenAt
-            ? (Date.now() - Number(listing.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
+            ? (serverNow() - Number(listing.sellerLastSeenAt)) < PRESENCE_WINDOW_MS
             : false;
           // The server applies the stall's ✓ rule (SellerVerifiedRule).
           const isVerified = listing.sellerVerified === true;

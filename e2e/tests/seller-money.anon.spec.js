@@ -41,7 +41,7 @@ test('several skins list at their own Steam prices, payout shown, the unpriced o
   await expect(page.getByTestId('bulk-payout')).toContainText('1 has no Steam price and will be left out');
   await page.getByRole('button', { name: 'List 2 at Steam prices' }).click();
   const said = await questionText(page);
-  expect(said).toContain('Alpha Hat: $12.40');
+  expect(said).toContain('Alpha Hat $12.40');
   expect(said).toContain('$51.35');
   await answer(page, 'List 2 items');
   await expect.poll(() => sent.length).toBe(1);

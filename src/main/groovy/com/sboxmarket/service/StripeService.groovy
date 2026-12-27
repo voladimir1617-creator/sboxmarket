@@ -8,6 +8,7 @@ import com.sboxmarket.model.Transaction
 import com.sboxmarket.model.Wallet
 import com.sboxmarket.repository.TransactionRepository
 import com.sboxmarket.repository.WalletRepository
+import com.sboxmarket.exception.DepositNotCreditedException
 import com.stripe.Stripe
 import com.stripe.model.Charge
 import com.stripe.model.Dispute
@@ -1026,6 +1027,19 @@ class StripeService {
         // legitimate retries). Reuse the existing PENDING row so the
         // happy-path double-click is a true no-op at the ledger layer.
         def existingForSession = transactionRepository.findByStripeReference(session.id)
+        // Paid, cancelled or failed within the same minute, then started again
+        // for the same amount: Stripe replays that finished session, whose page
+        // takes no payment. Ask for a new one.
+        if (existingForSession != null && existingForSession.status != 'PENDING') {
+            idemKey = "${idemKey}_after${existingForSession.id}"
+            try {
+                session = Session.create(params, RequestOptions.builder().setIdempotencyKey(idemKey.toString()).build())
+            } catch (Exception e) {
+                log.error("Stripe session creation failed for wallet $walletId: ${e.message}")
+                throw new IllegalStateException("Stripe checkout session could not be created — try again", e)
+            }
+            existingForSession = transactionRepository.findByStripeReference(session.id)
+        }
         if (existingForSession != null) {
             log.info("Reusing existing deposit tx ${existingForSession.id} for idempotent Stripe session ${redactSession(session.id)} (idem=${idemKey})")
             // Quote the REUSED row's own fee, not a freshly computed one. The
@@ -1052,7 +1066,7 @@ class StripeService {
             currency:        currency.toUpperCase(),
             stripeReference: session.id,
             description:     processingFee > BigDecimal.ZERO
-                                ? "Stripe Checkout deposit (\$${processingFee} processing fee passed through)".toString()
+                                ? "Card deposit of ${MoneyText.usd(amount)}, less the ${MoneyText.usd(processingFee)} payment fee".toString()
                                 : "Stripe Checkout deposit"
         )
         transactionRepository.save(tx)
@@ -2309,7 +2323,11 @@ class StripeService {
         switch (event.type) {
             case "checkout.session.completed":
                 def session = (Session) webhookDataObject(event)
-                if (session != null) completeDeposit(session.id)
+                // Unpaid here is a delayed method still clearing, not a fault:
+                // refusing it raised a staff alert for every bank debit.
+                if (session != null && 'unpaid'.equalsIgnoreCase(session.paymentStatus)) {
+                    log.info("Checkout ${redactSession(session.id)} finished, payment still clearing: waiting for the async event")
+                } else if (session != null) completeDeposit(session.id)
                 break
             // Delayed payment methods (SEPA Debit, ACH, Bacs, ...). For these
             // `checkout.session.completed` arrives with payment_status=unpaid
@@ -2653,7 +2671,7 @@ class StripeService {
         BigDecimal unbid = bal - onBids
         if (unbid < BigDecimal.ZERO) unbid = BigDecimal.ZERO
         if (newWithdrawalRules && unbid < withdrawable) withdrawable = unbid
-        [withdrawable: withdrawable, onBids: onBids.min(bal), held: waiting, nextFreeAt: nextAt,
+        [withdrawable: withdrawable, onBids: onBids.min(bal), onBidsOver: onBids - onBids.min(bal), held: waiting, nextFreeAt: nextAt,
          allFreeAt: waiting > BigDecimal.ZERO ? holds.last().freeAt : null,
          saleHoldDays: saleHoldDays ?: 0L, cardHoldDays: cardHoldDays ?: 0L]
     }
@@ -3881,8 +3899,10 @@ class StripeService {
             // a push failure must not roll back the wallet credit + audit row.
             try {
                 notificationService.safePush(ownerUserId, 'DEPOSIT_COMPLETE',
-                    "Deposit complete · +\$${tx.amount?.toPlainString() ?: '0.00'}",
-                    "New balance: \$${wallet.balance?.toPlainString() ?: '0.00'}",
+                    "Deposit complete · +${MoneyText.usd(credited)}".toString(),
+                    ((depositFeeCharged > BigDecimal.ZERO
+                        ? "You paid ${MoneyText.usd(tx.amount)}, less the ${MoneyText.usd(depositFeeCharged)} payment fee. " : '') +
+                        "New balance: ${MoneyText.usd(wallet.balance)}").toString(),
                     tx.id,
                     '/wallet')
             } catch (Exception e) {
@@ -3890,6 +3910,33 @@ class StripeService {
             }
         }
         log.info("Deposit \$${tx.amount} credited to wallet ${tx.walletId} (session ${redactSession(sessionId)})")
+    }
+
+    /**
+     * The customer left the checkout without paying. Closes the Stripe page so
+     * it can no longer be paid, then the row, so the wallet stops saying a
+     * deposit is on its way and the daily limit gets the amount back.
+     * Returns the deposit's status: anything but CANCELLED was left alone.
+     * The row is taken first; if Stripe will not close the page (it was paid
+     * meanwhile) the exception undoes that and the credit goes ahead.
+     */
+    @Transactional
+    String cancelUnpaidDeposit(Long walletId, String sessionId) {
+        def tx = sessionId ? transactionRepository.findByStripeReference(sessionId) : null
+        if (tx == null || tx.walletId != walletId || tx.type != 'DEPOSIT') {
+            throw new com.sboxmarket.exception.NotFoundException('Deposit', sessionId ? redactSession(sessionId) : '')
+        }
+        if (tx.status != 'PENDING' || !isLive() || !sessionId.startsWith('cs_')) return tx.status
+        if (transactionRepository.claimCancelPendingDeposit(tx.id, System.currentTimeMillis()) != 1) return tx.status
+        try {
+            def session = Session.retrieve(sessionId)
+            if (!'expired'.equalsIgnoreCase(session.status as String)) session.expire()
+        } catch (Exception e) {
+            log.info("Deposit tx ${tx.id} not cancelled, Stripe would not close its checkout: ${e.message}")
+            throw new com.sboxmarket.exception.BadRequestException('DEPOSIT_NOT_CANCELLED',
+                'This deposit could not be cancelled. If you paid, the money is added to your balance shortly.')
+        }
+        'CANCELLED'
     }
 
     @Transactional
@@ -3922,8 +3969,10 @@ class StripeService {
                         // @Transactional and already flipped the tx to
                         // FAILED; don't let a push failure un-fail it.
                         notificationService.safePush(user.id, 'DEPOSIT_EXPIRED',
-                            "Deposit didn't go through · \$${tx.amount?.toPlainString() ?: '0'}",
-                            "The Stripe Checkout session ${reason == 'expired' ? 'expired' : "failed (${reason})"}. No money was debited — try again from the Wallet page.",
+                            "Deposit didn't go through · ${MoneyText.usd(tx.amount)}".toString(),
+                            (reason == 'expired' ? 'The payment page closed before you paid, so you were not charged. '
+                                : 'Your bank did not complete the payment, so nothing was added to your balance. ') +
+                                'You can try again from the Wallet page.',
                             tx.id,
                             '/wallet')
                     }
@@ -4054,19 +4103,20 @@ class StripeService {
         def paymentStatus = session.paymentStatus  // 'paid' | 'unpaid' | 'no_payment_required'
         if (!'paid'.equalsIgnoreCase(paymentStatus)) {
             log.warn("confirm-deposit refused: session ${redactSession(sessionId)} payment_status=${paymentStatus}")
-            throw new IllegalStateException("Payment is not complete")
+            throw new DepositNotCreditedException('complete'.equalsIgnoreCase(session.status as String)
+                ? DepositNotCreditedException.PROCESSING : DepositNotCreditedException.NOT_PAID, "Payment is not complete")
         }
         // Metadata and amount must match what we stored when we created
         // the session — refuses replays that target a different wallet.
         def metaWalletId = session.metadata?.get('walletId')
         if (metaWalletId == null || metaWalletId.toString() != tx.walletId.toString()) {
             log.error("confirm-deposit refused: session walletId=${metaWalletId} != tx.walletId=${tx.walletId}")
-            throw new IllegalStateException("Session / wallet mismatch")
+            throw new DepositNotCreditedException(DepositNotCreditedException.REVIEW, "Session / wallet mismatch")
         }
         def expectedCents = (tx.amount * 100).longValue()
         if (session.amountTotal != null && session.amountTotal != expectedCents) {
             log.error("confirm-deposit refused: session amount=${session.amountTotal} != tx amount=${expectedCents}")
-            throw new IllegalStateException("Amount mismatch")
+            throw new DepositNotCreditedException(DepositNotCreditedException.REVIEW, "Amount mismatch")
         }
         // Currency must be USD. The amount check above is a bare cents
         // equality with no currency dimension, and the wallet ledger is
@@ -4077,7 +4127,7 @@ class StripeService {
         // amount / payment_status guards.
         if (session.currency != null && !'usd'.equalsIgnoreCase(session.currency as String)) {
             log.error("confirm-deposit refused: session currency=${session.currency} != usd")
-            throw new IllegalStateException("Currency mismatch")
+            throw new DepositNotCreditedException(DepositNotCreditedException.REVIEW, "Currency mismatch")
         }
         // Returned so completeDeposit can take the payment_intent id from
         // the session it just verified instead of a second, best-effort

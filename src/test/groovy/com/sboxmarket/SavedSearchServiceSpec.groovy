@@ -428,6 +428,19 @@ class SavedSearchServiceSpec extends Specification {
         SavedSearchService.matches(dealsOnly, oneCentOff)
     }
 
+    def "an auction with only a starting bid is no deal; with a bid under Steam it is, as in the market grid"() {
+        given:
+        def bidless = new com.sboxmarket.model.Listing(price: 2G, listingType: 'AUCTION', item: new com.sboxmarket.model.Item(name: 'X', steamPrice: 10G))
+        def bidOn = new com.sboxmarket.model.Listing(price: 2G, currentBid: 7G, listingType: 'AUCTION', item: new com.sboxmarket.model.Item(name: 'X', steamPrice: 10G))
+
+        expect:
+        [new SavedSearch(name: 'd', category: 'All', rarity: 'All', dealsOnly: true),
+         new SavedSearch(name: 'm', category: 'All', rarity: 'All', minDiscountPct: 20)].every {
+            !SavedSearchService.matches(it, bidless, 2G) && SavedSearchService.matches(it, bidOn, 7G)
+        }
+        SavedSearchService.matches(new SavedSearch(name: 'a', category: 'All', rarity: 'All'), bidless, 2G)
+    }
+
     def "matches dealsOnly alerts on any price under Steam, like the market grid's Deals toggle"() {
         given:
         def dealsOnly = new SavedSearch(name: 'd', category: 'All', rarity: 'All',

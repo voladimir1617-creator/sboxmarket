@@ -159,6 +159,7 @@ test.describe('defect pass 59', () => {
     const posts = await countSlow(page, '**/api/reviews', 'POST', { id: 1 });
     await page.goto('/stall/80');
     await page.getByRole('button', { name: 'Write review' }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: '5 stars' }).click();
     await doubleClick(page.getByRole('button', { name: 'Submit review' }));
     await page.waitForTimeout(800);
     expect(posts.n).toBe(1);

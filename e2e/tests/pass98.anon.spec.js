@@ -230,6 +230,7 @@ test.describe('pass 98: stall reviews after posting one', () => {
     await page.goto('/stall/7');
     await page.getByRole('button', { name: 'Write review' }).click({ timeout: 15_000 });
     await page.getByRole('textbox', { name: 'Review comment (optional)' }).fill(COMMENT);
+    await page.getByRole('button', { name: '5 stars' }).click();
     await page.getByRole('button', { name: 'Submit review' }).click();
   }
   /** Leave inside the app (the cache lives for the tab) and come back. */

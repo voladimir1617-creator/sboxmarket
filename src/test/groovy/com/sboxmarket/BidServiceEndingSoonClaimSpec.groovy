@@ -125,6 +125,26 @@ class BidServiceEndingSoonClaimSpec extends Specification {
         1 * emailService.sendAuctionEnding('a@x', _, _, _, _, '/item/99?listing=1002')
     }
 
+    def "a watcher of an auction without bids is not mailed the starting price as a top bid"() {
+        given:
+        def listing = makeListing(1003L)
+        listing.currentBid = null
+        listing.price = new BigDecimal('2.00')
+        listingRepository.claimEndingSoonNotify(1003L) >> 1
+        bidRepository.findByListing(1003L) >> []
+        watchlistAlertRepository.findActiveUserIdsForItem(99L) >> [44L]
+        steamUserRepository.findAllById(_) >> [
+            new SteamUser(id: 44L, banned: false, email: 'c@x', displayName: 'C', emailVerified: true)
+        ]
+        emailService.canSendTo(_, 'AUCTIONS') >> true
+
+        when:
+        service.notifyEndingSoon(listing)
+
+        then:
+        1 * emailService.sendAuctionEnding('c@x', _, _, new BigDecimal('2.00'), _, _, false)
+    }
+
     // ── (2) Losing claim — UPDATE returns 0 → fan-out skipped ─────────────
 
     def "notifyEndingSoon bails when claimEndingSoonNotify returns 0 (sibling pod beat us)"() {

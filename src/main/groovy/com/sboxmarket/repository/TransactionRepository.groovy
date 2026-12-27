@@ -293,13 +293,14 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
      *  per window instead of a sum + count pair per type, so the wallet
      *  page's activity tiles (deposits / sales / purchases / withdrawals /
      *  refunds) cost three queries, not thirty. PENDING and FAILED rows are
-     *  excluded so the tiles only ever show money that actually moved. */
+     *  excluded so the tiles only ever show money that actually moved. A
+     *  deposit counts what reached the wallet, not what the card was charged. */
     @Query("""
         SELECT (CASE WHEN t.type = 'REFUND' AND t.listingId IS NULL THEN 'DEPOSIT_REFUND'
                      WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection' THEN 'PROTECTION_FEE'
                      WHEN t.type = 'PURCHASE' AND t.stripeReference = 'trade_protection_reversal' THEN 'PROTECTION_REVERSAL'
                      ELSE t.type END),
-               COUNT(t), COALESCE(SUM(t.amount), 0) FROM Transaction t
+               COUNT(t), COALESCE(SUM(CASE WHEN t.type = 'DEPOSIT' THEN t.amount - COALESCE(t.feeAmount, 0) ELSE t.amount END), 0) FROM Transaction t
         WHERE t.walletId = :walletId
           AND t.status = 'COMPLETED'
           AND t.createdAt >= :since
@@ -427,6 +428,19 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
            AND t.type   = 'DEPOSIT'
     """)
     int claimCompletePendingDeposit(@Param('id') Long id, @Param('now') long now)
+
+    /** Closes a deposit its owner left unpaid. 0 = it was credited, failed or expired first. */
+    @Modifying
+    @Query("""
+        UPDATE Transaction t
+           SET t.status      = 'CANCELLED',
+               t.updatedAt   = :now,
+               t.description = CONCAT(COALESCE(t.description, ''), ' — cancelled before paying')
+         WHERE t.id     = :id
+           AND t.status = 'PENDING'
+           AND t.type   = 'DEPOSIT'
+    """)
+    int claimCancelPendingDeposit(@Param('id') Long id, @Param('now') long now)
 
     /**
      * Atomic claim for a user-initiated withdrawal self-cancel. Flips a

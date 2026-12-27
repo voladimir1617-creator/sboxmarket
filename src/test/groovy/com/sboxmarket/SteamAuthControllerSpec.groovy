@@ -75,6 +75,32 @@ class SteamAuthControllerSpec extends Specification {
         1 * resp.sendRedirect('https://steamcommunity.com/openid/login?...')
     }
 
+    @spock.lang.Unroll
+    def "a sign-in begun on #host with Steam returning to #site goes to: #to"() {
+        given: 'the session must be made on the name Steam sends people back to'
+        steamAuthService.returnUrl >> site + '/api/auth/steam/return'
+        steamAuthService.buildLoginUrl(_) >> 'https://steamcommunity.com/openid/login?...'
+        def r = new org.springframework.mock.web.MockHttpServletRequest('GET', '/api/auth/steam/login')
+        r.serverName = host
+        if (moved) r.setParameter('moved', '1')
+        def out = new org.springframework.mock.web.MockHttpServletResponse()
+
+        when:
+        controller.login('/market?q=a b&s=1', r, out)
+
+        then:
+        out.redirectedUrl == to
+        (r.getSession(false) == null) == !to.startsWith('https://steamcommunity.com/')
+
+        where:
+        host                       | site                               | moved || to
+        'skinbox.market'           | 'https://skinbox-demo.example.com' | false || 'https://skinbox-demo.example.com/api/auth/steam/login?moved=1&next=%2Fmarket%3Fq%3Da+b%26s%3D1'
+        'skinbox-demo.example.com' | 'https://skinbox.market'           | false || 'https://skinbox.market/api/auth/steam/login?moved=1&next=%2Fmarket%3Fq%3Da+b%26s%3D1'
+        'skinbox.market'           | 'https://skinbox.market'           | false || 'https://steamcommunity.com/openid/login?...'
+        'inner'                    | 'https://skinbox.market'           | true  || 'https://steamcommunity.com/openid/login?...'
+        '192.168.1.5'              | 'http://localhost:8082'            | false || 'https://steamcommunity.com/openid/login?...'
+    }
+
     // ── /login post-login destination (Codex 18:07Z owner finding) ──
 
     def "login() stashes a sanitized internal `next` path on the pre-login session"() {

@@ -27,6 +27,15 @@ class AnnouncementController {
 
     @Autowired AnnouncementService announcementService
     @Autowired AdminAuthorization adminAuthorization
+    /** Only on the public demo. */
+    @Autowired(required = false) com.sboxmarket.config.PublicDemoFilter publicDemoFilter
+
+    /** Nobody can post a banner on the demo (no staff there), so it says by
+     *  itself what it is. The id is fixed so that closing it lasts. */
+    static final Map DEMO_NOTICE = [
+        id: -1L, severity: 'INFO', createdAt: 0L, expiresAt: null,
+        message: 'This is a demo of SkinBox. Listings and sales are samples, and no real money moves.'
+    ].asImmutable()
 
     private Long requireAdminUser(HttpServletRequest req) {
         def uid = req.session.getAttribute(SteamAuthController.SESSION_USER_ID) as Long
@@ -48,7 +57,7 @@ class AnnouncementController {
         if (row == null) {
             return ResponseEntity.ok()
                 .header('Cache-Control', cache)
-                .body([announcement: null])
+                .body([announcement: publicDemoFilter?.enabled ? DEMO_NOTICE : null])
         }
         ResponseEntity.ok()
             .header('Cache-Control', cache)

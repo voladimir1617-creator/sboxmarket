@@ -14,8 +14,8 @@ import org.springframework.core.env.SystemEnvironmentPropertySource
  * hosting panels and `docker --env-file` keep quotes as part of the value.
  *
  * The cleaned values go in FRONT of the real environment, so the checks and
- * every bean read the same thing. Called by {@link ProdConfigValidator} only,
- * so it does nothing outside the `prod` profile.
+ * every bean read the same thing. Called by {@link ProdConfigValidator}: all
+ * of them on `prod`, the site address alone on `demo`.
  */
 class ProdSettingCleaner {
 
@@ -64,12 +64,24 @@ class ProdSettingCleaner {
             String raw = real[name] as String
             if (raw != null && clean(raw) != raw) cleaned[name] = clean(raw)
         }
+        putInFront(env, cleaned)
+        cleaned.keySet().toList()
+    }
+
+    /** The demo's one pasted address. With a slash at its end Steam was given
+     *  `https://site//api/...` to come back to, and nobody could sign in. */
+    static void cleanAddress(ConfigurableEnvironment env) {
+        String raw = env.systemEnvironment['APP_PUBLIC_URL'] as String
+        String good = clean(raw)?.replaceFirst('/+$', '')
+        if (good != raw) putInFront(env, [APP_PUBLIC_URL: good])
+    }
+
+    private static void putInFront(ConfigurableEnvironment env, Map<String, Object> cleaned) {
         if (cleaned) {
             def source = new SystemEnvironmentPropertySource(SOURCE_NAME, cleaned)
             String anchor = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME
             if (env.propertySources.contains(anchor)) env.propertySources.addBefore(anchor, source)
             else env.propertySources.addLast(source)
         }
-        cleaned.keySet().toList()
     }
 }

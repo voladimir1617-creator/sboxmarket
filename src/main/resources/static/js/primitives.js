@@ -215,7 +215,7 @@ export function LoadFailed({ title, text, onRetry, btn, children }) {
     h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, title),
     h('div', { className: 'empty-state-sub' }, text),
     h('div', { className: children ? 'empty-state-actions' : undefined },
-      h('button', { className: 'btn btn-accent', onClick: onRetry, ...btn }, 'Retry'), children));
+      h('button', { className: 'btn btn-accent', onClick: onRetry, ...btn }, btn?.children || 'Retry'), children));
 }
 
 /** One section of a page failed to load: say so where it would have been,
@@ -226,6 +226,33 @@ export function LoadFailedNote({ text, onRetry, testId }) {
     h('button', { type: 'button', className: 'btn btn-sm', onClick: onRetry }, 'Retry'));
 }
 
+/** Where a buyer without a Steam trade URL gives it: in the dialog that needs it. */
+export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where should the item be sent?', value, error, onChange }) {
+  // On a phone the reason came out under the dialog's buttons.
+  const errRef = useRef(null);
+  useEffect(() => { if (error) errRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  return h('div', { className: 'buy-confirm-tradeurl', 'data-testid': id },
+    h('label', { htmlFor: id + '-input', className: 'buy-confirm-tradeurl-label' }, label),
+    h('div', { className: 'buy-confirm-tradeurl-hint' },
+      'Paste your Steam trade URL. The item is sent to it, and it is saved to your profile for next time. Find it on ',
+      h('a', { href: 'https://steamcommunity.com/my/tradeoffers/privacy', target: '_blank', rel: 'noopener noreferrer' },
+        'Steam \u2192 Trade offers \u2192 Who can send me offers'),
+      '.'),
+    h('input', {
+      id: id + '-input',
+      type: 'url',
+      className: 'wallet-amount-input',
+      inputMode: 'url',
+      autoComplete: 'off',
+      spellCheck: false,
+      placeholder: 'https://steamcommunity.com/tradeoffer/new/?partner=\u2026&token=\u2026',
+      value,
+      'aria-invalid': error ? 'true' : undefined,
+      'aria-describedby': error ? id + '-err' : undefined,
+      onChange: (e) => onChange(e.target.value)
+    }),
+    error && h('div', { ref: errRef, id: id + '-err', className: 'wallet-error', role: 'alert' }, error));
+}
 export function Money({ value, className }) {
   const s = fmt(value);
   const dot = s.lastIndexOf('.');

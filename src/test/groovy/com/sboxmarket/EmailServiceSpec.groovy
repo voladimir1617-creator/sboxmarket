@@ -2041,12 +2041,34 @@ class EmailServiceSpec extends Specification {
             f.text.contains('$12.50') &&
             // The link to the listing must be present so the user can act in one click.
             f.text.contains('/item/42') &&
-            // Auto-bid mention is the load-bearing reassurance — pin the
-            // copy so a template refactor can't drop the "may have re-raised
-            // on your behalf" caveat (otherwise users panic-bid manually
-            // even when their auto-bid already covered them).
-            f.text.contains('auto-bid')
+            // Only the leader's bid is ever raised, so an auto-bid that was
+            // outbid has stopped: the mail must not say it may still act.
+            f.text.contains('An auto-bid you set earlier on this auction has stopped.') &&
+            !f.text.contains('re-raised')
         })
+    }
+
+    def "sendAuctionEnding calls a starting price a starting price, and states the real 30-second rule"() {
+        given:
+        def svc = newService(mailSender: mailSender, smtpHost: 'smtp.example.com')
+
+        when: 'nobody has bid yet'
+        svc.sendAuctionEnding('user@example.com', 'Alice', 'Skull Mask', new BigDecimal('2.00'), 6L, '/item/1', false)
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
+            f.text.contains('No bids yet. Starting bid: $2.00') &&
+            !f.text.contains('top bid') && !f.text.contains('raise your bid') &&
+            f.text.contains('moves the close to 30 seconds after that bid, up to 20 times')
+        })
+
+        when: 'there is a bid'
+        svc.sendAuctionEnding('user@example.com', 'Alice', 'Skull Mask', new BigDecimal('5.00'), 6L, '/item/1')
+        svc.awaitSmtpForTests()
+
+        then:
+        1 * mailSender.send({ MimeMessage msg -> fields(msg).text.contains('Current top bid: $5.00') })
     }
 
     def "sendAuctionOutbid omits the URL clause when itemUrl is null but still sends"() {
