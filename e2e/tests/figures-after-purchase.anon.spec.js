@@ -7,7 +7,9 @@ const { test, expect } = require('@playwright/test');
 const dbRow = (page, name) => page.locator('tr', { hasText: name }).first();
 
 test('the Database counts a copy out as soon as it is bought', async ({ page }) => {
-  await page.goto('/api/auth/steam/dev-login?userId=3&next=/market');
+  // Player 5 buys one of SkinBox's own copies: other tests on this server
+  // expect players 3 and 4 to have no trades and no notifications.
+  await page.goto('/api/auth/steam/dev-login?userId=5&next=/market');
   const api = async (method, path, body) => page.evaluate(async ([m, p, b]) => {
     const csrf = document.cookie.split('; ').find(c => /csrf/i.test(c.split('=')[0]));
     const r = await fetch('/api' + p, { method: m, cache: 'no-store', body: b ? JSON.stringify(b) : undefined,
@@ -18,9 +20,9 @@ test('the Database counts a copy out as soon as it is bought', async ({ page }) 
   const url = `https://steamcommunity.com/tradeoffer/new/?partner=${BigInt(steamId) - 76561197960265728n}&token=E2eSetup1`;
   expect((await api('PUT', '/profile/trade-url', { tradeUrl: url })).status).toBe(200);
   await api('POST', '/wallet/deposit', { amount: 100 });
-  const rows = (await api('GET', '/listings?limit=99&offset=0')).body.items
-    .filter(l => l.listingType === 'BUY_NOW' && l.sellerUserId !== 3 && Number(l.price) < 90);
-  const pick = rows.find(l => rows.filter(o => o.item.id === l.item.id).length > 1 && rows.every(o => o.item.id !== l.item.id || Number(o.price) >= Number(l.price)));
+  const all = (await api('GET', '/listings?limit=99&offset=0')).body.items.filter(l => l.listingType === 'BUY_NOW');
+  const rows = all.filter(l => l.sellerUserId == null && Number(l.price) < 90);
+  const pick = rows.find(l => all.filter(o => o.item.id === l.item.id).length > 1 && all.every(o => o.item.id !== l.item.id || Number(o.price) >= Number(l.price)));
   const name = pick.item.name;
   const live = async () => {
     const all = (await api('GET', `/listings/item/${pick.item.id}`)).body;
