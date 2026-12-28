@@ -45,7 +45,7 @@ test.describe('pass119 · Following list (real jar)', () => {
     const names = await (await page.request.get(`${base}/api/sellers/names?ids=5`)).json();
     const who = names['5'] || names[5];
     expect(who, 'seller 5 has a display name').toBeTruthy();
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     await expect(page.getByRole('button', { name: `Unfollow ${who}` })).toBeVisible({ timeout: 20_000 });
     const link = page.locator('.profile-row a[href="/stall/5"]').first();
     await link.scrollIntoViewIfNeeded();

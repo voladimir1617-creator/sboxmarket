@@ -73,7 +73,7 @@ test.describe('pass222b · market cards and item pages (real jar, writes stubbed
     await card.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     page.off('response', keep);
-    const left = await scrollTop(page);
+    const stood = (await card.boundingBox()).y;
     const href = await card.getAttribute('href');
     await card.click();
     await expect(page).toHaveURL(new RegExp(href.replace('?', '\\?') + '$'));
@@ -92,7 +92,9 @@ test.describe('pass222b · market cards and item pages (real jar, writes stubbed
     await page.goBack();
     await expect(page.locator('h1.modal-name')).toHaveText('Lunar Jacket 2026', { timeout: 20_000 });
     await expect(card).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => scrollTop(page)).toBeGreaterThan(left - 40);
+    // The refused buy orders leave their 215px out above the rail: the rail has
+    // to stand where it stood on the screen, whatever the page's length is now.
+    await expect.poll(async () => Math.abs((await card.boundingBox()).y - stood)).toBeLessThan(40);
     await expect(card).toBeInViewport();
     expect(refused).toBeGreaterThan(0);
   });

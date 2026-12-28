@@ -160,7 +160,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await signedIn(page);
     await page.route('**/api/profile/blocks?**', (r) => r.fulfill(json({ items: [{ blockedUserId: 9, displayName: 'dave' }] })));
     await page.route('**/api/profile/blocks/9', (r) => r.fulfill(json({ ok: true })));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Unblock dave' });
     await btn.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await btn.focus();
@@ -173,7 +173,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await signedIn(page);
     await page.route('**/api/profile/blocks?**', (r) => r.fulfill(json({ items: [{ blockedUserId: 9, displayName: 'dave' }, { blockedUserId: 10, displayName: 'eve' }] })));
     await page.route('**/api/profile/blocks', (r) => r.fulfill(json({ removed: 2 })));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const all = page.getByRole('button', { name: 'Unblock all users' });
     await all.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await all.focus();
@@ -188,7 +188,7 @@ test.describe('pass 102 · profile blocked and following lists', () => {
     await page.route('**/api/sellers/names**', (r) => r.fulfill(json({ 9: 'dave' })));
     await page.route('**/api/follows/9', (r) => r.fulfill(json({ ok: true })));
     await page.route('**/api/profile/blocks?**', (r) => r.fulfill(json({ items: [] })));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Unfollow dave' });
     await btn.scrollIntoViewIfNeeded({ timeout: 20_000 });
     await btn.focus();

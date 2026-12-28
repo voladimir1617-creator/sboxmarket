@@ -47,14 +47,14 @@ async function withSteamName(page, name) {
 test.describe('pass222c · names and the account menu (real jar, writes stubbed)', () => {
   test('avatar stand-in: two whole characters, no zero-width ones', async ({ page }) => {
     await withSteamName(page, 'B\u{1F480}b');
-    await page.goto(`${JAR}/profile/personal`);
+    await page.goto(`${JAR}/profile`);
     // Half an emoji was drawn as a replacement mark: "B\uD83D".
     await expect(page.locator('.user-chip-avatar [role=img]')).toHaveText('B\u{1F480}', { timeout: 20_000 });
     await expect(page.locator('.profile-avatar [role=img]')).toHaveText('B\u{1F480}');
 
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await withSteamName(page, '​zed');
-    await page.goto(`${JAR}/profile/personal`);
+    await page.goto(`${JAR}/profile`);
     // A leading zero-width space left a single visible letter.
     await expect(page.locator('.profile-avatar [role=img]')).toHaveText('ZE', { timeout: 20_000 });
   });
@@ -62,10 +62,11 @@ test.describe('pass222c · names and the account menu (real jar, writes stubbed)
   test('a blank-looking Steam name reads as no name on the chip and Profile', async ({ page }) => {
     // U+3164 is the usual "blank" Steam name: it draws as nothing.
     await withSteamName(page, 'ㅤ');
-    await page.goto(`${JAR}/profile/personal`);
+    await page.goto(`${JAR}/profile`);
     await expect(page.locator('.user-chip-name')).toHaveText('Player', { timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'User menu · @Player' })).toBeVisible();
     await expect(page.locator('.profile-name')).toContainText('Player');
+    await page.goto(`${JAR}/profile/personal`);
     const row = page.locator('.profile-row').filter({ has: page.locator('.profile-row-label', { hasText: 'Display Name' }) });
     await expect(row.locator('.profile-row-value')).toHaveText('—');
   });

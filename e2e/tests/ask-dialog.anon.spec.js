@@ -128,8 +128,10 @@ test.describe('question box', () => {
   });
 
   test('is a bottom sheet with full-size buttons on a phone', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
     const { opener } = await openTrades(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // On a phone Cancel is under the row's Details.
+    await page.getByRole('button', { name: /^Details of/ }).first().click();
     await opener.click();
     await expect(question(page)).toBeVisible();
     await page.waitForTimeout(400);

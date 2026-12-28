@@ -97,7 +97,7 @@ test.describe('pass133 · copy and share confirmations are read out (real jar)',
 
   test('Profile Copy Steam ID: the copy is announced', async ({ page }) => {
     await realSignIn(page);
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     const btn = page.getByRole('button', { name: 'Copy Steam ID', exact: true });
     await btn.click({ timeout: 20_000 });
     await expect(btn).toHaveText('✓');

@@ -38,7 +38,8 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
                                             org.springframework.data.domain.Pageable pageable)
 
     /** Drives the scheduled sweeper — every ACTIVE alert joined to the
-     *  current item lowestPrice. Returns the alert row alongside the
+     *  current item lowestPrice. A price alert follows buy-now copies of
+     *  someone else: beside the owner's own copy, an auction bid is no floor. Returns the alert row alongside the
      *  current floor AND the item name so the sweeper doesn't need a
      *  second fetch.
      *
@@ -65,7 +66,8 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.isListed = true
           AND (a.targetPrice >= 99999
                OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
-                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION'
+                             AND (b.sellerUserId IS NULL OR b.sellerUserId <> a.userId))
                OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
                              AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
@@ -86,7 +88,8 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.isListed = true
           AND (a.targetPrice >= 99999
                OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
-                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION'
+                             AND (b.sellerUserId IS NULL OR b.sellerUserId <> a.userId))
                OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
                              AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
@@ -110,7 +113,8 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.isListed = true
           AND (a.targetPrice >= 99999
                OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
-                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION'
+                             AND (b.sellerUserId IS NULL OR b.sellerUserId <> a.userId))
                OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
                              AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)
@@ -144,7 +148,8 @@ interface WatchlistAlertRepository extends JpaRepository<WatchlistAlert, Long> {
           AND i.isListed = true
           AND (a.targetPrice >= 99999
                OR EXISTS (SELECT b.id FROM Listing b WHERE b.item.id = i.id AND b.status = 'ACTIVE'
-                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION')
+                             AND (b.hidden IS NULL OR b.hidden = false) AND b.listingType <> 'AUCTION'
+                             AND (b.sellerUserId IS NULL OR b.sellerUserId <> a.userId))
                OR NOT EXISTS (SELECT x.id FROM Listing x WHERE x.item.id = i.id AND x.status = 'ACTIVE'
                              AND (x.hidden IS NULL OR x.hidden = false) AND x.listingType = 'AUCTION'))
     """)

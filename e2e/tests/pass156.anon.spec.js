@@ -142,7 +142,7 @@ test.describe('pass156k · Personal Info activity lists (real jar)', () => {
       { id: 1, createdAt: now - 60e3, ipAddress: '10.0.0.1', userAgent: 'Mozilla/5.0 Chrome/120' },
       { id: 2, createdAt: now - 864e5, ipAddress: '10.0.0.2', userAgent: 'Mozilla/5.0 Firefox/121' },
     ])));
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     await page.getByRole('button', { name: 'Show last 20 sign-ins' }).click({ timeout: 20_000 });
     const list = page.getByRole('list', { name: 'Recent sign-ins' });
     await expect(list.getByRole('listitem')).toHaveCount(2);
@@ -157,7 +157,7 @@ test.describe('pass156k · Personal Info activity lists (real jar)', () => {
       { id: 1, eventType: 'API_KEY_MINTED', summary: 'Key sb_abc', createdAt: now - 60e3 },
       { id: 2, eventType: 'TWOFA_RESET', summary: '', createdAt: now - 864e5 },
     ])));
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     await page.getByRole('button', { name: 'Show recent security events' }).click({ timeout: 20_000 });
     const list = page.getByRole('list', { name: 'Security activity' });
     await expect(list.getByRole('listitem')).toHaveCount(2);

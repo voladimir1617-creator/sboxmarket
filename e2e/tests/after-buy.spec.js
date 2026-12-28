@@ -73,7 +73,7 @@ test('Verify with an empty code box says what to do', async ({ page }) => {
     body.user = { ...(body.user || {}), email: 'e2e@example.com', emailVerified: false };
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/profile');
+  await page.goto('/profile/personal');
   const row = page.locator('.profile-row').filter({ hasText: /^\s*Email/ }).first();
   await row.getByRole('button', { name: 'Verify', exact: true }).click();
   await expect(row).toContainText(/Paste the code from your verification email/);

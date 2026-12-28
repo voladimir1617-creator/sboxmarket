@@ -7,17 +7,17 @@ import {
   signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite,
   linkifyText, highlightMatch, useTestMode, testModeCopy, currencySymbol, approxNote, platformFee,
   sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText,
-  missingFor, promised, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
+  missingFor, TEXT_LINK, TopUpLink, orderMoneyNote, spendable, promised, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
   unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent,
   asStored, useMoneySettled, REVIEW_NEEDS_STARS
 } from './utils.js';
 import {
   ItemImage, RarityBadge, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange,
-  PriceFreshnessChip, LoadFailed, LoadFailedNote, csvLabel
+  PriceFreshnessChip, LoadFailed, LoadFailedNote, TradeUrlField, csvLabel, MoreMenu
 } from './primitives.js';
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
-import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
+import { AccountNav, AccountPage, PROFILE_SECTIONS, profilePath, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep, goBack } from './router.js';
 import { buyableNow, maxOverFloor } from './auction-panel.js';
 import { BuyOrdersPage } from './csfloat-modals.js';
@@ -52,6 +52,13 @@ export { InfoModal };
 // stall price edit) stay in dollars: fmt() converts to the display
 // currency, so a "Floor €9.20" chip used to fill 10.00 into a USD field.
 // Negative values keep the sign outside the symbol, like fmt().
+// The buyer's own waiting offer, with too little in the wallet to pay for it.
+const offerMoneyNote = (o, wallet, onTopUp) => o.status === 'PENDING' && o.author !== 'SELLER' && missingFor(wallet, o.amount) > 0 &&
+  h('div', { className: 'item-sub', 'data-testid': 'offer-money', style: { color: 'var(--warn)' } },
+    depositsClosedText(wallet) ? 'Your balance is too low for this offer. If the seller accepts, it lapses.'
+      : [h(TopUpLink, { key: 'l', wallet, onTopUp, want: { kind: 'offer', href: '/offers/outgoing', label: `your offer on ${o.itemName || 'the item'}`, listingId: o.listingId, price: o.amount } }),
+          ' before the seller answers, or the offer lapses.']);
+
 // Taking a seller's counter buys the item, so it asks first like Buy now.
 // The balance is read fresh: these lists stay open while other money moves.
 // Short of money, it offers the top-up instead, as the Buy now dialog does.
@@ -1264,9 +1271,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
   // render") when the parent toggles `me` from null → user (e.g. signing
   // in while the modal is open, or the first render before auth resolves).
   // Batch 376 fix: every hook declaration lives above the guard clause.
-  const [tab, setTab]             = useState(initialTab || 'personal');
+  const [tab, setTab]             = useState(initialTab || 'overview');
   // undefined until /profile/me answers (null if it failed), so the page
-  // can hold the Account Standing card's place while it loads.
+  // can hold the Account standing line's place while it loads.
   const [profile, setProfile]     = useState(undefined);
   const [profileErr, setProfileErr] = useState(false);
   const [profileRetry, setProfileRetry] = useState(0);
@@ -1298,9 +1305,9 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
   // Allowlist is inlined (rather than referencing TAB_TITLES, which is
   // declared below the anon guard) so the effect is self-contained.
   useEffect(() => {
-    const VALID = ['personal','listings','transactions','buyorders','autobids','trades','offers','reviews','support','developers'];
+    const VALID = ['overview','personal','listings','transactions','buyorders','autobids','trades','offers','reviews','support','developers'];
     // Bare /profile (Back, the nav link) means the default tab.
-    const next = initialTab && VALID.includes(initialTab) ? initialTab : 'personal';
+    const next = initialTab && VALID.includes(initialTab) ? initialTab : 'overview';
     setTab(next);
     // Back/Forward from a focused tab: focus follows the selected tab.
     if (document.activeElement?.id?.startsWith('profile-tab-')) document.getElementById('profile-tab-' + next)?.focus();
@@ -1322,6 +1329,14 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
     fetchProfile().then(p => { if (!alive) return; if (p) setProfile(p); else setProfileErr(true); });
     return () => { alive = false; };
   }, [me, profileRetry]);
+
+  // /profile?set=… and /profile?verify=… (item page, Sell, emails) are about a
+  // field on Personal Info. Before the effect below, which reads and drops ?verify.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (window.location.pathname.replace(/\/$/, '') === '/profile' && !q.get('tab') && (q.get('set') || q.get('verify')))
+      navigate('/profile/personal' + window.location.search, true);
+  }, []);
 
   // Batch 893 — auto-submit the verification token when the user
   // lands on /profile?verify=<token> from an email click. Pre-batch-
@@ -1374,7 +1389,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
   // the header title mirrors that tab so anonymous viewers don't see
   // "Profile · Sign in required" on a page they asked to be Support.
   const TAB_TITLES = {
-    personal:     'Profile',
+    personal:     'Personal Info',
     listings:     'Listings',
     transactions: 'Transactions',
     buyorders:    'Buy Orders',
@@ -1413,23 +1428,6 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
   }
   if (!me) return h(InfoModal, { title: modalTitle, onClose },
     h(SignInNeededEmptyState, { what: signInWhat, mailto: signInMailto }));
-
-  const maskAmount = (val) => privacy ? '$•••••' : fmt(val);
-  // Profile totals: a dash until /profile/me answers (and when it failed).
-  // `|| 0` printed "$0.00 purchases · $0.00 net · $0.00 portfolio" for the
-  // whole of a slow load, and for good on a failed one, which reads as a
-  // real (and wrong) answer about the buyer's money.
-  const statAmt = (val) => privacy ? '$•••••' : (profile ? fmt(val || 0) : '—');
-  const netVal = parseFloat(profile?.stats?.net || 0);
-  const netClass = profile ? (netVal >= 0 ? 'green' : 'red') : '';
-  // One spelling for the Net figure in both the earnings card and the stat
-  // strip below it: the wallet's "−$12.00" (true minus, no gap). They used
-  // to read "− $12.00" and "-$12.00" side by side on the same screen.
-  const netAmt = () => {
-    if (privacy || !profile) return statAmt(0);
-    const s = fmt(netVal);
-    return s.startsWith('-') ? '−' + s.slice(1) : s;
-  };
 
   const runSync = async () => {
     if (syncBusyRef.current) return;
@@ -1501,7 +1499,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
           // navigate() jumps to the top of the page; a tab switch keeps
           // the tab bar where the user tapped it.
           const y = window.scrollY;
-          navigate('/profile/' + t.id);
+          navigate(profilePath(t.id));
           window.scrollTo({ top: y, behavior: 'instant' });
         },
         onKeyDown: (e) => {
@@ -1521,7 +1519,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
             // CSFloat-1:1: mirror the click handler — keyboard tab
             // switching must also sync the URL + document.title via the
             // SPA router, otherwise arrow-keying leaves them stale.
-            navigate('/profile/' + TABS[next].id);
+            navigate(profilePath(TABS[next].id));
             // Focus follows the selection; the old tab is now tabIndex -1.
             document.getElementById('profile-tab-' + TABS[next].id)?.focus();
           }
@@ -1533,200 +1531,6 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
     )
     ),
     h('div', { className: 'acct-main' },
-    // Who you are and what you hold: the first section only. The others open on their own content.
-    tab === 'personal' && h('div', { className: 'profile-top' },
-    /* Hero: avatar + name + earnings privacy toggle + account standing bar */
-    h('div', { className: 'profile-hero-split' },
-    h('div', { className: 'profile-hero' },
-      h('div', { className: 'profile-avatar' },
-        h(Avatar, {
-          src: me.avatarUrl,
-          name: shownName(me.displayName, 'Player'),
-          alt: shownName(me.displayName, 'Player'),
-          style: { width: '100%', height: '100%', borderRadius: 'inherit', border: 0, fontSize: 24 }
-        })
-      ),
-      h('div', { style: { flex: 1, minWidth: 0 } },
-        // The name heads the overview, as the stall hero's name does.
-        h('div', { className: 'profile-name', role: 'heading', 'aria-level': 2 }, shownName(me.displayName, 'Player'),
-          // Account standing chip — single source of truth for "is this
-          // account in trouble / verified / unverified". Most users see
-          // "Good standing" (quiet green). Banned, pending-deletion, or
-          // unverified-email users get a louder chip that nudges them
-          // toward the resolution path (Profile → Personal Info for
-          // verification, Support for unban appeals).
-          (() => {
-            if (me.banned) {
-              return h('span', {
-                className: 'acct-tag bad',
-                title: me.banReason ? ('Reason: ' + me.banReason) : 'Account is currently suspended — contact Support to appeal.'
-              }, 'SUSPENDED');
-            }
-            if (profile?.user?.deletionRequestedAt) {
-              return h('span', {
-                className: 'acct-tag warn',
-                title: 'Account deletion requested — cancel below to reverse before staff finalises.'
-              }, 'Deletion pending');
-            }
-            if (me.role === 'ADMIN' || me.role === 'CSR') {
-              return h('span', {
-                className: 'acct-tag',
-                title: 'Staff role — admin/CSR surfaces are available from the user menu.'
-              }, me.role === 'ADMIN' ? 'Admin' : 'CSR');
-            }
-            if (me.email && !me.emailVerified) {
-              return h('span', {
-                className: 'acct-tag warn',
-                title: 'Check your inbox for a verification link — required for withdrawals.'
-              }, 'Email unverified');
-            }
-            // Low ratings put the Account Standing gauge below at Poor or
-            // At Risk; the header must not call that good standing.
-            const standing = profile?.accountStanding;
-            if (standing && (standing.state === 'poor' || standing.state === 'at_risk')) {
-              return h('span', {
-                className: 'acct-tag warn',
-                title: standing.note || 'See Account Standing below.'
-              }, standing.label || 'At Risk');
-            }
-            // Unknown until the profile loads (or if it failed): don't claim it,
-            // but keep its room: on a small phone it takes a line of its own.
-            if (!standing) return h('span', { className: 'acct-tag ok', 'aria-hidden': 'true', style: { visibility: 'hidden', minWidth: 112 } }, '\u00a0');
-            return h('span', {
-              className: 'acct-tag ok',
-              title: 'No flags on this account — good standing.'
-            }, 'Good standing');
-          })()
-        ),
-        h('div', { className: 'profile-id' },
-          'Steam ID · ',
-          h('span', { style: { marginRight: 10 } }, me.steamId64),
-          // Member-since chip — pulled from the profile's createdAt so
-          // veterans get a subtle tenure signal (and brand-new users get
-          // a nudge that they're fresh). Rendered next to Steam ID so
-          // the line stays compact. The signed-in user already carries the
-          // date, so it shows at first paint rather than popping in (and
-          // pushing the page down) when the profile arrives.
-          (() => {
-            const createdAt = profile?.user?.createdAt || me.createdAt;
-            return createdAt && h('span', {
-              style: { display: 'inline-block' },
-              title: 'Account created ' + new Date(createdAt).toLocaleString()
-            }, 'Member since ', new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }));
-          })(),
-          // Self-rating chip (batch 491). Renders the user's own seller
-          // rating next to their tenure so sellers see their score at a
-          // glance every time they open the profile. Hidden before the
-          // first review arrives so new users don't see a ★ 0 placeholder.
-          profile?.rating && profile.rating.count > 0 && h('span', {
-            style: { marginLeft: 10, fontSize: 13, color: 'var(--warn)', fontWeight: 650 },
-            title: `${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'} across your completed sales`,
-            role: 'img',
-            'aria-label': `Rated ${Number(profile.rating.average || 0).toFixed(1)} out of 5 from ${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'}`
-          }, '★ ', Number(profile.rating.average || 0).toFixed(1), ' (', profile.rating.count, ')')
-        ),
-        h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 } },
-          me.profileUrl && h('a', { href: me.profileUrl, target: '_blank', rel: 'noopener noreferrer', className: 'profile-link' }, 'View Steam profile', h('span', { 'aria-hidden': 'true' }, ' ↗')),
-          // Copy-my-stall-URL affordance. Users wanting to share their
-          // storefront with friends or on Discord didn't have a single-
-          // click copy before — they had to navigate to /stall/{my-id}
-          // and then use the stall page's share button. Inline here is
-          // one hop.
-          h('button', {
-            className: 'profile-link',
-            title: 'Copy your public stall link to the clipboard',
-            onClick: async (e) => {
-              e.preventDefault();
-              const url = window.location.origin + '/stall/' + me.id;
-              try {
-                if (navigator.clipboard?.writeText) {
-                  await navigator.clipboard.writeText(url);
-                  toast('Stall link copied.', 'ok');
-                } else {
-                  askCopy('Copy your stall link', url);
-                }
-              } catch (_) {
-                askCopy('Copy your stall link', url);
-              }
-            }
-          }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy stall link')
-        )
-      ),
-      // Privacy toggle moved to the Earnings card header in batch 610.
-    )
-    ),
-
-    /* Hero stats — amounts optionally masked. Portfolio value is new: the
-       backend sums inventory + active-listings by current floor so the user
-       sees total $ tied up at a glance. */
-    h('div', { className: 'profile-stats' },
-      h('div', { className: 'profile-stat' },
-        h('div', { className: 'profile-stat-label' }, 'Balance'),
-        h('div', { className: 'profile-stat-val accent' }, wallet ? maskAmount(wallet.balance || 0) : '—')
-      ),
-      h('div', { className: 'profile-stat' },
-        h('div', { className: 'profile-stat-label', title: 'Items you own at their current market floor, plus your active listings at your asking price.' }, 'Portfolio'),
-        h('div', { className: 'profile-stat-val' }, statAmt(profile?.portfolio?.totalValue))
-      ),
-      h('div', { className: 'profile-stat' },
-        h('div', { className: 'profile-stat-label', title: 'What your sales have added to your balance, after the 2% fee. A sale counts once the buyer confirms it.' }, 'Sales received'),
-        h('div', { className: 'profile-stat-val' }, statAmt(profile?.stats?.totalSold)),
-        parseFloat(profile?.stats?.salesInEscrow) > 0 && h('div', { className: 'wallet-activity-sub' }, '+ ' + statAmt(profile.stats.salesInEscrow) + ' in\u00a0escrow')
-      ),
-      h('div', { className: 'profile-stat' },
-        h('div', { className: 'profile-stat-label' }, 'Total purchased'),
-        h('div', { className: 'profile-stat-val' }, statAmt(profile?.stats?.totalPurchased)),
-        // "of it": a purchase counts in the total from the moment it is paid.
-        parseFloat(profile?.stats?.purchasesInEscrow) > 0 && h('div', { className: 'wallet-activity-sub' }, statAmt(profile.stats.purchasesInEscrow) + ' of it in\u00a0escrow')
-      ),
-      h('div', { className: 'profile-stat' },
-        h('div', { className: 'profile-stat-label', title: 'Sales received minus purchases, since you joined. Deposits and withdrawals are not counted.' }, 'Sales minus purchases'),
-        h('div', {
-          className: `profile-stat-val ${netClass}`
-        }, netAmt())
-      ),
-      h('button', {
-        className: 'profile-earnings-toggle',
-        onClick: () => setPrivacy(p => !p),
-        title: privacy ? 'Show amounts' : 'Hide amounts',
-        'aria-label': privacy ? 'Show amounts' : 'Hide amounts'
-      }, h(MaterialIcon, { name: privacy ? 'visibility_off' : 'visibility', size: 18, fill: true }))
-    ),
-
-    /* Account Standing gauge — 5-node horizontal ladder per CSFloat
-       Visual Manual §23. Nodes ordered Excellent → Good → Poor → At Risk
-       → Banned. The current state highlights a coloured ring + fills the
-       trailing line. Note line on the right explains the state (e.g.
-       "No restrictions on your account" or "Average rating 2.4★"). */
-    (profile === undefined || profile?.accountStanding) && (() => {
-      // While loading: the same card with no node lit and no note, so the
-      // tabs below don't jump down when the standing arrives.
-      const loading = profile === undefined;
-      const standing = loading ? { state: null, note: '\u00a0' } : profile.accountStanding;
-      const NODES = [
-        { id: 'excellent', label: 'Excellent' },
-        { id: 'good',      label: 'Good' },
-        { id: 'poor',      label: 'Poor' },
-        { id: 'at_risk',   label: 'At Risk' },
-        { id: 'banned',    label: 'Banned' }
-      ];
-      const idx = loading ? -1 : Math.max(0, NODES.findIndex(n => n.id === standing.state));
-      return h('div', {
-        className: 'standing', 'aria-busy': loading ? 'true' : undefined, 'data-testid': 'account-standing'
-      },
-        h('div', { role: 'heading', 'aria-level': 2, className: 'standing-title' }, 'Account Standing'),
-        h('div', { className: 'standing-note' }, standing.note || 'No recent restrictions'),
-        // Always shown, also while loading, so the rows below do not move.
-        h('div', { className: 'standing-note standing-how' }, 'Excellent starts at 10 completed sales. If you have reviews, they must average 4 or more.'),
-        h('div', { className: 'standing-scale' },
-          NODES.map((n, i) => h('div', {
-            key: n.id, className: `standing-step ${i === idx ? 'on ' + n.id : ''}`,
-            // The lit step is the account's level; say so to screen readers too.
-            'aria-current': i === idx ? 'step' : undefined
-          }, n.label)))
-      );
-    })()),
-
     // Batch 936 — tabpanel wrapper so the active tab button has a matching
     // role="tabpanel"/aria-labelledby target. One panel node tracks the
     // active tab (content is single-rendered, so a per-tab panel array
@@ -1736,11 +1540,12 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
       id: 'profile-panel-' + tab,
       'aria-labelledby': 'profile-tab-' + tab
     },
-      tab === 'personal' && profileErr && h(LoadFailed, { title: "Couldn't load your profile details",
+      (tab === 'personal' || tab === 'overview') && profileErr && h(LoadFailed, { title: "Couldn't load your profile details",
           text: "Your account is not affected. Check your connection and try again.",
           onRetry: (e) => { focusPastOnUnmount(e.currentTarget, PROFILE_TAB_NOW); setProfileRetry(n => n + 1); } }),
+      tab === 'overview' && h(ProfileOverview, { me, profile, profileErr, wallet, transactions, badges, privacy, onPrivacy: () => setPrivacy(v => !v) }),
       tab === 'personal' && !profileErr && h(ProfilePersonalTab, {
-        me, profile, syncing, onSync: runSync, transactions, privacy,
+        me, profile, syncing, onSync: runSync,
         // Batch 929 — lightweight profile refresh for actions that need
         // to pick up the new `profile.user.deletionRequestedAt` state
         // without triggering a Steam sync round-trip (onSync does both).
@@ -1754,7 +1559,7 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
       }),
       tab === 'listings'    && h(ProfileListingsTab, { me }),
       tab === 'transactions' && h(ProfileTransactionsTab, { transactions, privacy, onRetry: onRefresh }),
-      tab === 'buyorders'   && h(ProfileBuyOrdersTab, { me }),
+      tab === 'buyorders'   && h(ProfileBuyOrdersTab, { me, wallet, onTopUp }),
       tab === 'autobids'    && h(ProfileAutoBidsTab, null),
       tab === 'trades'      && h(ProfileTradesTab, { me, privacy }),
       tab === 'offers'      && h(ProfileOffersTab, { onTopUp, wallet }),
@@ -1762,6 +1567,252 @@ export function ProfileModal({ onClose, me, wallet, transactions, onRefresh, onT
       tab === 'support'     && h(ProfileSupportTab, { me }),
       tab === 'developers'  && h(ProfileDevelopersTab, null)
     )
+    )
+  );
+}
+
+// /profile: who you are, your money, what waits on you, what you bought last.
+// Every field you can change is on Personal Info; the steps below link to it.
+function ProfileOverview({ me, profile, profileErr, wallet, transactions, badges, privacy, onPrivacy }) {
+  const money = (v) => privacy ? '$•••••' : fmt(v || 0);
+  // A dash until /profile/me answers, and when it failed: "$0.00" would read
+  // as a real (and wrong) answer about the buyer's money.
+  const amt = (v) => privacy ? '$•••••' : (profile ? fmt(v || 0) : '—');
+  const net = parseFloat(profile?.stats?.net || 0);
+  const fact = (label, title, value, cls) => h('div', { key: label },
+    h('dt', { title }, label), h('dd', { className: cls }, value));
+
+  const u = profile?.user || me;
+  const steps = [
+    !u.email && ['email', 'Add an email address'],
+    !u.emailVerified && ['verify', 'Verify your email'],
+    !u.tradeUrl && ['trade-url', 'Set your Steam trade URL'],
+    !profile?.twoFactorEnabled && ['2fa', 'Protect your account with 2FA (recommended)']
+  ].filter(Boolean);
+  // Room is held while the profile loads, but not in a browser that has
+  // already seen this account with all four done.
+  const setupKey = 'sb_setup_done_' + me.id;
+  const seenDone = !profile && stored(setupKey) === '1';
+  useEffect(() => {
+    if (!profile) return;
+    try { if (steps.length) localStorage.removeItem(setupKey); else localStorage.setItem(setupKey, '1'); } catch (_) {}
+  }, [profile]);
+
+  const n = (k) => Number(badges[k] || 0);
+  const waits = [
+    n('trades') > 0 && ['/profile/trades', n('trades'), n('trades') === 1 ? 'trade waits for you' : 'trades wait for you'],
+    n('offers') > 0 && ['/profile/offers', n('offers'), n('offers') === 1 ? 'offer to answer' : 'offers to answer'],
+    n('support') > 0 && ['/profile/support', n('support'), n('support') === 1 ? 'support reply to read' : 'support replies to read']
+  ].filter(Boolean);
+  const counted = badges.trades != null && badges.offers != null;
+
+  const bought = transactions && transactions.filter(isItemPurchase).slice(0, 5);
+  // Picture and link: from the trade, or from the listing where there was none
+  // (SkinBox's own items open no trade).
+  const [items, setItems] = useState({});
+  const itemOf = (tx) => {
+    const t = (badges.rows || []).find(x => x.listingId === tx.listingId && x.buyerUserId === me.id);
+    return t ? { id: t.itemId, name: t.itemName, imageUrl: t.itemImageUrl } : items[tx.listingId];
+  };
+  const lone = counted && bought ? bought.filter(tx => tx.listingId && !itemOf(tx)).map(tx => tx.listingId).join() : '';
+  useEffect(() => {
+    if (!lone) return;
+    let alive = true;
+    lone.split(',').forEach(id => fetchListingById(id).then(l => { if (alive && l?.item) setItems(m => ({ ...m, [id]: l.item })); }).catch(() => {}));
+    return () => { alive = false; };
+  }, [lone]);
+
+  const st = profile?.accountStanding;
+  const low = st && st.state !== 'good' && st.state !== 'excellent';
+
+  return h('div', { className: 'profile-over' },
+    h('div', { className: 'profile-hero' },
+        h('div', { className: 'profile-avatar' },
+          h(Avatar, {
+            src: me.avatarUrl,
+            name: shownName(me.displayName, 'Player'),
+            alt: shownName(me.displayName, 'Player'),
+            style: { width: '100%', height: '100%', borderRadius: 'inherit', border: 0, fontSize: 24 }
+          })
+        ),
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          // The name heads the overview, as the stall hero's name does.
+          h('div', { className: 'profile-name', role: 'heading', 'aria-level': 2 }, shownName(me.displayName, 'Player'),
+            // Account standing chip — single source of truth for "is this
+            // account in trouble / verified / unverified". Most users see
+            // "Good standing" (quiet green). Banned, pending-deletion, or
+            // unverified-email users get a louder chip that nudges them
+            // toward the resolution path (Profile → Personal Info for
+            // verification, Support for unban appeals).
+            (() => {
+              if (me.banned) {
+                return h('span', {
+                  className: 'acct-tag bad',
+                  title: me.banReason ? ('Reason: ' + me.banReason) : 'Account is currently suspended — contact Support to appeal.'
+                }, 'SUSPENDED');
+              }
+              if (profile?.user?.deletionRequestedAt) {
+                return h('span', {
+                  className: 'acct-tag warn',
+                  title: 'Account deletion requested. Cancel it under Personal Info before staff finalises it.'
+                }, 'Deletion pending');
+              }
+              if (me.role === 'ADMIN' || me.role === 'CSR') {
+                return h('span', {
+                  className: 'acct-tag',
+                  title: 'Staff role — admin/CSR surfaces are available from the user menu.'
+                }, me.role === 'ADMIN' ? 'Admin' : 'CSR');
+              }
+              if (me.email && !me.emailVerified) {
+                return h('span', {
+                  className: 'acct-tag warn',
+                  title: 'Check your inbox for a verification link — required for withdrawals.'
+                }, 'Email unverified');
+              }
+              // Low ratings put the Account Standing gauge below at Poor or
+              // At Risk; the header must not call that good standing.
+              const standing = profile?.accountStanding;
+              if (standing && (standing.state === 'poor' || standing.state === 'at_risk')) {
+                return h('span', {
+                  className: 'acct-tag warn',
+                  title: standing.note || 'See Account Standing below.'
+                }, standing.label || 'At Risk');
+              }
+              // Unknown until the profile loads (or if it failed): don't claim it,
+              // but keep its room: on a small phone it takes a line of its own.
+              if (!standing) return h('span', { className: 'acct-tag ok', 'aria-hidden': 'true', style: { visibility: 'hidden', minWidth: 112 } }, '\u00a0');
+              return h('span', {
+                className: 'acct-tag ok',
+                title: 'No flags on this account — good standing.'
+              }, 'Good standing');
+            })()
+          ),
+          h('div', { className: 'profile-id' },
+            // Member-since chip — pulled from the profile's createdAt so
+            // veterans get a subtle tenure signal (and brand-new users get
+            // a nudge that they're fresh). Rendered next to Steam ID so
+            // the line stays compact. The signed-in user already carries the
+            // date, so it shows at first paint rather than popping in (and
+            // pushing the page down) when the profile arrives.
+            (() => {
+              const createdAt = profile?.user?.createdAt || me.createdAt;
+              return createdAt && h('span', {
+                style: { display: 'inline-block' },
+                title: 'Account created ' + new Date(createdAt).toLocaleString()
+              }, 'Member since ', new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short' }));
+            })(),
+            // Self-rating chip (batch 491). Renders the user's own seller
+            // rating next to their tenure so sellers see their score at a
+            // glance every time they open the profile. Hidden before the
+            // first review arrives so new users don't see a ★ 0 placeholder.
+            profile?.rating && profile.rating.count > 0 && h('span', {
+              style: { marginLeft: 10, fontSize: 13, color: 'var(--warn)', fontWeight: 650 },
+              title: `${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'} across your completed sales`,
+              role: 'img',
+              'aria-label': `Rated ${Number(profile.rating.average || 0).toFixed(1)} out of 5 from ${profile.rating.count} review${profile.rating.count === 1 ? '' : 's'}`
+            }, '★ ', Number(profile.rating.average || 0).toFixed(1), ' (', profile.rating.count, ')')
+          ),
+          h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 } },
+            me.profileUrl && h('a', { href: me.profileUrl, target: '_blank', rel: 'noopener noreferrer', className: 'profile-link' }, 'View Steam profile', h('span', { 'aria-hidden': 'true' }, ' ↗')),
+            // Copy-my-stall-URL affordance. Users wanting to share their
+            // storefront with friends or on Discord didn't have a single-
+            // click copy before — they had to navigate to /stall/{my-id}
+            // and then use the stall page's share button. Inline here is
+            // one hop.
+            h('button', {
+              className: 'profile-link',
+              title: 'Copy your public stall link to the clipboard',
+              onClick: async (e) => {
+                e.preventDefault();
+                const url = window.location.origin + '/stall/' + me.id;
+                try {
+                  if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(url);
+                    toast('Stall link copied.', 'ok');
+                  } else {
+                    askCopy('Copy your stall link', url);
+                  }
+                } catch (_) {
+                  askCopy('Copy your stall link', url);
+                }
+              }
+            }, h(MaterialIcon, { name: 'content_copy', size: 16 }), 'Copy stall link')
+          )
+        )
+      ),
+    h('div', { className: 'profile-money' },
+      h('div', null,
+        h('div', { className: 'profile-row-label' }, 'Balance'),
+        h('div', { className: 'profile-balance' }, wallet ? money(wallet.balance) : '—'),
+        h('div', { className: 'profile-money-acts' },
+          h('a', { className: 'btn btn-accent', href: '/wallet' }, 'Add money'),
+          h('a', { className: 'btn btn-ghost', href: '/wallet/withdraw' }, 'Withdraw'))
+      ),
+      h('dl', { className: 'profile-facts', 'aria-label': 'Held money' },
+        fact('Behind your winning bids', 'Still in your balance, but kept for auctions you are winning.', wallet ? money(promised(wallet)) : '—'),
+        fact('In escrow, items you bought', 'Already paid. It goes to the seller once you have the item, or back to you if the trade is cancelled.', amt(profile?.stats?.purchasesInEscrow)),
+        fact('In escrow, items you sold', 'After the 2% fee. It reaches your balance once the buyer confirms.', amt(profile?.stats?.salesInEscrow))),
+      h('button', {
+        className: 'profile-earnings-toggle', onClick: onPrivacy,
+        title: privacy ? 'Show amounts' : 'Hide amounts',
+        'aria-label': privacy ? 'Show amounts' : 'Hide amounts'
+      }, h(MaterialIcon, { name: privacy ? 'visibility_off' : 'visibility', size: 18, fill: true }))
+    ),
+    h('div', { className: 'profile-cols' },
+      h('div', null,
+        h('h2', { className: 'settings-section-heading' }, 'Needs you'),
+        waits.map(([href, count, words]) => h('a', { key: href, href, className: 'profile-wait' },
+          h('strong', null, count), h('span', null, words), h('span', { 'aria-hidden': 'true' }, '→'))),
+        !profileErr && !seenDone && steps.length > 0 && h('div', {
+          className: 'profile-setup-banner', style: profile ? undefined : { visibility: 'hidden' }, 'aria-hidden': profile ? undefined : 'true'
+        },
+          h('h3', null, `Account setup · ${4 - steps.length}/4 steps complete`),
+          h('ul', { className: 'profile-setup-steps' }, steps.map(([set, label]) => h('li', { key: set },
+            h('span', { className: 'visually-hidden' }, 'To do: '),
+            h('a', { className: 'profile-link', href: '/profile/personal?set=' + set }, label))))
+        ),
+        counted && profile && waits.length + steps.length === 0 && h('p', { className: 'profile-quiet' }, 'Nothing is waiting for you.'),
+        h('div', { className: 'profile-head' },
+          h('h2', { className: 'settings-section-heading' }, 'Last purchases'),
+          bought && bought.length > 0 && h('a', { className: 'profile-link', href: '/profile/transactions' }, 'All transactions')),
+        bought && bought.length === 0 && h('p', { className: 'profile-quiet' }, 'Nothing bought yet. ',
+          h('a', { className: 'profile-link', href: '/market' }, 'Browse the market')),
+        bought && bought.map(tx => {
+          const t = itemOf(tx);
+          const words = /^Bought (.+) from (.+)$/.exec(tx.description || '');
+          const name = t?.name || words?.[1] || tx.description || 'Purchase';
+          return h(t ? 'a' : 'div', { key: tx.id, className: 'wallet-tx', href: t ? '/item/' + t.id : undefined },
+            h('span', { className: 'plate acct-thumb', 'aria-hidden': 'true' }, t?.imageUrl
+              ? h(ItemImage, { item: { name, imageUrl: t.imageUrl }, alt: '', variant: 'mini' })
+              : h(MaterialIcon, { name: 'inventory_2', size: 24 })),
+            h('div', { className: 'wallet-tx-main' },
+              h('div', { className: 'wallet-tx-type' }, name),
+              h('div', { className: 'wallet-tx-desc' }, timeAgo(tx.createdAt), words && ' · from ' + words[2])),
+            h('div', { className: 'wallet-tx-amt' }, money(tx.amount)));
+        })
+      ),
+      h('div', null,
+        h('h2', { className: 'settings-section-heading' }, 'Totals'),
+        h('dl', { className: 'profile-facts' },
+          fact('Portfolio', 'Items you own at their current market floor, plus your active listings at your asking price.', amt(profile?.portfolio?.totalValue)),
+          fact('Sales received', 'What your sales have added to your balance, after the 2% fee. A sale counts once the buyer confirms it.', amt(profile?.stats?.totalSold)),
+          fact('Paid, less refunds', 'Everything you paid for items, with refunded purchases taken off. Items still in escrow are counted.', amt(profile?.stats?.totalPurchased)),
+          // The wallet's true minus, no gap: "−$12.00".
+          fact('Sales minus purchases', 'Sales received minus what you paid, less refunds. Deposits and withdrawals are not counted.',
+            amt(net).replace(/^-/, '−'), profile && !privacy ? (net >= 0 ? 'green' : 'red') : undefined)),
+        // The scale only when something is wrong: in good standing "Poor, At
+        // Risk, Banned" read as a threat. Its room is held while it loads.
+        (profile === undefined || st) && h('div', { className: 'standing', 'aria-busy': !profile && !profileErr ? 'true' : undefined, 'data-testid': 'account-standing' },
+          h('h2', { className: 'settings-section-heading' }, 'Account standing'),
+          h('p', { className: 'standing-note' }, st ? [st.label || 'Good', '. ', st.note || 'No restrictions on your account.'] : '\u00a0'),
+          st?.state !== 'excellent' && h('p', { className: 'standing-note' }, 'Excellent starts at 10 completed sales. If you have reviews, they must average 4 or more.'),
+          low && h('ol', { className: 'standing-scale' },
+            [['excellent', 'Excellent'], ['good', 'Good'], ['poor', 'Poor'], ['at_risk', 'At Risk'], ['banned', 'Banned']].map(([id, label]) => h('li', {
+              key: id, className: 'standing-step' + (id === st.state ? ' on ' + id : ''),
+              // The lit step is the account's level; say so to screen readers too.
+              'aria-current': id === st.state ? 'step' : undefined
+            }, label))))
+      )
     )
   );
 }
@@ -2607,7 +2658,7 @@ function SecurityActivityRow() {
   );
 }
 
-function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refreshProfile, onMeChanged, privacy, onEmailPref }) {
+function ProfilePersonalTab({ me, profile, syncing, onSync, refreshProfile, onMeChanged, onEmailPref }) {
   const [editingEmail, setEditingEmail] = useState(false);
   const [emailDraft, setEmailDraft]     = useState('');
   const [emailToken, setEmailToken]     = useState('');
@@ -2695,8 +2746,8 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     if (was.email && !editingEmail) emailEditRef.current?.focus();
     editorsWereOpen.current = { trade: editingTradeUrl, email: editingEmail };
   }, [editingTradeUrl, editingEmail]);
-  // /profile?set=trade-url, from the Sell page: open the box he came for. The
-  // row is two screens down on a phone.
+  // ?set=trade-url, email, verify or 2fa (the setup steps, the Sell and item
+  // pages): open the box he came for. The row is screens down on a phone.
   // Drawn a frame later, and focused: the box takes focus itself, a button does not.
   const goTo = (find) => requestAnimationFrame(() => {
     const el = find();
@@ -2709,9 +2760,14 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
   };
   const openEmail = () => { if (!editingEmail) { setEmailDraft(''); setEditingEmail(true); } byId('profile-email-input'); };
   useEffect(() => {
-    if (!profile || new URLSearchParams(window.location.search).get('set') !== 'trade-url') return;
+    const set = profile && new URLSearchParams(window.location.search).get('set');
+    if (!set) return;
     window.history.replaceState(window.history.state, '', window.location.pathname);
-    if (!hasTradeUrl) openTradeUrl();
+    if (set === 'new-trade-url') openTradeUrl();   // My Stall: the one that is set was refused
+    else if (set === 'trade-url') { if (hasTradeUrl) goTo(() => tradeUrlEditRef.current); else openTradeUrl(); }
+    else if (set === 'verify' && hasEmail && !emailVerified) byId('profile-email-code-input');
+    else if (set === 'email' || set === 'verify') { if (hasEmail) goTo(() => emailEditRef.current); else openEmail(); }
+    else if (set === '2fa') goTo(() => enable2faBtnRef.current || disable2faBtnRef.current);
   }, [profile]);
   // Verify, Delete account and Cancel deletion request go away with the state
   // they change, which dropped keyboard focus to <body>: hand it to the email
@@ -2985,58 +3041,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Setup checklist (batch 419). Shows the viewer how many of the four
-  // trade-readiness steps they've completed + what's missing. Silent at
-  // 4/4 to stay out of the way of users who are already set up. The
-  // checks read from the same `profile.user.*` fields the individual
-  // rows below use, so there's no redundant state.
-  const setupSteps = [
-    { id: 'email',    done: !!hasEmail,       label: 'Add an email address', go: openEmail },
-    { id: 'verified', done: !!emailVerified,  label: 'Verify your email', go: () => (hasEmail && !editingEmail ? byId('profile-email-code-input') : openEmail()) },
-    { id: 'trade',    done: !!hasTradeUrl,    label: 'Set your Steam trade URL', go: openTradeUrl },
-    { id: 'twofa',    done: !!has2fa,         label: 'Protect your account with 2FA (recommended)', go: () => goTo(() => enable2faBtnRef.current || document.querySelector('.twofa-enroll input')) }
-  ];
-  const setupDone    = setupSteps.filter(s => s.done).length;
-  const setupMissing = setupSteps.filter(s => !s.done);
-  const setupKey = 'sb_setup_done_' + me.id;
-  let setupSeenDone = false;
-  try {
-    if (profile) { if (setupDone === 4) localStorage.setItem(setupKey, '1'); else localStorage.removeItem(setupKey); }
-    else setupSeenDone = localStorage.getItem(setupKey) === '1';
-  } catch (_) {}
   return h('div', { className: 'profile-panel' },
-    // Use a real class (not an inline rgba background) so this callout does
-    // NOT match the leftover `.profile-panel > div[style*="rgba(250,204,21,0.08)"]`
-    // frosted-glass override (design.css ~24866) that forced it into an
-    // unbalanced flex `space-between` pill — centered heading + checklist
-    // stranded on the far right, plus a muddy orange blur (design review).
-    // The class styling (.profile-setup-banner) keeps it a clean left-aligned
-    // stacked callout.
-    // Only once /profile/me answers: before that every step read as To do.
-    // Its room is kept meanwhile, or the rows below dropped 220px when it came
-    // (not for an account this browser has already seen at 4/4).
-    !profile && !setupSeenDone && h('div', { className: 'profile-setup-banner', 'aria-hidden': 'true', style: { visibility: 'hidden' } },
-      h('div', { style: { fontWeight: 650, marginBottom: 6 } }, '\u00a0'),
-      h('ul', { className: 'profile-setup-steps' }, setupSteps.map(s => h('li', { key: s.id }, h('span'), s.label)))
-    ),
-    profile && setupDone < 4 && h('div', {
-      className: 'profile-setup-banner' +
-        (setupMissing.some(s => s.id === 'trade' || s.id === 'verified') ? ' warn' : '')
-    },
-      h('div', { role: 'heading', 'aria-level': 2, style: { fontWeight: 650, marginBottom: 6 } },
-        'Account setup · ',
-        h('strong', { style: { color: 'var(--ink)' } }, `${setupDone}/4`),
-        ' steps complete'),
-      h('ul', { className: 'profile-setup-steps' },
-        setupSteps.map(s => h('li', {
-          key: s.id, className: s.done ? 'done' : undefined
-        },
-          // The glyph and strike-through were the only sign of a step's state.
-          h('span', { 'aria-hidden': 'true' }, s.done ? '✓' : ''),
-          h('span', { className: 'visually-hidden' }, s.done ? 'Done: ' : 'To do: '),
-          s.done ? s.label : h('button', { type: 'button', className: 'profile-link', onClick: s.go }, s.label)))
-      )
-    ),
     h('h2', { className: 'settings-section-heading' }, 'Account'),
     h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Display Name'),
@@ -3139,18 +3144,14 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     ),
 
     h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Steam Inventory Size'),
-      // Null until the first Steam sync: a new seller with skins read "0 items"
-      // next to "Never" and took his inventory for empty or private.
-      h('div', { className: 'profile-row-value mono' }, profile?.user?.steamInventorySize == null ? '—'
-        : profile.user.steamInventorySize + (profile.user.steamInventorySize === 1 ? ' item' : ' items'))
-    ),
-    h('div', { className: 'profile-row' },
       h('div', { className: 'profile-row-label' }, 'Last Steam Sync'),
       h('div', { className: 'profile-row-value' },
         // "Never" while /profile/me loads read as a fact about the account.
         profile?.user?.lastSyncedAt ? timeAgo(profile.user.lastSyncedAt) : (profile === undefined ? '…' : 'Never'),
-        h('button', { className: 'btn btn-ghost btn-sm', style: { marginLeft: 12 }, 'aria-disabled': syncing || undefined, onClick: onSync },
+        // Null until the first Steam sync: nothing to say about the inventory then.
+        profile?.user?.steamInventorySize != null && h('span', { style: { color: 'var(--ink-3)' } },
+          profile.user.steamInventorySize + (profile.user.steamInventorySize === 1 ? ' item' : ' items') + ' in your Steam inventory'),
+        h('button', { className: 'btn btn-ghost btn-sm', 'aria-disabled': syncing || undefined, onClick: onSync },
           syncing ? 'Syncing…' : 'Sync Now')
       )
     ),
@@ -3658,7 +3659,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // the user's sessionEpoch so every live session (including this one)
     // 401s on the next request.
     h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Sign out everywhere'),
+      h('div', { className: 'profile-row-label' }, 'Other devices'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         h('button', {
           className: 'btn btn-ghost btn-sm',
@@ -3710,7 +3711,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // shows/hides the bucket panel immediately, instead of waiting for
     // a profile refetch (which only fires on re-sync from Steam).
     h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Email notifications'),
+      h('div', { className: 'profile-row-label' }, 'What we email you'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'stretch', gap: 10 } },
         h(EmailPrefToggle, {
           initial: profile?.user?.emailNotificationsEnabled !== false,
@@ -3751,7 +3752,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
     // pending-state banner + cancel button while the flag is set,
     // otherwise a scary red "Delete account" action.
     h('div', { className: 'profile-row' },
-      h('div', { className: 'profile-row-label' }, 'Delete account'),
+      h('div', { className: 'profile-row-label' }, 'Close your account'),
       h('div', { className: 'profile-row-value', style: { flexDirection: 'column', alignItems: 'flex-start', gap: 6 } },
         profile?.user?.deletionRequestedAt
           ? h('div', null,
@@ -3814,32 +3815,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
                 'This sends a request. Nothing is deleted until our staff has reviewed it.')
             )
       )
-    ),
-
-    // Recent purchases snapshot — the last 5 PURCHASE transactions so
-    // the user sees their activity at a glance without switching tabs.
-    // Derived from the transactions list the modal already has; if the
-    // wallet hasn't been loaded yet (anon demo) we render nothing.
-    (() => {
-      if (!transactions || transactions.length === 0) return null;
-      const purchases = transactions.filter(isItemPurchase).slice(0, 5);
-      if (purchases.length === 0) return null;
-      return h('div', { style: { marginTop: 22, paddingTop: 20, borderTop: '1px solid var(--border)' } },
-        h('div', { style: { fontSize: 13, fontWeight: 650, color: 'var(--text-muted)', marginBottom: 10 } },
-          `Recent purchases (last ${purchases.length})`),
-        purchases.map(tx => h('div', { key: tx.id, className: 'wallet-tx', style: { marginBottom: 6 } },
-          h('div', { className: 'wallet-tx-icon out' }, '↑'),
-          h('div', { className: 'wallet-tx-main' },
-            h('div', { className: 'wallet-tx-type' }, 'Purchase'),
-            h('div', { className: 'wallet-tx-desc' }, tx.description || 'Listing #' + (tx.listingId || tx.stripeReference || '—'))
-          ),
-          h('div', { className: 'wallet-tx-right' },
-            h('div', { className: 'wallet-tx-amt out' }, '−' + (privacy ? '$•••••' : fmt(tx.amount))),
-            h('div', { style: { fontSize: 12, color: 'var(--text-muted)' } }, timeAgo(tx.createdAt))
-          )
-        ))
-      );
-    })()
+    )
   );
 }
 
@@ -4235,7 +4211,7 @@ const boughtOf = (o) => Math.max(0, (parseInt(o.originalQuantity, 10) || 0) - (p
 const EDIT_LABEL = { display: 'grid', gap: 2, textAlign: 'left', fontSize: 12, color: 'var(--ink-3)' };
 /** `reload` re-reads the orders when it changes, `onCount` hears how many the
  *  chosen filter shows; `loading`, `empty` and `errTitle` replace the tab's own. */
-function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) {
+function ProfileBuyOrdersTab({ me, wallet, onTopUp, reload, onCount, loading, empty, errTitle }) {
   const [orders, setOrders] = useState(null);
   const [total, setTotal] = useState(0);  // the server sends the newest 300
   // A failed /api/buy-orders fetch must surface a Retry affordance, NOT
@@ -4496,9 +4472,23 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
   const spentExact = fills.every(f => f.known);
   const lifetimeSpend = fills.reduce((sum, f) => sum + (f.known ? f.paid : f.most), 0);
   const filtered = filter === 'ALL' ? orders : orders.filter(o => o.status === filter);
+  const noMoney = (o) => o.status === 'ACTIVE' && !!wallet && !(spendable(wallet) > 0);
   const other = { ACTIVE: 'PAUSED', PAUSED: 'ACTIVE' }[filter];
   const elsewhere = other && counts[other] > 0 ? other : null;
   const elsewhereLabel = elsewhere === 'PAUSED' ? 'Paused' : 'Active';
+  const csv = (className) => h('a', {
+    className,
+    // Honour the active filter chip — same parity as the wallet
+    // CSV ?month= filter. ALL bypasses the param so the URL stays
+    // a valid bookmark for "give me everything." The backend tolerates
+    // unknown / blank values, so this never 400s.
+    href: filter && filter !== 'ALL'
+      ? `/api/buy-orders/export.csv?status=${encodeURIComponent(filter)}`
+      : '/api/buy-orders/export.csv',
+    title: filter && filter !== 'ALL'
+      ? `Download buy orders with status ${filter} as CSV`
+      : 'Download every buy order (ACTIVE + FILLED + CANCELLED) as CSV'
+  }, csvLabel());
   return h('div', null,
     total > orders.length && h('div', { className: 'acct-note' },
       'Showing most recent ', h('strong', null, orders.length), ' of ', h('strong', null, total), ' buy orders.'),
@@ -4507,21 +4497,21 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
     (counts.ACTIVE > 0 || fills.length > 0) && h('div', {
       role: 'region',
       'aria-label': 'Buy orders capital summary',
-      className: 'acct-note', style: { display: 'flex', gap: 12, alignItems: 'center' }
+      className: 'acct-note', style: { display: 'flex', flexWrap: 'wrap', gap: '4px 24px' }
     },
       counts.ACTIVE > 0 && h('span', {
         style: { color: 'var(--text-muted)' },
         title: `Sum of max price × remaining quantity across ${counts.ACTIVE} active order${counts.ACTIVE === 1 ? '' : 's'}. This is the most you would pay if every order fills. Nothing is held from your balance.`
       },
-        h('strong', { style: { color: 'var(--ink)' } }, fmt(activeExposure)),
-        ' potential outlay across ', counts.ACTIVE, ' active order', counts.ACTIVE === 1 ? '' : 's'
+        'Could cost up to ', h('strong', { style: { color: 'var(--ink)' } }, fmt(activeExposure)),
+        counts.ACTIVE === 1 ? ' if your active order fills' : ` if all ${counts.ACTIVE} active orders fill`
       ),
       fills.length > 0 && h('span', {
         style: { color: 'var(--text-muted)' },
         title: spentExact ? 'What your buy orders have paid, refunds taken off.'
           : 'The most your buy orders can have paid. Older purchases count at the order’s max price.'
       },
-        spentExact ? 'Lifetime: ' : 'Lifetime: ~', h('strong', { style: { color: 'var(--text)' } }, fmt(lifetimeSpend))
+        spentExact ? 'Paid so far: ' : 'Paid so far: up to ', h('strong', { style: { color: 'var(--text)' } }, fmt(lifetimeSpend))
       )
     ),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' } },
@@ -4541,19 +4531,22 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
           disabled: counts[opt.id] === 0 && opt.id !== 'ALL'
         }, `${opt.label} · ${counts[opt.id] || 0}`))
       ),
-      (counts.ACTIVE + counts.PAUSED) > 1 && h('button', {
-        className: 'btn btn-danger btn-sm',
+      // One order left needs no menu: the download stands alone.
+      (counts.ACTIVE + counts.PAUSED) > 1 ? h(MoreMenu, null,
+        csv('sort-picker-row'),
+        h('button', {
+        className: 'sort-picker-row',
         disabled: busy,
         title: `Cancel all ${counts.ACTIVE + counts.PAUSED} open buy orders (active and paused) in one click`,
         onClick: async (e) => {
-          const btn = e.currentTarget;
+          const btn = e.currentTarget.closest('details');
           if (busyRef.current) return;
           if (!await askConfirm({
             title: `Cancel all ${counts.ACTIVE + counts.PAUSED} open buy orders, paused ones included?`,
             confirmLabel: 'Cancel all orders', cancelLabel: 'Keep orders', danger: true
           })) return;
           if (busyRef.current) return;
-          // The button is disabled while busy and gone once one open order or none is left; land on the selected tab.
+          // The menu is gone once one open order or none is left; land on the selected tab.
           focusPastOnUnmount(btn, '.profile-tab[role="tab"][aria-selected="true"]');
           // Same latch as Cancel and Bump: busy lags a re-render.
           busyRef.current = true;
@@ -4567,20 +4560,8 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
             load();
           } finally { busyRef.current = false; setBusy(false); }
         }
-      }, h(LineIcon, { name: 'close' }), counts.PAUSED > 0 ? 'Cancel all open' : 'Cancel all active'),
-      orders.length > 0 && h('a', {
-        className: 'btn btn-ghost btn-sm',
-        // Honour the active filter chip — same parity as the wallet
-        // CSV ?month= filter. ALL bypasses the param so the URL stays
-        // a valid bookmark for "give me everything." The backend tolerates
-        // unknown / blank values, so this never 400s.
-        href: filter && filter !== 'ALL'
-          ? `/api/buy-orders/export.csv?status=${encodeURIComponent(filter)}`
-          : '/api/buy-orders/export.csv',
-        title: filter && filter !== 'ALL'
-          ? `Download buy orders with status ${filter} as CSV`
-          : 'Download every buy order (ACTIVE + FILLED + CANCELLED) as CSV'
-      }, csvLabel())
+      }, h(LineIcon, { name: 'close' }), counts.PAUSED > 0 ? 'Cancel all open' : 'Cancel all active'))
+      : orders.length > 0 && csv('btn btn-ghost btn-sm')
     ),
     filtered.length === 0
       ? h('div', { className: 'empty-inline acct-empty' },
@@ -4604,7 +4585,8 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
               // (no-item) orders and non-ACTIVE rows per the controller
               // contract. The engine ranks by maxPrice DESC + createdAt
               // ASC so this is the real position, not a heuristic.
-              o.queuePosition != null && (() => {
+              // Without the money it is in no queue: say what is missing instead.
+              orderMoneyNote(o, wallet, onTopUp) || (wallet || o.status !== 'ACTIVE') && o.queuePosition != null && (() => {
                 const q = o.queuePosition;
                 const color = q <= 1 ? 'var(--green)'
                             : q <= 3 ? 'var(--warn)'
@@ -4630,20 +4612,20 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
                 let label;
                 if (gap < 0) {
                   color = 'var(--green)';
-                  label = 'above floor';
+                  label = 'you offer enough';
                 } else if (gap === 0) {
                   color = 'var(--green)';
-                  label = '= floor';
+                  label = 'exactly what you offer';
                 } else if (pct <= 10) {
                   color = 'var(--warn)';
-                  label = pct + '% below';
+                  label = `you offer ${pct}% less`;
                 } else {
-                  label = pct + '% below';
+                  label = `you offer ${pct}% less`;
                 }
                 return h('span', {
                   style: { color },
-                  title: `Current floor ${fmt(floor)} · gap ${fmt(gap)}`
-                }, 'Floor ' + fmt(floor) + ' · ' + label);
+                  title: gap > 0 ? `The cheapest copy costs ${fmt(gap)} more than your max` : 'The cheapest copy on sale'
+                }, 'Cheapest now ' + fmt(floor) + ' · ' + label);
               })()
               ),
               h('div', { className: 'buyorder-sub' },
@@ -4676,8 +4658,8 @@ function ProfileBuyOrdersTab({ me, reload, onCount, loading, empty, errTitle }) 
             ),
             h('div', { className: 'buyorder-price' },
               h('div', { className: 'buyorder-cap' }, '≤ ' + fmt(o.maxPrice)),
-              h('span', { className: `acct-tag ${o.status === 'ACTIVE' ? 'ok' : o.status === 'PAUSED' ? 'warn' : ''}` },
-                  ({ ACTIVE: 'Active', PAUSED: 'Paused', FILLED: 'Filled', CANCELLED: 'Cancelled', EXPIRED: 'Expired' })[o.status] || o.status)
+              h('span', { className: `acct-tag ${o.status === 'ACTIVE' && !noMoney(o) ? 'ok' : o.status === 'PAUSED' || noMoney(o) ? 'warn' : ''}` },
+                  noMoney(o) ? 'Needs money' : ({ ACTIVE: 'Active', PAUSED: 'Paused', FILLED: 'Filled', CANCELLED: 'Cancelled', EXPIRED: 'Expired' })[o.status] || o.status)
             ),
               // Edit panel — visible when the user pressed Edit. Two
               // compact inputs for maxPrice + quantity, save/cancel
@@ -4826,6 +4808,7 @@ function ProfileAutoBidsTab() {
   // Date-range filter for bids CSV export — passes through to
   // /api/profile/bids.csv as ?from=&to= so a quarterly slice can be
   // downloaded for accounting reconciliation.
+  const [datesOpen, setDatesOpen] = useState(false);
   const [bidsDateFrom, setBidsDateFrom] = useState(null);
   const [bidsDateTo,   setBidsDateTo]   = useState(null);
   const load = useCallback(async () => {
@@ -4926,12 +4909,12 @@ function ProfileAutoBidsTab() {
     );
   })();
   const subTabPicker = h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 } }, pickSubTab,
-    subtab === 'active' && autoBidsCount > 0 && h('button', {
-      className: 'btn btn-danger btn-sm',
+    subtab === 'active' && autoBidsCount > 0 && h(MoreMenu, null, h('button', {
+      className: 'sort-picker-row',
       disabled: busy,
-      // Disabled while busy and gone once no auto-bid is left; land on the selected tab, not <body>.
-      onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.profile-tab[role="tab"][aria-selected="true"]'); cancelAll(); }
-    }, 'Stop all auto-raises'));
+      // The menu is gone once no auto-bid is left; land on the selected tab, not <body>.
+      onClick: (e) => { focusPastOnUnmount(e.currentTarget.closest('details'), '.profile-tab[role="tab"][aria-selected="true"]'); cancelAll(); }
+    }, h(LineIcon, { name: 'close' }), 'Stop all auto-raises')));
 
   // ── Past sub-tab (batch 361) ───────────────────────────────────
   if (subtab === 'past') {
@@ -4995,9 +4978,9 @@ function ProfileAutoBidsTab() {
       ),
       h('div', { style: { fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 } },
         `${past.length} settled auction bid${past.length === 1 ? '' : 's'} · capped at the 100 most recent`),
-      h('table', { className: 'db-table db-table--list' },
+      h('table', { className: 'db-table db-table--list is-bids' },
         h('thead', null, h('tr', null,
-          h('th', null, 'ID'), h('th', null, 'Listing'),
+          h('th', { className: 'db-rank' }, 'ID'), h('th', null, 'Listing'),
           h('th', { className: 'center' }, 'Outcome'),
           h('th', { className: 'right' }, 'Your bid'),
           h('th', { className: 'right' }, 'Final'),
@@ -5065,7 +5048,7 @@ function ProfileAutoBidsTab() {
       const cur = parseFloat(b.amount);
       return sum + (Number.isFinite(max) && max > 0 ? max : (Number.isFinite(cur) ? cur : 0));
     }, 0);
-  return h('div', null, subTabPicker,
+  return h('div', { className: datesOpen ? undefined : 'is-folded' }, subTabPicker,
     bids.length > 0 && h('div', {
       role: 'region',
       'aria-label': 'Active bids capital summary',
@@ -5097,7 +5080,11 @@ function ProfileAutoBidsTab() {
         `${bids.length} active bid${bids.length === 1 ? '' : 's'}` +
         (autoRaising > 0 ? ` · ${autoRaising} auto-raising` : '')),
       h('div', { style: { flex: 1 } }),
+      h('button', {
+        type: 'button', className: 'btn btn-ghost btn-sm fold-btn', 'aria-expanded': datesOpen, onClick: () => setDatesOpen(v => !v)
+      }, 'Dates', (bidsDateFrom != null || bidsDateTo != null) && h('span', { className: 'filter-count', title: 'on' }, 1)),
       h(DateRangeFilter, {
+        className: 'fold-more',
         from: bidsDateFrom,
         to:   bidsDateTo,
         onChange: ({ from, to }) => { setBidsDateFrom(from); setBidsDateTo(to); }
@@ -5109,9 +5096,9 @@ function ProfileAutoBidsTab() {
         title: 'Download every bid you have placed as a CSV file, or only the dates picked here.'
       }, csvLabel())
     ),
-    h('table', { className: 'db-table db-table--list' },
+    h('table', { className: 'db-table db-table--list is-bids' },
       h('thead', null, h('tr', null,
-        h('th', null, 'ID'), h('th', null, 'Listing'),
+        h('th', { className: 'db-rank' }, 'ID'), h('th', null, 'Listing'),
         h('th', { className: 'center' }, 'State'),
         h('th', { className: 'right' }, 'Your bid'),
         h('th', { className: 'right' }, 'Current'),
@@ -5127,7 +5114,7 @@ function ProfileAutoBidsTab() {
               href: '/item/' + (b.itemId || '') + (b.itemId && b.listingId ? '?listing=' + b.listingId : ''),
           onClick: e => { if (!b.itemId) e.preventDefault(); },
           className: 'acct-rowlink',
-          title: 'View item detail + auction panel'
+          title: `View the item and its auction (bid #${b.id})`
         }, b.itemName || ('Listing #' + b.listingId))),
         h('td', { className: 'center' },
           h('span', {
@@ -5146,7 +5133,10 @@ function ProfileAutoBidsTab() {
             ? "You're the current top bid"
             : `Top bid is ahead by ${fmt((parseFloat(b.listingCurrentBid) || 0) - (parseFloat(b.amount) || 0))}`
         }, b.listingCurrentBid != null ? fmt(b.listingCurrentBid) : fmt(b.amount)),
-        h('td', { className: 'right db-mono', 'data-label': 'Max' }, fmt(b.maxAmount || b.amount)),
+        // Only a bid with a cap above it has a maximum of its own.
+        parseFloat(b.maxAmount) > parseFloat(b.amount) || b.kind === 'AUTO'
+          ? h('td', { className: 'right db-mono', 'data-label': 'Max' }, fmt(b.maxAmount || b.amount))
+          : h('td', { className: 'right wide-only', title: 'No auto-bid maximum set' }, '—'),
         h('td', {
           className: 'right',
           'data-label': 'Ends',
@@ -5257,6 +5247,10 @@ function ProfileTradesTab({ me, privacy }) {
     setTradeDateFrom(null);
     setTradeDateTo(null);
   };
+  // On a phone the list comes first: role, search, dates, CSV and the figures
+  // sit behind Filter, and a row shows its next step, the rest under Details.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [openRows, setOpenRows] = useState({});
   // Search box for the trade list (batch 374). Case-insensitive match
   // against item name + counterparty display. Helpful when a user with
   // 100+ historical trades needs to find "that hat I sold last month."
@@ -5763,8 +5757,11 @@ function ProfileTradesTab({ me, privacy }) {
     }
     if (tradeDateFrom != null) rows = rows.filter(t => (t.createdAt || 0) >= tradeDateFrom);
     if (tradeDateTo   != null) rows = rows.filter(t => (t.createdAt || 0) <= tradeDateTo);
-    return rows;
+    // What waits for this user comes first, the nearest deadline on top.
+    const mine = rows.filter(t => waiting.includes(t)).sort((a, b) => (a.expiresAt || Infinity) - (b.expiresAt || Infinity) || 0);
+    return mine.length ? [...mine, ...rows.filter(t => !mine.includes(t))] : rows;
   })();
+  const toolsOn = [roleFilter !== 'all', collapseActive, tradeSearch.trim(), tradeDateFrom != null || tradeDateTo != null].filter(Boolean).length;
 
   const tradeOp = async (fn, ...args) => {
     setBusy(true);
@@ -6034,6 +6031,21 @@ function ProfileTradesTab({ me, privacy }) {
     return null;
   };
 
+  // The same in one or two short sentences, for a phone's folded row.
+  const nextStep = (t, isSeller, late) => {
+    if (late || !t.expiresAt || !YOUR_MOVE[t.state]) return null;
+    const over = t.expiresAt <= Math.max(nowTick, serverNow());
+    const by = new Date(t.expiresAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = over ? 'at any moment now' : 'on ' + by;
+    if (t.state === 'PENDING_BUYER_CONFIRM') {
+      return isSeller ? `You are paid when the buyer confirms, or automatically ${when}.`
+        : `Accept the offer in Steam, then confirm once you have the item. The seller is paid automatically ${when}.`;
+    }
+    if (!isSeller) return `If the seller does not send it by ${by}, your money comes back.`;
+    return t.state === 'PENDING_SELLER_ACCEPT' ? `Accept, then send the item in Steam by ${by}.`
+      : `Send the item in Steam by ${by}, then press Mark Sent.`;
+  };
+
   // A dispute: where the money is, who reads the chat, what to bring. Facts from
   // TradeService (cancel, release, listMessages) and TradeProtectionService.
   const disputeFacts = (t, isSeller) => {
@@ -6095,7 +6107,8 @@ function ProfileTradesTab({ me, privacy }) {
   })();
 
   return h('div', null,
-    trades.length > 0 && h('div', { className: 'trade-summary-chips' },
+    h('div', { className: 'trade-head' + (toolsOpen ? '' : ' is-folded') },
+    trades.length > 0 && h('div', { className: 'trade-summary-chips fold-more' },
       h('div', { className: 'trade-summary-chip' },
         h('span', { className: 'trade-summary-num' }, summaryCounts.total),
         h('span', { className: 'trade-summary-label' }, 'total')
@@ -6121,7 +6134,7 @@ function ProfileTradesTab({ me, privacy }) {
         title: `Total charged to your wallet for every completed purchase. Open, disputed and cancelled trades are not counted.`
       },
         h('span', { className: 'trade-summary-num' }, privacy ? '$•••••' : fmt(dollars.spent)),
-        h('span', { className: 'trade-summary-label' }, 'spent')
+        h('span', { className: 'trade-summary-label' }, 'paid, finished trades')
       ),
       dollars.earned > 0 && h('div', {
         className: 'trade-summary-chip',
@@ -6135,7 +6148,7 @@ function ProfileTradesTab({ me, privacy }) {
     h('div', { className: 'trade-filter-bar' },
       // The state is the page's tabs; who you were and the rest are tools under them.
       h('div', { role: 'group', 'aria-label': 'Trade state', className: 'offer-tabs acct-tabset' },
-      ['ALL','WAITING','OPEN','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM','VERIFIED','DISPUTED','CANCELLED'].filter(f => f !== 'WAITING' || waiting.length > 0 || filter === f).map(f =>
+      ['ALL','WAITING','OPEN','VERIFIED','DISPUTED','CANCELLED','PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM'].filter(f => f !== 'WAITING' || waiting.length > 0 || filter === f).map(f =>
         h('button', {
           key: f,
           className: `offer-tab ${filter === f ? 'active' : ''}`,
@@ -6146,9 +6159,13 @@ function ProfileTradesTab({ me, privacy }) {
         }, f === 'WAITING' ? ['Waiting for you', h('span', { key: 'n', className: 'filter-count', style: { marginLeft: 6 } }, waiting.length)]
           : ({ ALL: 'All', OPEN: 'Open', VERIFIED: 'Verified' })[f] || STATE_LABEL[f]?.label || f)
       )),
+      trades.length > 0 && h('button', {
+        type: 'button', className: 'btn btn-ghost btn-sm fold-btn', 'aria-expanded': toolsOpen,
+        onClick: () => setToolsOpen(v => !v)
+      }, 'Filter', toolsOn > 0 && h('span', { className: 'filter-count', title: toolsOn + ' on' }, toolsOn)),
       // Role toggle — muted divider then three pill buttons. Persisted
       // so a heavy seller doesn't have to flip "Selling" every visit.
-      h('div', { role: 'group', 'aria-label': 'Role', className: 'wallet-tx-filter-row trade-role-seg' },
+      h('div', { role: 'group', 'aria-label': 'Role', className: 'wallet-tx-filter-row trade-role-seg fold-more' },
       ['all','buying','selling'].map(r => h('button', {
         key: r,
         className: `wallet-tx-filter-chip ${roleFilter === r ? 'active' : ''}`,
@@ -6162,7 +6179,7 @@ function ProfileTradesTab({ me, privacy }) {
       // PENDING_* rows so a heavy seller auditing their completed trades
       // (for tax / feedback) doesn't scroll past active escrow noise.
       h('button', {
-        className: 'btn btn-ghost btn-sm',
+        className: 'btn btn-ghost btn-sm fold-more',
         'aria-pressed': collapseActive,
         onClick: () => setCollapseActive(v => !v),
         title: collapseActive
@@ -6173,7 +6190,7 @@ function ProfileTradesTab({ me, privacy }) {
       // Only rendered when the user has enough trades to make searching
       // worthwhile — single-row histories don't need a text filter.
       trades.length > 3 && h('input', {
-        className: 'price-input',
+        className: 'price-input fold-more',
         placeholder: 'Search trades…',
         'aria-label': 'Search trades',
         value: tradeSearch,
@@ -6183,6 +6200,7 @@ function ProfileTradesTab({ me, privacy }) {
       // CSV from/to params. Surfaced alongside the export button so the
       // user sees on screen the same slice they'd get in the download.
       trades.length > 0 && h(DateRangeFilter, {
+        className: 'fold-more',
         from: tradeDateFrom,
         to:   tradeDateTo,
         onChange: ({ from, to }) => { setTradeDateFrom(from); setTradeDateTo(to); }
@@ -6211,14 +6229,14 @@ function ProfileTradesTab({ me, privacy }) {
           roleFilter && roleFilter !== 'all' ? roleFilter : null
         ].filter(Boolean).join(' · ');
         return h('a', {
-        className: 'btn btn-ghost btn-sm',
+        className: 'btn btn-ghost btn-sm fold-more',
         href: csvHref,
         title: activeCrumbs
           ? `Download trades matching the active filters (${activeCrumbs}) as CSV. Honours the date filter when set.`
           : 'Download every trade you participated in as a CSV (tax / accounting). Honours the date filter when set.'
       }, csvLabel());
       })()
-    ),
+    )),
     // Batch 1007 — overflow banner when the server's 200-row trade-list
     // cap trims the payload. Silent for ordinary users (tradesTotal
     // equals trades.length); only surfaces for power-users with 200+
@@ -6315,7 +6333,12 @@ function ProfileTradesTab({ me, privacy }) {
             const thumb = h('span', { 'aria-hidden': true, className: 'plate acct-thumb' }, t.itemImageUrl
               ? h(ItemImage, { item: { name: t.itemName, imageUrl: t.itemImageUrl }, variant: 'mini' })
               : h(MaterialIcon, { name: 'inventory_2', size: 24 }));
-            return h('div', { key: t.id, id: 'trade-' + t.id, className: `trade-row ${(t.state || '').toLowerCase()}` },
+            const folded = !openRows[t.id];
+            const chatOut = t.unreadCount > 0 || openChat === t.id;
+            const confirming = isBuyer && t.state === 'PENDING_BUYER_CONFIRM';
+            const hasStep = (yours && !late && !(automated && isSeller)) || t.state === 'DISPUTED' || chatOut;
+            const step = !automated && (isSeller || isBuyer) && nextStep(t, isSeller, late);
+            return h('div', { key: t.id, id: 'trade-' + t.id, className: `trade-row ${(t.state || '').toLowerCase()}${folded ? ' is-folded' : ''}` },
               h('div', { className: 'trade-main' },
                 // (A bare "→ " / "← " used to lead the title as a direction
                 // marker; the "You are selling / buying" label says it in words.)
@@ -6486,7 +6509,7 @@ function ProfileTradesTab({ me, privacy }) {
                       isSeller && t.state === 'CANCELLED' && t.cancelledBy !== 'SELLER_BANNED' && h('span', null,
                         ' ', h('a', { href: automated ? '/sell' : '/sell?source=internal' }, 'List it again'))
                     )
-                  : h('div', { className: 'trade-progress-stepper six-node' },
+                  : h('div', { className: 'trade-progress-stepper six-node fold-more' },
                       (() => {
                         // Batch 899 — per-phase timestamp tooltips. Uses
                         // what the backend actually records:
@@ -6536,19 +6559,20 @@ function ProfileTradesTab({ me, privacy }) {
                         });
                       })()
                     ),
+                step && h('div', { className: 'trade-note trade-next', style: { color: 'var(--ink)' } }, step),
                 // The deadline and what it does to the money were only in the
                 // countdown's hover title, which a phone never shows.
                 !automated && isBuyer && buyerNext(t, late) &&
-                  h('div', { className: 'trade-note', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, buyerNext(t, late)),
+                  h('div', { className: 'trade-note fold-more', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, buyerNext(t, late)),
                 (!automated || t.state === 'VERIFIED') && isSeller && sellerNext(t, late) &&
-                  h('div', { className: 'trade-note', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, sellerNext(t, late)),
+                  h('div', { className: 'trade-note fold-more', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, sellerNext(t, late)),
                 t.state === 'DISPUTED' && (isSeller || isBuyer) && (() => {
                   const f = disputeFacts(t, isSeller);
                   return [f.money, f.how].map((line, i) =>
-                    h('div', { key: i, className: 'trade-note', style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, line));
+                    h('div', { key: i, className: 'trade-note' + (i ? ' fold-more' : ''), style: { color: 'var(--ink-2)', maxWidth: '90ch' } }, line));
                 })(),
                 // The chip above already says who cancelled it.
-                t.note && !(t.state === 'CANCELLED' && /^Cancelled by the (buyer|seller)$/.test(t.note)) && h('div', { className: 'trade-note' },
+                t.note && !(t.state === 'CANCELLED' && /^Cancelled by the (buyer|seller)$/.test(t.note)) && h('div', { className: 'trade-note' + (t.state === 'DISPUTED' ? '' : ' fold-more') },
                   t.state === 'DISPUTED' && t.disputedBy ? (t.disputedBy === (isSeller ? 'SELLER' : 'BUYER') ? 'You wrote: ' : `The ${t.disputedBy.toLowerCase()} wrote: `) : '', '"' + t.note + '"'),
                 // Counterparty Steam trade URL — only shown during the
                 // active escrow window (not after VERIFIED/CANCELLED). For
@@ -6559,7 +6583,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // On the automated path the bot delivers, so the seller has no
                 // manual offer to send — hide the counterparty trade-URL block.
                 !automated && t.counterpartyTradeUrl && !['VERIFIED','CANCELLED'].includes(t.state) &&
-                  h('div', { className: 'trade-counterparty-url' },
+                  h('div', { className: 'trade-counterparty-url' + (yours && t.state === 'PENDING_SELLER_SEND' ? '' : ' fold-more') },
                     h('span', { className: 'trade-counterparty-label' },
                       // Once he has marked it sent, there is no offer left to send.
                       isSeller
@@ -6698,7 +6722,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // about a specific trade. The support form references
                 // #TRADE_ID; copying straight from the row beats retyping.
                 h('button', {
-                  className: 'trade-copy-id',
+                  className: 'trade-copy-id fold-more',
                   title: 'Copy trade #' + t.id + ' for support references',
                   'aria-label': 'Copy trade #' + t.id,
                   onClick: async (e) => {
@@ -6719,9 +6743,13 @@ function ProfileTradesTab({ me, privacy }) {
                       }
                     } catch (_) { askCopy('Copy trade id', s); }
                   }
-                }, '#' + t.id, ' ', h(MaterialIcon, { name: 'content_copy', size: 14 }))
+                }, '#' + t.id, ' ', h(MaterialIcon, { name: 'content_copy', size: 14 })),
+                h('button', {
+                  type: 'button', className: 'fold-btn trade-fold', 'aria-expanded': !folded, 'aria-label': `Details of ${rowName}`,
+                  onClick: () => setOpenRows(o => ({ ...o, [t.id]: folded }))
+                }, 'Details', h(MaterialIcon, { name: folded ? 'expand_more' : 'expand_less', size: 18 }))
               ),
-              h('div', { className: 'trade-actions' },
+              h('div', { className: 'trade-actions' + (hasStep ? '' : ' fold-more') },
                 // In a dispute the chat is the next step, so it leads the row.
                 t.state === 'DISPUTED' && (isSeller || isBuyer) && openChat !== t.id && h('button', {
                   className: 'buy-btn',
@@ -6733,7 +6761,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Automated: bot delivers — no "Mark Sent" button. Calm status
                 // pill instead so the seller knows nothing is required of them.
                 isSeller && t.state === 'PENDING_SELLER_SEND' && automated &&
-                  h('span', { className: 'trade-auto-status' }, h(MaterialIcon, { name: 'lock', size: 16 }), 'Delivering automatically'),
+                  h('span', { className: 'trade-auto-status fold-more' }, h(MaterialIcon, { name: 'lock', size: 16 }), 'Delivering automatically'),
                 // Manual fallback: seller marks the Steam offer as sent.
                 isSeller && !late && t.state === 'PENDING_SELLER_SEND' && !automated &&
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onSent(t.id), 'aria-label': `Mark Sent for ${rowName}` }, 'Mark Sent'),
@@ -6744,7 +6772,7 @@ function ProfileTradesTab({ me, privacy }) {
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onConfirm(t), 'aria-label': `Confirm receipt for ${rowName}` }, 'Confirm receipt'),
                 !['VERIFIED','CANCELLED','DISPUTED'].includes(t.state) &&
                   h('button', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm' + (confirming ? '' : ' fold-more'),
                     disabled: busy, onClick: () => onDispute(t.id)
                   }, 'Dispute'),
                 // Leave review — only the buyer of a VERIFIED trade. Opens
@@ -6752,7 +6780,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Backend is idempotent so re-reviewing updates the same row.
                 isBuyer && t.state === 'VERIFIED' &&
                   h('button', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm fold-more',
                     disabled: busy,
                     onClick: () => openReview(t),
                     'aria-label': (myReviews[t.id] ? 'Edit Review for ' : 'Leave Review for ') + rowName
@@ -6765,7 +6793,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // paste trade details by hand.
                 isBuyer && t.state === 'VERIFIED' &&
                   h('button', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm fold-more',
                     style: { color: 'var(--warn)' },
                     disabled: busy,
                     onClick: () => openRefundForTrade(t)
@@ -6779,13 +6807,13 @@ function ProfileTradesTab({ me, privacy }) {
                 // SkinBox's own sale has no person to report: that is a support question.
                 !isSeller && isBuyer && t.sellerUserId == null && !['VERIFIED','CANCELLED'].includes(t.state) &&
                   h('a', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm fold-more',
                     href: '/support?topic=trade&trade=' + t.id,
                     'aria-label': `Contact support about ${rowName}`
                   }, 'Contact support'),
                 (isSeller || (isBuyer && t.sellerUserId != null)) && !['VERIFIED','CANCELLED'].includes(t.state) &&
                   h('button', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm fold-more',
                     disabled: busy,
                     title: 'Report the other party to support (scam / harassment)',
                     'aria-label': `Report ${t.counterpartyName || (isSeller ? 'the buyer' : 'the seller')} on ${rowName}`,
@@ -6804,7 +6832,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // user sees there's unread activity without opening.
                 !['CANCELLED'].includes(t.state) && !(t.state === 'DISPUTED' && openChat !== t.id) &&
                   h('button', {
-                    className: 'btn btn-ghost btn-sm',
+                    className: 'btn btn-ghost btn-sm' + (chatOut ? '' : ' fold-more'),
                     style: { color: t.unreadCount > 0 ? 'var(--blue-t)' : null },
                     onClick: () => toggleChat(t.id),
                     'aria-label': (openChat === t.id ? 'Hide chat for ' : 'Chat about ') + rowName
@@ -6834,7 +6862,7 @@ function ProfileTradesTab({ me, privacy }) {
                 ((isSeller && ['PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND'].includes(t.state))
                   || (isBuyer && (t.state === 'PENDING_SELLER_ACCEPT' || (t.state === 'PENDING_SELLER_SEND' && automated)))) &&
                   h('button', {
-                    className: 'btn btn-danger btn-sm',
+                    className: 'btn btn-danger btn-sm fold-more',
                     disabled: busy, onClick: () => onCancel(t.id)
                   }, 'Cancel'),
                 // Inline last-message preview — shown only when the chat
@@ -6843,6 +6871,7 @@ function ProfileTradesTab({ me, privacy }) {
                 // Counterparty name prefix when the message is from
                 // them, "you:" prefix when it's the user's own message.
                 t.lastMessage && openChat !== t.id && h('div', {
+                  className: t.unreadCount > 0 ? '' : 'fold-more',
                   style: { fontSize: 13, color: 'var(--text-muted)', marginTop: 4, fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' },
                   title: `Last message · ${new Date(t.lastMessage.createdAt).toLocaleString()}`
                 },
@@ -7354,6 +7383,11 @@ const okToDropOffer = (o, id) => {
   });
 };
 
+// Beside Incoming and Outgoing: the offers this user has to answer. The two add
+// up to the number on the Offers tab.
+const toAnswer = (n) => n > 0 && h('span', { className: 'filter-count', style: { marginLeft: 6 }, title: n + ' to answer' },
+  n, h('span', { className: 'wide-only' }, ' to answer'));
+
 function ProfileOffersTab({ onTopUp, wallet }) {
   // Two tabs (incoming / outgoing) with accept / reject / counter / cancel
   // buttons right on each row. Countering opens an inline input, so the user
@@ -7658,7 +7692,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     // price block carried `.offer-price` -- the struck-through "was" price
     // style -- so the offer itself read as crossed out.
     return h('div', { key: o.id, className: 'offer-row', role: 'group', 'aria-label': `Offer on ${o.itemName || ('listing #' + o.listingId)}` },
-      h('div', { className: 'item-thumb', 'aria-hidden': 'true', style: { width: 48, height: 48 } },
+      h('div', { className: 'item-thumb', 'aria-hidden': 'true', style: { width: 56, height: 56 } },
         // ItemImage draws the item glyph for a missing or broken image; a bare dash read as a blank tile.
         h(ItemImage, { item: { name: o.itemName, imageUrl: o.itemImageUrl }, variant: 'mini' })),
       h('div', { className: 'offer-body' },
@@ -7667,37 +7701,27 @@ function ProfileOffersTab({ onTopUp, wallet }) {
         // seller counter is, so only SELLER rows are counters.
         o.parentOfferId && h('div', { className: 'offer-thread-tag', style: { alignSelf: 'flex-start' } },
           (o.author === 'SELLER' ? '↳ counter to #' : '↳ raise of #') + o.parentOfferId),
-        h('div', { className: 'offer-title' }, o.itemName || ('Listing #' + o.listingId)),
+        h('div', { className: 'offer-head' },
+          h('div', { className: 'offer-title' }, o.itemName || ('Listing #' + o.listingId)),
+          h('div', { className: `wallet-tx-status ${offerBucket(o, isIncoming ? data.incoming : data.outgoing)}` }, offerStatus(o, isIncoming ? 'seller' : 'buyer', isIncoming ? data.incoming : data.outgoing))),
         h('div', { className: 'offer-sub' },
           fromLabel, ' · ', timeAgo(o.createdAt),
-          o.askingPrice && h('span', { style: { marginLeft: 8, color: 'var(--text-faint)' } },
-            // Leading spaces: the gap is a margin, so without them a screen
-            // reader ran the words together ("1h agoAsk:", "$5.00· expires").
-            ' Ask: ', fmt(o.askingPrice)),
           expiresChip
         ),
+        !isIncoming && offerMoneyNote(o, wallet, onTopUp),
         closedWhy && h('div', { className: 'offer-sub', 'data-testid': 'offer-closed-why' }, closedWhy)
       ),
-      h('div', { className: 'offer-prices', style: { alignItems: 'flex-end' } },
-        h('div', { className: 'offer-amt' }, fmt(o.amount)),
-        pct > 0 && h('div', { className: 'offer-pct' }, '−' + pct + '%'),
-        // Seller-side net-after-fee preview (batch 492). Shows the
-        // seller what they'd receive if they accept this incoming
-        // offer — 2% platform fee matches the trade-settlement
-        // constant the backend uses. Only rendered on incoming
-        // PENDING offers where the accept button is relevant.
-        isIncoming && isPending && (() => {
-          const amt = parseFloat(o.amount) || 0;
-          if (amt <= 0) return null;
-          const net = sellerPayout(amt);
-          return h('div', {
-            style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 2 },
-            title: 'Platform fee is 2%. Final payout lands in your wallet after buyer confirms receipt.'
-          }, 'You\'d net ', h('span', { style: { color: 'var(--green)', fontWeight: 650 } }, fmt(net)));
-        })()
+      h('div', { className: 'offer-prices' },
+        h('div', { className: 'offer-price-line' },
+          h('div', { className: 'offer-amt' }, fmt(o.amount)),
+          pct > 0 && h('div', { className: 'offer-pct' }, '−' + pct + '%')),
+        h('div', { className: 'offer-sub' },
+          o.askingPrice && h('i', { className: 'visually-hidden' }, 'Asked '), o.askingPrice && h('s', { title: 'Asking price' }, fmt(o.askingPrice)),
+          // What the seller is paid, after the fee, before he answers.
+          isIncoming && isPending && parseFloat(o.amount) > 0 && h('span', { title: 'After the 2% platform fee' },
+            'You receive ', fmt(sellerPayout(parseFloat(o.amount)))))
       ),
       h('div', { className: 'offer-status-col' },
-        h('div', { className: `wallet-tx-status ${offerBucket(o, isIncoming ? data.incoming : data.outgoing)}` }, offerStatus(o, isIncoming ? 'seller' : 'buyer', isIncoming ? data.incoming : data.outgoing)),
         // The seller's own counter waits on the buyer: no Accept / Counter /
         // Reject here (they failed, or told the buyer their own price was declined).
         isPending && isIncoming && o.author === 'SELLER' && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 6 } },
@@ -7956,7 +7980,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
             tabIndex: tab === 'incoming' ? 0 : -1,
             onClick: () => setTab('incoming'),
             onKeyDown: onKey
-          }, 'Incoming', h('span', { className: 'filter-count', style: { marginLeft: 6 } }, data.incoming.filter(o => o.status === 'PENDING' && o.author !== 'SELLER').length)),
+          }, 'Incoming', toAnswer(data.incoming.filter(o => o.status === 'PENDING' && o.author !== 'SELLER').length)),
           h('button', {
             key: 'outgoing',
             id: 'profile-offers-tab-outgoing',
@@ -7967,7 +7991,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
             tabIndex: tab === 'outgoing' ? 0 : -1,
             onClick: () => setTab('outgoing'),
             onKeyDown: onKey
-          }, 'Outgoing', h('span', { className: 'filter-count', style: { marginLeft: 6 } }, outgoingPending))
+          }, 'Outgoing', toAnswer(data.outgoing.filter(o => o.status === 'PENDING' && o.author === 'SELLER').length))
         ];
       })()
     ),
@@ -8071,8 +8095,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
               title: 'Sum of your pending outgoing offers. Offers don\'t pre-lock wallet funds — the balance is debited only on seller accept, so this is the potential outlay if every seller accepts.'
             },
               h('strong', { style: { color: 'var(--ink)' } }, fmt(sum)),
-              ' potential outlay across ', pending.length, ' pending offer',
-              pending.length === 1 ? '' : 's'
+              ' to pay if ', pending.length === 1 ? 'your offer is' : `all ${pending.length} offers are`, ' accepted'
             )
       );
     })(),
@@ -9908,7 +9931,7 @@ function SellDoor({ onClose, custody, tradePolicy }) {
         : live.map(l => h(GridCard, { key: l.id, listing: l, onClick: () => navigate('/item/' + l.item.id) })))));
 }
 
-export function SellItemsModal({ onClose, me, onRefresh }) {
+export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
   // What the seller commits to once it sells, quoted from the server's own
   // trade policy and custody mode (see SellerObligations below).
   const tradePolicy = useTradePolicy();
@@ -10008,6 +10031,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     if (fields.includes(errField)) { setErrorText(''); setErrField(null); }
     else if (errField == null) setErrField('');
   };
+  // The trade URL our bot collects the item from is asked for in the form, as
+  // Buy, bid and offer do: a trip to Profile lost what was filled in here.
+  const [sellUrl, setSellUrl] = useState('');
+  const [sellUrlErr, setSellUrlErr] = useState('');
+  const [sellUrlAsked, setSellUrlAsked] = useState(false);  // the server refused without one
   // The price box still holds our own guess, not a live floor or his number,
   // so the recent sales the suggestion is based on may replace it.
   const priceGuessRef = useRef(false);
@@ -10560,6 +10588,8 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     }
   };
 
+  const needsSellUrl = picking?.kind === 'steam' && !!me && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
+    (sellUrlAsked || (custody.known && custody.shortLabel === 'escrow-protected'));
   const submit = async () => {
     setError('');
     // Whole cents, so the price we send is exactly what the breakdown and the
@@ -10642,9 +10672,22 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         price: sellsAt, going, confirmLabel: `List at ${fmtUsd(sellsAt)}` })) return;
       if (busyRef.current) return;
     }
+    if (needsSellUrl && !sellUrl.trim()) {
+      setSellUrlErr('Paste your Steam trade URL first.');
+      document.getElementById('sell-tradeurl-input')?.focus();
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     try {
+      if (needsSellUrl) {
+        const saved = await setTradeUrl(sellUrl.trim());
+        if (!saved || saved.error || saved.code) {
+          setSellUrlErr((saved && (saved.message || saved.error)) || 'That trade URL was not accepted. Check it and try again.');
+          return;
+        }
+        try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the listing does not depend on it */ }
+      }
       let res;
       if (picking.kind === 'steam') {
         res = await listFromSteam(picking.item.assetId, p, opts);
@@ -10674,6 +10717,11 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         // Refresh the stall behind the modal so the answer he is being sent
         // to look for is already loaded when he gets there.
         try { await onRefresh(); } catch (_) {}
+        return;
+      }
+      if (res.code === 'TRADE_URL_MISSING') {
+        setSellUrlAsked(true);
+        setSellUrlErr('Paste your Steam trade URL first.');
         return;
       }
       if (res.code || res.error) {
@@ -11120,6 +11168,9 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
         isAuction: sellType === 'AUCTION',
         net: sellerPayout(parseMoneyInput(price) || 0)
       }),
+      needsSellUrl && !pickBlock && h(TradeUrlField, { id: 'sell-tradeurl', label: 'Where should our bot collect the item?', value: sellUrl, error: sellUrlErr,
+        hint: 'Paste your Steam trade URL. Our bot sends its trade offer there, and it is saved to your profile for next time.',
+        onChange: (v) => { setSellUrl(v); setSellUrlErr(''); } }),
       (error || relistBlocked) && h('div', { className: 'wallet-error', id: 'sell-error-msg', role: 'alert' }, error || relistMsg),
       h('div', { className: 'sell-form-actions' },
         h('button', { className: 'btn btn-ghost btn-lg', onClick: closeForm }, 'Back'),
@@ -11138,7 +11189,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
               ? 'Steam will not let this item move yet'
               : null,
           onClick: submit
-        }, busy ? 'Listing…' : 'List for Sale')
+        }, busy ? 'Listing…' : needsSellUrl ? 'Save trade URL & list for sale' : 'List for Sale')
       )))
     );
   }
@@ -11530,7 +11581,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           let liquidCount = 0;
           steamList.forEach(s => {
             // Only rows with a copy left to sell get a Quick Sell button,
-            // so only those count toward "liquid now".
+            // so only those count toward what buy orders pay.
             if (copiesListable(s) <= 0 || !s.catalogueId) return;
             const d = inventoryBuyOrderDemand[String(s.catalogueId)];
             const best = d && parseFloat(d.bestBid);
@@ -11560,7 +11611,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             lockedAssets > 0 && h('div', { className: 'sell-summary-chip warn' },
               h('span', { className: 'sell-summary-num' }, lockedAssets), ' locked'),
             cataloguedRows > 0 && h('div', { className: 'sell-summary-chip accent' },
-              h('span', { className: 'sell-summary-num' }, cataloguedRows), ' already in catalogue'),
+              h('span', { className: 'sell-summary-num' }, cataloguedRows), ` known to ${BRAND.name}`),
             newRows > 0 && h('div', { className: 'sell-summary-chip' },
               h('span', { className: 'sell-summary-num' }, newRows), ` new to ${BRAND.name}`),
             // What the listable copies are worth on Steam. Only rows Steam
@@ -11580,7 +11631,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
             liquidCount > 0 && h('div', {
               className: 'sell-summary-chip ok',
               title: `${liquidCount} stack${liquidCount === 1 ? ' has' : 's have'} a standing buy order — the total is the wallet credit if one copy of each were Quick Sold right now (before the 2% platform fee). Stacks of multiple copies may go further if buy-order depth allows.`
-            }, h('span', { className: 'sell-summary-num' }, stored('sb_privacy') === '1' ? '$•••••' : fmt(liquidValue)), ' liquid now')
+            }, h('span', { className: 'sell-summary-num' }, stored('sb_privacy') === '1' ? '$•••••' : fmt(liquidValue)), ' offered by buyers now')
           );
         })(),
         // After several he is at the top of the page, after one back at the grid.
@@ -11989,7 +12040,7 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
           intLiquidCount > 0 && h('div', {
             className: 'sell-summary-chip ok',
             title: `${intLiquidCount} item${intLiquidCount === 1 ? ' has' : 's have'} a standing buy order — the total is the exact wallet credit if every row were Quick Sold right now (before the 2% platform fee).`
-          }, h('span', { className: 'sell-summary-num' }, stored('sb_privacy') === '1' ? '$•••••' : fmt(intLiquidValue)), ' liquid now')
+          }, h('span', { className: 'sell-summary-num' }, stored('sb_privacy') === '1' ? '$•••••' : fmt(intLiquidValue)), ' offered by buyers now')
         ),
         (rarities.length > 1 || internalList.length > 6 || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar' },
           h('div', { role: 'group', 'aria-label': 'Rarity', className: 'dk-chips' },
@@ -13435,9 +13486,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
             failed
               ? null
-              : h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'On hold' : 'Live on market')], active: step }),
+              : h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'On hold' : 'Live on market')], active: step }),
             h('div', { className: 'bot-offer-msg' },
-              e.message || 'Waiting for our bot to receive your item. Your listing goes live automatically after a safety hold once it arrives.')
+              e.message || 'Waiting for our bot to receive your item. Your listing goes live automatically after a safety hold once it arrives.',
+              e.tradeUrlRefused && [' ', h('a', { key: 'url', style: TEXT_LINK, href: '/profile?set=new-trade-url' }, 'Change your trade URL')])
           ),
           h('div', { className: 'bot-offer-side' },
             e.securityCode && h(BotSecurityCode, { code: e.securityCode, botSteamId: e.botSteamId, botName: e.botName }),
@@ -13471,7 +13523,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
             h('div', { className: 'bot-offer-main' },
               h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
-              h(BotOfferSteps, { labels: ['Offer sent', 'Accept in Steam', 'Back in Steam'], active: step }),
+              h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', 'Back in Steam'], active: step }),
               h('div', { className: 'bot-offer-msg' }, r.message)
             ),
             h('div', { className: 'bot-offer-side' },
@@ -14595,6 +14647,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
           }, thumbInner)
         : h('div', { className: 'item-thumb', style: { width: 56, height: 56 } }, thumbInner),
       h('div', { className: 'offer-body' },
+        h('div', { className: 'offer-head' },
         itemHref
           ? h('a', {
               href: itemHref,
@@ -14604,6 +14657,9 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
               title: 'Open ' + (offer.itemName || 'item')
             }, offer.itemName || ('Listing #' + offer.listingId))
           : h('div', { className: 'item-name' }, offer.itemName || ('Listing #' + offer.listingId)),
+        // How it ended stands beside the name, not alone at the far side.
+        offer.status !== 'PENDING' && h('div', { className: `wallet-tx-status ${offerBucket(offer, isIncoming ? incoming : outgoing)}` }, offerStatus(offer, isIncoming ? 'seller' : 'buyer', isIncoming ? incoming : outgoing))
+        ),
         // Optional buyer note (V43 / batch 382). Italicised + quoted so it
         // visually reads as a quote, not an attribute. Renders for both
         // incoming (seller perspective) and outgoing (buyer's own draft
@@ -14649,6 +14705,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
             }, ' ⏱ ', label, ' left');
           })()
         ),
+        !isIncoming && offerMoneyNote(offer, wallet, onTopUp),
         closedWhy && h('div', { className: 'item-sub', 'data-testid': 'offer-closed-why' }, closedWhy),
         // Counterparty reputation chips (batch 847, extended in 851).
         // Both sides see the other's track record: incoming rows show
@@ -14693,14 +14750,17 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
         })()
       ),
       h('div', { className: 'offer-prices' },
-        h('div', { className: 'offer-amt' }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
-        // While the USD counter box is open, both figures are in dollars too.
-        h('div', { style: { fontSize: 13, color: 'var(--text-muted)', textDecoration: 'line-through' } }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
-        h('div', { style: { fontSize: 12, fontWeight: 650, color: pctOff > 0 && !isIncoming ? 'var(--green)' : 'var(--text-muted)' } }, pctOff > 0 ? `−${pctOff}%` : ''),
-        // Accept sells at once, so the payout is on the row before he does.
-        isIncoming && offer.status === 'PENDING' && counterFor !== offer.id && h('div', {
-          className: 'dk-sub', 'data-testid': 'offer-net', title: 'After the 2% platform fee'
-        }, 'You receive ', fmt(sellerPayout(parseFloat(offer.amount) || 0)))
+        // The offer and how far under the price it is; the price and the payout below.
+        h('div', { className: 'offer-price-line' },
+          h('div', { className: 'offer-amt' }, (counterFor === offer.id ? fmtUsd : fmt)(offer.amount)),
+          pctOff > 0 && h('div', { className: 'offer-pct', style: { color: isIncoming ? undefined : 'var(--green)' } }, `−${pctOff}%`)),
+        h('div', { className: 'offer-sub' },
+          // While the USD counter box is open, both figures are in dollars too.
+          h('i', { className: 'visually-hidden' }, 'Asked '), h('s', { title: 'Asking price' }, (counterFor === offer.id ? fmtUsd : fmt)(offer.askingPrice)),
+          // Accept sells at once, so the payout is on the row before he does.
+          isIncoming && offer.status === 'PENDING' && counterFor !== offer.id && h('span', {
+            'data-testid': 'offer-net', title: 'After the 2% platform fee'
+          }, 'You receive ', fmt(sellerPayout(parseFloat(offer.amount) || 0))))
       ),
       offer.status === 'PENDING'
         ? (counterFor === offer.id
@@ -14860,7 +14920,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                         'aria-label': `Cancel offer on ${offer.itemName || ('listing #' + offer.listingId)}`
                       }, 'Cancel')
                     )))
-        : h('div', { className: `wallet-tx-status ${offerBucket(offer, isIncoming ? incoming : outgoing)}` }, offerStatus(offer, isIncoming ? 'seller' : 'buyer', isIncoming ? incoming : outgoing))
+        : null
     );
   };
 
@@ -14929,7 +14989,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
             tabIndex: tab === 'incoming' ? 0 : -1,
             onClick: () => pickTab('incoming'),
             onKeyDown: onKey
-          }, 'Incoming', incoming && h('span', { className: 'filter-count', style: { marginLeft: 6 } }, incoming.filter(o => o.status === 'PENDING' && o.author !== 'SELLER').length)),
+          }, 'Incoming', incoming && toAnswer(incoming.filter(o => o.status === 'PENDING' && o.author !== 'SELLER').length)),
           h('button', {
             key: 'outgoing',
             id: 'offers-modal-tab-outgoing',
@@ -14940,7 +15000,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
             tabIndex: tab === 'outgoing' ? 0 : -1,
             onClick: () => pickTab('outgoing'),
             onKeyDown: onKey
-          }, 'Outgoing', outgoing && h('span', { className: 'filter-count', style: { marginLeft: 6 } }, outgoing.filter(o => o.status === 'PENDING').length))
+          }, 'Outgoing', outgoing && toAnswer(outgoing.filter(o => o.status === 'PENDING' && o.author === 'SELLER').length))
         ];
       })(),
       h('div', { style: { flex: 1 } }),
@@ -15155,6 +15215,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
   // user sees how many alerts are pending + can cancel any of them.
   const [serverAlerts, setServerAlerts] = useState(null);
   const [showAllAlerts, setShowAllAlerts] = useState(false);
+  // One closed line on a phone: the watched items come first there.
+  const [alertsOpen, setAlertsOpen] = useState(() => window.innerWidth > 760);
   const loadServerAlerts = useCallback(async () => {
     // Anon callers always 401 here — skip the round-trip so the network
     // panel + console error stream stay clean for sign-out browsing.
@@ -15260,10 +15322,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
     try { localStorage.setItem('sb_watchlist_alerts', JSON.stringify(next)); } catch (_) {}
     setEditingAlert(null);
     // A target the item already meets does not wait for a drop.
-    const now = Math.min(...(pool || [])
-      .filter(l => l?.item?.id === itemId && l.listingType === 'BUY_NOW')
-      .map(l => parseFloat(l.price)).filter(p => p > 0));
-    const met = Number.isFinite(now) && now <= n;
+    const now = alertFloor(itemId).buy;
+    const met = now != null && now <= n;
     // Signed out, the alert lives in this browser only, so say so instead
     // of promising a notification nobody would send.
     if (!me?.id) {
@@ -15331,6 +15391,20 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
   // not its starting price, so it must not pose as the cheapest copy.
   const wlShownPrice = (l) => parseFloat(
     l && l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l?.price);
+  // What an alert compares with, as WatchlistAlertService does: the cheapest
+  // buy-now copy of someone else. `any` also counts their auctions, which only a restock alert hears.
+  const alertFloor = (itemId) => {
+    const out = { buy: null, any: null, own: false };
+    for (const l of (pool || [])) {
+      if (l?.item?.id !== itemId || (l.status && l.status !== 'ACTIVE')) continue;
+      if (me?.id != null && l.sellerUserId === me.id) { out.own = true; continue; }
+      const p = wlShownPrice(l);
+      if (!(p > 0)) continue;
+      if (out.any == null || p < out.any) out.any = p;
+      if (l.listingType !== 'AUCTION' && (out.buy == null || p < out.buy)) out.buy = p;
+    }
+    return out;
+  };
   // Name for an alert row: alerts carry only itemId, so look it up in
   // the unfiltered pool, then the catalogue fallback.
   const alertItemName = (itemId) => {
@@ -15386,8 +15460,11 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
   useEffect(() => {
     if (!poolCut) return;
     const present = new Set((pool || []).map(l => l?.item?.id));
-    const ids = watchlist.filter(id => !present.has(id) && !askedListingsRef.current.has(id) &&
-      parseFloat(fallbackItems[id]?.lowestPrice) > 0);
+    // An alert needs the buy-now copies too, also when an auction or the viewer's own made the cut.
+    const ids = [...new Set([
+      ...watchlist.filter(id => !present.has(id) && parseFloat(fallbackItems[id]?.lowestPrice) > 0),
+      ...(serverAlerts || []).filter(a => a.status === 'ACTIVE' && alertFloor(a.itemId).buy == null).map(a => a.itemId)
+    ])].filter(id => !askedListingsRef.current.has(id));
     if (!ids.length) return;
     ids.forEach(id => askedListingsRef.current.add(id));
     (async () => {
@@ -15398,7 +15475,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
         } catch (_) { askedListingsRef.current.delete(id); }
       }
     })();
-  }, [poolCut, watchlist, pool, fallbackItems]);
+  }, [poolCut, watchlist, pool, fallbackItems, serverAlerts]);
   // Alerts can be set on items that are not watched: they need a name too.
   // Kept apart from the lookup above, so alerts arriving do not restart it.
   useEffect(() => {
@@ -15503,10 +15580,9 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
     // it as no target, or every listed item reads "Alert hit".
     const restock = rawTarget != null && rawTarget >= 99999;
     const target = restock ? undefined : rawTarget;
-    // An auction is "at target" by its current bid, not its start price.
-    const shown = wlShownPrice(l);
-    const alertHit = target != null && isFinite(target) && !l.__noListing && isFinite(shown) && shown <= target;
-    return { listing: l, snap, delta, pct, target, restock, alertHit };
+    const floor = target != null ? alertFloor(l.item.id).buy : null;
+    const alertHit = floor != null && isFinite(target) && floor <= target;
+    return { listing: l, snap, delta, pct, target, restock, alertHit, floor };
   });
   // Apply drops + category + state filters together. Category filter is
   // skipped when the user hasn't picked one; 'All' is a label-only default.
@@ -15554,10 +15630,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
       // Smallest positive gap (listing price minus alert target) first.
       // Rows without an alert are pushed to the bottom.
       const gap = (r) => {
-        if (r.target == null) return Infinity;
-        const p = wlShownPrice(r.listing);
-        if (!isFinite(p)) return Infinity;
-        return Math.max(0, p - r.target);
+        return r.floor == null ? Infinity : Math.max(0, r.floor - r.target);
       };
       order.sort((a, b) => gap(a) - gap(b));
     }
@@ -15576,19 +15649,20 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
       const active = serverAlerts.filter(a => a.status === 'ACTIVE');
       const fired  = serverAlerts.filter(a => a.status === 'FIRED');
       const firedIds = [...new Set(fired.map(a => a.itemId))];
-      return h('div', {
-        className: 'wl-alerts' },
-        h('div', { className: 'wl-alerts-head' },
-          h('span', { className: 'wl-alerts-title' },
-            'Price alerts'),
-          h('span', { className: 'dk-good' }, `${active.length} watching`),
-          fired.length > 0 && h('span', { className: 'dk-warn' },
+      return h('details', {
+        className: 'wl-alerts', open: alertsOpen, onToggle: e => setAlertsOpen(e.currentTarget.open) },
+        h('summary', { className: 'wl-alerts-sum' },
+          h('span', { className: 'wl-alerts-title' }, 'Price alerts'),
+          active.length > 0 && h('span', { className: 'dk-good' }, `${active.length} watching`),
+          fired.length > 0 && h('span', { className: 'dk-warn' }, `${firedIds.length} reached`),
+          h(MaterialIcon, { name: 'expand_more', size: 20 })),
+        fired.length > 0 && h('div', { className: 'wl-alerts-head' },
+          h('span', { className: 'dk-warn' },
             'Price reached: ', firedIds.slice(0, 5).map((id, i) => [i > 0 && ', ',
               h('a', { key: id, href: '/item/' + id, className: 'wl-alert-name' }, alertItemName(id) || 'Item #' + id)]),
             firedIds.length > 5 && ` and ${firedIds.length - 5} more`),
-          h('div', { className: 'dk-grow' }),
-          fired.length > 0 && h('button', {
-            className: 'btn btn-ghost btn-sm',
+          h('button', {
+            className: 'btn btn-ghost btn-sm dk-right',
             title: 'Clear the alerts that have been sent. The ones still watching stay.',
             disabled: clearFiredBusy,
             onClick: async () => {
@@ -15613,39 +15687,21 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
         ),
         active.length > 0 && h('div', { className: 'wl-alerts-list' },
           (showAllAlerts ? active : active.slice(0, 5)).map(a => {
-            // Enrich with item name + current floor (batch 394). Look
-            // up the cheapest active listing for this item from the
-            // allListings prop the modal already has in scope — zero
-            // extra round trips. Falls back to "Item #N" when no
-            // listing matches (new/out-of-stock item).
-            let itemName = null;
-            let floor = null;
-            // The unfiltered pool, not the market grid's filtered
-            // page, so a category filter can't hide the item.
-            if (Array.isArray(pool)) {
-              for (const l of pool) {
-                if (!l || !l.item) continue;
-                if (l.item.id !== a.itemId) continue;
-                if (l.status && l.status !== 'ACTIVE') continue;
-                itemName = itemName || l.item.name;
-                const p = wlShownPrice(l);
-                if (Number.isFinite(p) && (floor == null || p < floor)) floor = p;
-              }
-            }
-            itemName = itemName || alertItemName(a.itemId);
+            const itemName = alertItemName(a.itemId);
+            const { buy, any, own } = alertFloor(a.itemId);
             const target = parseFloat(a.targetPrice);
             // Restock-mode alerts encode targetPrice ≥ 99999 as
             // "any future listing." For those the price gap is
             // meaningless — surface a "watching" state instead.
             const isRestock = Number.isFinite(target) && target >= 99999;
+            const floor = isRestock ? any : buy;
             const gap = (!isRestock && Number.isFinite(target) && floor != null) ? floor - target : null;
             const gapPct = (gap != null && target > 0) ? (gap / target) * 100 : null;
             let gapLabel = null;
             let gapTone = '';
             if (isRestock) {
               if (floor == null) {
-                gapLabel = 'awaiting restock';
-                gapTone = '';
+                gapLabel = own ? 'only your own listing' : 'awaiting restock';
               } else {
                 gapLabel = 'listed, alert on its way';
                 gapTone = ' dk-good';
@@ -15653,10 +15709,11 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             } else if (gap != null) {
               if (gap <= 0) { gapLabel = 'reached, alert on its way'; gapTone = ' dk-good'; }
               else if (gapPct < 10) { gapLabel = `${gapPct.toFixed(0)}% above`; gapTone = ' dk-warn'; }
-              else { gapLabel = `${gapPct.toFixed(0)}% above`; gapTone = ''; }
-            } else if (floor == null) {
-              gapLabel = 'no listings';
-              gapTone = '';
+              else gapLabel = `${gapPct.toFixed(0)}% above`;
+              // Far off, or beside a bid already under the target: name the price the alert waits for.
+              if (gapPct >= 100 || (gap > 0 && any <= target)) gapLabel = `buy now from ${fmt(buy)}`;
+            } else {
+              gapLabel = any != null ? `auction at ${fmt(any)}, alerts follow buy-now prices` : own ? 'only your own listing' : 'no listings';
             }
             return h('div', {
               key: a.id,
@@ -15678,7 +15735,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   ? (gap <= 0
                       ? `Current floor ${fmt(floor)} is at or below your target. The alert comes within a few minutes.`
                       : `Current floor ${fmt(floor)} — ${fmt(gap)} above your target.`)
-                  : 'No active listings on this item right now.'
+                  : undefined
               }, gapLabel),
             // Edit target — batch 832 replaces the window.prompt
             // with an inline number input + Save/Cancel so the
@@ -15961,8 +16018,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
               return h('button', {
                 className: 'btn btn-ghost btn-sm',
                 onClick: () => addable.forEach(r => onAddToCart(r.listing)),
-                title: `Add ${addable.length} listing${addable.length === 1 ? '' : 's'} to your cart`
-              }, 'Add all ' + addable.length + ' to cart');
+                title: addable.length < rows.length ? 'Leaves out auctions, your own listings, and what is not listed or already in your cart' : undefined
+              }, `Add ${addable.length} buy-now item${addable.length === 1 ? '' : 's'} to cart`);
             })(),
             // Bulk clear — one round-trip via DELETE /api/watchlist
             // instead of N per-item DELETEs. Drops price snapshots +
@@ -15971,15 +16028,15 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             // each id through `onToggleStar` so the marketplace cards
             // un-highlight immediately — the server-side DELETE is a
             // best-effort reconcile on top.
-            h('a', {
-        className: 'btn btn-ghost btn-sm wl-export',
+            h(MoreMenu, null, h('a', {
+        className: 'sort-picker-row',
         href: '/api/watchlist/export.csv',
         title: 'Download your watchlist as CSV — each item with its lowest price, Steam price and number of listings.'
       }, csvLabel()),
             rows.length > 0 && h('button', {
-              className: 'btn btn-ghost btn-danger btn-sm',
+              className: 'sort-picker-row',
               onClick: async (e) => {
-                const btn = e.currentTarget;
+                const btn = e.currentTarget.closest('details');
                 // Latch: a double click must not send a second clear.
                 if (bulkInFlight.has('watchlist-clear')) return;
                 bulkInFlight.add('watchlist-clear');
@@ -16017,7 +16074,7 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
                   toast(`Cleared ${watchlist.length} watched item${watchlist.length === 1 ? '' : 's'}.`, 'ok');
                 } finally { bulkInFlight.delete('watchlist-clear'); }
               }
-            }, '✕ Clear all')
+            }, h(LineIcon, { name: 'close' }), 'Clear all'))
           ),
           filtered.length === 0
             ? h('div', { id: 'watchlist-results', className: 'empty-inline empty-state' },
@@ -16143,16 +16200,85 @@ function customerFacingRef(ref) {
 
 // The wallet page before its balance is in (or when it could not be read): the
 // same frame and side menu, so nothing moves when the rest arrives.
+// Cents that can be withdrawn and also back a leading bid.
+const bidsInWithdrawable = (w) => {
+  const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
+  return cents(w.bidsAmount) > 0 ? Math.max(0, cents(w.withdrawableNow ?? w.balance) + cents(w.bidsAmount) - cents(w.balance)) : 0;
+};
+
 function WalletWaiting({ me, failed, onRetry }) {
   return h('div', { className: 'modal-backdrop' },
     h('div', { className: 'modal wallet-modal', 'aria-busy': !failed },
-      h('h1', { className: 'visually-hidden' }, 'Wallet'),
+      h('h1', { className: 'info-modal-header' }, 'Wallet'),
       h(AccountNav, { active: 'wallet', me }),
       h('div', { className: 'acct-main' }, failed
         ? h(LoadFailed, { title: "Couldn't load your wallet",
             text: 'Your money is safe. Check your connection and try again.',
             onRetry: (e) => { focusPastOnUnmount(e.currentTarget, '.acct-link[aria-current="page"]'); onRetry(); } })
         : h('div', { className: 'spinner', role: 'status', 'aria-label': 'Loading wallet' }))));
+}
+
+// What is true once the money for something is there, and the way back to it.
+const TOP_UP_DONE = {
+  buy: { now: 'It has not been bought yet.', go: 'Go back and finish buying' },
+  bid: { now: 'The bid has not been placed yet.', go: 'Go back and bid' },
+  offer: { now: 'You pay only if the seller accepts.', go: 'Back to your offers' },
+  order: { now: 'It buys by itself when a copy is listed at or under your max.', go: 'Back to your buy orders' },
+  neworder: { now: 'The order has not been placed yet.', go: 'Go back and place it' }
+};
+
+/** The buy orders that spend from this wallet by themselves, named before the
+ *  person pays: money added for one item went to an old order for another.
+ *  While there are any, the balance is read again every 15 seconds. */
+function WaitingOrders({ wallet, buyReturn, onBuyReturn, onRefresh }) {
+  const [orders, setOrders] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+  const refreshRef = useRef(onRefresh); refreshRef.current = onRefresh;
+  const forId = buyReturn?.kind === 'order' ? buyReturn.orderId : null;
+  const load = async () => {
+    const res = await fetchBuyOrdersWithTotal().catch(() => null);
+    if (!aliveRef.current || !res || res.error) return;
+    const active = res.items.filter(o => o.status === 'ACTIVE');
+    // The order this top-up was for has bought, or is off: no money is missing for it.
+    if (forId != null && !active.some(o => o.id === forId)) onBuyReturn();
+    setOrders(active.filter(o => o.id !== forId));
+  };
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  useEffect(() => { load(); }, [wallet?.balance, forId]);
+  const any = orders.length > 0 || forId != null;
+  useEffect(() => {
+    if (!any) return;
+    const id = setInterval(() => { if (!document.hidden) { refreshRef.current(); load(); } }, 15_000);
+    return () => clearInterval(id);
+  }, [any, forId]);
+  const pause = async (o, btn) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    try {
+      const res = await pauseBuyOrder(o.id);
+      if (!res || res.error || res.code) { toast(res?.message || res?.error || 'Could not pause buy order', 'err'); return; }
+      focusPastOnUnmount(btn, '.wallet-amount-input-v2');
+      toast(`Buy order for "${o.itemName || 'item'}" paused. Resume it in Buy Orders when you want it to buy again.`, 'ok');
+    } finally { busyRef.current = false; if (aliveRef.current) { setBusy(false); await load(); } }
+  };
+  if (orders.length === 0) return null;
+  const onSale = (o) => o.currentFloor != null && parseFloat(o.currentFloor) <= parseFloat(o.maxPrice);
+  const shown = [...orders].sort((a, b) => onSale(b) - onSale(a) || b.maxPrice - a.maxPrice).slice(0, 3);
+  const one = orders.length === 1;
+  return h('div', { className: 'acct-note warn', style: { marginTop: 16 }, role: 'region', 'aria-label': 'Buy orders that can use this money', 'data-testid': 'waiting-orders' },
+    h('p', null, h('strong', null, `You have ${one ? '1 buy order' : orders.length + ' buy orders'} that can use this money first. `),
+      `${one ? 'It buys' : 'They buy'} from your balance by ${one ? 'itself' : 'themselves'} when a copy is at or under ${one ? 'its' : 'their'} max.`),
+    shown.map(o => {
+      const name = o.itemName || ((o.category || 'Any') + ' · ' + (o.rarity || 'any rarity'));
+      return h('div', { key: o.id, style: { display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', marginTop: 8 } },
+        h('span', { style: { minWidth: 0 } }, `${name}, up to ${fmtUsd(o.maxPrice)}${o.quantity > 1 ? ` × ${o.quantity}` : ''}`,
+          onSale(o) && `. A copy is on sale for ${fmtUsd(o.currentFloor)} now.`),
+        h('button', { type: 'button', className: 'btn btn-ghost btn-sm', disabled: busy, 'aria-label': `Pause buy order for ${name}`,
+          onClick: (e) => pause(o, e.currentTarget) }, 'Pause'));
+    }),
+    orders.length > shown.length && h('p', { style: { marginTop: 8 } }, `${orders.length - shown.length} more. `, h('a', { style: TEXT_LINK, href: '/buy-orders' }, 'See all buy orders')));
 }
 
 export function WalletModal({ wallet, failed, transactions, me, onClose, onRefresh, initialTab, prefillAmount, buyReturn, onBuyReturn }) {
@@ -16207,6 +16333,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
   // there put focus on the way back.
   const missing = buyReturn ? missingFor(wallet, buyReturn.price) : 0;
   const topUp = missing > 0 ? depositFor(wallet, missing) : null;
+  const backWords = TOP_UP_DONE[buyReturn?.kind] || TOP_UP_DONE.buy;
   const wasMissingRef = useRef(0);
   const filledRef = useRef(null);
   const buyReturnRef = useRef(null);
@@ -16586,14 +16713,9 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
       'aria-label': 'Wallet'
     },
       h('button', { className: 'modal-close', onClick: onClose, 'aria-label': 'Close wallet' }, '✕'),
-      // Visually-hidden H1 so /wallet has a real page heading for screen
-      // readers + SEO crawlers. The wallet hero shows Balance / @username
-      // but no actual <h1> — without this every /wallet page render had
-      // zero headings and crawlers indexed it as a content-less surface.
-      h('h1', { className: 'visually-hidden' },
-        tab === 'deposit'  ? 'Deposit · Wallet' :
-        tab === 'withdraw' ? 'Withdraw · Wallet' :
-        tab === 'history'  ? 'Transaction History · Wallet' : 'Wallet'),
+      // Titled like every other account page; the open tab is added for screen readers.
+      h('h1', { className: 'info-modal-header' }, 'Wallet',
+        h('span', { className: 'visually-hidden' }, { deposit: ' · Deposit', withdraw: ' · Withdraw', history: ' · Transaction History' }[tab] || '')),
       h(AccountNav, { active: 'wallet', me }),
       h('div', { className: 'acct-main' },
       h('div', { className: 'wallet-hero' },
@@ -16647,7 +16769,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                 h('span', { className: 'wallet-pending-dot' }),
                 h('span', { className: 'wallet-pending-label' }, 'Withdrawal pending'),
                 h('span', { className: 'wallet-pending-amt' }, '−' + maskMoney(wallet.pendingWithdrawAmt)),
-                ageLabel && h('span', { style: { marginLeft: 6, fontSize: 12, opacity: 0.7 } }, '· ' + ageLabel)
+                ageLabel && h('span', { style: { marginLeft: 6, fontSize: 12, opacity: 0.7 } }, ageLabel)
               );
             })(),
             (parseFloat(wallet.pendingDepositAmt) || 0) > 0 && (() => {
@@ -16681,7 +16803,7 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                 h('span', { className: 'wallet-pending-amt' }, '+' + maskMoney(wallet.pendingDepositAmt)),
                 ageLabel && h('span', {
                   style: { marginLeft: 6, fontSize: 12, color: stale ? 'var(--warn)' : 'var(--text-muted)' }
-                }, '· ', ageLabel)
+                }, ageLabel)
               );
             })()
           ),
@@ -16701,11 +16823,12 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
         h('p', { style: { marginBottom: 10 } }, missing > 0
           ? [h('strong', { key: 'm' }, fmtUsd(missing)), ` more is needed for ${buyReturn.label}. `,
               topUp !== missing.toFixed(2) ? `The amount below is ${fmtUsd(topUp)}, ${parseFloat(topUp) > Math.max(1, parseFloat(feeSchedule?.minDeposit) || 0) ? 'so that enough is left after the card fee' : 'the smallest deposit'}.` : 'The amount is filled in below.']
-          : `You now have enough for ${buyReturn.label}. Nothing has been bought yet.`),
+          : `You now have enough for ${buyReturn.label}. ${backWords.now}`),
         h('a', {
           ref: buyReturnRef, className: 'btn ' + (missing > 0 ? 'btn-ghost' : 'btn-accent'), href: buyReturn.href,
-          onClick: (e) => { followInternalLink(e); if (e.defaultPrevented) onBuyReturn(); }
-        }, missing > 0 ? `Back to ${buyReturn.label}` : 'Go back and finish buying')),
+          onClick: (e) => { followInternalLink(e); if (e.defaultPrevented) { onBuyReturn(); onRefresh(); } }
+        }, missing > 0 ? `Back to ${buyReturn.label}` : backWords.go)),
+      me && tab === 'deposit' && !depositsClosedText(wallet) && h(WaitingOrders, { wallet, buyReturn, onBuyReturn, onRefresh }),
       me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
@@ -16726,12 +16849,12 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
           { key: 'sales', label: 'Sales received', dir: 'in', b: win.sales,
             sub: n(win.sales) > 0 ? plural(n(win.sales), 'sale', 'sales') + ' · after fee' : 'none',
             tip: 'What your sales credited to this wallet: the sale price minus the 2% platform fee.' },
-          { key: 'purchases', label: 'Bought', dir: 'out', b: win.purchases,
+          { key: 'purchases', label: 'Paid', dir: 'out', b: win.purchases,
             sub: plural(n(win.purchases), 'purchase', 'purchases')
               + (n(protection) > 0 ? ' · ' + maskMoney(amt(protection)) + ' protection fees' : '')
               + (n(refunds) > 0 ? ' · ' + maskMoney(amt(refunds)) + ' refunded' : '')
               + (n(reversals) > 0 ? ' · ' + maskMoney(amt(reversals)) + ' refund taken back' : ''),
-            tip: 'What left this wallet for items. Trade Protection fees, refunds and refunds taken back are not in this figure; they are named here when there are any.' },
+            tip: 'What you paid for items, before refunds. Trade Protection fees, refunds and refunds taken back are not in this figure; they are named here when there are any.' },
           { key: 'withdrawals', label: 'Withdrawn', dir: 'out', b: win.withdrawals,
             sub: plural(n(win.withdrawals), 'withdrawal', 'withdrawals'),
             tip: 'Completed withdrawals out of this wallet.' }
@@ -17321,9 +17444,8 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                         // With wallet.new-withdrawal-rules on, the figure above
                         // already leaves this money out and nothing overlaps.
                         (() => {
-                          const cents = (v) => Math.round((parseFloat(v) || 0) * 100);
-                          const both = cents(wallet.withdrawableNow ?? wallet.balance) + cents(wallet.bidsAmount) - cents(wallet.balance);
-                          return cents(wallet.bidsAmount) > 0 && both > 0 && h('span', { 'data-testid': 'withdraw-includes-bids' },
+                          const both = bidsInWithdrawable(wallet);
+                          return both > 0 && h('span', { 'data-testid': 'withdraw-includes-bids' },
                             ' ', h('strong', null, fmtUsd(both / 100)),
                             " of it is backing auctions you're winning. If you withdraw that part, you can lose the auction.");
                         })()
@@ -17459,7 +17581,8 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                           }, 'Request a raise →'));
                       })())
               ),
-                me && wallet && promised(wallet) > 0 && h('div', {
+                // Under Withdraw the amount line says it, with what it means there.
+                me && wallet && promised(wallet) > 0 && !(tab === 'withdraw' && bidsInWithdrawable(wallet) > 0) && h('div', {
                 className: 'wallet-aside-item', 'data-testid': 'wallet-on-bids'
               },
                 h('strong', null, fmtUsd(promised(wallet))),

@@ -5,7 +5,7 @@ import { askConfirm, askCopy } from './ask.js';
 import {
   h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, discountPct,
   guestGate, toast, focusPastOnUnmount, ReactDOM, approxNote, useCustodyCopy, parseMoneyInput,
-  moneyInputError, missingFor, promised, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag,
+  moneyInputError, missingFor, orderMoneyNote, promised, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidWord, bidTag, itemBidTag,
   keptUnsent, dropUnsent, sendKept, useMoneySettled, serverNow
 } from './utils.js';
 import {
@@ -1318,12 +1318,13 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     // window.prompt with a proper dialog — ± quick-adjust chips,
     // $ currency affordance, and a live preview sentence so the
     // buyer knows exactly what they're signing up for.
-    const floor = parseFloat(item.lowestPrice) || 0;
+    // What the alert compares with: buy-now copies of someone else, no auction and not the viewer's own.
+    const floor = Math.min(...listings.filter(l => l && l.listingType !== 'AUCTION' && !mine(l)).map(l => parseFloat(l.price)).filter(p => p > 0));
     const typed = parseMoneyInput(alertTarget);
     const valid = Number.isFinite(typed) && typed > 0 && typed <= 100000;
     // The sweep fires when floor <= target, so a target equal to the
     // floor fires right away too.
-    const aboveFloor = valid && floor > 0 && typed >= floor;
+    const aboveFloor = valid && typed >= floor;
     return h('div', {
       className: 'item-alert-panel',
       // Escape closes the panel, not the page (app.js skips its
@@ -1408,11 +1409,11 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         }, '✕')
       ),
       h('div', { className: 'item-sub' + (aboveFloor ? ' is-warn' : '') },
-        floor > 0 && h('span', null, 'Current floor ', h('strong', null, fmtUsd(floor)), ' · '),
+        isFinite(floor) && h('span', null, 'Current floor ', h('strong', null, fmtUsd(floor)), ' · '),
         valid
           ? (aboveFloor
               ? 'The lowest price is already at or below this target, so the alert will come within a few minutes.'
-              : `We'll ping you when any listing on this item drops to ${fmtUsd(typed)} or lower.`)
+              : `We'll ping you when someone else's buy-now listing drops to ${fmtUsd(typed)} or lower.`)
           : (moneyInputError(alertTarget) || 'Enter a positive dollar amount.')
       ),
       alertErr && h('div', { className: 'wallet-error', role: 'alert' }, alertErr)
@@ -1466,7 +1467,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         ? `Bidding on this copy is over. The ${fmt(cheapestBuyNow.price)} copy above is still for sale.`
         : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
-    auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet,
+    auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet, onTopUp,
       onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
   const endedRow = gone?.row;
   // Taken down before its end; with no bids it reads SOLD back to the seller.
@@ -1589,6 +1590,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             const cheap = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id);
             if (!cheap) return null;
             const youOwn = me && cheap.sellerUserId === me.id;
+            const other = youOwn && listings.find(l => l && l.listingType === 'BUY_NOW' && l.id && !mine(l));
             // Low-balance pre-check (batch 391): the shortfall is said here,
             // before the click, instead of bouncing off a 402.
             // Money held for auctions the viewer is winning can't be spent.
@@ -1600,15 +1602,16 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                  the usual confirm step and nothing about buying changes.
                  Portalled to <body> because this rail is a containing block
                  for fixed elements (will-change: transform). */
-              buyRailOut && !youOwn && !offerOpen && ReactDOM.createPortal(h('div', {
+              buyRailOut && !offerOpen && ReactDOM.createPortal(h('div', {
                 className: 'item-buy-bar',
                 role: 'region',
-                'aria-label': 'Buy this item'
+                'aria-label': youOwn ? 'Your listing' : 'Buy this item'
               },
                 h('div', { className: 'item-buy-bar-info' },
-                  h('span', { className: 'item-buy-bar-name' }, item.name),
+                  h('span', { className: 'item-buy-bar-name' }, youOwn ? 'This is your listing' : item.name),
                   h('span', { className: 'item-buy-bar-price' }, fmt(cheap.price))
                 ),
+                youOwn ? h('a', { href: '/me/stall', className: 'btn btn-accent' }, 'Manage') : h(React.Fragment, null,
                 h(EscrowLine, { sellerUserId: cheap.sellerUserId }),
                 h('button', {
                   className: 'item-buy-bar-cart',
@@ -1627,14 +1630,22 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                     if (!me) { guest.press(); return; }
                     requestBuy(cheap.id, cheap.price, cheap.item);
                   }
-                }, me ? 'Buy now' : guest.say('Sign in to buy', true))
+                }, me ? 'Buy now' : guest.say('Sign in to buy', true)))
               ), document.body),
               !youOwn && h(EscrowLine, { sellerUserId: cheap.sellerUserId }),
-              h('div', { className: 'item-rail-actions', ref: setBuyRailEl },
+              // Not a dead Buy button: the owner is told whose listing this is,
+              // where to change it, and what the next copy costs.
+              youOwn ? h('div', { className: 'item-rail-actions', ref: setBuyRailEl, 'data-testid': 'own-listing' },
+                h('strong', { className: 'item-rail-actions-own' }, 'This is your listing'),
+                h('a', { href: '/me/stall', className: 'btn btn-accent' }, 'Manage in My Stall'),
+                other && h('button', {
+                  className: 'btn btn-ghost',
+                  onClick: () => requestBuy(other.id, other.price, other.item)
+                }, 'Buy the next copy · ', fmt(other.price)))
+              : h('div', { className: 'item-rail-actions', ref: setBuyRailEl },
                 h('button', {
                   className: 'item-rail-actions-buy',
                   onClick: () => {
-                    if (youOwn) return;
                     // Anon → redirect to Steam OpenID (matches the
                     // inline `.buy-btn` pattern in the Active Listings
                     // section). Pre-fix this called `onBuy()` which
@@ -1645,9 +1656,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                     if (!me) { guest.press(); return; }
                     requestBuy(cheap.id, cheap.price, cheap.item);
                   },
-                  disabled: !!youOwn,
                   'aria-disabled': guest.wait,
-                  title: youOwn ? 'You are the seller of the cheapest listing' : guest.title
+                  title: guest.title
                 },
                   me
                     ? h('span', null, 'Buy now · ', fmt(cheap.price))
@@ -1656,17 +1666,15 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 h('button', {
                   className: 'item-rail-actions-cart',
                   onClick: () => { if (!(cartHas && cartHas(cheap.id)) && onAddToCart) onAddToCart(cheap); },
-                  // Own listing: addToCart refuses it, as Buy now is refused.
                   // Already in cart: aria-disabled, not disabled, so the
                   // keyboard focus that just added it stays on the button.
-                  disabled: !!youOwn,
-                  'aria-disabled': (!youOwn && cartHas && cartHas(cheap.id)) || undefined,
-                  title: youOwn ? 'You are the seller of the cheapest listing' : cartHas && cartHas(cheap.id) ? 'Already in your cart' : 'Add this listing to your cart'
+                  'aria-disabled': (cartHas && cartHas(cheap.id)) || undefined,
+                  title: cartHas && cartHas(cheap.id) ? 'Already in your cart' : 'Add this listing to your cart'
                 },
                   h(MaterialIcon, { name: 'shopping_cart', size: 18 }),
                   cartHas && cartHas(cheap.id) ? 'In Cart' : 'Add to cart'
                 ),
-                !youOwn && h('button', {
+                h('button', {
                   className: 'item-rail-actions-bargain',
                   'aria-expanded': me ? offerOpen : undefined,
                   'aria-disabled': guest.wait,
@@ -1696,12 +1704,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 h('span', null, 'Balance ', h('strong', null, fmt(wallet.balance)),
                   held > 0 ? ` (${fmt(held)} held for auctions you're winning), ` : ', ',
                   h('strong', null, fmt(gap)), ' short of this price.'),
-                h('a', { href: '/wallet', className: 'btn btn-sm' }, 'Deposit')),
-              // Not "log in again" and not a dead button: the owner is told
-              // whose listing this is and where to change it.
-              youOwn && h('div', { className: 'item-note' },
-                h('span', null, 'The cheapest listing is yours.'),
-                h('a', { href: '/me/stall', className: 'btn btn-sm' }, 'Manage in My Stall'))
+                h('a', { href: '/wallet', className: 'btn btn-sm' }, 'Deposit'))
             );
           })(),
           // Nothing for sale: the two things a buyer can still do.
@@ -2214,7 +2217,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   },
                     'Your buy order · ',
                     h('span', { className: 'modal-demand-chip-num' }, fmt(myBuyOrder.maxPrice)),
-                    myBuyOrder.queuePosition != null && h('span', null, ' · #' + myBuyOrder.queuePosition + ' in queue'),
+                    wallet && (orderMoneyNote(myBuyOrder, wallet, onTopUp) ? [' · ', h('span', { key: 'money' }, orderMoneyNote(myBuyOrder, wallet, onTopUp))]
+                      : myBuyOrder.queuePosition != null && h('span', null, ' · #' + myBuyOrder.queuePosition + ' in queue')),
                     h('button', {
                       className: 'btn btn-danger btn-sm',
                       onClick: cancelMyBuyOrder,

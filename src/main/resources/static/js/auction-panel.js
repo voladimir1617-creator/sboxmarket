@@ -3,7 +3,7 @@
 import { askConfirm } from './ask.js';
 import {
   h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
-  approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, ReactDOM
+  approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, depositsClosedText, TopUpLink, ReactDOM
 } from './utils.js';
 import { Sparkline, MaterialIcon, TradeUrlField } from './primitives.js';
 import {
@@ -36,7 +36,7 @@ export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0
  *  copy SkinBox holds is handed over on payment, so nothing waits in escrow. */
 export function EscrowLine({ sellerUserId }) {
   if (sellerUserId === undefined) return null;
-  return h('div', { className: 'trust-badge item-escrow', 'data-testid': 'escrow-line' },
+  return h('a', { className: 'trust-badge item-escrow', 'data-testid': 'escrow-line', href: '/faq' },
     h(MaterialIcon, { name: 'lock', size: 14 }),
     sellerUserId === null ? 'Held by SkinBox, yours as soon as you pay' : 'Payment held in escrow');
 }
@@ -125,7 +125,7 @@ export const bidSteps = (p) =>
 // `bids` is this auction's bid list when the page has just read it: the
 // viewer's "top bidder" or "outbid" line is then there from the first paint
 // instead of pushing the bid form down a moment later.
-export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onMeChanged, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
+export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onTopUp, onMeChanged, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
   const known = bids && bids.id === listing?.id && Date.now() - bids.at < 5000 ? bids.rows : null;
   const [history, setHistory] = useState(known || []);
   // The first answer is in, good or bad: until then the bids' place is kept.
@@ -138,6 +138,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // Auto-resets via the per-render busyRef sync after setBusy(false).
   const busyRef = useRef(busy); busyRef.current = busy;
   const [err, setErr]         = useState('');
+  const [shortRefused, setShortRefused] = useState(false);  // `err` is about the balance
   const [urlDraft, setUrlDraft] = useState('');
   const [urlErr, setUrlErr]   = useState('');
   const [now, setNow]         = useState(serverNow());
@@ -209,7 +210,6 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // Reads overlap (a poll, the stream, the viewer's own bid). One that started
   // before a bid but answered after it told the new leader "You were outbid".
   const histSeq = useRef({ asked: 0, shown: 0 });
-  const streamSeq = useRef(0);   // how many bid events the stream has brought
   const readHistory = useCallback(async () => {
     const seq = ++histSeq.current.asked;
     const hist = await fetchBidHistory(listing.id);
@@ -229,14 +229,13 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     // bidders, sweeper). Without this the panel showed stale data
     // until the user placed their own bid.
     try {
-      const seen = streamSeq.current;
       const fresh = await (await import('./api.js')).fetchListingById(listing.id, { fresh: true });
       if (!mountedRef.current) return;
-      // Asked before the closing event and answered after it: it opened the
-      // auction again on the page, with the old clock.
-      if (fresh?.status === 'ACTIVE' && seen !== streamSeq.current && (liveRef.current?.status || 'ACTIVE') !== 'ACTIVE') return;
       if (fresh && fresh.id === listing.id) {
         setLive(prev => {
+          // An ended auction never runs again. This answer was on its way when
+          // the closing event came, and put the old clock back on the page.
+          if (fresh.status === 'ACTIVE' && ['SOLD', 'EXPIRED', 'CANCELLED'].includes(prev?.status)) return prev;
           const prevExpires = prev?.expiresAt ?? listing.expiresAt;
           if (fresh.expiresAt != null && prevExpires != null &&
               fresh.expiresAt > prevExpires + 500) {
@@ -336,7 +335,6 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           try {
             const data = JSON.parse(ev.data);
             if (!data || data.listingId !== lid) return;
-            streamSeq.current++;
             // Merge event payload into the live listing mirror. Refresh
             // bid history in parallel — the event carries the summary
             // state (currentBid, count, expiresAt) but not the row list.
@@ -496,7 +494,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   const urlField = needsUrl && !ended && h(TradeUrlField, { id: 'bid-tradeurl', value: urlDraft, error: urlErr,
     onChange: (v) => { setUrlDraft(v); setUrlErr(''); } });
   const submit = async () => {
-    setErr('');
+    setErr(''); setShortRefused(false);
     if (!me) { setErr('Sign in to bid'); return; }
     if (moneyInputError(amount)) { setErr(moneyInputError(amount)); return; }
     const a = parseMoneyInput(amount);
@@ -540,6 +538,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
       const res = await placeBid(listing.id, a, capNum);
       if (res.code || res.error) {
         setErr(res.message || res.error);
+        setShortRefused(res.code === 'INSUFFICIENT_BALANCE');
         // Lost a same-instant race, or the seller has since taken the
         // auction down: show what is true now, not a form that can't work.
         if (res.code === 'BID_CONFLICT' || res.code === 'NOT_ACTIVE') load();
@@ -604,6 +603,21 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     }
     wasTop.current = viewerIsTop;
   }, [viewerIsTop]);
+  // What the wallet lacks for the typed bid (or cap), or null.
+  const shortOf = (() => {
+    if (!me || !wallet) return null;
+    const commit = Math.max(parseMoneyInput(amount) || 0, parseMoneyInput(maxAmount) || 0);
+    const bal = parseFloat(wallet.balance) || 0;
+    // As the server counts: what backs the viewer's other leading bids is
+    // spoken for, the bid they lead here with is replaced.
+    const here = viewerIsTop ? Math.max(parseFloat(view.currentBid) || 0, ...history
+      .filter(b => b.bidderUserId === me.id && b.kind === 'AUTO' && b.status === 'WINNING').map(b => parseFloat(b.maxAmount) || 0)) : 0;
+    const others = histRead ? Math.max(0, promised(wallet) - here) : 0;
+    const short = Math.round((commit - bal + others) * 100) / 100;
+    return commit > 0 && short > 0 ? { commit, bal, others, short } : null;
+  })();
+  // The server refused for that same shortage: the note already says it, with the way to add money.
+  const shortNote = !!err && shortRefused && !!shortOf;
   const guest = guestGate(me ? 'done' : meCheck, onRetryMe);
   const auctionHadBids = (view.bidCount || 0) > 0 || view.currentBid != null;
   // The ended banner reads the settled outcome, not the clock: until the
@@ -1072,34 +1086,25 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           ));
         })()
       ),
-      err && h('div', { id: 'bid-err', className: 'wallet-error', role: 'alert' }, err),
+      err && !shortNote && h('div', { id: 'bid-err', className: 'wallet-error', role: 'alert' }, err),
       // Balance pre-check (batch 430). The server's solvency guard fires
       // on submit; this chip surfaces the same math up front so the
       // bidder can add funds before wasting a round-trip. Bid amount is
       // compared against wallet balance, preferring `maxAmount` when the
       // auto-bid cap is set (server checks whichever is higher).
       (() => {
-        if (!me || !wallet) return null;
-        const bid = parseMoneyInput(amount) || 0;
-        const cap = parseMoneyInput(maxAmount) || 0;
-        const commit = Math.max(bid, cap);
-        const bal = parseFloat(wallet.balance) || 0;
-        // As the server counts: what backs the viewer's other leading bids is
-        // spoken for, the bid they lead here with is replaced.
-        const here = viewerIsTop ? Math.max(parseFloat(view.currentBid) || 0, ...history
-          .filter(b => b.bidderUserId === me.id && b.kind === 'AUTO' && b.status === 'WINNING').map(b => parseFloat(b.maxAmount) || 0)) : 0;
-        const others = histRead ? Math.max(0, promised(wallet) - here) : 0;
-        const short = Math.round((commit - bal + others) * 100) / 100;
-        if (!(commit > 0) || !(short > 0)) return null;
+        if (!shortOf) return null;
+        const { commit, bal, others, short } = shortOf;
         return h('div', {
-          className: 'item-note is-bad',
+          className: 'item-note is-bad', id: shortNote ? 'bid-err' : undefined, role: shortNote ? 'alert' : undefined,
           title: 'Your wallet must cover your bid, or your auto-bid cap if you set one.'
         },
           h('span', null, h('strong', null, 'Wallet short. '),
           `You need ${fmt(commit)} to honor this bid and have ${fmt(bal)}${others > 0 ? `, but ${fmt(others)} is held for other auctions you're winning` : ''}.`),
-          h('a', {
-            href: '/wallet', className: 'btn btn-sm'
-          }, `Deposit ${fmt(short)}`)
+          // `short` leaves out the bid led with here, which this one replaces.
+          !depositsClosedText(wallet) && h(TopUpLink, { wallet, onTopUp, className: 'btn btn-sm', text: (sum) => `Deposit ${sum}`,
+            want: { kind: 'bid', href: `/item/${listing.item?.id}?listing=${listing.id}`, label: `your bid on ${listing.item?.name || 'the item'}`,
+              listingId: listing.id, price: Math.round((short + bal - promised(wallet)) * 100) / 100 } })
         );
       })(),
       urlField,

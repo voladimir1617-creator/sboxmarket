@@ -18,26 +18,26 @@ test.describe('defect pass 69', () => {
     let fail = true;
     await page.route('**/api/profile/blocks*', (r) => r.fulfill(fail ? json({ error: 'boom' }, 403)
       : json({ count: 1, items: [{ blockedUserId: 7, displayName: 'mallory' }] })));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await expect(page.getByText('Could not load the users you blocked.')).toBeVisible({ timeout: 20_000 });
     fail = false;
     await page.getByRole('alert').filter({ hasText: 'users you blocked' }).getByRole('button', { name: 'Retry' }).click();
     await expect(page.locator('.profile-row-label', { hasText: 'Blocked 1' })).toBeVisible();
   });
 
-  test('Back to bare /profile shows the Personal tab, not the last tab opened', async ({ page }) => {
+  test('Back to bare /profile shows the overview, not the last tab opened', async ({ page }) => {
     await signedIn(page);
     await page.route(/\/api\/trades(\?.*)?$/, (r) => r.fulfill(json([])));
     await page.route('**/api/follows*', (r) => r.fulfill(json([])));
     await page.route('**/api/profile/blocks*', (r) => r.fulfill(json({ count: 0, items: [] })));
     await page.goto('/profile');
-    const personal = page.getByRole('tab', { name: /^Personal/ });
-    await expect(personal).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+    const overview = page.getByRole('tab', { name: 'Overview' });
+    await expect(overview).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
     await page.getByRole('tab', { name: /^Trades/ }).click();
     await expect(page).toHaveURL(/\/profile\/trades$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/profile$/);
-    await expect(personal).toHaveAttribute('aria-selected', 'true');
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
   });
 
   test('Back to bare /me/stall shows the Active tab, not Sold', async ({ page }) => {

@@ -131,11 +131,11 @@ test.describe('defect pass 39', () => {
     })));
   }
 
-  test('Sell: "liquid now" skips rows with nothing left to sell', async ({ page }) => {
+  test('Sell: "offered by buyers now" skips rows with nothing left to sell', async ({ page }) => {
     await signedIn(page);
     await sellInventory(page);
     await page.goto('/sell');
-    await expect(page.getByText(/liquid now/).first()).toContainText('$2.00', { timeout: 20_000 });
+    await expect(page.getByText(/offered by buyers now/).first()).toContainText('$2.00', { timeout: 20_000 });
   });
 
   test('Sell: the bulk list price is entered and quoted in USD whatever the display currency', async ({ page }) => {

@@ -116,6 +116,7 @@ test.describe('defect pass 61', () => {
     await page.route('**/api/buy-orders', (r) => r.fulfill(json([order(3), order(4)])));
     const posts = await countSlow(page, '**/api/buy-orders/cancel-all', 'POST', { cancelled: 2 });
     await page.goto('/profile/buyorders');
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
     const btn = page.getByRole('button', { name: 'Cancel all active' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);

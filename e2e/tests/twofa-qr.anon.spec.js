@@ -18,7 +18,7 @@ const json = (body) => ({ status: 200, contentType: 'application/json', body: JS
 async function openSetup(page) {
   await page.request.get('/api/auth/steam/dev-login?userId=5&next=/');
   await page.route('**/api/profile/2fa/enroll', (r) => r.fulfill(json({ secret: SECRET, otpauthUrl: URL_ })));
-  await page.goto('/profile');
+  await page.goto('/profile/personal');
   await page.getByRole('button', { name: /Enable 2FA/i }).first().click({ timeout: 15_000 });
   const qr = page.getByRole('img', { name: 'QR code for your authenticator app' });
   await expect(qr).toBeVisible();

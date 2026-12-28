@@ -56,7 +56,8 @@ test('the parts of the trades summary add up to its total, and "open" is what th
   for (const [n, label] of [[5, 'total'], [3, 'open, 2 disputed'], [1, 'verified'], [1, 'cancelled']]) {
     await expect(chips.locator('.trade-summary-chip').filter({ hasText: label }).first()).toHaveText(new RegExp(`^${n}\\s*${label}$`), { timeout: 20_000 });
   }
-  await expect(chips.locator('.trade-summary-chip')).toHaveCount(5); // and what was spent
+  await expect(chips.locator('.trade-summary-chip')).toHaveCount(5); // and what was paid
+  await expect(chips).toContainText('paid, finished trades');
   await page.getByRole('group', { name: 'Trade state' }).getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('.trade-row')).toHaveCount(3);
 });

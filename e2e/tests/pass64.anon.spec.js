@@ -129,7 +129,7 @@ test.describe('defect pass 64', () => {
       11: { count: 1, bestBid: 5 }, 12: { count: 1, bestBid: 2 },
     })));
     await page.goto('/sell');
-    await expect(page.getByText(/liquid now/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/offered by buyers now/).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[title*="a standing buy order"]').first()).toHaveAttribute('title', /^1 stack has a standing buy order/);
   });
 });

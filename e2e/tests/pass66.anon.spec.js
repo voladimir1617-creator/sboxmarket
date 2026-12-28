@@ -44,7 +44,7 @@ test.describe('defect pass 66', () => {
     await signedIn(page);
     await page.route('**/api/profile/sign-in-history*', (r) => r.fulfill(json({ error: 'boom' }, 500)));
     await page.route('**/api/profile/security-activity*', (r) => r.fulfill(json({ error: 'boom' }, 500)));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await page.getByRole('button', { name: /Show last 20 sign-ins/ }).click({ timeout: 20_000 });
     await expect(page.getByText(/Couldn't load your sign-ins/)).toBeVisible();
     await expect(page.getByText('No sign-in history recorded yet.')).toHaveCount(0);

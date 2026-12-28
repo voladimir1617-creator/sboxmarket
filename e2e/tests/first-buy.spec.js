@@ -44,7 +44,7 @@ test('an empty wallet: the confirm says what is missing, the deposit is filled i
   const back = page.getByTestId('buy-return');
   await expect(back).toContainText(`${usd(price)} more is needed for ${l.item.name}`);
   await page.locator('.wallet-submit').click();
-  await expect(back).toContainText(`You now have enough for ${l.item.name}. Nothing has been bought yet.`);
+  await expect(back).toContainText(`You now have enough for ${l.item.name}. It has not been bought yet.`);
   const link = back.getByRole('link', { name: 'Go back and finish buying' });
   await expect(link).toBeFocused();
   await expect(link).toBeInViewport();

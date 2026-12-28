@@ -79,7 +79,7 @@ test.describe('defect pass 58', () => {
     await unverifiedProfile(page);
     let sends = 0;
     await page.route('**/api/profile/email/resend', (r) => { sends += 1; return slow({ ok: true })(r); });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: '↻ Resend verification email' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
@@ -94,7 +94,7 @@ test.describe('defect pass 58', () => {
       verifies += 1;
       return verifies === 1 ? slow({ ok: true })(r) : r.fulfill(json({ error: 'Invalid or expired code' }, 400));
     });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await page.getByLabel('Email verification code').fill('123456', { timeout: 20_000 });
     await doubleClick(page.getByRole('button', { name: 'Verify', exact: true }));
     await page.waitForTimeout(800);
@@ -106,7 +106,7 @@ test.describe('defect pass 58', () => {
     await signedIn(page);
     await page.route('**/api/profile/security-activity*', (r) => r.fulfill(json([{ id: 1, eventType: 'API_KEY_MINTED', createdAt: Date.now(), summary: 'x' }])));
     await page.route('**/api/profile/sign-in-history*', (r) => r.fulfill(json([{ id: 1, createdAt: Date.now(), ipAddress: '1.2.3.4', userAgent: 'Chrome/1' }])));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await page.getByRole('button', { name: /Show recent security events/ }).click({ timeout: 20_000 });
     await expect(page.getByText(/Sign out everywhere below, then/)).toBeVisible();
     await page.getByRole('button', { name: /Show last 20 sign-ins/ }).click();
@@ -121,7 +121,8 @@ test.describe('defect pass 58', () => {
     await page.route('**/api/listings?**', (r) => r.fulfill(json([{ id: 71, price: 5, listingType: 'BUY_NOW', status: 'ACTIVE', sellerName: 's', item }])));
     await page.goto('/watchlist');
     await expect(page.getByText('Solo Hat').first()).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: '✕ Clear all' }).click();
+    await page.locator('summary', { hasText: /^More$/ }).click();
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click();
     expect(await answer(page, 'Keep watchlist')).toBe('Clear 1 watchlisted item and cancel its price alert?');
     await expect(page.getByText('Solo Hat').first()).toBeVisible();
   });

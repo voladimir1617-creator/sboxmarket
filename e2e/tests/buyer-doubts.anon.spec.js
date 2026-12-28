@@ -155,5 +155,5 @@ test('money in escrow shows in the wallet and the profile', async ({ page }) => 
   await page.goto('/wallet');
   await expect(page.getByTestId('wallet-in-escrow')).toHaveText('$9.18 more is held in escrow for items you bought', { timeout: 20_000 });
   await page.goto('/profile');
-  await expect(page.locator('.profile-stat', { hasText: 'Total purchased' })).toContainText(/\$9\.18 of it in\sescrow/, { timeout: 20_000 });
+  await expect(page.locator('.profile-facts > div', { hasText: 'In escrow, items you bought' })).toContainText('$9.18', { timeout: 20_000 });
 });

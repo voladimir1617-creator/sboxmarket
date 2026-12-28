@@ -949,6 +949,33 @@ export function depositFor(wallet, missing) {
   while (left(c) < need) c++;
   return (c / 100).toFixed(2);
 }
+export const TEXT_LINK = { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' };
+/** The link beside something that waits for money: the wallet page opens with
+ *  the amount filled in and `want` ({ href, label, price, kind }) as the way back. */
+export function TopUpLink({ wallet, want, onTopUp, className, text = (sum) => `Add ${sum}` }) {
+  const dep = depositFor(wallet, missingFor(wallet, want.price));
+  return h('a', {
+    href: '/wallet?prefill=' + dep, className, style: className ? undefined : TEXT_LINK,
+    onClick: (e) => {
+      if (!onTopUp || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault(); e.stopPropagation();
+      onTopUp(want);
+    }
+  }, text(stored('sb_privacy') === '1' ? 'money' : fmt(dep)));
+}
+/** What a buy order without the money for its max says, or null when it has it.
+ *  With some money it still buys cheaper copies, so it is not called waiting then. */
+export function orderMoneyNote(order, wallet, onTopUp) {
+  if (order.status !== 'ACTIVE' || !wallet || !(missingFor(wallet, order.maxPrice) > 0)) return null;
+  const free = spendable(wallet);
+  const some = free > 0;
+  const hide = stored('sb_privacy') === '1';
+  const link = !depositsClosedText(wallet) && h(TopUpLink, { wallet, onTopUp,
+    want: { kind: 'order', orderId: order.id, href: '/buy-orders', label: `your buy order for ${order.itemName || 'an item'}`, price: order.maxPrice },
+    text: (sum) => `add ${sum}` });
+  return h('span', { className: 'order-money', style: { color: 'var(--warn)', fontWeight: 650 } },
+    some ? (hide ? 'Your balance is under your max' : `Your balance only covers copies up to ${fmt(free)}`) : 'Waiting for money', link && ': ', link);
+}
 /** Why the deposit asked for is more than what is missing, or null when it is the same. */
 export function depositWhy(wallet, missing) {
   const dep = depositFor(wallet, missing);

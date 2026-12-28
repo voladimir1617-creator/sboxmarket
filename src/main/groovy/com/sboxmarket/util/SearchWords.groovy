@@ -10,7 +10,9 @@ package com.sboxmarket.util
  * "boots"), or a rarity ("limited") also finds that category's or rarity's
  * skins, so "red hat" finds a Red Beanie. A colour counts only where the name
  * says it: SkinBox holds no colour of a skin. Quotes, brackets and stops
- * around a word are not part of it: "wizard, hat" and "(hat)". The search page's copy for the Buy orders
+ * around a word are not part of it: "wizard, hat" and "(hat)". The game's or the
+ * site's own name beside other words says nothing about the skin: "s&box hoodie"
+ * is "hoodie". The search page's copy for the Buy orders
  * board is nameMatchesSearch in app.js.
  */
 final class SearchWords {
@@ -21,6 +23,13 @@ final class SearchWords {
 
     /** Punctuation at either end of a word. Not % _ or the backslash, which carry the LIKE escaping. */
     private static final String AROUND = /^["'\u2018\u201C\u201D\u00AB\u00BB()\[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()\[\]{}.:;!?]+$/
+
+    /** "sbox", "s&box", "s-box", "s box" and "SkinBox", as whole words. */
+    private static final String OUR_NAMES = /(?i)(?<![\p{L}\p{N}'])(s\s*&\s*box|s[\s\-]?box|skinbox)(?![\p{L}\p{N}])/
+
+    private static List<String> split(String text) {
+        text.split(/[\s\-\u2013\u2014,&]+/).collect { it.replaceAll(AROUND, '') }.findAll { !it.isEmpty() }
+    }
 
     static class Word {
         /** Looked for inside the name; keeps the caller's LIKE escaping. */
@@ -43,7 +52,7 @@ final class SearchWords {
         // A phone types a curly apostrophe; skin names carry the straight one.
         def text = (raw ?: '').trim().replace('\u2019', "'")
         if (text.isEmpty()) return []
-        def parts = text.split(/[\s\-\u2013\u2014,&]+/).collect { it.replaceAll(AROUND, '') }.findAll { !it.isEmpty() }
+        def parts = split(text.replaceAll(OUR_NAMES, ' ')) ?: split(text)
         // Only punctuation: look for it as typed rather than match everything.
         if (parts.isEmpty()) parts = [text]
         parts.take(MAX_WORDS).collect { String part ->

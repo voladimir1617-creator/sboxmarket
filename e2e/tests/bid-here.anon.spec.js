@@ -87,13 +87,16 @@ test('each open setup step leads to its field', async ({ page }) => {
   await page.route('**/api/profile/me', (r) => r.fulfill(json({ user, stats: {}, twoFactorEnabled: false })));
   await page.goto('/profile');
   const steps = page.locator('.profile-setup-steps');
-  await steps.getByRole('button', { name: 'Set your Steam trade URL' }).click({ timeout: 20_000 });
+  await steps.getByRole('link', { name: 'Set your Steam trade URL' }).click({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/profile\/personal$/);
   await expect(page.locator('#profile-trade-url-input')).toBeFocused();
   await expect(page.locator('#profile-trade-url-input')).toBeInViewport({ ratio: 1 });
-  await steps.getByRole('button', { name: 'Verify your email' }).click();
+  await page.goBack();
+  await steps.getByRole('link', { name: 'Verify your email' }).click();
   await expect(page.locator('#profile-email-input')).toBeFocused();
   await expect(page.locator('#profile-email-input')).toBeInViewport({ ratio: 1 });
-  await steps.getByRole('button', { name: 'Protect your account with 2FA (recommended)' }).click();
+  await page.goBack();
+  await steps.getByRole('link', { name: 'Protect your account with 2FA (recommended)' }).click();
   await expect(page.getByRole('button', { name: 'Enable 2FA', exact: true })).toBeFocused();
 });
 

@@ -187,6 +187,7 @@ test.describe('pass118 · Cancel all focus on My Stall, Profile Offers and Buy O
     await page.route('**/api/buy-orders', (r) => r.fulfill(json([B(3), B(4)])));
     await page.route('**/api/buy-orders/cancel-all', (r) => { gone = true; return r.fulfill(json({ cancelled: 2 })); });
     await page.goto('/profile/buyorders');
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
     const btn = page.getByRole('button', { name: /Cancel all active/ });
     await expect(btn).toBeVisible({ timeout: 20_000 });
     await btn.focus();

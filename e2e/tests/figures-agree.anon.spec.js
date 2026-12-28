@@ -63,7 +63,8 @@ test('My Stall names what a payout still needs', async ({ page }) => {
 test('Profile shows a sale in escrow beside the sales already received', async ({ page }) => {
   await stub(page, { me: ME, routes: { '/api/profile/me': { user: ME, stats: { totalSold: 0, salesInEscrow: 0.66, totalPurchased: 3.36, net: -3.36 }, portfolio: { totalValue: 4 } } } });
   await page.goto('/profile');
-  await expect(page.locator('.profile-stat', { hasText: 'Sales received' })).toContainText('+ $0.66 in escrow', { timeout: 20_000 });
+  await expect(page.locator('.profile-facts > div', { hasText: 'In escrow, items you sold' })).toContainText('$0.66', { timeout: 20_000 });
+  await expect(page.locator('.profile-facts > div', { hasText: 'Sales received' })).toContainText('$0.00');
 });
 
 for (const [has, name] of [[false, 'hidden'], [true, 'shown']]) {

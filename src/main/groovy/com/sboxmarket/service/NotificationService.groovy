@@ -215,7 +215,8 @@ class NotificationService {
     /** Kinds one person can cause again and again for another at no cost. Money,
      *  trades, disputes and security are never in here: each of those rings. */
     static final Set<String> QUIET_KINDS = ['REVIEW_UPDATED', 'REVIEW_REPLIED', 'REVIEW_RECEIVED', 'REVIEW_DELETED',
-                                            'OFFER_RECEIVED', 'OFFER_REJECTED', 'PRICE_DROPPED', 'SUPPORT_REPLY'] as Set
+                                            'OFFER_RECEIVED', 'OFFER_REJECTED', 'PRICE_DROPPED', 'SUPPORT_REPLY',
+                                            'BUY_ORDER_NO_FUNDS'] as Set
 
     static final long REPEAT_WINDOW_MS = 60L * 60L * 1000L
 
@@ -228,7 +229,7 @@ class NotificationService {
     /**
      * Rings, unless the same person caused the same kind of notice about the
      * same thing within the hour: then the notice already there takes the new
-     * words, and stays read or unread as it was.
+     * words, and stays read or unread as it was (an offer becomes unread again).
      *
      * It looks at what is saved, after the caller's commit, so a bell lost to a
      * crash silences nothing. The recipient's row is held while it looks and
@@ -245,7 +246,14 @@ class NotificationService {
             def last = repeatOf(n)
             if (last == null) ring()
             // A new ticket's subject says more to staff than the last reply.
-            else if (n.kind != 'SUPPORT_REPLY') notificationRepository.reword(last.id, n.title, n.body, n.refId, n.path)
+            // The order named first is still the one that was passed over.
+            else if (!(n.kind in ['SUPPORT_REPLY', 'BUY_ORDER_NO_FUNDS'])) {
+                notificationRepository.reword(last.id, n.title, n.body, n.refId, n.path)
+                // An offer and its withdrawal are two notices: the later one has
+                // to stand on top, and a raise is news to who read the first offer.
+                if (n.kind in ['OFFER_RECEIVED', 'OFFER_REJECTED']) notificationRepository.moveUp(last.id, n.createdAt)
+                if (n.kind == 'OFFER_RECEIVED') notificationRepository.markUnread(last.id)
+            }
         }
         if (transactionManager == null) {
             look()
@@ -284,6 +292,10 @@ class NotificationService {
                 // The title too: "your offer now meets the price" is other news
                 // than a cheaper item in the cart.
                 return first(notificationRepository.findRecentAbout(n.userId, n.kind, n.refId, n.title, false, since, LAST_ONE))
+            case 'BUY_ORDER_NO_FUNDS':
+                // One a day for all of a buyer's orders: the page it opens marks each.
+                return first(notificationRepository.findRecentOfKind(n.userId, n.kind,
+                    System.currentTimeMillis() - 24L * REPEAT_WINDOW_MS, LAST_ONE))
             case 'REVIEW_RECEIVED':
             case 'REVIEW_DELETED':
                 return first(notificationRepository.findRecentAboutGoneReview(n.userId, n.kind, n.title, n.body, since, LAST_ONE))
@@ -302,6 +314,11 @@ class NotificationService {
                     (open*.refId.unique().size() >= TICKETS_THAT_RING ? open.first() : null)
         }
         null
+    }
+
+    /** Whether this was already said about `refId` since `since`. */
+    boolean saidSince(Long userId, String kind, Long refId, Long since) {
+        notificationRepository.countRecentByKindAndRef(userId, kind, refId, since ?: 0L) > 0L
     }
 
     private static Notification first(List<Notification> found) { found ? found.first() : null }

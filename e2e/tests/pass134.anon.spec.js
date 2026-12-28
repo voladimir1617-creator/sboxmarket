@@ -137,8 +137,9 @@ test.describe('pass134 · Profile > Offers row text (real jar)', () => {
     const panel = page.getByRole('tabpanel');
     const sub = panel.locator('.offer-sub').first();
     await expect(sub).toBeVisible({ timeout: 20_000 });
-    await expect(sub).toHaveText(/ago Ask: \$5\.00 · expires in 5d/);
+    await expect(sub).toHaveText(/1h ago · expires in 5d/);
+    await expect(panel.locator('.offer-prices .offer-sub').first()).toHaveText('Asked $5.00You receive $3.92');
     await page.getByRole('tab', { name: /Outgoing/ }).click();
-    await expect(panel.locator('.offer-sub').first()).toHaveText(/Your offer · 1h ago Ask: \$5\.00 · expires in 5d/);
+    await expect(panel.locator('.offer-sub').first()).toHaveText(/Your offer · 1h ago · expires in 5d/);
   });
 });

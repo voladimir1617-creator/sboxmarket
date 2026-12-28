@@ -64,6 +64,7 @@ test.describe('Steam profile links (real jar)', () => {
     await page.goto(`${JAR}/profile`);
     const main = page.getByRole('main');
     await expect(main.getByRole('link', { name: 'View Steam profile', exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.goto(`${JAR}/profile/personal`);
     await expect(main.getByRole('tabpanel').getByRole('link', { name: 'Steam', exact: true })).toBeVisible();
   });
 });

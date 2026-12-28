@@ -314,9 +314,10 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
   if (isBuyer && !PROTECTABLE_STATES.includes(trade.state)) {
     return h('div', {
       className: 'trade-protection-none',
-      style: { gridColumn: '1 / -1', marginTop: 6, fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }
+      // Its display is the sheet's: a phone keeps this line under Details.
+      style: { gridColumn: '1 / -1', marginTop: 6, fontSize: 13, color: 'var(--text-muted)' }
     },
-      h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--text-muted)' }),
+      h(MaterialIcon, { name: 'shield', size: 14, color: 'var(--text-muted)' }), ' ',
       // A frozen payment is the buyer's own money: say where it is.
       h('span', null, trade.state === 'DISPUTED'
         ? `Your ${fmt(trade.price)} stays held in escrow until support refunds you or releases it to the seller. This trade was not protected.`

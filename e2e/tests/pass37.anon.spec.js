@@ -63,18 +63,18 @@ test.describe('defect pass 37', () => {
       { id: 1, itemId: 11, itemName: 'Filled Hat', status: 'FILLED', maxPrice: 5, quantity: 0, originalQuantity: 2, createdAt: Date.now(), updatedAt: Date.now() },
     ])));
     await page.goto('/profile/buyorders');
-    await expect(page.getByRole('region', { name: 'Buy orders capital summary' })).toContainText('Lifetime: ~$10.00', { timeout: 20_000 });
-    await expect(page.getByText(/potential outlay/)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Buy orders capital summary' })).toContainText('Paid so far: up to $10.00', { timeout: 20_000 });
+    await expect(page.getByText(/Could cost up to/)).toHaveCount(0);
   });
 
-  test('an order priced above the Buy Now floor reads "above floor", not "= floor"', async ({ page }) => {
+  test('an order priced above the Buy Now floor reads as enough, not as exactly the price', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/buy-orders*', (r) => r.fulfill(json([
       { id: 2, itemId: 12, itemName: 'Above Hat', status: 'ACTIVE', maxPrice: 60, quantity: 1, originalQuantity: 1,
         currentFloor: 50, floorGap: -10, queuePosition: 1, createdAt: Date.now(), updatedAt: Date.now() },
     ])));
     await page.goto('/profile/buyorders');
-    await expect(page.getByText('Floor $50.00 · above floor')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Cheapest now $50.00 · you offer enough')).toBeVisible({ timeout: 20_000 });
   });
 
   test('CSR queue shows a 30-minute wait and the cap in USD', async ({ page }) => {
@@ -108,7 +108,7 @@ test.describe('defect pass 37', () => {
 
   test('the Portfolio tooltip says listings count at the asking price', async ({ page }) => {
     await signedIn(page);
-    await page.goto('/profile/personal');
+    await page.goto('/profile');
     await expect(page.getByText('Portfolio', { exact: true })).toHaveAttribute('title',
       'Items you own at their current market floor, plus your active listings at your asking price.', { timeout: 20_000 });
   });

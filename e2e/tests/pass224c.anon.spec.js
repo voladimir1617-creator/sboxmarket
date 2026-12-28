@@ -46,7 +46,7 @@ test.describe('pass224c · Profile ?tab= titles and API reference error codes (r
     await useJar(page);
     await signIn(page, 3);
     await page.goto(`${JAR}/profile`);
-    await expect(page.locator('#profile-tab-personal')).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+    await expect(page.locator('#profile-tab-overview')).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
     await expect(page).toHaveTitle(titled('Profile · SkinBox'));
     // What a trade notification's click does: navigate() to its path.
     await page.evaluate(() => { history.pushState({}, '', '/profile?tab=trades'); dispatchEvent(new PopStateEvent('popstate')); });
@@ -54,7 +54,7 @@ test.describe('pass224c · Profile ?tab= titles and API reference error codes (r
     await expect(page).toHaveTitle(titled('Trades · Profile · SkinBox'));
     // Back to the bare overview: the title follows.
     await page.goBack();
-    await expect(page.locator('#profile-tab-personal')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#profile-tab-overview')).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveTitle(titled('Profile · SkinBox'));
   });
 

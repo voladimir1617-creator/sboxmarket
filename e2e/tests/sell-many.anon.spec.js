@@ -107,5 +107,5 @@ test('the Sell banner opens the trade URL box, in view', async ({ page }) => {
   await page.getByTestId('sell-trade-url-needed').getByRole('link', { name: 'Open Profile' }).click();
   await expect(page.getByRole('textbox', { name: 'Steam trade URL' })).toBeFocused();
   await expect(page.getByRole('textbox', { name: 'Steam trade URL' })).toBeInViewport();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/profile\/personal$/);
 });

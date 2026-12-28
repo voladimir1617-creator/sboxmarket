@@ -185,12 +185,12 @@ test('Profile rows stay put when the profile arrives', async ({ page }) => {
   let release = () => {};
   const held = new Promise((r) => { release = () => r(undefined); });
   await page.route(/\/api\/profile\/me/, async (route) => { await held; await route.continue(); });
-  await page.goto('/profile');
+  await page.goto('/profile/personal');
   const row = page.getByText('Display Name', { exact: true });
   await expect(row).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => document.fonts.ready);
   const before = await top(row);
   release();
-  await expect(page.getByText(/steps complete/)).toBeVisible();
+  await expect(page.locator('.profile-row', { hasText: 'Steam trade URL' })).not.toContainText('…');
   expect(await top(row)).toBe(before);
 });

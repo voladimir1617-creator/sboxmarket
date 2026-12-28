@@ -55,7 +55,7 @@ test.describe('toasts say the same thing for the same action', () => {
     await consent(page);
     await noWrites(page);
     await devLogin(page, 2);
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     await page.getByRole('button', { name: 'Copy public stall link' }).click({ timeout: 20_000 });
     await expect(page.getByRole('status').filter({ hasText: /Stall link copied\./ })).toBeVisible();
   });
@@ -65,7 +65,7 @@ test.describe('toasts say the same thing for the same action', () => {
     await noWrites(page);
     await page.route('**/api/profile/blocks?limit=200', (r) => r.fulfill(json({ items: [{ blockedUserId: 5, displayName: 'EmberWolf' }] })));
     await devLogin(page, 2);
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     await page.getByRole('button', { name: 'Unblock EmberWolf' }).click({ timeout: 20_000 });
     await expect(page.getByRole('status').filter({ hasText: /@EmberWolf unblocked\. Their listings return to your grid\./ })).toBeVisible();
   });

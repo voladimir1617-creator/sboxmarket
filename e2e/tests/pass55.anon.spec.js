@@ -35,7 +35,7 @@ test.describe('defect pass 55', () => {
   test('the buy-order floor is in dollars beside the USD max price', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('sb_currency', 'EUR'));
     await buyOrderPicker(page, '10.00');
-    await expect(page.locator('.buyorder-picked')).toContainText('Floor · $10.00');
+    await expect(page.locator('.buyorder-picked')).toContainText('Cheapest now · $10.00');
     await expect(page.getByRole('textbox', { name: 'Maximum price per item' })).toHaveValue('9.00');
   });
 
@@ -143,7 +143,7 @@ test.describe('defect pass 55', () => {
 
   test('the Copy Steam ID button is named', async ({ page }) => {
     await signedIn(page);
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await expect(page.getByRole('button', { name: 'Copy Steam ID', exact: true })).toBeVisible({ timeout: 20_000 });
   });
 });

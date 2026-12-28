@@ -187,7 +187,7 @@ test.describe('768px', () => {
     await expect(standing).toHaveAttribute('aria-busy', 'true', { timeout: 20_000 });
     const before = await top(standing);
     answer();
-    await expect(page.locator('.profile-stats')).toContainText('$183,251.87');
+    await expect(page.locator('.profile-cols')).toContainText('$183,251.87');
     await expect(standing).not.toHaveAttribute('aria-busy', 'true');
     expect(Math.abs(await top(standing) - before)).toBeLessThanOrEqual(1);
   });

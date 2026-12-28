@@ -329,6 +329,17 @@ export function pushPageStep(key) {
   internalPushes++;
 }
 
+/** The page as it is becomes a new history entry at `url`, on the same page:
+ *  no route change, no scroll. Back returns to the address before. */
+export function pushAddress(url, state) {
+  if (onPageEntry(() => pushAddress(url, state))) return;
+  snapshotScroll();
+  history.pushState(state, '', url);
+  internalPushes++;
+  ahead = 0;
+  seen = window.location.href;
+}
+
 // The link or button that led to a new page usually goes with the old one, and
 // focus dropped to <body>: Tab began again at the logo and a screen reader said
 // nothing. Once it is lost and nothing on the new page has taken it, focus that

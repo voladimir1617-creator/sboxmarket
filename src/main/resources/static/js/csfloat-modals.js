@@ -8,7 +8,7 @@ import { askConfirm, askCopy } from './ask.js';
 import {
   h, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, signInWithSteam, toast,
   focusPastOnUnmount, walletChanged, failedWrite, highlightMatch, currencySymbol, fxToUsd, parseMoneyInput,
-  moneyInputError, itemBidTag
+  moneyInputError, itemBidTag, depositsClosedText, TopUpLink, missingFor
 } from './utils.js';
 import {
   ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, ReasonDrawer, LineIcon, NearestNames, LoadFailed, TradeUrlField
@@ -803,7 +803,7 @@ const deleteInFlight = new Set();
 
 // `OrderList` is Profile > Buy Orders (modals.js passes it in), so both pages
 // show the same orders with the same buttons.
-export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChanged, OrderList }) {
+export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChanged, onTopUp, OrderList }) {
   const [shownCount, setShownCount] = useState(null);  // null until the orders load
   const [placed, setPlaced]   = useState(0);           // re-reads the list after each new order
   const [creating, setCreating] = useState(!!preselectedItem);
@@ -975,7 +975,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
         const got = qtyN - left;
         toast(`Buy order for "${itemName}": ${got} filled right away from existing listings, ${left} still open at max ${fmt(max)}.${paid} Check Profile → Trades.`, 'ok');
       } else {
-        toast(`Buy order placed for "${itemName}" at max ${fmt(max)}${qtyStr}. Your wallet is charged only when a listing matches — keep enough balance for it.`,
+        toast(`Buy order placed for "${itemName}" at max ${fmt(max)}${qtyStr}. ${missingFor(wallet, max) > 0 ? 'It can only buy once your wallet has the money: add it from the order below.' : 'Your wallet is charged only when a listing matches — keep enough balance for it.'}`,
           'ok');
       }
     } finally { setBusy(false); }
@@ -1057,7 +1057,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
           h('div', { className: 'db-thumb plate', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, picked.priceIsBid ? 'Auction only, bid · ' : 'Floor · ', parseFloat(picked.lowestPrice) > 0
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, picked.priceIsBid ? 'Auction only, bid · ' : 'Cheapest now · ', parseFloat(picked.lowestPrice) > 0
               ? h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
@@ -1134,11 +1134,8 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
           },
             h('strong', null, 'Wallet short · '),
             `This order could charge up to ${fmt(need)} (${fmt(max)} × ${q}), but your wallet has ${fmt(bal)}. `,
-            h('a', {
-              href: '/wallet',
-              style: { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' },
-              onClick: (e) => { e.stopPropagation(); onClose && onClose(); }
-            }, `Deposit ${fmt(need - bal)} →`)
+            !depositsClosedText(wallet) && h(TopUpLink, { wallet, onTopUp, text: (sum) => `Deposit ${sum} →`,
+              want: { kind: 'neworder', href: '/buy-orders', label: `a buy order for ${picked.name}`, price: need } })
           );
         })(),
         err && h('div', { className: 'wallet-error', role: 'alert' }, err),
@@ -1148,7 +1145,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
     ),
 
     h(OrderList, {
-      me, reload: placed, onCount: setShownCount, errTitle: "Couldn't load buy orders",
+      me, wallet, onTopUp, reload: placed, onCount: setShownCount, errTitle: "Couldn't load buy orders",
       loading: h('div', { className: 'buyorder-list', 'aria-label': 'Loading buy orders', role: 'status' },
         Array.from({ length: 4 }).map((_, i) => h('div', { key: 'skl-' + i, className: 'buyorder-row' },
           h('div', { style: { flex: 1, minWidth: 0 } },
@@ -3087,7 +3084,7 @@ export function NotificationsModal({ onClose, me }) {
     const k = (kind || '').toUpperCase();
     if (k.startsWith('TRADE_') || k === 'ITEM_PURCHASED') return 'TRADES';
     if (k.startsWith('AUCTION_'))                          return 'AUCTIONS';
-    if (k.startsWith('OFFER_') || k === 'BUY_ORDER_FILLED' || k === 'BUY_ORDER_EXPIRED') return 'OFFERS';
+    if (k.startsWith('OFFER_') || k.startsWith('BUY_ORDER_') && k !== 'BUY_ORDER_ON_YOUR_ITEM') return 'OFFERS';
     if (k === 'DEPOSIT_COMPLETE' || k === 'DEPOSIT_EXPIRED' || k.startsWith('WITHDRAWAL_') ||
         k === 'ADMIN_CREDIT' || k === 'ADMIN_DEBIT' || k === 'CSR_CREDIT' ||
         k === 'DISPUTE_CLEARED' || k === 'REFUND_ISSUED' ||
@@ -3502,7 +3499,7 @@ function kindFallbackPath(kind, refId) {
     return paths.cart();
   }
   if (k === 'FRAUD_SIGNAL_HIGH') return '/admin?tab=fraud';
-  if (k === 'BUY_ORDER_FILLED' || k === 'BUY_ORDER_EXPIRED') return paths.buyorders();
+  if (k.startsWith('BUY_ORDER_') && k !== 'BUY_ORDER_ON_YOUR_ITEM') return paths.buyorders();
   if (k === 'OFFER_RECEIVED' || k === 'OFFER_ACCEPTED' || k === 'OFFER_REJECTED' || k === 'OFFER_COUNTERED') {
     return paths.offers();
   }
