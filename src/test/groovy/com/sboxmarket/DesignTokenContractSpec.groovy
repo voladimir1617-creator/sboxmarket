@@ -254,7 +254,7 @@ class DesignTokenContractSpec extends Specification {
             '/static/css/account.css': ['47c0cbc7ff9b', '19'],
             '/static/css/design.css': ['89cd8c1161e5', '433'],
             '/static/css/info.css': ['40127443c028', '11'],
-            '/static/css/item.css': ['132844bd478e', '20'],
+            '/static/css/item.css': ['853e64a087f0', '20'],
             '/static/css/sell.css': ['a91488c6d971', '24'],
             '/static/css/staff.css': ['6105a45ab3d8', '8'],
             '/static/js/app.js': ['f7fc5e78d4e7', '597'],
