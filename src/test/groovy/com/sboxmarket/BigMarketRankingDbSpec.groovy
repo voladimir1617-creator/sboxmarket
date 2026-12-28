@@ -92,6 +92,25 @@ class BigMarketRankingDbSpec extends Specification {
         view << ['byItem', 'showcase']
     }
 
+    def "the remembered order keeps its counts, and a filtered read never borrows them"() {
+        given:
+        def l = list(9_000_000G)
+        def pager = new MarketListingPager(entityManager: entityManager, bigMarket: 1L)
+        def read = { BigDecimal min -> pager.page('price_desc', 'All', 'All', min, null, null, null, [], 0, 1, new QuickFilters(byItem: true)).counts }
+
+        when:
+        def first = read(null)
+        def again = read(null)
+        def dear = read(9_000_000G)
+
+        then:
+        first.listings > 0
+        first.categories.values().sum() <= first.listings
+        again.is(first)
+        dear.listings == 1
+        dear.categories == [(l.item.category): 1L]
+    }
+
     def "a remembered rail is read again, and chosen again when a pick no longer fits"() {
         given:
         def repo = Mock(ListingRepository)

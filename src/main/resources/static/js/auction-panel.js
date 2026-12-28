@@ -5,9 +5,9 @@ import {
   h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
   approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, ReactDOM
 } from './utils.js';
-import { Sparkline, MaterialIcon } from './primitives.js';
+import { Sparkline, MaterialIcon, TradeUrlField } from './primitives.js';
 import {
-  fetchListingsForItem, fetchBidHistory, placeBid, fetchActiveBids, fetchMyBotCustody
+  fetchListingsForItem, fetchBidHistory, placeBid, fetchActiveBids, fetchMyBotCustody, setTradeUrl
 } from './api.js';
 
 // Literal USD for amounts that sit beside a USD-only input (the buy-order
@@ -125,7 +125,7 @@ export const bidSteps = (p) =>
 // `bids` is this auction's bid list when the page has just read it: the
 // viewer's "top bidder" or "outbid" line is then there from the first paint
 // instead of pushing the bid form down a moment later.
-export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
+export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onMeChanged, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
   const known = bids && bids.id === listing?.id && Date.now() - bids.at < 5000 ? bids.rows : null;
   const [history, setHistory] = useState(known || []);
   // The first answer is in, good or bad: until then the bids' place is kept.
@@ -138,6 +138,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // Auto-resets via the per-render busyRef sync after setBusy(false).
   const busyRef = useRef(busy); busyRef.current = busy;
   const [err, setErr]         = useState('');
+  const [urlDraft, setUrlDraft] = useState('');
+  const [urlErr, setUrlErr]   = useState('');
   const [now, setNow]         = useState(serverNow());
   // Mirror of the server-side listing state. Refreshed every 8s so
   // remote bids + anti-snipe expiresAt extensions show up for viewers
@@ -207,6 +209,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // Reads overlap (a poll, the stream, the viewer's own bid). One that started
   // before a bid but answered after it told the new leader "You were outbid".
   const histSeq = useRef({ asked: 0, shown: 0 });
+  const streamSeq = useRef(0);   // how many bid events the stream has brought
   const readHistory = useCallback(async () => {
     const seq = ++histSeq.current.asked;
     const hist = await fetchBidHistory(listing.id);
@@ -226,8 +229,12 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     // bidders, sweeper). Without this the panel showed stale data
     // until the user placed their own bid.
     try {
+      const seen = streamSeq.current;
       const fresh = await (await import('./api.js')).fetchListingById(listing.id, { fresh: true });
       if (!mountedRef.current) return;
+      // Asked before the closing event and answered after it: it opened the
+      // auction again on the page, with the old clock.
+      if (fresh?.status === 'ACTIVE' && seen !== streamSeq.current && (liveRef.current?.status || 'ACTIVE') !== 'ACTIVE') return;
       if (fresh && fresh.id === listing.id) {
         setLive(prev => {
           const prevExpires = prev?.expiresAt ?? listing.expiresAt;
@@ -329,6 +336,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           try {
             const data = JSON.parse(ev.data);
             if (!data || data.listingId !== lid) return;
+            streamSeq.current++;
             // Merge event payload into the live listing mirror. Refresh
             // bid history in parallel — the event carries the summary
             // state (currentBid, count, expiresAt) but not the row list.
@@ -466,6 +474,27 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // A SkinBox auction delivers in-platform: no Steam trade, no trade URL.
   const house = view.sellerUserId == null;
   const hasTradeUrl = house || !!(me && me.tradeUrl && String(me.tradeUrl).trim());
+  const needsUrl = !!me && !hasTradeUrl && me.id !== view.sellerUserId;
+  // The first bid or Buy Now takes the trade URL here, as the Buy dialog does.
+  // Both answer true when there is nothing left to ask for.
+  const urlTyped = () => {
+    if (!needsUrl || urlDraft.trim()) return true;
+    setUrlErr('Paste your Steam trade URL first.');
+    document.getElementById('bid-tradeurl-input')?.focus();
+    return false;
+  };
+  const saveUrl = async () => {
+    if (!needsUrl) return true;
+    const res = await setTradeUrl(urlDraft.trim());
+    if (!res || res.error || res.code) {
+      setUrlErr((res && (res.message || res.error)) || 'That trade URL was not accepted. Check it and try again.');
+      return false;
+    }
+    try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the bid does not depend on it */ }
+    return true;
+  };
+  const urlField = needsUrl && !ended && h(TradeUrlField, { id: 'bid-tradeurl', value: urlDraft, error: urlErr,
+    onChange: (v) => { setUrlDraft(v); setUrlErr(''); } });
   const submit = async () => {
     setErr('');
     if (!me) { setErr('Sign in to bid'); return; }
@@ -489,6 +518,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
       if (!(cap > 0)) { setErr('Auto-bid cap must be a positive amount, or leave it blank.'); return; }
       if (cap <= a) { setErr(`Your auto-bid cap (${fmtUsd(cap)}) must be above your bid (${fmtUsd(a)}). It is the most we will bid for you.`); return; }
     }
+    if (!urlTyped()) return;
     if (busyRef.current) return;
     // $30 on a copy whose twin sells for $0.46 is a slip more often than a plan.
     const top = Math.max(a, capNum || 0);
@@ -506,6 +536,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     busyRef.current = true;
     setBusy(true);
     try {
+      if (!await saveUrl()) return;
       const res = await placeBid(listing.id, a, capNum);
       if (res.code || res.error) {
         setErr(res.message || res.error);
@@ -893,10 +924,9 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           : (() => {
           return h('button', {
             className: 'buy-btn',
-            disabled: busy || !hasTradeUrl,
-            title: hasTradeUrl ? '' : 'Add your Steam trade URL in Profile before using Buy Now',
+            disabled: busy,
             onClick: async () => {
-              if (!hasTradeUrl) return;
+              if (!urlTyped()) return;
               if (busyRef.current) return;
               if (!await askConfirm({
                 title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: view.sellerUserId != null
@@ -913,6 +943,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
               busyRef.current = true;
               setBusy(true);
               try {
+                if (!await saveUrl()) return;
                 const { buyNowAuction } = await import('./api.js');
                 // Batch 961 — pass the rendered buyNowPrice as the
                 // expectation. Server rejects with PRICE_CHANGED if the
@@ -948,18 +979,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           }, 'Buy Now');
         })()
       ),
-    // Batch 792 — trade-URL preflight banner. The button below is
-    // already gated on trade URL, but a banner explains WHY so the
-    // bidder understands and jumps to fix it. Only shown to signed-in
-    // users (not-signed-in sees a Sign-in CTA below instead).
-    !ended && me && me.id !== view.sellerUserId && !hasTradeUrl && h('div', { className: 'item-note is-warn' },
-      h('span', null,
-        h('strong', null, 'Steam trade URL needed '),
-        '— required so the seller can ship if you win.'),
-      h('a', {
-        href: '/profile', className: 'btn btn-sm'
-      }, 'Open Profile')
-    ),
+    // The form asks for the trade URL by its button; here only when there is none.
+    onlyBuyNow && urlField,
     // No bid form on your own auction — the server refuses seller bids.
     !ended && isSeller && h('div', { className: 'item-note', 'data-testid': 'own-auction' },
       h('span', null, h('strong', null, 'This is your auction. '),
@@ -991,13 +1012,13 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form', ref: setFormEl },
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05', min: minNext,
         inputMode: 'decimal', enterKeyHint: 'send',
-        'aria-label': 'Bid amount in US dollars',
+        'aria-label': 'Bid amount in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
         placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
-        'aria-label': 'Auto-bid maximum cap in US dollars',
+        'aria-label': 'Auto-bid maximum cap in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,
         placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); } }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid: the minimum itself, two steps that fit the price (bidSteps) and
@@ -1032,7 +1053,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           ));
         })()
       ),
-      err && h('div', { className: 'wallet-error' }, err),
+      err && h('div', { id: 'bid-err', className: 'wallet-error', role: 'alert' }, err),
       // Balance pre-check (batch 430). The server's solvency guard fires
       // on submit; this chip surfaces the same math up front so the
       // bidder can add funds before wasting a round-trip. Bid amount is
@@ -1062,6 +1083,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           }, `Deposit ${fmt(short)}`)
         );
       })(),
+      urlField,
       // Same anon-aware pattern as batches 144/145: swap the submit for
       // a Steam-OpenID redirect so the bidder lands back on the item
       // URL with the auction panel restored and ready for a real bid.
@@ -1073,19 +1095,11 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
             onClick: guest.press
           }, guest.say('Sign in to bid'))
         : (() => {
-            // Batch 792 — gate Place Bid on trade URL. Server already
-            // throws TRADE_URL_MISSING on bidders without one; the UI
-            // was silently letting them click through to an error
-            // toast. Now we block client-side with an explanatory
-            // tooltip so the user understands the block.
             return h('button', {
               className: 'btn btn-accent',
-              disabled: busy || !hasTradeUrl,
-              title: !hasTradeUrl
-                ? 'Add your Steam trade URL in Profile before bidding — required so the seller can ship on auction close'
-                : undefined,
+              disabled: busy,
               onClick: submit
-            }, busy ? 'Placing…' : 'Place Bid');
+            }, busy ? 'Placing…' : needsUrl ? 'Save trade URL & bid' : 'Place Bid');
           })()
     ),
     bidsToCome > 0 && h('div', { style: { visibility: 'hidden' }, 'aria-hidden': true, 'data-testid': 'bids-to-come' },

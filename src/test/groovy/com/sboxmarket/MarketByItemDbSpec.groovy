@@ -160,4 +160,64 @@ class MarketByItemDbSpec extends Specification {
         page.items*.copies == [2]
         page.total == 1
     }
+
+    private Item kind(String name, String category, String rarity) {
+        itemRepo.save(new Item(name: "$tag $name", category: category, rarity: rarity, supply: 1, totalSold: 0,
+            lowestPrice: 1G, isListed: true, iconEmoji: 'x'))
+    }
+
+    @Unroll
+    def "the first page counts every matching listing by category and rarity, the same in every order (#label)"() {
+        given: 'three pages of one item each'
+        def hat = kind('hat', 'Hats', 'Standard')
+        def limited = kind('limited hat', 'Hats', 'Limited')
+        def coat = kind('coat', 'Jackets', 'Limited')
+        5.times { copy(hat, 2G + it, 1L + it) }
+        2.times { copy(limited, 20G + it, 1L + it, [sellerUserId: 9L]) }
+        3.times { copy(coat, 50G, 1L + it) }
+        copy(coat, 1G, 1L, [listingType: 'AUCTION', expiresAt: System.currentTimeMillis() + 900_000])
+        copy(coat, 1G, 1L, [status: 'SOLD'])
+        copy(hat, 1G, 1L, [hidden: true])
+
+        expect:
+        ['price_desc', 'price_asc', 'newest', 'rarity', 'discount', 'ending_soon', 'popularity', 'views'].each { sort ->
+            [0, 1].each { at ->
+                def page = listingService.getActiveListingsPage(sort, category, 'All', null, max, tag, type, blocked, at, 1,
+                    new QuickFilters(byItem: true))
+                assert page.counts.categories == categories
+                assert page.counts.rarities == rarities
+                assert page.counts.listings == categories.values().sum()
+            }
+        }
+
+        where:
+        label           | category | max  | type      | blocked || categories              | rarities
+        'all'           | 'All'    | null | null      | []      || [Hats: 7L, Jackets: 4L] | [Standard: 5L, Limited: 6L]
+        'hats'          | 'Hats'   | null | null      | []      || [Hats: 7L]              | [Standard: 5L, Limited: 2L]
+        'up to $5'      | 'All'    | 5G   | null      | []      || [Hats: 4L, Jackets: 1L] | [Standard: 4L, Limited: 1L]
+        'auctions'      | 'All'    | null | 'AUCTION' | []      || [Jackets: 1L]           | [Limited: 1L]
+        'a shop hidden' | 'All'    | null | null      | [9L]    || [Hats: 5L, Jackets: 4L] | [Standard: 5L, Limited: 4L]
+    }
+
+    def "only a page that asks for the counts gets them; the rest keep their shape"() {
+        given:
+        copy(kind('hat', 'Hats', 'Standard'), 2G, 1L)
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+            new com.sboxmarket.controller.ListingController(listingService: listingService)).build()
+        def read = { Map params ->
+            def get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get('/api/listings').param('search', tag)
+            params.each { k, v -> get.param(k, v) }
+            new groovy.json.JsonSlurper().parseText(mvc.perform(get).andReturn().response.contentAsString)
+        }
+
+        when:
+        def counted = read(group: 'item', counts: '1')
+
+        then:
+        counted.items.size() == 1
+        counted.subMap('total', 'listings', 'categories', 'rarities') ==
+            [total: 1, listings: 1, categories: [Hats: 1], rarities: [Standard: 1]]
+        read(group: 'item') instanceof List
+        read(counts: '1') instanceof List
+    }
 }

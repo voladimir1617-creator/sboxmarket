@@ -6,6 +6,7 @@ import { askConfirm, askForm, askText, askCopy } from './ask.js';
 import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError, unsentText, useLiveRead, useLiveThread } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
+import { useBackToClose } from './dialog-a11y.js';
 import { ReasonDrawer, MaterialIcon, LineIcon, Avatar } from './primitives.js';
 import {
   adminStats, adminWithdrawals, adminApproveWithdrawal, adminRejectWithdrawal,
@@ -2843,6 +2844,7 @@ function AdminCatalogueTab() {
     }, 220);
     return () => { alive = false; clearTimeout(t); };
   }, [q, searchRetry]);
+  useBackToClose(!!editing, () => { if (!busy) setEditing(null); });
   // Escape closes the edit drawer (the admin panel leaves Escape to it).
   useEffect(() => {
     if (!editing) return;
@@ -3035,6 +3037,7 @@ function BanReasonDrawer({ user, templates, busy, onCancel, onSubmit }) {
   const reasonRef = React.useRef(null);
   const busyRef = React.useRef(busy);
   busyRef.current = busy;
+  useBackToClose(true, () => { if (!busyRef.current) onCancel(); });
   // Escape closes it, focus starts on the reason and goes back to the row's Ban.
   useEffect(() => {
     const opener = document.activeElement;
@@ -3180,6 +3183,7 @@ function AdminUsersTab({ me }) {
     })();
     return () => { alive = false; };
   }, [detailUser?.id, detailTry]);
+  useBackToClose(!!detailUser, () => setDetailUser(null));
   // Escape closes the detail drawer (the admin panel leaves Escape to a
   // .cart-confirm-backdrop), and focus goes back to the row's 🔎 button.
   useEffect(() => {

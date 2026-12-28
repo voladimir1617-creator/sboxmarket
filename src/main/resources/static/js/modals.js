@@ -18,7 +18,7 @@ import {
 import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
-import { navigate, followInternalLink, pushPageStep } from './router.js';
+import { navigate, followInternalLink, pushPageStep, goBack } from './router.js';
 import { buyableNow, maxOverFloor } from './auction-panel.js';
 import { BuyOrdersPage } from './csfloat-modals.js';
 import { qrPath } from './qr.js';
@@ -43,7 +43,7 @@ import {
   replyToReview, fetchWalletActivity, fetchWallet, fetchListingsForItem
 } from './api.js';
 import {
-  closedOfferWhy, shownName, pausedLink, bulkInFlight, fmtUsd, useTradePolicy
+  closedOfferWhy, offerStatus, offerBucket, shownName, pausedLink, bulkInFlight, fmtUsd, useTradePolicy
 } from './item-modal.js';
 
 export { InfoModal };
@@ -2687,12 +2687,21 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
   }, [editingTradeUrl, editingEmail]);
   // /profile?set=trade-url, from the Sell page: open the box he came for. The
   // row is two screens down on a phone.
+  // Drawn a frame later, and focused: the box takes focus itself, a button does not.
+  const goTo = (find) => requestAnimationFrame(() => {
+    const el = find();
+    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
+  });
+  const byId = (id) => goTo(() => document.getElementById(id));
+  const openTradeUrl = () => {
+    if (!editingTradeUrl) { setTradeUrlDraft(''); setTradeUrlErr(''); setEditingTradeUrl(true); }
+    byId('profile-trade-url-input');
+  };
+  const openEmail = () => { if (!editingEmail) { setEmailDraft(''); setEditingEmail(true); } byId('profile-email-input'); };
   useEffect(() => {
     if (!profile || new URLSearchParams(window.location.search).get('set') !== 'trade-url') return;
     window.history.replaceState(window.history.state, '', window.location.pathname);
-    if (hasTradeUrl) return;
-    setEditingTradeUrl(true);
-    requestAnimationFrame(() => document.getElementById('profile-trade-url-input')?.scrollIntoView({ block: 'center' }));
+    if (!hasTradeUrl) openTradeUrl();
   }, [profile]);
   // Verify, Delete account and Cancel deletion request go away with the state
   // they change, which dropped keyboard focus to <body>: hand it to the email
@@ -2972,10 +2981,10 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
   // checks read from the same `profile.user.*` fields the individual
   // rows below use, so there's no redundant state.
   const setupSteps = [
-    { id: 'email',    done: !!hasEmail,       label: 'Add an email address' },
-    { id: 'verified', done: !!emailVerified,  label: 'Verify your email' },
-    { id: 'trade',    done: !!hasTradeUrl,    label: 'Set your Steam trade URL' },
-    { id: 'twofa',    done: !!has2fa,         label: 'Enable 2FA (recommended)' }
+    { id: 'email',    done: !!hasEmail,       label: 'Add an email address', go: openEmail },
+    { id: 'verified', done: !!emailVerified,  label: 'Verify your email', go: () => (hasEmail && !editingEmail ? byId('profile-email-code-input') : openEmail()) },
+    { id: 'trade',    done: !!hasTradeUrl,    label: 'Set your Steam trade URL', go: openTradeUrl },
+    { id: 'twofa',    done: !!has2fa,         label: 'Protect your account with 2FA (recommended)', go: () => goTo(() => enable2faBtnRef.current || document.querySelector('.twofa-enroll input')) }
   ];
   const setupDone    = setupSteps.filter(s => s.done).length;
   const setupMissing = setupSteps.filter(s => !s.done);
@@ -3015,7 +3024,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, transactions, refres
           // The glyph and strike-through were the only sign of a step's state.
           h('span', { 'aria-hidden': 'true' }, s.done ? '✓' : ''),
           h('span', { className: 'visually-hidden' }, s.done ? 'Done: ' : 'To do: '),
-          s.label))
+          s.done ? s.label : h('button', { type: 'button', className: 'profile-link', onClick: s.go }, s.label)))
       )
     ),
     h('h2', { className: 'settings-section-heading' }, 'Account'),
@@ -5409,6 +5418,9 @@ function ProfileTradesTab({ me, privacy }) {
   // no "reviewed" flag, so "Leave Review" used to open a blank 5-star form
   // on a reviewed trade and Submit silently replaced the old review.
   const [myReviews, setMyReviews] = useState({});
+  // Just confirmed: its card can leave the list ("Waiting for you"), and the
+  // review with it, so the way to it stands above the list.
+  const [justConfirmed, setJustConfirmed] = useState(null);
   useEffect(() => {
     if (!me?.id) { setMyReviews({}); return; }
     let alive = true;
@@ -5679,8 +5691,10 @@ function ProfileTradesTab({ me, privacy }) {
     if (id == null || busy) return;
     focusRowRef.current = null;
     const row = document.getElementById('trade-' + id);
-    const next = row && (row.querySelector('.trade-actions .buy-btn') || row.querySelector('.trade-state'));
+    const next = row ? row.querySelector('.trade-actions .buy-btn') || row.querySelector('.trade-state')
+      : document.querySelector('[data-testid="review-next"] button');
     if (next) { try { next.focus({ preventScroll: true }); } catch (_) {} }
+    if (next && !row) next.scrollIntoView({ block: 'center' });
   }, [trades, busy]);
 
   if (!me) return h(SignInNeededEmptyState, { what: 'your trades' });
@@ -5870,6 +5884,7 @@ function ProfileTradesTab({ me, privacy }) {
         return;  // otherwise keep the confirm modal mounted so the buyer can retry
       }
       setConfirmTrade(null);
+      setJustConfirmed(confirmTrade);
       focusRowRef.current = id;
       await load();
       const label = itemName ? `"${itemName}"` : `trade #${id}`;
@@ -6205,6 +6220,10 @@ function ProfileTradesTab({ me, privacy }) {
         h('strong', { style: { color: 'var(--ink)' } }, tradesTotal),
         ' trades. Use CSV for the full history.')
     ),
+    justConfirmed && !myReviews[justConfirmed.id] && h('div', { className: 'item-note', 'data-testid': 'review-next' },
+      h('span', null, h('strong', null, `"${justConfirmed.itemName || 'Trade #' + justConfirmed.id}" is yours. `),
+        justConfirmed.counterpartyName ? `How was trading with ${justConfirmed.counterpartyName}?` : 'How was the seller?'),
+      h('button', { type: 'button', className: 'btn btn-accent btn-sm', onClick: () => openReview(justConfirmed) }, 'Leave a review')),
     filtered.length === 0
       ? h('div', { className: 'empty-inline acct-empty' },
           h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
@@ -7286,6 +7305,13 @@ const OFFER_FORM_FIXABLE = new Set(['INVALID_COUNTER', 'COUNTER_TOO_HIGH', 'COUN
   'INVALID_RAISE', 'RAISE_NOT_HIGHER', 'RAISE_AT_OR_ABOVE_ASK', 'PRICE_TOO_HIGH', 'MESSAGE_TOO_LONG']);
 const alertCancelInFlight = new Set();
 // A Retry gives way to a spinner; land on the open Profile tab, not <body>.
+// Where focus goes when the offer row answered leaves the list.
+const OFFER_TAB_NOW = '.offer-tabs [role="tab"][aria-selected="true"]';
+// An offer's counter or reject form closed unsent: back to the row's own button.
+const backToOfferRow = (e) => {
+  const row = e.currentTarget.closest('.offer-row');
+  requestAnimationFrame(() => row?.querySelector('.btn')?.focus());
+};
 const PROFILE_TAB_NOW = '.profile-tabs [role="tab"][aria-selected="true"]';
 // Profile sub-tab state in ?view=, replaced in place (no new history entry).
 function setViewParam(v, key = 'view') {
@@ -7457,6 +7483,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o, onTopUp) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await acceptOffer(id);
@@ -7485,6 +7512,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
           confirmLabel: 'Reject offer', cancelLabel: 'Keep offer', danger: true })) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await rejectOffer(id);
@@ -7500,12 +7528,13 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     if (!await okToDropOffer(o, id)) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await cancelOffer(id);
       if (res && (res.error || res.code)) { toast(res.message || res.error || 'Cancel failed', 'err'); silentRefresh(); return; }
       await load();
-      toast(`Your offer on ${label} was cancelled.`, 'ok');
+      toast(o?.author === 'SELLER' ? `Declined the seller's counter on ${label} (${fmt(o.amount || 0)}).` : `Your offer on ${label} was cancelled.`, 'ok');
     } finally { busyRef.current = false; setBusy(false); }
   };
   const doCounter = async (id) => {
@@ -7515,6 +7544,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     if (busyRef.current) return;
     busyRef.current = true;
     const o = findOffer(id);
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await counterOffer(id, amt);
@@ -7535,6 +7565,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     if (busyRef.current) return;
     busyRef.current = true;
     const o = findOffer(id);
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const { raiseOffer } = await import('./api.js');
@@ -7599,7 +7630,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
     // thumb cell the item name was crushed into the 48px column, and the
     // price block carried `.offer-price` -- the struck-through "was" price
     // style -- so the offer itself read as crossed out.
-    return h('div', { key: o.id, className: 'offer-row' },
+    return h('div', { key: o.id, className: 'offer-row', role: 'group', 'aria-label': `Offer on ${o.itemName || ('listing #' + o.listingId)}` },
       h('div', { className: 'item-thumb', 'aria-hidden': 'true', style: { width: 48, height: 48 } },
         // ItemImage draws the item glyph for a missing or broken image; a bare dash read as a blank tile.
         h(ItemImage, { item: { name: o.itemName, imageUrl: o.itemImageUrl }, variant: 'mini' })),
@@ -7639,15 +7670,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
         })()
       ),
       h('div', { className: 'offer-status-col' },
-        h('div', { className: `wallet-tx-status ${o.status}` },
-          o.status === 'PENDING'   ? 'Pending'
-          : o.status === 'ACCEPTED'  ? 'Accepted'
-          : o.status === 'REJECTED'  ? 'Rejected'
-          : o.status === 'CANCELLED' ? 'Cancelled'
-          : o.status === 'EXPIRED'   ? 'Expired'
-          : o.status === 'COUNTERED' ? 'Countered'
-          : o.status === 'CLOSED'    ? 'Closed'
-          : o.status),
+        h('div', { className: `wallet-tx-status ${offerBucket(o)}` }, offerStatus(o, isIncoming ? 'seller' : 'buyer')),
         // The seller's own counter waits on the buyer: no Accept / Counter /
         // Reject here (they failed, or told the buyer their own price was declined).
         isPending && isIncoming && o.author === 'SELLER' && h('div', { style: { fontSize: 12, color: 'var(--text-muted)', marginTop: 6 } },
@@ -7737,7 +7760,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
               e.currentTarget.parentElement?.querySelector('.buy-btn')?.click();
             } else if (e.key === 'Escape') {
               e.preventDefault();
-              setCounterFor(null);
+              backToOfferRow(e); setCounterFor(null);
             }
           },
           autoFocus: true
@@ -7799,7 +7822,7 @@ function ProfileOffersTab({ onTopUp, wallet }) {
             ? h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto' }, disabled: busy || bad, onClick: () => doCounter(o.id), title: tip }, 'Send counter')
             : h('button', { className: 'buy-btn', style: { whiteSpace: 'nowrap', width: 'auto' }, disabled: busy || bad, onClick: () => doRaise(o.id),   title: tip }, 'Raise offer');
         })(),
-        h('button', { className: 'btn btn-ghost btn-sm', onClick: () => setCounterFor(null), 'aria-label': 'Cancel counter' }, '✕')
+        h('button', { className: 'btn btn-ghost btn-sm', onClick: (e) => { backToOfferRow(e); setCounterFor(null); }, 'aria-label': 'Cancel counter' }, '✕')
       )
     );
   };
@@ -9833,13 +9856,13 @@ export function SellItemsModal({ onClose, me, onRefresh }) {
     pushPageStep('sellForm');
   };
   const closeForm = () => {
-    if (window.history.state?.sellForm) window.history.back();
+    if (window.history.state?.sellForm) goBack();
     else setPicking(null);
   };
   useEffect(() => {
     // Arrived on a form step whose form is gone (a reload, or Back from
     // another page): step over it, or the first Back would do nothing.
-    if (window.history.state?.sellForm) window.history.back();
+    if (window.history.state?.sellForm) goBack();
     const onPop = () => {
       const pick = window.history.state?.sellForm ? pickedStepRef.current : null;
       setPicking(pick);
@@ -12854,6 +12877,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       if (bulkAdjustBusyRef.current) return;
     }
     bulkAdjustBusyRef.current = true;
+    // Picked rows are cleared after, and with them the button this box would hand focus back to.
+    if (adjustPicked) focusPastOnUnmount(document.activeElement, '#mystall-tab-active');
     setBulkAdjustBusy(true);
     try {
       const res = await bulkAdjustStall(pct, adjustPicked ? rows.map(l => l.id) : undefined);
@@ -13741,8 +13766,14 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         free.length > 1 && !all && h('button', {
           type: 'button', className: 'btn btn-ghost btn-sm', 'data-testid': 'stall-select-all',
           title: 'Pick these listings to change their prices or take them down together',
-          onClick: () => setPicked(prev => new Set([...prev, ...free.map(l => l.id)]))
-        }, `Select ${free.length}`));
+          onClick: (e) => {
+            // All picked: this button goes, so focus moves on to what they are picked for.
+            focusPastOnUnmount(e.currentTarget, '[data-testid="stall-bulk-bar"] button:not(:disabled)');
+            setPicked(prev => new Set([...prev, ...free.map(l => l.id)]));
+          }
+        }, `Select ${free.length}`),
+        // Always here, so a screen reader hears the count when the bar comes and goes.
+        h('span', { className: 'visually-hidden', role: 'status' }, pickedRows.length > 0 ? `${pickedRows.length} selected` : ''));
     })(),
     tab === 'active' && pickedRows.length > 0 && h('div', { className: 'sell-bulk-bar inline-cta-row', 'data-testid': 'stall-bulk-bar' },
       h('div', null, h('b', null, pickedRows.length), ' selected',
@@ -14216,7 +14247,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   const initQs = (() => { try { return new URLSearchParams(window.location.search); } catch (_) { return new URLSearchParams(); } })();
   const [statusFilter, setStatusFilter] = useState(() => {
     const s = (initQs.get('state') || '').toUpperCase();
-    return ['PENDING', 'ACCEPTED', 'REJECTED', 'COUNTERED', 'CANCELLED', 'EXPIRED', 'CLOSED'].includes(s) ? s : 'ALL';
+    return ['PENDING', 'ACCEPTED', 'REJECTED', 'COUNTERED', 'DECLINED', 'CANCELLED', 'EXPIRED', 'CLOSED'].includes(s) ? s : 'ALL';
   });
   // Text search across item name + counterparty name. A seller with
   // dozens of PENDING offers otherwise has to eyeball-scan the list
@@ -14334,6 +14365,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     if (o && !await (o.author === 'SELLER' ? askAcceptCounter(o, onTopUp) : okToSellForOffer(o))) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await acceptOffer(id);
@@ -14361,6 +14393,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     if (busyRef.current) return;
     busyRef.current = true;
     const o = findOffer(id);
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       const res = await rejectOffer(id, rejectReply);
@@ -14384,6 +14417,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     const o = findOffer(id);
     if (!await okToDropOffer(o, id) || busyRef.current) return;
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       // Pre-fix: silent both ways — successful cancel got no toast (the user
@@ -14413,6 +14447,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     if (!Number.isFinite(amt) || amt <= 0) { toast('Enter an amount above $0', 'err'); return; }
     const o = findOffer(id);
     busyRef.current = true;
+    focusPastOnUnmount(document.activeElement, OFFER_TAB_NOW);
     setBusy(true);
     try {
       // Incoming = seller countering a buyer's offer → /counter.
@@ -14456,7 +14491,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     // ItemImage draws the item glyph for a missing or broken image; a bare dash
     // showed as a blank tile and named the thumbnail link "—".
     const thumbInner = h(ItemImage, { item: { name: offer.itemName, imageUrl: offer.itemImageUrl }, variant: 'mini' });
-    return h('div', { key: offer.id, className: 'offer-row' },
+    return h('div', { key: offer.id, className: 'offer-row', role: 'group', 'aria-label': `Offer on ${offer.itemName || ('listing #' + offer.listingId)}` },
       itemHref
         ? h('a', {
             href: itemHref,
@@ -14596,7 +14631,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                         handleCounter(offer.id, isIncoming ? 'counter' : 'raise');
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
-                        setCounterFor(null); setCounterAmt(''); setCounterMsg('');
+                        backToOfferRow(e); setCounterFor(null); setCounterAmt(''); setCounterMsg('');
                       }
                     },
                     autoFocus: true
@@ -14623,13 +14658,13 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                   value: counterMsg,
                   onChange: e => setCounterMsg(e.target.value),
                   onKeyDown: (e) => {
-                    if (e.key === 'Escape') { e.preventDefault(); setCounterFor(null); setCounterAmt(''); setCounterMsg(''); }
+                    if (e.key === 'Escape') { e.preventDefault(); backToOfferRow(e); setCounterFor(null); setCounterAmt(''); setCounterMsg(''); }
                   }
                 }),
                 h('div', { className: 'offer-reply-row' },
                   h('button', {
                     className: 'btn btn-ghost btn-sm',
-                    onClick: () => { setCounterFor(null); setCounterAmt(''); setCounterMsg(''); },
+                    onClick: (e) => { backToOfferRow(e); setCounterFor(null); setCounterAmt(''); setCounterMsg(''); },
                     'aria-label': 'Cancel counter'
                   }, 'Cancel'),
                   h('button', {
@@ -14651,7 +14686,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                     onKeyDown: (e) => {
                       if (e.key === 'Escape') {
                         e.preventDefault();
-                        setRejectFor(null); setRejectReply('');
+                        backToOfferRow(e); setRejectFor(null); setRejectReply('');
                       }
                     },
                     autoFocus: true
@@ -14659,7 +14694,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                   h('div', { className: 'offer-reply-row' },
                     h('button', {
                       className: 'btn btn-ghost btn-sm',
-                      onClick: () => { setRejectFor(null); setRejectReply(''); }
+                      onClick: (e) => { backToOfferRow(e); setRejectFor(null); setRejectReply(''); }
                     }, 'Cancel'),
                     h('button', {
                       className: 'btn btn-danger btn-sm',
@@ -14730,15 +14765,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
                         'aria-label': `Cancel offer on ${offer.itemName || ('listing #' + offer.listingId)}`
                       }, 'Cancel')
                     )))
-        : h('div', { className: `wallet-tx-status ${offer.status}`, },
-            offer.status === 'PENDING'   ? 'Pending'
-            : offer.status === 'ACCEPTED'  ? 'Accepted'
-            : offer.status === 'REJECTED'  ? 'Rejected'
-            : offer.status === 'CANCELLED' ? 'Cancelled'
-            : offer.status === 'EXPIRED'   ? 'Expired'
-            : offer.status === 'COUNTERED' ? 'Countered'
-            : offer.status === 'CLOSED'    ? 'Closed'
-            : offer.status)
+        : h('div', { className: `wallet-tx-status ${offerBucket(offer)}` }, offerStatus(offer, isIncoming ? 'seller' : 'buyer'))
     );
   };
 
@@ -14751,6 +14778,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
     { id: 'ACCEPTED',  label: 'Accepted' },
     { id: 'REJECTED',  label: 'Rejected' },
     { id: 'COUNTERED', label: 'Countered' },
+    { id: 'DECLINED',  label: 'Declined' },
     { id: 'CANCELLED', label: 'Cancelled' },
     { id: 'EXPIRED',   label: 'Expired' },
     { id: 'CLOSED',    label: 'Closed' }
@@ -14761,7 +14789,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   const statusOn = rawList && rawList.length > 0 ? statusFilter : 'ALL';
   const list = rawList == null
     ? rawList
-    : (statusOn === 'ALL' ? rawList : rawList.filter(o => (o.status || '').toUpperCase() === statusOn))
+    : (statusOn === 'ALL' ? rawList : rawList.filter(o => offerBucket(o) === statusOn))
         .filter(o => {
           if (!q) return true;
           const hay = [
@@ -14859,7 +14887,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
       STATUS_CHIPS.map(opt => {
         const count = opt.id === 'ALL'
           ? rawList.length
-          : rawList.filter(o => (o.status || '').toUpperCase() === opt.id).length;
+          : rawList.filter(o => offerBucket(o) === opt.id).length;
         // A status with no offers has nothing to show; the one in use stays.
         if (count === 0 && statusFilter !== opt.id) return null;
         return h('button', {

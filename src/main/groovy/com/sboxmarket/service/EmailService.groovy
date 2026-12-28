@@ -49,6 +49,8 @@ class EmailService {
     @Autowired(required = false)
     org.springframework.transaction.PlatformTransactionManager transactionManager
 
+    @Autowired(required = false) OwedWork owedWork
+
     @Value('${spring.mail.host:}')
     String smtpHost
 
@@ -2052,8 +2054,12 @@ Thanks for your patience.
     void send(String to, String subject, String body, String bucket = null) {
         if (!to || !subject || !body) return
         if (bucket != OPS_ALERT_KIND && TransactionSynchronizationManager.isSynchronizationActive()) {
+            // An email about a trade is written down with the trade, so that a
+            // server stopped hard right after the commit still sends it.
+            def owed = bucket == 'TRADES' ? owedWork?.owe('mail', null,
+                [to: to, subject: cap(subject, MAX_SUBJECT_CHARS), body: cap(body, MAX_BODY_CHARS), bucket: bucket]) : null
             com.sboxmarket.config.AfterCommitWork.queueMail(transactionManager,
-                { sendNow(to, subject, body, bucket) } as Runnable)
+                { if (owed == null || owedWork.mineNow(owed)) sendNow(to, subject, body, bucket) } as Runnable)
         } else {
             sendNow(to, subject, body, bucket)
         }

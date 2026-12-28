@@ -10,6 +10,7 @@
 // a caller re-checks its own "already in flight" latch after the await. Going
 // to another page, or the account changing, answers the box with Cancel here.
 import { h, React, useState, useEffect, useRef } from './utils.js';
+import { openLayer } from './router.js';
 
 let current = null;   // the open question
 let asked = 0;
@@ -133,9 +134,11 @@ function AskBox({ q }) {
     };
     box.addEventListener('cancel', onCancel);
     box.addEventListener('close', onClose);
+    const closed = openLayer(() => dismiss(q));
     return () => {
       box.removeEventListener('cancel', onCancel);
       box.removeEventListener('close', onClose);
+      closed();
       closeBox = boxKeys = null;
     };
   }, []);

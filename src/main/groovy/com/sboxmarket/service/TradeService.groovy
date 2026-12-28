@@ -147,6 +147,7 @@ class TradeService {
     // catalogue tier.
     @Autowired(required = false) com.sboxmarket.repository.ItemRepository itemRepository
     @Autowired(required = false) NotificationService notificationService
+    @Autowired(required = false) OwedWork owedWork
     @Autowired(required = false) com.sboxmarket.repository.NotificationRepository notificationRepository
     @Autowired(required = false) AuditService auditService
     @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
@@ -818,6 +819,8 @@ class TradeService {
     void ringSaleAgain(Long listingId) {
         def t = tradeRepository.findByListingId(listingId)
         if (t?.sellerUserId == null) return
+        // Both sides are told here and by the caller, not by the sweep as well.
+        owedWork?.forget('bell', t.id)
         def buyer = steamUserRepository?.findById(t.buyerUserId)?.orElse(null)
         pushSaleBell(t, buyer?.displayName ?: 'a buyer', t.state == 'PENDING_SELLER_SEND')
     }
@@ -1851,8 +1854,10 @@ class TradeService {
         if (itemRepository != null && listing.item?.id != null) {
             final Long _itemIdForDecrement = listing.item.id
             final Long _tradeIdForLog = t.id
+            def owed = owedWork?.owe('sold', _itemIdForDecrement, [item: _itemIdForDecrement, back: true])
             deferOrRun {
                 try {
+                    if (owed != null && !owedWork.mine(owed)) return
                     itemRepository.decrementTotalSold(_itemIdForDecrement)
                 } catch (Exception e) {
                     log.warn("totalSold decrement failed for item ${_itemIdForDecrement} (trade ${_tradeIdForLog}): ${e.message}")

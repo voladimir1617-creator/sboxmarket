@@ -773,6 +773,13 @@ function readServerClock(r) {
 
 // ── Listings ───────────────────────────────────────────────────
 export async function fetchListings(params = {}) {
+  return (await fetchListingsPage(params)).items;
+}
+
+/** The same rows with what the server counted over all pages, where it says so:
+ *  `total` (rows), and for `group: 'item', counts: 1` also `listings`,
+ *  `categories` and `rarities`. */
+export async function fetchListingsPage(params = {}) {
   const q = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== null && v !== undefined && v !== '') q.append(k, v);
@@ -786,9 +793,9 @@ export async function fetchListings(params = {}) {
   const data = await safeJson(`${API}/listings?${q}`, blocksJustChanged() ? { cache: 'reload' } : undefined, { throwOnFailure: true });
   // ListingController returns a bare array when limit==100 && offset==0,
   // and a { items, total, limit, offset } wrapper otherwise. Unwrap so
-  // every caller sees a plain array regardless of which branch fired.
-  if (Array.isArray(data)) return data;
-  if (data && Array.isArray(data.items)) return data.items;
+  // every caller sees the same shape regardless of which branch fired.
+  if (Array.isArray(data)) return { items: data };
+  if (data && Array.isArray(data.items)) return data;
   // A 200 we cannot parse into a list is also "we could not read the
   // market" — NOT an empty market. Falling through to `return []` here is
   // the same lie by a different route.

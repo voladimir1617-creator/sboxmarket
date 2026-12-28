@@ -43,6 +43,7 @@ class SeedService {
     @Autowired(required = false) LoadoutSlotRepository loadoutSlotRepository
     @Autowired(required = false) LoadoutFavoriteRepository loadoutFavoriteRepository
     @Autowired(required = false) ItemRepository itemRepository
+    @Autowired(required = false) OwedWork owedWork
     @Autowired(required = false) PriceHistoryRepository priceHistoryRepository
     @Autowired(required = false) SteamUserRepository steamUserRepository
     @Autowired(required = false) BidRepository bidRepository
@@ -269,6 +270,7 @@ class SeedService {
                 if (sold > 0L) {
                     item.totalSold = (int) sold
                     itemRepository.save(item)
+                    owedWork?.forget('sold', item.id)   // counted just now
                     fixed++
                 }
             }

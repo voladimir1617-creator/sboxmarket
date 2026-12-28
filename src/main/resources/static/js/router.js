@@ -174,8 +174,148 @@ if (typeof window !== 'undefined') {
     if (dispatchingInternalPop) return;
     // On browser back/forward, restore the scroll position we saved for
     // the URL we're arriving at.
+    pageFocus++;
     const key = window.location.pathname + window.location.search;
     restoreScrollFor(key);
+  });
+}
+
+// ── Back closes what is open ───────────────────────────────────────
+// On a touch screen, Back with a dialog, sheet or menu open closes the top one
+// and leaves the page alone. Each registers here while it is open.
+//
+// Browsers with CloseWatcher (Chrome, Android) hand it their Back button
+// themselves (dialog-a11y.js). A Back that arrives as a history move instead,
+// as an app's built-in browser makes it, is called off below. Either way
+// history is not touched.
+//
+// The others (Safari, Firefox) only know history, so each open layer gets an
+// entry of its own there: same address, `sbStep` = how deep it is. Closed by
+// its own button, the entry is walked back over; a page opened from a dialog
+// first does the same, so Back from there finds the page and not a dead step.
+const touch = () => window.matchMedia('(pointer: coarse)').matches;
+const useSteps = typeof window !== 'undefined' && typeof window.CloseWatcher !== 'function' && touch();
+let layers = [];      // the open ones, top last
+let depth = 0;        // steps under the current entry that are ours
+let ahead = 0;        // steps just left by Back, still there to go forward to
+let going = null;     // a move we asked for that has not landed: { to, from }
+let edited = null;    // address and state the page wrote while on a step
+let afterMove = [];   // what waits for the page's own entry to be current
+let settleTimer = 0;
+let urls = [];        // the address of each depth
+let seen = typeof window !== 'undefined' ? window.location.href : '';
+const replaceEntry = typeof window !== 'undefined' ? window.history.replaceState.bind(window.history) : null;
+
+/** Registers something open; `close` may refuse (busy). Returns its remover. */
+export function openLayer(close) {
+  if (!touch()) return () => {};
+  const layer = { close };
+  layers.push(layer);
+  settleSoon(0);
+  return () => { layers = layers.filter(l => l !== layer); settleSoon(0); };
+}
+function settleSoon(ms) {
+  if (!useSteps) return;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settleSteps, ms);
+}
+function settleSteps() {
+  if (going) return;
+  if (layers.length < depth) { move(layers.length); return; }
+  // It refused to close: back onto the step it still has.
+  if (layers.length > depth && ahead > 0) { move(depth + 1); return; }
+  ahead = 0;
+  while (layers.length > depth) {
+    urls[depth] = window.location.href;
+    window.history.pushState({ ...(window.history.state || {}), sbStep: ++depth }, '', window.location.href);
+    urls[depth] = window.location.href;
+  }
+}
+function move(to, from = null, by = to - depth) {
+  going = { to, from };
+  // No answer (the entry is gone): this entry is the page's own from now on.
+  going.timer = setTimeout(() => {
+    const { sbStep: _s, ...rest } = window.history.state || {};
+    replaceEntry(rest, '');
+    depth = 0;
+    landed();
+  }, 1000);
+  window.history.go(by);
+}
+function landed() {
+  clearTimeout(going.timer);
+  going = null;
+  const run = afterMove;
+  afterMove = [];
+  run.forEach(fn => fn());
+  settleSoon(run.length ? 150 : 0);
+}
+// What the page wrote into its address on a step (filters) belongs to the page.
+function keepEdits() {
+  seen = window.location.href;
+  if (!edited) return;
+  const { sbStep: _s, ...rest } = edited.state || {};
+  replaceEntry(depth ? { ...rest, sbStep: depth } : rest, '', edited.url);
+  seen = urls[depth] = edited.url;
+  if (!depth) edited = null;
+}
+function onStepPop(e) {
+  if (dispatchingInternalPop) return;
+  const d = window.history.state?.sbStep || 0;
+  const url = window.location.href;
+  if (going) {
+    const { to, from } = going;
+    // Stepping over a leftover step can lead to another page: that one is news.
+    if (from == null || from === url) { e.stopImmediatePropagation(); depth = to; ahead = 0; keepEdits(); }
+    else { depth = ahead = 0; edited = null; seen = url; }
+    landed();
+  } else if (d < depth && url === urls[d]) {
+    e.stopImmediatePropagation();
+    ahead = depth - d;
+    depth = d;
+    keepEdits();
+    layers.slice(d).reverse().forEach(l => l.close());
+    settleSoon(150);
+  } else if (d > 0) {
+    // A step whose dialog is gone: Forward to it, or Back from a page beyond.
+    e.stopImmediatePropagation();
+    const to = seen === url ? Math.min(depth, d) : 0;
+    move(to, seen, to - d);
+  } else {
+    depth = ahead = 0;
+    edited = null;
+    seen = url;
+    settleSoon(150);
+  }
+}
+/** Runs `fn` with the page's own history entry current, not a dialog's step. */
+function onPageEntry(fn) {
+  if (!going && !depth) return false;
+  afterMove.push(fn);
+  if (!going) move(0);
+  return true;
+}
+/** history.back() that leaves the page's entry even if a dialog's step is on top. */
+export function goBack() {
+  if (!onPageEntry(goBack)) window.history.back();
+}
+if (useSteps) {
+  window.history.replaceState = (state, title, url) => {
+    replaceEntry(depth ? { ...(state || {}), sbStep: depth } : state, title, url);
+    seen = window.location.href;
+    if (depth) edited = { state, url: urls[depth] = seen };
+  };
+  // Ahead of every other listener: our own moves are no news to the page.
+  window.addEventListener('popstate', onStepPop, true);
+  // Loaded on a step (a reload, or Back from another site): its dialog is gone.
+  const left = window.history.state?.sbStep;
+  if (left) move(0, seen, -left);
+} else if (typeof window !== 'undefined' && window.navigation?.addEventListener) {
+  window.navigation.addEventListener('navigate', (e) => {
+    if (e.navigationType !== 'traverse' || !e.userInitiated || !e.cancelable || !layers.length) return;
+    if (e.destination.index > window.navigation.currentEntry.index) return;
+    e.preventDefault();
+    layers[layers.length - 1].close();
   });
 }
 
@@ -183,8 +323,43 @@ if (typeof window !== 'undefined') {
  *  instead of leaving. Same URL, so no route change and no popstate here;
  *  the page listens for popstate and reads `key` off history.state. */
 export function pushPageStep(key) {
+  if (onPageEntry(() => pushPageStep(key))) return;
   history.pushState({ [key]: true }, '', window.location.href);
   internalPushes++;
+}
+
+// The link or button that led to a new page usually goes with the old one, and
+// focus dropped to <body>: Tab began again at the logo and a screen reader said
+// nothing. Once it is lost and nothing on the new page has taken it, focus that
+// page's <main>. A page may first show a loading <main>, so keep looking until
+// the visitor does something.
+let pageFocus = 0;
+function focusNewPage(from) {
+  const id = ++pageFocus, until = Date.now() + 8000;
+  let lostAt = 0, given = null;
+  const stop = () => { if (pageFocus === id) pageFocus++; };
+  ['keydown', 'pointerdown'].forEach(t => window.addEventListener(t, stop, { capture: true, once: true }));
+  const look = () => {
+    if (id !== pageFocus || Date.now() > until) return;
+    const a = document.activeElement;
+    if (a && a !== document.body) {
+      if (a !== given && !(from && from.contains(a))) return;
+      lostAt = 0;
+    } else {
+      const main = document.getElementById('main');
+      lostAt = lostAt || Date.now();
+      if (main && Date.now() - lostAt > 250) {
+        given = main;
+        main.style.outline = 'none';
+        main.tabIndex = -1;
+        main.addEventListener('blur', () => main.removeAttribute('tabindex'), { once: true });
+        main.focus({ preventScroll: true });
+      }
+    }
+    setTimeout(look, 100);
+  };
+  // The key press or click that brought us here is still on its way.
+  setTimeout(look, 0);
 }
 
 /** Imperative navigate — pushes a new entry into history and fires popstate. */
@@ -192,6 +367,7 @@ export function navigate(path, replace = false) {
   if (!path) return;
   const current = window.location.pathname + window.location.search + window.location.hash;
   if (path === current) return;
+  if (onPageEntry(() => navigate(path, replace))) return;
   // Boss QA cycle 31 ship #22 — top progress bar. Kick the bar before
   // we touch history so the user sees feedback immediately on click,
   // even on a route whose render is synchronous and finishes < 1 frame.
@@ -199,8 +375,11 @@ export function navigate(path, replace = false) {
   // Snapshot the OUTGOING url's scroll before we push the new entry, so
   // browser-back restores this exact position.
   if (!replace) snapshotScroll();
+  const samePage = path.split(/[?#]/)[0] === window.location.pathname;
+  const oldMain = document.getElementById('main');
   if (replace) history.replaceState({}, '', path);
-  else        { history.pushState({}, '', path); internalPushes++; }
+  else        { history.pushState({}, '', path); internalPushes++; ahead = 0; }
+  seen = window.location.href;
   // Notify subscribers (useRoute, etc.). Flag this dispatch so the
   // popstate listener doesn't mistake it for a browser back/forward and
   // decrement the pushState counter. Listeners run synchronously during
@@ -216,6 +395,7 @@ export function navigate(path, replace = false) {
   const layout = document.querySelector('.layout');
   if (layout) layout.scrollTop = 0;
   window.scrollTo({ top: 0, behavior: 'instant' });
+  if (!replace && !samePage) focusNewPage(oldMain);
 }
 
 /**
@@ -233,7 +413,7 @@ export function closeToPrevious(fallback = '/') {
   // internalPushes decrements inside the popstate listener triggered by
   // history.back(), so no manual decrement here.
   if (internalPushes > 0) {
-    window.history.back();
+    goBack();
     return;
   }
   navigate(fallback);

@@ -3,6 +3,7 @@ package com.sboxmarket.service
 import com.sboxmarket.model.Listing
 import com.sboxmarket.util.RankCache
 import com.sboxmarket.util.SearchWords
+import groovy.transform.CompileStatic
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import jakarta.persistence.Query
@@ -32,6 +33,20 @@ class MarketListingPager {
         List<Listing> items
         /** Matching listings across all pages; -1 when it wasn't asked for. */
         long total
+        /** byItem only: every matching listing, counted over all pages. */
+        Counts counts
+    }
+
+    /** How many listings match, in all and by their item's category and rarity. */
+    static class Counts {
+        long listings
+        Map<String, Long> categories = [:]
+        Map<String, Long> rarities = [:]
+    }
+
+    private static class Ranking {
+        List<Long> ids
+        Counts counts
     }
 
     /** The market's quick filters. Each rule is the one its button states;
@@ -200,35 +215,59 @@ class MarketListingPager {
      * most traded item were a page of one card.
      *
      * One grouped read, then two for the rows of this page. `offset`, `limit`
-     * and the total count items. A big market's opening order is remembered for
+     * and the total count items; the same read counts the listings by category
+     * and rarity. A big market's opening order is remembered for
      * a few seconds; the prices, the copies and the rows are always read now.
      */
     private Page byItem(String sort, String where, Map<String, Object> params, long freshSince, int offset, int limit) {
         boolean opening = params.isEmpty() && sort == 'price_desc'
         if (sort == 'discount') params.freshSince = freshSince
-        List<Long> known = opening ? itemRanking.get('all') : null
+        Ranking known = opening ? itemRanking.get('all') : null
         if (known != null) {
             def page = itemPage(sort, known, where, params, offset, limit)
             // An item that sold out in between left a gap: rank again.
-            if (page.items.size() == known.drop(offset).take(limit).size()) return page
+            if (page.items.size() == known.ids.drop(offset).take(limit).size()) return page
         }
         def order = ITEM_ORDER[sort]
         def grouped = entityManager.createQuery(
-            "SELECT i.id, $order.key, MIN($SHOWN_PRICE), COUNT(l) FROM Listing l JOIN l.item i WHERE $where GROUP BY i.id".toString(), Object[])
+            "SELECT i.id, $order.key, MIN($SHOWN_PRICE), COUNT(l), i.category, i.rarity FROM Listing l JOIN l.item i WHERE $where GROUP BY i.id, i.category, i.rarity".toString(), Object[])
         bind(grouped, params)
         int way = order.down ? -1 : 1
-        def groups = (grouped.resultList as List<Object[]>)
+        def rows = grouped.resultList as List<Object[]>
+        def counts = count(rows)
+        def groups = rows
             .collect { r -> [id: r[0] as Long, key: r[1] as Comparable, floor: r[2] as BigDecimal, copies: r[3] as long] }
             .sort { x, y -> way * (x.key <=> y.key) ?: x.floor <=> y.floor ?: x.id <=> y.id }
-        List<Long> ranked = groups*.id
-        if (opening && isBig(groups)) itemRanking.put('all', ranked)
+        def ranked = new Ranking(ids: groups*.id, counts: counts)
+        if (opening && counts.listings >= bigMarket) itemRanking.put('all', ranked)
         itemPage(sort, ranked, where, params, offset, limit)
     }
 
+    /** Compiled statically: it runs over every item of the market on each read. */
+    @CompileStatic
+    private static Counts count(List<Object[]> rows) {
+        def counts = new Counts()
+        for (Object[] r : rows) {
+            long copies = ((Number) r[3]).longValue()
+            counts.listings += copies
+            add(counts.categories, (String) r[4], copies)
+            add(counts.rarities, (String) r[5], copies)
+        }
+        counts
+    }
+
+    @CompileStatic
+    private static void add(Map<String, Long> to, String name, long copies) {
+        if (name == null) return
+        Long had = to.get(name)
+        to.put(name, had == null ? copies : had.longValue() + copies)
+    }
+
     /** The rows of one page of ranked items; dearest first follows this moment's prices. */
-    private Page itemPage(String sort, List<Long> ranked, String where, Map<String, Object> params, int offset, int limit) {
-        def ids = ranked.drop(offset).take(limit)
-        if (ids.isEmpty()) return new Page(items: [], total: ranked.size())
+    private Page itemPage(String sort, Ranking ranked, String where, Map<String, Object> params, int offset, int limit) {
+        def ids = ranked.ids.drop(offset).take(limit)
+        def page = new Page(items: [], total: ranked.ids.size(), counts: ranked.counts)
+        if (ids.isEmpty()) return page
         def picked = entityManager.createQuery("""
             SELECT i.id, (SELECT l.id FROM Listing l WHERE l.item.id = i.id AND $where ORDER BY ${ITEM_ORDER[sort].copy} LIMIT 1),
                    (SELECT COUNT(l) FROM Listing l WHERE l.item.id = i.id AND $where)
@@ -236,7 +275,7 @@ class MarketListingPager {
         bind(picked, params)
         Map<Long, Object[]> picks = (picked.setParameter('ids', ids).resultList as List<Object[]>)
             .findAll { it[1] != null }.collectEntries { [it[0] as Long, it] }
-        if (picks.isEmpty()) return new Page(items: [], total: ranked.size())
+        if (picks.isEmpty()) return page
         Map<Long, Listing> rows = (entityManager.createQuery(
             'SELECT l FROM Listing l JOIN FETCH l.item i WHERE l.id IN :ids', Listing)
             .setParameter('ids', picks.values().collect { it[1] as Long }).resultList as List<Listing>).collectEntries { [it.item.id, it] }
@@ -249,7 +288,8 @@ class MarketListingPager {
             def shown = { Listing l -> l.listingType == 'AUCTION' && l.currentBid != null ? l.currentBid : l.price }
             items.sort { x, y -> shown(y) <=> shown(x) ?: x.item.id <=> y.item.id }
         }
-        new Page(items: items, total: ranked.size())
+        page.items = items
+        page
     }
 
     /** Only a market this large is worth remembering an order for; in a small
@@ -259,7 +299,7 @@ class MarketListingPager {
     private boolean isBig(List<Map> groups) { ((groups.sum { it.copies as long } ?: 0L) as long) >= bigMarket }
 
     // Shorter than the 10 s a browser keeps these answers anyway.
-    private final RankCache<List<Long>> itemRanking = new RankCache<>(5_000L)
+    private final RankCache<Ranking> itemRanking = new RankCache<>(5_000L)
     private final RankCache<Map> showcasePicks = new RankCache<>(10_000L)
 
     /** A sale older than this says little about today's price. */

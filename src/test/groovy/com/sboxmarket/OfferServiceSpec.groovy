@@ -1098,6 +1098,21 @@ class OfferServiceSpec extends Specification {
         result.status == 'CANCELLED'
     }
 
+    def "a counter the buyer turns down is kept as declined, not cancelled"() {
+        given:
+        def original = pendingOffer(id: 1L, status: 'COUNTERED')
+        def counter = pendingOffer(id: 2L)
+        counter.author = 'SELLER'
+        counter.parentOfferId = 1L
+        offerRepository.findById(2L) >> Optional.of(counter)
+        offerRepository.findById(1L) >> Optional.of(original)
+        offerRepository.save(_) >> { Offer o -> o }
+
+        expect: 'the seller unlisting, a ban and a deleted account leave CANCELLED'
+        service.cancelOffer(10L, 2L).status == 'DECLINED'
+        original.status == 'CLOSED'
+    }
+
     def "cancelOffer forbids non-buyer callers"() {
         given:
         offerRepository.findById(_) >> Optional.of(pendingOffer())
@@ -1737,7 +1752,7 @@ class OfferServiceSpec extends Specification {
         service.cancelAllForUser(10L)
 
         then: 'the original leaves COUNTERED so the buyer can offer on that listing again'
-        counter.status == 'CANCELLED'
+        counter.status == 'DECLINED'
         original.status == 'CLOSED'
         1 * notificationService.push(50L, 'OFFER_REJECTED', { it.startsWith('Buyer declined your counter') }, _, 2L, '/offers')
     }

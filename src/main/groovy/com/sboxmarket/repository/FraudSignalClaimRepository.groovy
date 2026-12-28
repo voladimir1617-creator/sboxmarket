@@ -33,4 +33,17 @@ interface FraudSignalClaimRepository extends JpaRepository<FraudSignalClaim, Lon
     @Modifying
     @Query("DELETE FROM FraudSignalClaim c WHERE c.claimedAt < :cutoff")
     int deleteOlderThan(@Param("cutoff") Long cutoff)
+
+    /** The next three serve OwedWork. 1 for the one caller who took the row. */
+    @Modifying
+    @Query("DELETE FROM FraudSignalClaim c WHERE c.id = :id")
+    int deleteRow(@Param("id") Long id)
+
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("DELETE FROM FraudSignalClaim c WHERE c.signature LIKE :pattern")
+    int deleteSignaturesLike(@Param("pattern") String pattern)
+
+    List<FraudSignalClaim> findBySignatureStartingWithAndClaimedAtLessThanOrderByIdAsc(
+        String prefix, Long before, org.springframework.data.domain.Pageable page)
 }
