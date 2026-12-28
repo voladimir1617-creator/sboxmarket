@@ -23,8 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate
  * not: nothing happened and the failure stands. Asking failed too: nobody knows.
  *
  * The steps of a trade that move money (refund, payout, dispute, cover), a
- * staff credit, a staff ticket reply, a new offer and a new buy order are
- * watched the same way.
+ * staff credit, a staff ticket reply, a new offer, a new buy order, a card
+ * deposit and what a Stripe webhook saved are watched the same way.
  *
  * {@link #confirm} is for whoever has to answer the buyer.
  */

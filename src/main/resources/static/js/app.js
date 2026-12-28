@@ -25,11 +25,19 @@ import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
    that needs them before that waits for them. The item page is not in them: a
    shared link opens on it, and it had to wait for the wallet, sell and account
    pages as well, seven times its own code. */
+// One part of the page's code, asked for once more when it is lost on the way.
+// The second address differs: some browsers (Chrome 149 among them) remember a
+// failed import() by its address until the page is reloaded.
+let _partAsks = 0;
+function pagePart(file) {
+  return import(file).catch(() => new Promise(ok => setTimeout(ok, 700))
+    .then(() => import(`${file}${file.includes('?') ? '&' : '?'}again=${++_partAsks}`)));
+}
 let _itemModsPromise = null;
 let _itemMods = null;
 function loadItemMods() {
   if (!_itemModsPromise) {
-    _itemModsPromise = Promise.all([import('./item-modal.js'), import('./auction-panel.js')])
+    _itemModsPromise = Promise.all([pagePart('./item-modal.js'), pagePart('./auction-panel.js')])
       .then(([m]) => (_itemMods = m))
       .catch(e => { _itemModsPromise = null; throw e; });
   }
@@ -44,8 +52,8 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      import('./modals.js?v=543'), import('./csfloat-modals.js'),
-      ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => import(f))
+      pagePart('./modals.js?v=544'), pagePart('./csfloat-modals.js'),
+      ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
       .catch(e => { _routeModsPromise = null; throw e; });
@@ -61,7 +69,7 @@ const helpMods = {
   now: () => _helpMods,
   load() {
     if (!_helpPromise) {
-      _helpPromise = import('./help-modal.js')
+      _helpPromise = pagePart('./help-modal.js')
         .then(m => (_helpMods = m))
         .catch(e => { _helpPromise = null; throw e; });
     }
@@ -230,7 +238,7 @@ const NotificationsModal = lazyRouteModal('NotificationsModal');
 let _staffModsPromise = null;
 function _loadStaffMods() {
   if (!_staffModsPromise) {
-    _staffModsPromise = import('./staff-modals.js')
+    _staffModsPromise = pagePart('./staff-modals.js')
       .catch(e => { _staffModsPromise = null; throw e; });
   }
   return _staffModsPromise;
@@ -976,8 +984,13 @@ function EmailVerifyNag({ me, onVerified }) {
   );
 }
 
+// The demo's notice, sent with the page (see boot-line.js); null anywhere else.
+const PAGE_NOTICE = (() => {
+  try { return JSON.parse(document.querySelector('meta[name="demo-notice"]').content); } catch (_) { return null; }
+})();
+
 function AnnouncementBanner() {
-  const [ann, setAnn] = useState(null);
+  const [ann, setAnn] = useState(PAGE_NOTICE);
   const [dismissedId, setDismissedId] = useState(() => {
     try { return Number(localStorage.getItem('sb_announce_dismissed') || 0); }
     catch { return 0; }
@@ -987,7 +1000,7 @@ function AnnouncementBanner() {
     const load = async (fresh) => {
       try {
         const data = await fetchAnnouncement(fresh === true);
-        if (alive) setAnn(data || null);
+        if (alive) setAnn(data || PAGE_NOTICE);
       } catch (_) {}
     };
     load();
@@ -3698,7 +3711,8 @@ export function SiteFooter() {
         h('a', { href: paths.faq(), 'aria-current': cur('faq') }, 'FAQ'),
         h('a', { href: paths.support(), 'aria-current': cur('support') }, 'Support'),
         h('a', { href: paths.support() + '?topic=bug' }, 'Report a Bug'),
-        h('a', { href: paths.faq() + '?q=' + encodeURIComponent('platform fee') }, 'Fees & Pricing'),
+        // The FAQ opens on the fees; from its own footer, go back up to them.
+        h('a', { href: paths.faq(), onClick: () => { if (cur('faq')) window.scrollTo(0, 0); } }, 'Fees & Pricing'),
         h('a', { href: '/status.html' }, 'System Status'),
         h('a', { href: '/changelog.html' }, 'Changelog'),
         h('a', { href: paths.affiliate(), 'aria-current': cur('affiliate') }, 'Affiliate Program'),
@@ -3995,6 +4009,16 @@ function sensiblyPricedFirst(rows) {
   return [...real.filter(l => !odd.has(l)), ...odd];
 }
 
+// The front page's three big pictures. An auction's `price` is only its
+// starting bid, so buy-now listings come first.
+const heroPicks = (pool) => [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
+// The six cards right under them: not the same items again, unless there are
+// too few others to fill the row.
+const homeRow = (pool) => {
+  const again = heroPicks(pool).slice(0, Math.max(0, pool.length - 6));
+  return pool.filter(l => !again.includes(l)).slice(0, 6);
+};
+
 // How wide the front page draws its three pictures. OpenGraphController writes
 // the same into the page itself: the two must agree, or they load twice.
 // 34vw for a phone's half-width pair: twice as sharp as it is drawn is plenty,
@@ -4235,7 +4259,7 @@ export function App() {
     // from outside used to pay for it before its own data.
     if (routeName !== 'home' || loadError || homeReadRef.current !== 'idle') return;
     homeReadRef.current = 'reading';
-    fetch('/api/listings?sort=price_desc&limit=8&showcase=true')
+    fetch('/api/listings?sort=price_desc&limit=9&showcase=true')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         homeReadRef.current = data ? 'done' : 'idle';
@@ -6675,6 +6699,10 @@ export function App() {
             showToast('This deposit did not go through, so nothing was added to your balance.', 'err');
             return;
           }
+          if (r && r.status === 'PENDING') {
+            showToast('Your deposit is not in your balance yet. Check your Wallet in a minute.', 'warn');
+            return;
+          }
           const bal = r && r.newBalance != null ? Number(r.newBalance) : null;
           showToast(bal != null
             ? `Deposit complete — balance is now ${fmt(bal)}`
@@ -8328,11 +8356,10 @@ export function App() {
         h('div', { className: 'csfloat-home-hero-art' },
           (() => {
             // homeFeatured is captured on first load, so a filter change never
-            // blanks the window. An auction's `price` is only its starting bid,
-            // so buy-now listings come first.
+            // blanks the window.
             const waiting = loading || (!homePicksRead && !loadError);
             const pool = (homeFeatured.length ? homeFeatured : homePicksRead || loadError ? sensiblyPricedFirst(listings) : []).filter(l => l && l.item);
-            const picks = [...pool.filter(l => l.listingType !== 'AUCTION'), ...pool.filter(l => l.listingType === 'AUCTION')].slice(0, 3);
+            const picks = heroPicks(pool);
             return h('div', { className: 'hero-window' },
               ...picks.map((l, i) => h('a', {
                 key: 'hero-' + l.id,
@@ -8524,8 +8551,7 @@ export function App() {
              marketing surface; only this preview rail is aligned. GridCard is a
              flex column with no fixed width, so it fills each
              `grid-auto-columns: minmax(180px,1fr)` track in the scroller cleanly. */
-          ((homeFeatured.length > 0) ? homeFeatured : sensiblyPricedFirst(cheapestPerItem(listings))).slice(0, 6).map((l) => {
-            if (!l || !l.item) return null;
+          homeRow(homeFeatured.length > 0 ? homeFeatured : sensiblyPricedFirst(cheapestPerItem(listings))).map((l) => {
             return h(GridCard, {
               key: 'home-feat-' + l.item.id,
               listing: l,
@@ -9321,6 +9347,9 @@ export function App() {
                   !loadError && search && h('span', null, ' matching ', h('strong', null, `"${search}"`))
                 )
         ),
+          // An advert often lands here, so the two promises stand here too. A buyer
+          // is charged the listed price (PurchaseService); the FAQ says both in full.
+          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, 'Payment held until the item is yours · no buying fee'),
           // Saved searches — dropdown of named filter presets. "Save current"
           // prompts for a name and stashes the full filter state. Picking
           // an entry re-applies every field in one click. Deliberately in
@@ -9952,6 +9981,8 @@ export function App() {
                     onClick: (e) => e.stopPropagation()
                   }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
                 ),
+                h('div', { className: 'trust-badge stall-escrow', 'data-testid': 'escrow-line' },
+                  h(MaterialIcon, { name: 'lock', size: 14 }), 'Payment held in escrow'),
                 // S2 Boss-QA — decoration row was a free-form chain of
                 // chips ("1 last 30d / Active recently / Last sold 9d ago")
                 // that read like text salad. Replaced with an explicit
@@ -10017,18 +10048,11 @@ export function App() {
                         h('span', { className: 'stall-stat-unit' }, ` ${done.toLocaleString()} of ${decided.toLocaleString()}`)));
                   })(),
                   // Delivery time: sale to the buyer having the item, median of
-                  // the last 90 days, from 3 confirmed trades; "–" until then.
-                  // Shown wherever the trade record was readable, so a seller
-                  // with no measured deliveries reads "–", never a guess.
-                  stallData.seller.completedTrades != null && (() => {
-                    const d = fmtDelay(stallData.seller.medianDeliveryMs);
-                    return h('div', { className: 'stall-stat', 'data-stat': 'delivery',
-                      title: d
-                        ? 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the last 90 days. Each buyer counts once.'
-                        : 'Not measured yet: shown once 3 of this seller\'s trades in the last 90 days were confirmed as received.' },
-                      h('div', { className: 'stall-stat-label' }, 'Delivery time'),
-                      h('div', { className: 'stall-stat-val' }, d ? '~' + d : '–'));
-                  })(),
+                  // the last 90 days, from 3 confirmed trades. No figure, no cell.
+                  fmtDelay(stallData.seller.medianDeliveryMs) && h('div', { className: 'stall-stat', 'data-stat': 'delivery',
+                    title: 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the last 90 days. Each buyer counts once.' },
+                    h('div', { className: 'stall-stat-label' }, 'Delivery time'),
+                    h('div', { className: 'stall-stat-val' }, '~' + fmtDelay(stallData.seller.medianDeliveryMs))),
                   // Sold in tightest active window (24h > 7d > 30d).
                   (stallData.seller.soldLast24h > 0 || stallData.seller.soldLast7d > 0 || stallData.seller.soldLast30d > 0) && (() => {
                     const n24 = Number(stallData.seller.soldLast24h) || 0;

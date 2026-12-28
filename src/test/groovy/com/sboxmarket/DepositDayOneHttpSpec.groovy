@@ -12,8 +12,12 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.beans.factory.config.BeanPostProcessor
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
+import org.springframework.jdbc.datasource.DelegatingDataSource
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.util.AopTestUtils
@@ -24,6 +28,8 @@ import spock.lang.Specification
 
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import javax.sql.DataSource
+import java.sql.Connection
 import java.util.concurrent.atomic.AtomicLong
 
 /** Card deposits as they run once payments are on: the real endpoints, webhook
@@ -35,6 +41,20 @@ import java.util.concurrent.atomic.AtomicLong
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class DepositDayOneHttpSpec extends Specification {
+
+    @TestConfiguration
+    static class Config {
+        @Bean static BeanPostProcessor cuttable() {
+            new BeanPostProcessor() {
+                @Override Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof DataSource)) return bean
+                    new DelegatingDataSource((DataSource) bean) {
+                        @Override Connection getConnection() { SaleLandedAnywayHttpSpec.Cut.wrap(super.getConnection()) }
+                    }
+                }
+            }
+        }
+    }
 
     static final String SECRET = 'whsec_local_spec'
     static final AtomicLong SEQ = new AtomicLong(1)
@@ -102,7 +122,16 @@ class DepositDayOneHttpSpec extends Specification {
         walletRepo.save(new Wallet(username: "steam_${user.steamId64}", balance: 0G, currency: 'USD'))
     }
 
-    def cleanup() { was.each { k, v -> target."$k" = v } }
+    def cleanup() {
+        SaleLandedAnywayHttpSpec.Cut.NEXT.remove()
+        SaleLandedAnywayHttpSpec.Cut.ON.remove()
+        was.each { k, v -> target."$k" = v }
+    }
+    /** The next save of a deposit: 'landed' = saved, its answer lost; 'gone' = not saved. */
+    private static void cut(String how) {
+        SaleLandedAnywayHttpSpec.Cut.ON.set(/^update transactions /)
+        SaleLandedAnywayHttpSpec.Cut.NEXT.set(how)
+    }
 
     private Object call(String method, String path, Map body = null, SteamUser as = user) {
         def session = new MockHttpSession()
@@ -115,9 +144,9 @@ class DepositDayOneHttpSpec extends Specification {
     private String start(amount) { call('POST', '/api/wallet/deposit', [amount: amount]).sessionId }
     private void at(String id, Map set) { sessions[id].putAll(set) }
     private void pay(String id) { at(id, [status: 'complete', payment_status: 'paid']) }
-    private String webhook(String type, String id, String event = "evt_spec${SEQ.getAndIncrement()}") {
+    private String webhook(String type, String id, String event = "evt_spec${SEQ.getAndIncrement()}", Map object = sessions[id]) {
         def json = JsonOutput.toJson([id: event, object: 'event', api_version: Stripe.API_VERSION, type: type,
-            created: System.currentTimeMillis().intdiv(1000), data: [object: sessions[id]]])
+            created: System.currentTimeMillis().intdiv(1000), data: [object: object]])
         long ts = System.currentTimeMillis().intdiv(1000)
         def mac = Mac.getInstance('HmacSHA256')
         mac.init(new SecretKeySpec(SECRET.bytes, 'HmacSHA256'))
@@ -125,6 +154,11 @@ class DepositDayOneHttpSpec extends Specification {
         mvc.perform(Req.post('/api/stripe/webhook').contentType(MediaType.APPLICATION_JSON).content(json)
             .header('Stripe-Signature', "t=${ts},v1=${sig}".toString())).andReturn().response.contentAsString
     }
+    private String dispute(String type, String id, String event, String status = 'needs_response') {
+        webhook("charge.dispute.$type", id, event, [id: "dp_$id".toString(), object: 'dispute', amount: 6000, charge: 'ch_1',
+            payment_intent: sessions[id].payment_intent, reason: 'fraudulent', status: status])
+    }
+    private List costs(String ref) { txRepo.findAll().findAll { it.stripeReference == ref && it.type != 'DEPOSIT' }*.type.sort() }
     private Object confirm(String id) { call('POST', '/api/wallet/confirm-deposit', [sessionId: id]) }
     private Object wallet() { call('GET', '/api/wallet') }
     private Object row(String id) { call('GET', '/api/wallet/transactions').find { it.stripeReference == id } }
@@ -244,5 +278,105 @@ class DepositDayOneHttpSpec extends Specification {
         event                                   || note                                      | body
         'checkout.session.expired'              || ' — not paid in time'                     | 'The payment page closed before you paid, so you were not charged.'
         'checkout.session.async_payment_failed' || ' — your bank did not complete the payment' | 'Your bank did not complete the payment, so nothing was added to your balance.'
+    }
+
+    def "a credit whose save gave no answer still rings once and books its fee, by #way (#how)"() {
+        given:
+        def id = start(100)
+        pay(id)
+        def event = "evt_cut_${id}".toString()
+
+        when:
+        cut(how)
+        def first = way == 'webhook' ? webhook('checkout.session.completed', id, event) : confirm(id)
+
+        then: 'nothing was cut by accident elsewhere'
+        SaleLandedAnywayHttpSpec.Cut.NEXT.get() == null
+        way == 'webhook' ? first == answer : first.status == answer
+
+        when: 'Stripe and the browser come again'
+        webhook('checkout.session.completed', id, event)
+        webhook('checkout.session.completed', id)
+        def back = confirm(id)
+
+        then:
+        [back.status, back.newBalance] == ['COMPLETED', 96.80]
+        bells()*.title == ['Deposit complete · +$96.80']
+        costs(id) == ['PROCESSING_COST', 'PROCESSING_RECOVERY']
+
+        where:
+        way       | how      || answer
+        'webhook' | 'landed' || 'ok'
+        'webhook' | 'gone'   || 'error'
+        'return'  | 'landed' || 'COMPLETED'
+        'return'  | 'gone'   || null
+    }
+
+    def "a chargeback whose save gave no answer is still told to staff and the customer, once (#how)"() {
+        given:
+        def staff = userRepo.save(new SteamUser(steamId64: '7656117' + String.valueOf(SEQ.getAndIncrement()).padLeft(10, '0'), role: 'ADMIN', displayName: 'staff'))
+        def id = start(60)
+        pay(id)
+        confirm(id)
+        def event = "evt_dp_${id}".toString()
+
+        when:
+        cut(how)
+        def first = dispute('created', id, event)
+        def again = dispute('created', id, event)
+
+        then:
+        [first, again] == [answer, 'ok']
+        row(id).status == 'DISPUTED'
+        bells()*.kind == ['DEPOSIT_COMPLETE', 'CHARGEBACK_OPENED']
+        bellRepo.findAll().count { it.userId == staff.id && it.kind == 'CHARGEBACK_OPENED' } == 1
+        costs("dp_$id") == ['DISPUTE_COST']
+
+        cleanup:
+        staff.role = 'USER'
+        userRepo.save(staff)
+
+        where:
+        how      || answer
+        'landed' || 'ok'
+        'gone'   || 'error'
+    }
+
+    def "a chargeback won before we hear it was opened holds nothing, and its cost is booked once"() {
+        given:
+        def staff = userRepo.save(new SteamUser(steamId64: '7656117' + String.valueOf(SEQ.getAndIncrement()).padLeft(10, '0'), role: 'ADMIN', displayName: 'staff'))
+        def id = start(60)
+        pay(id)
+        confirm(id)
+        def heldFrom = txRepo.findByStripeReference(id).updatedAt
+
+        when:
+        dispute('closed', id, "evt_won_$id", 'won')
+        dispute('created', id, "evt_open_$id")
+        dispute('created', id, "evt_open_$id")
+        dispute('created', id, "evt_open2_$id")
+        def saved = txRepo.findByStripeReference(id)
+
+        then: 'the row reads as if they had come in order, and the card hold is not started again'
+        saved.status == 'COMPLETED'
+        saved.updatedAt == heldFrom
+        saved.description.endsWith(" — DISPUTED via Stripe (dp_$id) — dispute WON via Stripe (dp_$id)")
+        wallet().balance == 57.96
+        costs("dp_$id") == ['DISPUTE_COST']
+
+        and: 'the customer was never on hold, and staff read that it is over'
+        bells()*.kind == ['DEPOSIT_COMPLETE']
+        bellRepo.findAll().findAll { it.userId == staff.id && it.kind == 'CHARGEBACK_OPENED' }*.title == ['Chargeback won · $60.00']
+
+        when: 'another dispute on the same deposit'
+        webhook('charge.dispute.created', id, "evt_other_$id", [id: "dp_other_$id".toString(), object: 'dispute', amount: 6000, charge: 'ch_1',
+            payment_intent: sessions[id].payment_intent, reason: 'fraudulent', status: 'needs_response'])
+
+        then: 'holds as before'
+        row(id).status == 'DISPUTED'
+
+        cleanup:
+        staff.role = 'USER'
+        userRepo.save(staff)
     }
 }

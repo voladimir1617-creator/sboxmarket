@@ -108,7 +108,7 @@ class DisputeTalkDbSpec extends Specification {
 
         and: 'the side that lost is told where the money went, with the staff note'
         winner == 'seller'
-            ? bell(buyer, 'TRADE_VERIFIED').body == 'Staff released $10.00 from escrow to the seller. Staff note: Offer shows it arrived'
+            ? bell(buyer, 'TRADE_VERIFIED').body == 'Staff released $9.80 from escrow to the seller. Staff note: Offer shows it arrived'
             : bell(seller, 'TRADE_CANCELLED').body == 'The buyer was refunded, so you are not paid. Admin: Never sent'
 
         where:

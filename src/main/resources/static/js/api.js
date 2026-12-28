@@ -63,6 +63,17 @@ function retryRefusedRead(r, signal, again) {
   });
 }
 
+// ── Dropped reads ─────────────────────────────────────────────
+// On a weak phone signal one request in many is simply lost, and the page then
+// asked the visitor to press Retry. Ask once more first. Reads only: a lost
+// write may have gone through. Not when the page gave up on it itself (abort,
+// timeout), nor offline, where the banner speaks and the page catches up.
+const DROPPED_READ_WAIT_MS = 700;
+function askAgainIfDropped(e, signal, again) {
+  if (e?.name === 'AbortError' || signal?.aborted || navigator.onLine === false) throw e;
+  return new Promise((ok) => setTimeout(ok, DROPPED_READ_WAIT_MS)).then(again);
+}
+
 // POSTs the page sends by itself to draw hearts, carts and saved searches.
 const LOOKUP_POST = /\/api\/(?:watchlist|cart|saved-searches)\/bulk$/;
 /** Set while the page starts over because the browser changed accounts, until
@@ -117,7 +128,8 @@ export const ACCOUNT_SWITCHED_KEY = 'sb_account_switched';
     const p = !isApi ? native(input, req)
       : isWrite ? native(input, req).then(newToken)
         : req.retryRefused === false ? native(input, req)
-          : native(input, req).then((r) => retryRefusedRead(r, req.signal, () => native(input, req)));
+          : native(input, req).catch((e) => askAgainIfDropped(e, req.signal, () => native(input, req)))
+            .then((r) => retryRefusedRead(r, req.signal, () => native(input, req)));
     // Health broadcast for EVERY /api/ call — including the ~30 helpers in
     // this file and the 9 in app.js that never touch `safeJson`, which is
     // why a blanket 5xx used to leave the home page, the market grid and
@@ -1166,11 +1178,19 @@ export async function fetchMyStallSoldWithTotal() {
 }
 /** Apply a percent adjustment (±50 max) to every active non-auction
  *  listing in the signed-in user's stall. Returns { touched, skipped }. */
-export async function bulkAdjustStall(percent) {
+/** `listingIds`: only these; left out, every active Buy Now listing. */
+export async function bulkAdjustStall(percent, listingIds) {
   return writeJson(`${API}/listings/my-stall/bulk-adjust`, {
     method: 'PUT', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ percent })
+    body: JSON.stringify({ percent, listingIds })
+  });
+}
+export async function cancelPickedListings(listingIds) {
+  return writeJson(`${API}/listings/my-stall/cancel`, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ listingIds })
   });
 }
 export async function fetchMyStall() {

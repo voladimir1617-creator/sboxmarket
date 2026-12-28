@@ -32,6 +32,34 @@
   window.addEventListener('error', function (e) {
     if (e.target && e.target.tagName === 'SCRIPT') show();
   }, true);
+  // A stylesheet that got lost left the whole site as bare text and full-size
+  // logos until someone reloaded. By now each has arrived or failed (a script
+  // waits for the stylesheets above it), so ask again for those that failed.
+  // main.js waits for this, but never longer than the tries themselves.
+  // One that failed has an empty sheet in Chrome, none at all elsewhere.
+  function missing() {
+    return [].filter.call(document.querySelectorAll('link[rel="stylesheet"]'), function (l) {
+      try { return !l.sheet || !l.sheet.cssRules.length; } catch (_) { return true; }
+    });
+  }
+  var lost = missing();
+  function styleAgain(link, waits, done) {
+    if (!waits.length) return done();
+    setTimeout(function () {
+      var next = link.cloneNode();
+      next.onload = done;
+      next.onerror = function () { styleAgain(next, waits.slice(1), done); };
+      link.replaceWith(next);
+    }, waits[0]);
+  }
+  if (lost.length) {
+    window.sbStylesAgain = Promise.all(lost.map(function (l) {
+      return new Promise(function (done) { styleAgain(l, [300, 1500, 4000], done); });
+    }));
+    window.addEventListener('online', function () {
+      missing().forEach(function (l) { styleAgain(l, [300, 3000], function () {}); });
+    });
+  }
   // The front page's opening pictures come with the page itself. Like every
   // other picture they show whole, not a strip at a time.
   document.querySelectorAll('.boot-skel .item-img').forEach(function (img) {

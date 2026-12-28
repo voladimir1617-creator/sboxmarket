@@ -298,6 +298,30 @@ export function ItemImage({ item, alt, variant = 'card', sizes = null, first = f
   const failed = !!srcKey && failedKey === srcKey;
   const loaded = !!srcKey && loadedKey === srcKey;
   const setFailed = () => setFailedKey(srcKey);
+  // A picture lost on a weak signal left its drawn stand-in up for good, even
+  // once the signal was back. Look for it again behind the stand-in, twice and
+  // when the device is back online, and put it back only once it can arrive.
+  const looks = useRef({ key: null, n: 0 });
+  useEffect(() => {
+    if (!failed) return;
+    if (looks.current.key !== srcKey) looks.current = { key: srcKey, n: 0 };
+    let alive = true, timer = 0;
+    const look = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const probe = new Image();
+        probe.referrerPolicy = 'no-referrer';
+        probe.onload = () => { if (alive && probe.naturalWidth >= 10) setFailedKey(k => (k === srcKey ? null : k)); };
+        probe.onerror = () => { if (alive) next(); };
+        probe.src = upscaleSteamImage(srcKey, '96x96');
+      }, ms);
+    };
+    const next = () => { if (looks.current.n < 2) look([2000, 8000][looks.current.n++]); };
+    const back = () => { looks.current.n = 1; look(500); };
+    next();
+    window.addEventListener('online', back);
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener('online', back); };
+  }, [failed, srcKey]);
   if (!item) return h('span', null, '—');
 
   const url = item.imageUrl && !failed

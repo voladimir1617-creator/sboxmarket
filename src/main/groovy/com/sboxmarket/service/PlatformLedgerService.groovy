@@ -12,7 +12,6 @@ import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
-import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -870,17 +869,14 @@ class PlatformLedgerService {
      */
     private void deferOrRun(Closure work) {
         if (transactionManager != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override void afterCommit() {
-                    com.sboxmarket.config.PooledTransactionManager.afterRelease(transactionManager) {
-                        try {
-                            runIsolatedWithRetry(work)
-                        } catch (Exception e) {
-                            log.error("Deferred platform-ledger posting failed — margin understated by this row: ${e.message}", e)
-                        }
-                    }
+            // AfterCommitWork, so SaleWatch still finds it when the commit gives no answer.
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager, {
+                try {
+                    runIsolatedWithRetry(work)
+                } catch (Exception e) {
+                    log.error("Deferred platform-ledger posting failed — margin understated by this row: ${e.message}", e)
                 }
-            })
+            } as Runnable)
         } else {
             try {
                 runIsolatedWithRetry(work)

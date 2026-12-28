@@ -326,6 +326,7 @@ class StripeService {
      *  less builds) the tracking work runs inline, which is the degraded
      *  single-process behaviour the specs exercise. */
     @Autowired(required = false) org.springframework.transaction.PlatformTransactionManager transactionManager
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager
 
     /** Last-webhook-received telemetry (batch 471). Surfaces in the
      *  admin Health tile so ops can spot silent Stripe outages —
@@ -576,7 +577,7 @@ class StripeService {
      *  Degraded posture when the repo is unwired (unit tests / a boot
      *  without the bean): fall back to the per-JVM {@link #seenEventIds}
      *  set alone — identical to the single-process pre-fix behaviour. */
-    private boolean claimStripeEvent(String eventId, String eventType) {
+    private boolean claimStripeEvent(String eventId, String eventType, Closure claimed = null) {
         if (eventId == null || eventId.isEmpty()) return true
         // Fast-path: this pod already handled (and recorded) the event this
         // lifetime — skip the DB round-trip entirely.
@@ -607,10 +608,11 @@ class StripeService {
         // write trips the UNIQUE(event_id) constraint → caught as a
         // duplicate (skip the handler), NOT a 500.
         try {
-            processedStripeEventRepository.save(new com.sboxmarket.model.ProcessedStripeEvent(
+            def claim = processedStripeEventRepository.save(new com.sboxmarket.model.ProcessedStripeEvent(
                 eventId:     eventId,
                 eventType:   eventType,
                 processedAt: System.currentTimeMillis()))
+            claimed?.call(claim?.id)
             markProcessed(eventId)
             // Keep the in-memory cache consistent with the durable claim: if
             // this transaction rolls back the row disappears, so the cache
@@ -2315,7 +2317,8 @@ class StripeService {
         // is what makes it multi-pod safe.) Re-running a duplicate is
         // harmless: completeDeposit / failTransaction / the dispute +
         // refund handlers all short-circuit on the status they already set.
-        if (!claimStripeEvent(event.id, event.type)) {
+        Long claimId = null
+        if (!claimStripeEvent(event.id, event.type, { claimId = it as Long })) {
             log.info("Stripe webhook ${event.id} already processed (cross-pod claim) — skipping")
             return
         }
@@ -2488,6 +2491,16 @@ class StripeService {
         // is already cached) kept only to make the success path's intent
         // explicit at the bottom of the switch.
         markProcessed(event.id)
+
+        // A commit that gives no answer: Stripe's retry finds the claim and does
+        // nothing, so the bells, emails and cost rows waiting for the commit are
+        // done now if this very claim is there. A deposit or dispute that moved
+        // is watched by its own row already (watchDeposit).
+        if (claimId != null) {
+            com.sboxmarket.config.SaleWatch.watch(transactionManager, null, false, false) {
+                processedStripeEventRepository.existsById(claimId)
+            }
+        }
     }
 
     /**
@@ -2528,6 +2541,32 @@ class StripeService {
                  "(event=${event.apiVersion}, SDK=${Stripe.API_VERSION}) — used deserializeUnsafe; pin the endpoint to the SDK version")
         obj
     }
+
+    /** See SaleWatch. Call once {@code tx} is as it will be saved: another call
+     *  that makes the same change can only do so later, so with another updatedAt. */
+    private void watchDeposit(Transaction tx) {
+        final Long id = tx.id
+        final String status = tx.status
+        final Long at = tx.updatedAt
+        com.sboxmarket.config.SaleWatch.watch(transactionManager, null, false, false) {
+            // The lock first: it waits for a commit still being carried out.
+            transactionRepository.findByIdForUpdate(id)
+            transactionRepository.existsByIdAndStatusAndUpdatedAt(id, status, at)
+        }
+        com.sboxmarket.config.SaleWatch.answerWith(null,
+            'We could not confirm your deposit yet. If you paid, check your Wallet in a minute before you try again.')
+    }
+
+    /** One webhook at a time per deposit, each seeing what the last one saved:
+     *  Stripe may deliver "opened" and "closed" of one dispute together. */
+    private void lockDeposit(Transaction tx) {
+        if (tx?.id == null || entityManager == null) return
+        transactionRepository.findByIdForUpdate(tx.id)
+        entityManager.refresh(tx)
+    }
+
+    private static String disputeOpenedNote(Dispute dispute) { " — DISPUTED via Stripe (${dispute.id})" }
+    private static String disputeWonNote(Dispute dispute) { " — dispute WON via Stripe (${dispute.id})" }
 
     /**
      * Flag a disputed deposit so staff can investigate. Does NOT auto-
@@ -3262,13 +3301,20 @@ class StripeService {
         if (tx == null && chargeId) {
             tx = transactionRepository.findByStripeReference(chargeId)
         }
+        lockDeposit(tx)
+        // Stripe does not promise an order: this dispute may be closed, and
+        // won, before we hear that it was opened. handleChargebackClosed left
+        // its note then. No hold: nothing would ever lift it. Stripe's fee is
+        // still booked and staff still hear of it, once.
+        boolean alreadyWon = (tx?.description ?: '').contains(disputeWonNote(dispute))
         // Idempotency gate (batch 476). Stripe retries webhooks on
         // transient 5xx — without this check, every retry of the same
         // charge.dispute.created event would re-audit + re-notify every
         // admin, spamming the bell. We only fire the side effects on
         // the FIRST observation (tx is non-DISPUTED before this call,
         // OR there's no matching tx — the latter still gets one alert).
-        boolean isFirstObservation = (tx == null || tx.status != 'DISPUTED')
+        boolean isFirstObservation = alreadyWon ? !tx.description.contains(disputeOpenedNote(dispute))
+                                                : (tx == null || tx.status != 'DISPUTED')
         // The STATE TRANSITION, captured before the mutation below performs
         // it. `isFirstObservation` is not the same predicate: it is also true
         // for an UNMATCHED dispute (tx == null), and stays true on every
@@ -3276,12 +3322,17 @@ class StripeService {
         // remember that we already saw it. That is tolerable for an admin
         // alert and NOT tolerable for booking money — see the dispute-fee
         // posting below.
-        boolean flippedToDisputed = (tx != null && tx.status != 'DISPUTED')
+        boolean flippedToDisputed = (tx != null && !alreadyWon && tx.status != 'DISPUTED')
         // Mark the tx as disputed (or audit-only if not found).
         if (flippedToDisputed) {
             tx.status = 'DISPUTED'
-            tx.description = (tx.description ?: '') + " — DISPUTED via Stripe (${dispute.id})"
+            tx.description = (tx.description ?: '') + disputeOpenedNote(dispute)
             tx.updatedAt = System.currentTimeMillis()
+            transactionRepository.save(tx)
+            watchDeposit(tx)
+        } else if (alreadyWon && isFirstObservation) {
+            // Reads as if the two had come in order. updatedAt stays: the card hold counts from it.
+            tx.description = tx.description.replace(disputeWonNote(dispute), disputeOpenedNote(dispute) + disputeWonNote(dispute))
             transactionRepository.save(tx)
         }
         // Cents → dollars as exact BigDecimal (batch 657 fix). The old
@@ -3317,7 +3368,7 @@ class StripeService {
         // bookkeeping failure must not roll back the DISPUTED flip, which is
         // what actually holds this user's withdrawals.
         if (platformLedgerService != null) {
-            if (flippedToDisputed) {
+            if (flippedToDisputed || alreadyWon) {
                 try {
                     platformLedgerService.postDisputeFee(dispute.id, amount)
                 } catch (Exception e) {
@@ -3348,7 +3399,8 @@ class StripeService {
         }
         try {
             auditService?.log('CHARGEBACK_OPENED', null, chargebackSubject, tx?.id,
-                "Stripe dispute ${dispute.id} on charge ${chargeId} for \$${amount} (reason=${dispute.reason}). Admin review required.")
+                "Stripe dispute ${dispute.id} on charge ${chargeId} for \$${amount} (reason=${dispute.reason}). " +
+                (alreadyWon ? 'Already closed as won, no hold placed.' : 'Admin review required.'))
         } catch (Exception e) {
             log.warn("Chargeback audit-log failed: ${e.message}")
         }
@@ -3370,8 +3422,9 @@ class StripeService {
                 // unhappy.
                 steamUserRepository.findByRole('ADMIN').each { admin ->
                     notificationService.safePush(admin.id, 'CHARGEBACK_OPENED',
-                        "⚠ Chargeback opened · \$${amount}",
-                        "Stripe dispute ${dispute.id} (reason: ${dispute.reason}). Investigate the user and decide on a clawback.",
+                        alreadyWon ? "Chargeback won · \$${amount}" : "⚠ Chargeback opened · \$${amount}",
+                        alreadyWon ? "Stripe dispute ${dispute.id} (reason: ${dispute.reason}) is already closed in our favour. No hold was placed on the deposit."
+                            : "Stripe dispute ${dispute.id} (reason: ${dispute.reason}). Investigate the user and decide on a clawback.",
                         tx?.id,
                         '/admin?tab=disputes')
                 }
@@ -3387,7 +3440,8 @@ class StripeService {
         // Push + email because this is a money-gate event on par with
         // WITHDRAWAL_REJECTED. Fires once per dispute via the isFirstObservation
         // gate above.
-        if (tx != null && notificationService != null && steamUserRepository != null) {
+        // Not when the dispute is already won: nothing is on hold.
+        if (tx != null && !alreadyWon && notificationService != null && steamUserRepository != null) {
             try {
                 def wallet = walletRepository.findById(tx.walletId).orElse(null)
                 def uname = wallet?.username ?: ''
@@ -3517,6 +3571,7 @@ class StripeService {
             } catch (Exception ignored) {}
         }
         if (tx == null && chargeId) tx = transactionRepository.findByStripeReference(chargeId)
+        lockDeposit(tx)
 
         def status = (dispute.status ?: '').toLowerCase()
         // Cents → dollars as exact BigDecimal (batch 657 fix) — see the
@@ -3527,9 +3582,10 @@ class StripeService {
         if (status == 'won') {
             if (tx != null && tx.status == 'DISPUTED') {
                 tx.status = 'COMPLETED'
-                tx.description = (tx.description ?: '') + " — dispute WON via Stripe (${dispute.id})"
+                tx.description = (tx.description ?: '') + disputeWonNote(dispute)
                 tx.updatedAt = System.currentTimeMillis()
                 transactionRepository.save(tx)
+                watchDeposit(tx)
                 log.info("Chargeback ${dispute.id} WON — tx=${tx.id} back to COMPLETED, withdrawal hold lifts")
                 // User-facing notification (batch 496) — same as the
                 // admin-override clear path. Only fires when this was
@@ -3571,6 +3627,12 @@ class StripeService {
                 } catch (Exception e) {
                     log.warn("DISPUTE_CLEARED user-notify failed for tx=${tx.id}: ${e.message}")
                 }
+            } else if (tx != null && tx.status == 'COMPLETED' &&
+                       !(tx.description ?: '').contains(disputeOpenedNote(dispute)) &&
+                       !(tx.description ?: '').contains(disputeWonNote(dispute))) {
+                // Won before "opened" arrived. Noted, so that one places no hold.
+                tx.description = (tx.description ?: '') + disputeWonNote(dispute)
+                transactionRepository.save(tx)
             }
             // Resolve the wallet owner so the user can see the auto-
             // resolution on their /security-activity feed. Same null
@@ -3811,6 +3873,9 @@ class StripeService {
             }
         }
         transactionRepository.save(tx)
+        // A commit that gives no answer: the bell and the fee rows are still
+        // done if this credit is there.
+        watchDeposit(tx)
 
         // Book BOTH legs of the processor charge.
         //
@@ -4241,7 +4306,7 @@ class StripeService {
                 // PENDING for a human (2026-10-29 audit, buyer-deposits H2).
                 if (verdict == SWEEP_PAID) {
                     try {
-                        runIsolated { completeDeposit(tx.stripeReference) }
+                        com.sboxmarket.config.SaleWatch.confirm { runIsolated { completeDeposit(tx.stripeReference) } }
                         log.warn("Deposit sweeper: tx=${tx.id} was paid at Stripe but still PENDING — handed to completeDeposit (credits at most once)")
                     } catch (Exception e) {
                         log.error("Deposit sweeper: tx=${tx.id} is PAID at Stripe but could not be credited — leaving PENDING: ${e.message}", e)

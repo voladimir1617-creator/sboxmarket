@@ -11,6 +11,24 @@
     document.currentScript.after(line);
   } catch (_) {}
 })();
+// The demo's notice comes with the page (OpenGraphController.withDemoNotice) and
+// is drawn here as AnnouncementBanner in app.js draws it, for the same reason.
+(function () {
+  try {
+    var meta = document.querySelector('meta[name="demo-notice"]');
+    var notice = meta && JSON.parse(meta.content);
+    if (!notice || Number(localStorage.getItem('sb_announce_dismissed')) === notice.id) return;
+    var line = document.createElement('div');
+    line.className = 'announce-banner sev-info';
+    [['icon', 'ℹ'], ['text', notice.message], ['close', '✕']].forEach(function (part) {
+      var el = document.createElement(part[0] === 'text' ? 'div' : 'span');
+      el.className = 'announce-banner-' + part[0];
+      el.textContent = part[1];
+      line.appendChild(el);
+    });
+    document.currentScript.after(line);
+  } catch (_) {}
+})();
 // The first cards' pictures (OpenGraphController.injectCardPictures). Asked for
 // the moment app.js is in: earlier they shared the line with it and held the
 // whole page back, and left to app.js they waited until it had run.

@@ -18,7 +18,7 @@ test('the footer meta line has no orphan "POWERED BY" eyebrow', async ({ page })
 // Patch the home hero's listings so every seller has five 5★ reviews but
 // is not verified by the server's rule (fewer than 10 sales).
 async function patchHero(page, sellerVerified) {
-  await page.route(/\/api\/listings\?sort=price_desc&limit=8/, async (route) => {
+  await page.route(/\/api\/listings\?sort=price_desc&limit=9/, async (route) => {
     const res = await route.fetch();
     const rows = await res.json();
     const list = Array.isArray(rows) ? rows : (rows.items || []);

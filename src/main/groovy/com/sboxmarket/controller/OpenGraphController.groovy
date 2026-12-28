@@ -64,6 +64,9 @@ class OpenGraphController {
      *  the resource mtime is constant (the jar's), so this loads exactly once
      *  there — a redeploy ships a new jar anyway. */
     private volatile String template = null
+
+    /** Only on the public demo. */
+    @Autowired(required = false) com.sboxmarket.config.PublicDemoFilter publicDemoFilter
     private volatile long templateMtime = -1L
 
     /** Test seam: when true, refreshTemplate() leaves `template` untouched.
@@ -95,13 +98,22 @@ class OpenGraphController {
             }
             synchronized (this) {
                 if (template == null || (mtime > 0L && mtime != templateMtime)) {
-                    template = res.inputStream.getText(StandardCharsets.UTF_8.name())
+                    template = withDemoNotice(res.inputStream.getText(StandardCharsets.UTF_8.name()))
                     templateMtime = mtime
                 }
             }
         } catch (Exception e) {
             log.warn("Could not (re)load index.html template for OG tag injection: ${e.message}")
         }
+    }
+
+    /** On the demo the page brings the notice with it: asked for afterwards, it
+     *  pushed everything down under the visitor's finger. boot-line.js draws it
+     *  before the first paint, AnnouncementBanner in app.js takes it over. */
+    private String withDemoNotice(String html) {
+        if (!publicDemoFilter?.enabled) return html
+        injectHeadLink(html, '<meta name="demo-notice" content="' +
+            escape(groovy.json.JsonOutput.toJson(AnnouncementController.DEMO_NOTICE)) + '">')
     }
 
     /** See {@link PublicBaseUrl}: APP_PUBLIC_URL, not whatever host was typed. */
@@ -437,7 +449,7 @@ class OpenGraphController {
     /** The front page's opening pictures come from this shorter read. Asked for
      *  only once the app ran, they started a whole round trip later. */
     static final String FRONT_PAGE_LINK =
-        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=8&amp;showcase=true">'
+        '<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/listings?sort=price_desc&amp;limit=9&amp;showcase=true">'
 
     /** Everything app.js reads from the address of a public page. Whatever else
      *  is there was added by an ad or by the app a link was shared in, and each
@@ -899,6 +911,8 @@ class OpenGraphController {
     private static final List<List<String>> FAQ_PAIRS = [
         ['What is SkinBox?',
          "SkinBox is a peer-to-peer marketplace for s&box cosmetic items. Players set their own prices, and SkinBox sells some items itself. Your payment is held until the item is yours."],
+        ['What does SkinBox charge?',
+         "Sellers pay a 2% platform fee, taken from the price when the item sells. Buyers pay the listed price; Trade Protection is an optional extra. Card deposits and withdrawals also carry Stripe’s own charge, shown before you confirm."],
         ['How do I sign in?',
          "Click the 'Sign in through Steam' button in the top-right. You approve the login on steamcommunity.com and come back here signed in. Your Steam password never touches our servers."],
         ['How do I buy something?',

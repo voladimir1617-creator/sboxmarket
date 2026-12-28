@@ -6,6 +6,28 @@ import { InfoModal } from './info-modal.js';
 import { MaterialIcon } from './primitives.js';
 import { navigate, paths } from './router.js';
 
+// Pages an answer or a step names, as links to them. Longest name first.
+const PAGES = [
+  ['Profile → Personal Info', '/profile/personal'],
+  ['Profile → Personal', '/profile/personal'],
+  ['Profile → Buy Orders', '/profile/buyorders'],
+  ['Profile → Developers', '/profile/developers'],
+  ['Profile → Support', paths.support()],
+  ['Profile → Trades', '/profile/trades'],
+  ['Trades page', '/profile/trades'],
+  ['My Stall', paths.mystall()],
+  ['Sell Items', paths.sell()],
+  ['Wallet → Deposit', paths.wallet()],
+  ['Wallet → Withdraw', paths.wallet()],
+  ['Wallet → History', paths.wallet()]
+];
+const LINKED = new RegExp(`([\\w.+-]+@skinbox\\.market|\\/[\\w./-]+\\.(?:html|txt)|${PAGES.map(p => p[0]).join('|')})`);
+const withLinks = (text, q) => text.split(LINKED).map((part, i) => {
+  if (i % 2 === 0) return h('span', { key: i }, highlightMatch(part, q));
+  const page = PAGES.find(p => p[0] === part);
+  return h('a', { key: i, className: 'info-link', href: page ? page[1] : part.startsWith('/') ? part : 'mailto:' + part }, highlightMatch(part, q));
+});
+
 const FAQ = [
   {
     s: 'start',
@@ -414,7 +436,9 @@ export function HelpModal({ onClose }) {
   }, [expandQ, filteredFaq, _autoExpanded]);
   return h(InfoModal, { title: 'Help Center', onClose },
     h('p', { className: 'info-lead' },
-      "Work through the walkthroughs below (buying first, then your first listing), or jump straight to the FAQ. Still stuck? Open a support ticket at the bottom of this page."),
+      "Work through the walkthroughs below (buying first, then your first listing), or jump straight to the ",
+      h('a', { className: 'info-link', href: paths.faq() }, 'FAQ'), '. Still stuck? Open a ',
+      h('a', { className: 'info-link', href: paths.support() }, 'support ticket'), '.'),
 
     h('section', { className: 'info-section' },
     h('h2', { className: 'help-section-title' }, 'Getting Started'),
@@ -423,7 +447,7 @@ export function HelpModal({ onClose }) {
         h('div', { className: 'help-step-num' }, i + 1),
         h('div', null,
           h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-          h('div', { className: 'help-step-body' }, testModeCopy((mode === 'bot' && s.bot) || s.body)))
+          h('div', { className: 'help-step-body' }, withLinks(testModeCopy((mode === 'bot' && s.bot) || s.body))))
       ))
     )),
 
@@ -434,7 +458,7 @@ export function HelpModal({ onClose }) {
         h('div', { className: 'help-step-num' }, i + 1),
         h('div', null,
           h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-          h('div', { className: 'help-step-body' }, testModeCopy(s.body)))
+          h('div', { className: 'help-step-body' }, withLinks(testModeCopy(s.body))))
       ))
     )),
 
@@ -562,11 +586,9 @@ export function HelpModal({ onClose }) {
               // aria-labelledby at the question button so SR announces the
               // panel as "<question>, region".
               // Contact addresses in an answer are mailto links, and site pages
-              // it names (/api-reference.html, /status.html) are links, still highlighted.
+              // it names (/status.html, Profile → Trades) are links, still highlighted.
               isOpen && h('div', { id: panelId, role: 'region', 'aria-labelledby': btnId, className: 'help-faq-a' },
-                item.a.split(/([\w.+-]+@skinbox\.market|\/[\w./-]+\.(?:html|txt))/).map((part, i) => i % 2
-                  ? h('a', { key: i, href: part.startsWith('/') ? part : 'mailto:' + part }, highlightMatch(part, q))
-                  : h('span', { key: i }, highlightMatch(part, q))))
+                withLinks(item.a, q))
             );
             }));
           })

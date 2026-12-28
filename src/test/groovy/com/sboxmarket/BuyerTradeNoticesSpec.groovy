@@ -60,7 +60,7 @@ class BuyerTradeNoticesSpec extends Specification {
 
         then:
         1 * notificationService.safePush(10L, 'TRADE_VERIFIED', 'Trade verified · Wizard Hat',
-            "You didn't confirm or open a dispute within 8 days, so \$50.00 was released from escrow to the seller.", 7L, _)
+            "You didn't confirm or open a dispute within 8 days, so \$49.00 was released from escrow to the seller.", 7L, _)
     }
 
     def "the offer-sent bell gives the automatic release"() {
@@ -148,7 +148,7 @@ class BuyerTradeNoticesSpec extends Specification {
         bells.size() == 1
         bells[0][1] == 'REVIEW_REMINDER'
         bells[0][2] == 'How did the trade go? · Wizard Hat'
-        bells[0][3] == '$50.00 was released to the seller. Leave them a review, it takes 10 seconds.'
+        bells[0][3] == '$49.00 was released to the seller. Leave them a review, it takes 10 seconds.'
         bells[0][5] == '/stall/20?leaveReview=7'
     }
 
@@ -161,7 +161,7 @@ class BuyerTradeNoticesSpec extends Specification {
 
         then:
         1 * notificationService.safePush(10L, 'TRADE_VERIFIED', 'Trade verified · Wizard Hat',
-            'Steam shows you accepted the offer, so $50.00 was released from escrow to the seller.', 7L, _)
+            'Steam shows you accepted the offer, so $49.00 was released from escrow to the seller.', 7L, _)
     }
 
     @spock.lang.Unroll

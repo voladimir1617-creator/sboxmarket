@@ -429,6 +429,15 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     """)
     int claimCompletePendingDeposit(@Param('id') Long id, @Param('now') long now)
 
+    /** Row lock on one transaction, bounded like TradeRepository.findByIdForUpdate. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.QueryHints([@jakarta.persistence.QueryHint(
+        name = "jakarta.persistence.query.timeout", value = "10000")])
+    @Query("SELECT t FROM Transaction t WHERE t.id = :id")
+    Transaction findByIdForUpdate(@Param('id') Long id)
+
+    boolean existsByIdAndStatusAndUpdatedAt(Long id, String status, Long updatedAt)
+
     /** Closes a deposit its owner left unpaid. 0 = it was credited, failed or expired first. */
     @Modifying
     @Query("""

@@ -134,7 +134,7 @@ class BuyerDoubtsDbSpec extends Specification {
         try { tradeService.adminRelease(admin.id, ruled.id, 'again') } catch (Exception ignored) { }
 
         then:
-        1 * emailService.sendTradeReleasedByStaff(buyer.email, _, ruled.itemName, { it == 10G }, ruled.id, 'Seen on Steam', covered)
+        1 * emailService.sendTradeReleasedByStaff(buyer.email, _, ruled.itemName, { it == 9.8G }, ruled.id, 'Seen on Steam', covered)
         0 * emailService.sendTradeReleasedByStaff(*_)
 
         where:

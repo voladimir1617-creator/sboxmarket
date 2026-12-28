@@ -63,7 +63,7 @@ class WarmStart implements SmartLifecycle {
 
     /** The reads the front page and the market name in their heads, then the market page. */
     private void warm() {
-        attempt('front page listings') { read(8, true) }
+        attempt('front page listings') { read(9, true) }
         attempt('market listings') { read(100, false) }
         attempt('market page') { openGraphController.marketPage(null) }
     }

@@ -13,7 +13,7 @@ import {
 } from './primitives.js';
 import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=47';
 import { followInternalLink } from './router.js';
-import { AuctionBidPanel, AuctionCopies } from './auction-panel.js';
+import { AuctionBidPanel, AuctionCopies, EscrowLine } from './auction-panel.js';
 import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
 import {
   fetchOfferThread, fetchSimilar, fetchItemVelocity, reportListing,
@@ -409,7 +409,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const [buyRailOut, setBuyRailOut] = useState(false);
   useEffect(() => {
     if (!buyRailEl || typeof IntersectionObserver === 'undefined') { setBuyRailOut(false); return; }
-    const io = new IntersectionObserver(([e]) => setBuyRailOut(e.intersectionRatio < .98),
+    const io = new IntersectionObserver((seen) => setBuyRailOut(seen[seen.length - 1].intersectionRatio < .98), // the latest of a batch
       // The header and the tab bar cover the screen's first and last 60px.
       { rootMargin: '-58px 0px -61px 0px', threshold: .98 });
     io.observe(buyRailEl.firstElementChild || buyRailEl);
@@ -1414,6 +1414,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const auctionListing = liveAuction ||
     (gone ? gone.row?.listingType === 'AUCTION' ? gone.row : null : lastSeenRef.current.get(panelAuctionId)) || null;
   const auctionOnly = !cheapestBuyNow && !!(auctionListing || auctions[0]);
+  // None left, and one did sell here: an item nobody ever sold is only not listed.
+  const soldOut = listings.length === 0 && (velocity.lastSoldPrice != null || Number(item.totalSold) > 0);
   const otherAuctions = auctions.some(l => l.id !== panelAuctionId);
   // With a Buy Now copy in the side panel too, the two panels quote prices of
   // two different copies. Each one says so and names the other.
@@ -1530,14 +1532,19 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           h('h1', { className: 'modal-name', tabIndex: -1 }, item.name),
           h('div', { className: 'modal-stats' },
             // An auction's own panel below carries the bid as its big number.
-            !auctionOnly && h('div', { className: 'modal-stat-box item-price' },
+            !auctionOnly && (soldOut ? h('div', { className: 'modal-stat-box item-price item-sold' },
+              h('div', { className: 'modal-stat-val' }, 'Sold out'),
+              velocity.lastSoldPrice != null && velocity.lastSoldAt != null && h('div', { className: 'modal-stat-label' },
+                'Last sold ', h('strong', null, fmt(velocity.lastSoldPrice)), ' · ', timeAgo(velocity.lastSoldAt)))
+            : h('div', { className: 'modal-stat-box item-price' },
               h('div', { className: 'modal-stat-label' }, 'Listing price'),
               // floorPrice is the live cheapest copy; item.lowestPrice lags
               // a sale until the sweep, and is 0.00 for a sold-out item.
               floorPrice > 0
                 ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
                 : h('div', { className: 'modal-stat-val' }, 'Not listed'),
-              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice))),
+              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice)))),
+            soldOut && h(EscrowLine, { sold: true }),
             h('div', { className: 'modal-stat-box item-steam' },
               h('div', { className: 'visually-hidden' }, 'Steam reference'),
               h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),
@@ -1570,6 +1577,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   h('span', { className: 'item-buy-bar-name' }, item.name),
                   h('span', { className: 'item-buy-bar-price' }, fmt(cheap.price))
                 ),
+                h(EscrowLine, { sellerUserId: cheap.sellerUserId }),
                 h('button', {
                   className: 'item-buy-bar-cart',
                   // aria-disabled, not disabled: disabling the button the
@@ -1589,6 +1597,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   }
                 }, me ? 'Buy now' : guest.say('Sign in to buy', true))
               ), document.body),
+              !youOwn && h(EscrowLine, { sellerUserId: cheap.sellerUserId }),
               h('div', { className: 'item-rail-actions', ref: setBuyRailEl },
                 h('button', {
                   className: 'item-rail-actions-buy',

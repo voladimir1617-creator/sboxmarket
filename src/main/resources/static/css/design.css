@@ -444,8 +444,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 @media (max-width: 760px) {
   .csfloat-mobile-nav { position: fixed; inset: auto 0 0; z-index: 70; display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg-1); }
   .csfloat-mobile-nav-link { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 48px; border-radius: var(--r-ctl); color: var(--ink-4); font-size: 11px; font-weight: 600; }
-  .csfloat-mobile-nav-link.is-active { color: var(--ink); }
-  .csfloat-mobile-nav-link-fab { color: var(--blue-t); }
+  .csfloat-mobile-nav-link.is-active { color: var(--blue-t); }
   .csfloat-mobile-nav-link > :nth-child(2) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .csfloat-mobile-nav-link-icon { display: grid; place-items: center; height: 20px; }
   .csfloat-mobile-nav-link-badge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }

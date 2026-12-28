@@ -1,6 +1,6 @@
 /* SkinBox: Profile, wallet, offers, buy orders, notifications, settings. Tokens and controls come from design.css. */
 
-/* ── Frame: sections at the side, title and content beside them ─────── */
+/* ── Frame: sections at the side, title and content beside them ── */
 .info-modal:has(> .info-modal-body > .acct-nav), .wallet-modal { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 0 64px; align-items: start; }
 .info-modal-body:has(> .acct-nav) { display: contents; }
 .acct-nav { grid-column: 1; grid-row: 1 / 9; position: sticky; top: calc(var(--nav-h) + 24px); }
@@ -25,7 +25,7 @@
   .acct-link:focus-visible, .profile-tab:focus-visible { outline-offset: -3px; }
 }
 
-/* ── Shared parts ───────────────────────────────────────────────────── */
+/* ── Shared parts ── */
 .acct-note { margin: 0 0 18px; padding: 14px 16px; border-radius: var(--r-md); background: var(--bg-1); color: var(--ink-2); font-size: 14px; }
 .dlg-body .acct-note:not(.bad, .ok), .buyorder-form .acct-note { padding: 0; }
 .acct-note.warn { background: var(--warn-soft); }
@@ -86,7 +86,7 @@
 .is-zero .wallet-activity-amt { color: var(--ink-4); }
 .admin-stat-val.green, .profile-stat-val.green { color: var(--up); }
 
-/* ── Profile ────────────────────────────────────────────────────────── */
+/* ── Profile ── */
 .profile-top { margin-bottom: 40px; }
 .profile-hero { display: flex; align-items: center; gap: 20px; }
 .profile-avatar { flex: none; width: 76px; height: 76px; overflow: hidden; border-radius: var(--r-lg); background: var(--bg-3); }
@@ -124,7 +124,7 @@
 .profile-row-value { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .email-mute { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; font-size: 14px; }
 
-/* ── Settings ───────────────────────────────────────────────────────── */
+/* ── Settings ── */
 .settings-section-heading { margin: 40px 0 6px; font-size: 18px; }
 .info-modal-header + .settings-section-heading, .acct-main > .settings-section-heading:first-child { margin-top: 0; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 16px 0; border-bottom: 1px solid var(--line); }
@@ -142,7 +142,7 @@
 /* The High contrast switch: brighter secondary text and stronger lines, site-wide. */
 :root.high-contrast { --ink-2: #e3e6ea; --ink-3: #c6cad0; --ink-4: #b4bac3; --line: #4a515b; --line-2: #6b737f; }
 
-/* ── Wallet ─────────────────────────────────────────────────────────── */
+/* ── Wallet ── */
 .wallet-modal .acct-main { grid-row: 1; }
 .wallet-hero { position: relative; }
 .wallet-hero-label { color: var(--ink-3); font-size: 15px; }
@@ -212,7 +212,7 @@
 .wallet-tx-status.FAILED, .wallet-tx-status.REJECTED { color: var(--down); }
 .wallet-tx-status.ACCEPTED { color: var(--up); }
 
-/* ── Trades ─────────────────────────────────────────────────────────── */
+/* ── Trades ── */
 .trade-summary-chips { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 20px; color: var(--ink-3); }
 .trade-summary-chip { display: inline-flex; align-items: baseline; gap: 6px; }
 .trade-summary-num { color: var(--ink); font-size: 18px; font-weight: 680; }
@@ -234,7 +234,8 @@
 .trade-protection-copy { max-width: 90ch; margin-top: 8px; }
 @media (min-width: 761px) { .trade-protection-panel, .trade-protection-badge { margin-left: 92px; } }
 .trade-role, .trade-party { display: inline-flex; align-items: center; color: var(--ink-3); }
-.trade-role + .trade-party { margin-left: -10px; color: var(--ink-2); font-weight: 550; }
+.trade-role { margin-right: -10px; }
+.trade-party { color: var(--ink-2); font-weight: 550; }
 a.trade-party:hover { color: var(--ink); }
 .trade-state { margin-top: 6px; font-weight: 600; }
 .trade-note { margin-top: 10px; color: var(--ink-3); overflow-wrap: anywhere; }
@@ -267,7 +268,7 @@ a.trade-party:hover { color: var(--ink); }
 .trade-auto-banner-icon { flex: none; color: var(--ink-3); }
 .chat-input { flex: 1; }
 
-/* ── Offers, bids, buy orders ───────────────────────────────────────── */
+/* ── Offers, bids, buy orders ── */
 .offer-toolbar { margin-bottom: 14px; }
 .offer-row, .buyorder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 18px 0; border-bottom: 1px solid var(--line); }
 .offer-row .item-thumb { position: relative; flex: none; overflow: hidden; border-radius: var(--r-md); background: radial-gradient(90% 80% at 50% 38%, var(--plate-hi), var(--plate) 58%, var(--plate-lo)); }
@@ -309,7 +310,7 @@ a.trade-party:hover { color: var(--ink); }
 .buy-orders-explainer { max-width: 60ch; margin-bottom: 24px; color: var(--ink-3); font-size: 15px; }
 .price-suggest-chip { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); color: var(--ink-2); font-size: 13px; }
 
-/* ── Notifications ──────────────────────────────────────────────────── */
+/* ── Notifications ── */
 .acct-main .notif-tabs { flex-wrap: wrap; gap: 0 18px; }
 .notif-tabs > .btn { margin-left: -10px; }
 .notif-standin { height: 36px; }
@@ -323,25 +324,25 @@ a.trade-party:hover { color: var(--ink); }
 .notif-feed-act { flex: none; min-width: 40px; margin-top: -4px; padding: 0; border-color: transparent; color: var(--ink-4); }
 .notif-feed-dot { flex: none; width: 8px; height: 8px; margin-top: 12px; border-radius: 50%; background: var(--blue-t); }
 
-/* ── Reviews ────────────────────────────────────────────────────────── */
+/* ── Reviews ── */
 .profile-reviews-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .profile-reviews-avg { font-size: 24px; font-weight: 680; letter-spacing: -.018em; }
 .acct-main .stall-review-reply { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-md); background: var(--bg-1); }
 .star-btn { min-width: 40px; min-height: 40px; }
 
-/* ── Support ────────────────────────────────────────────────────────── */
+/* ── Support ── */
 .support-thread { display: grid; gap: 10px; margin: 18px 0; }
 .support-msg { max-width: 78%; padding: 12px 16px; border-radius: var(--r-lg); background: var(--bg-1); }
 .support-msg.user { justify-self: end; background: var(--bg-3); }
 .support-msg-head > .acct-tag { margin-left: 6px; }
 .support-msg-body { margin-top: 2px; white-space: pre-wrap; }
 
-/* ── Affiliate programme ────────────────────────────────────────────── */
+/* ── Affiliate programme ── */
 
 .api-key-new { margin: 18px 0; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
 .api-key-token { color: var(--ink); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
 
-/* ── Dialogs over an account page ───────────────────────────────────── */
+/* ── Dialogs over an account page ── */
 .dlg-body { padding-top: 18px; }
 .dlg-body .price-input { width: 100%; margin-bottom: 14px; }
 .dlg-body textarea { min-height: 96px; margin-bottom: 6px; resize: vertical; }
@@ -449,7 +450,7 @@ a.trade-party:hover { color: var(--ink); }
   .trade-role-seg > .wallet-tx-filter-chip { padding: 0 9px; }
 }
 
-/* ── Two-step sign-in setup ─────────────────────────────────────────── */
+/* ── Two-step sign-in setup ── */
 .twofa-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 20px; }
 .twofa-qr { flex: none; width: 200px; height: 200px; border-radius: var(--r-md); }
 .twofa-setup-manual { display: flex; flex: 1 1 200px; flex-direction: column; gap: 12px; min-width: 0; }

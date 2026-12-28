@@ -60,4 +60,7 @@ if [ ! -s "$JSA" ]; then
     echo "start-archive: the JVM wrote no archive" >&2; tail -40 "$WORK/out.log" >&2; exit 1
 fi
 chmod 644 "$JSA"
+# A missing or old archive is ignored, but one cut short crashes the JVM.
+java -XX:SharedArchiveFile="$JSA" -version >/dev/null 2>&1 \
+    || { rm -f "$JSA"; echo "start-archive: the archive is damaged, removed" >&2; exit 1; }
 echo "start-archive: $(($(wc -c < "$JSA") / 1048576)) MB in $JSA"

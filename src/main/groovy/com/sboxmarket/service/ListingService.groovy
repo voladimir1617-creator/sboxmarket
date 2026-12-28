@@ -969,9 +969,10 @@ class ListingService {
      *  by the user. +10 = markup 10%, -5 = 5% discount. Auction listings
      *  are skipped (starting price ≠ current bid once a bid lands). Result
      *  returns the new minimum floor for each touched item so the caller
-     *  can recompute displayed prices. */
+     *  can recompute displayed prices. With `onlyIds`, just those of the
+     *  seller's listings; an id that is not one of his is ignored. */
     @Transactional
-    Map bulkAdjustPrices(Long sellerUserId, BigDecimal percent) {
+    Map bulkAdjustPrices(Long sellerUserId, BigDecimal percent, Collection<Long> onlyIds = null) {
         // Ban gate — ListingController autowires no BanGuard and the
         // PUT /my-stall/bulk-adjust handler hands the request straight to
         // this service, so a banned seller was previously free to mass-
@@ -998,6 +999,7 @@ class ListingService {
                 "Single adjustment capped at ±50% — split larger changes across multiple passes")
         }
         def active = listingRepository.findActiveBySeller(sellerUserId)
+        if (onlyIds != null) active = active.findAll { onlyIds.contains(it.id) }
         // Explicit-scale divide — bare `/` on BigDecimal throws
         // ArithmeticException on non-terminating quotients. A scale of
         // 10 keeps the factor precise enough that the subsequent

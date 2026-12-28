@@ -928,6 +928,8 @@ class WalletController {
         ResponseEntity.ok([status: stripeService.cancelUnpaidDeposit(currentWallet(req).id, sessionId)])
     }
 
+    private static final int CONFIRM_ATTEMPTS = 4
+
     @PostMapping("/confirm-deposit")
     ResponseEntity<Map> confirmDeposit(@RequestBody(required = false) Map body, HttpServletRequest req) {
         // sessionId moved from a query PARAM to the request BODY so the Stripe
@@ -984,15 +986,25 @@ class WalletController {
         // lock-contention loss: the webhook (or the other racer) committed
         // the credit, so re-reading the wallet below returns the correct
         // post-credit balance. Any other exception still propagates.
-        try {
-            stripeService.completeDeposit(sessionId)
+        // Any other change to the wallet (a purchase) wins that race too, and
+        // then nobody has credited the deposit: it is tried again.
+        for (int attempt = 1; ; attempt++) try {
+            com.sboxmarket.config.SaleWatch.confirm { stripeService.completeDeposit(sessionId); null }
+            break
         } catch (com.sboxmarket.exception.DepositNotCreditedException e) {
             def tx = transactionRepository.findByStripeReference(sessionId)
             throw new com.sboxmarket.exception.BadRequestException(e.code,
                 e.customerMessage(tx?.walletId == wallet?.id ? tx?.id : null))
         } catch (org.springframework.dao.OptimisticLockingFailureException raceLost) {
-            log.info("confirm-deposit for session ${sessionId} lost the credit race to the webhook — deposit already applied")
+            boolean open = transactionRepository.findByStripeReference(sessionId)?.status == 'PENDING'
+            if (!open || attempt >= CONFIRM_ATTEMPTS) {
+                log.info("confirm-deposit for deposit session lost the race for the wallet; ${open ? 'still PENDING, left to the webhook' : 'already applied'}")
+                break
+            }
+            Thread.sleep(50L * attempt)
         }
+        // Read before the balance: COMPLETED here means the balance below has it.
+        def own = transactionRepository.findByStripeReference(sessionId)
         // Re-read the wallet by id AFTER completeDeposit returns (batch
         // 657 fix / BUG 4). The `wallet` snapshot taken above can be
         // stale: completeDeposit — or the webhook racing it on another
@@ -1007,7 +1019,6 @@ class WalletController {
             : wallet
         // completeDeposit returns quietly for a deposit that already ended, paid
         // or not: say which, so a failed one is not announced as complete.
-        def own = transactionRepository.findByStripeReference(sessionId)
         ResponseEntity.ok([newBalance: credited?.balance ?: BigDecimal.ZERO,
                            status    : own != null && own.walletId == wallet?.id ? own.status : null])
     }

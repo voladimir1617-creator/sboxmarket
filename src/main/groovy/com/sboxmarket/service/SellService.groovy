@@ -577,6 +577,26 @@ class SellService {
         [cancelled: cancelled, skippedAuctions: skippedAuctions, failed: failed]
     }
 
+    /** Take down the listings the seller picked, each in its own transaction
+     *  like {@link #cancelAllActive}. One that has sold, or is an auction with
+     *  bids, is reported in `failed` and does not stop the others. */
+    Map cancelPicked(Long sellerUserId, Collection<Long> listingIds) {
+        banGuard.assertNotBanned(sellerUserId)
+        def cancelled = [], failed = []
+        listingIds.each { Long id ->
+            try {
+                runInIsolatedTx { cancelListing(sellerUserId, id) }
+                cancelled << id
+            } catch (com.sboxmarket.exception.ApiException e) {
+                failed << [listingId: id, code: e.code, message: e.message]
+            } catch (Exception e) {
+                log.warn("Cancel picked: listing ${id} failed (${e.message})")
+                failed << [listingId: id, code: 'INTERNAL_ERROR', message: 'Could not take this listing down']
+            }
+        }
+        [cancelled: cancelled, failed: failed]
+    }
+
     @Transactional
     void cancelListing(Long sellerUserId, Long listingId, boolean force = false) {
         def listing = listingRepository.findById(listingId)

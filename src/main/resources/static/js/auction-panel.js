@@ -5,7 +5,7 @@ import {
   h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
   approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, ReactDOM
 } from './utils.js';
-import { Sparkline } from './primitives.js';
+import { Sparkline, MaterialIcon } from './primitives.js';
 import {
   fetchListingsForItem, fetchBidHistory, placeBid, fetchActiveBids, fetchMyBotCustody
 } from './api.js';
@@ -31,6 +31,15 @@ export async function buyableNow(itemId, meId, max) {
 /** Why a max at or over the cheapest copy is refused, or null when it is under it. */
 export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0 && max >= floor
   ? `Your max (${fmtUsd(max)}) is at or above the current floor (${fmtUsd(floor)}) — just buy now instead.` : null);
+
+/** The one line of buyer cover that stands with the price and the button. A
+ *  copy SkinBox holds is handed over on payment, so nothing waits in escrow. */
+export function EscrowLine({ sellerUserId, sold }) {
+  if (!sold && sellerUserId === undefined) return null;
+  return h('div', { className: 'trust-badge item-escrow' + (sold ? ' is-sold' : ''), 'data-testid': 'escrow-line' },
+    h(MaterialIcon, { name: 'lock', size: 14 }),
+    sold ? 'Payments held in escrow' : sellerUserId === null ? 'Held by SkinBox, yours as soon as you pay' : 'Payment held in escrow');
+}
 
 export function dayLabel(d) {
   const today = new Date();
@@ -175,9 +184,9 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   const [formOut, setFormOut] = useState(false);
   useEffect(() => {
     if (!phoneBar || !formEl || typeof IntersectionObserver === 'undefined') { setFormOut(false); return; }
-    const io = new IntersectionObserver(([e]) => setFormOut(!e.isIntersecting),
+    const io = new IntersectionObserver((seen) => setFormOut(!seen[seen.length - 1].isIntersecting), // the latest of a batch
       // The header above; the tab bar, this bar and one field below.
-      { rootMargin: '-58px 0px -190px 0px' });
+      { rootMargin: '-58px 0px -214px 0px' });
     io.observe(formEl);
     return () => io.disconnect();
   }, [formEl, phoneBar]);
@@ -968,6 +977,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
         h('span', { className: 'item-buy-bar-name' },
           `${copyName ? `${copyName}: ` : ''}${hasBid ? 'Current bid' : 'Starting bid'} · ${fmtTime(remaining)} left`),
         h('span', { className: 'item-buy-bar-price' }, fmt(view.currentBid || view.price))),
+      h(EscrowLine, { sellerUserId: view.sellerUserId }),
       h('button', {
         className: 'item-buy-bar-buy',
         onClick: () => {
@@ -977,6 +987,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
         }
       }, 'Go to bid')
     ), document.body),
+    !ended && (!me || me.id !== view.sellerUserId) && h(EscrowLine, { sellerUserId: view.sellerUserId }),
     !ended && !onlyBuyNow && (!me || me.id !== view.sellerUserId) && h('div', { className: 'auction-bid-form', ref: setFormEl },
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05', min: minNext,
         inputMode: 'decimal', enterKeyHint: 'send',

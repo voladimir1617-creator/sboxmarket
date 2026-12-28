@@ -103,6 +103,9 @@ test.describe('phone', () => {
   test('an auction beside a Buy Now copy keeps the one Buy bar', async ({ page }) => {
     await item(page, [{ id: 40, price: 3, listingType: 'BUY_NOW', expiresAt: null }, { id: 41, price: 1 }], { id: 9, displayName: 'Me' });
     await page.goto('/item/5');
+    // Buy itself is on the first screen; the bar comes once it has scrolled off.
+    await expect(page.locator('.item-rail-actions-buy')).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     await expect(page.locator('.item-buy-bar')).toHaveCount(1);
     await expect(page.locator('.item-buy-bar')).toContainText('Buy now');
   });

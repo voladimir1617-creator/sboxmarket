@@ -51,12 +51,21 @@ test.describe('public smoke (signed out)', () => {
   });
 
   test('Fees & Pricing lands on fee tiles, and the FAQ ends with a way to support', async ({ page }) => {
+    await page.goto('/faq');
+    await expect(page.locator('.site-footer').getByRole('link', { name: 'Fees & Pricing' })).toHaveAttribute('href', '/faq', { timeout: 15_000 });
+    // From the FAQ's own footer it goes back up to the fees.
+    await page.locator('.site-footer').getByRole('link', { name: 'Fees & Pricing' }).click();
+    await expect(page.getByTestId('faq-fee-tiles')).toBeInViewport();
+    // The legal pages' footers and old bookmarks still carry the old search.
     await page.goto('/faq?q=' + encodeURIComponent('platform fee'));
     const tiles = page.getByTestId('faq-fee-tiles');
     await expect(tiles).toBeVisible({ timeout: 15_000 });
     await expect(tiles).toContainText(/2%\s*Selling fee/i);
     await expect(tiles).toContainText(/0%\s*Buying fee/i);
     await expect(page.getByTestId('faq-fee-example')).toHaveText('Sell for $100.00, get $98.00.');
+    await expect(page.getByRole('textbox', { name: 'Search FAQ' })).toHaveValue('');
+    await expect(page).toHaveURL(/\/faq$/);
+    await expect(page.getByRole('heading', { name: 'What does SkinBox charge?' })).toBeVisible();
     await page.goto('/faq');
     await expect(page.getByTestId('faq-still-stuck')).toContainText(/Still stuck\?/);
     await expect(page.getByTestId('faq-still-stuck').getByRole('link', { name: /Open a ticket/ })).toBeVisible();

@@ -31,7 +31,7 @@ test.describe('on a phone', () => {
   // when the featured ones came: 8 cards, a row too many, 339px lower.
   test('home strip keeps six cards when the featured read lands last', async ({ page }) => {
     let featured = false;
-    await page.route(/\/api\/listings\?.*limit=8/, async (route) => {
+    await page.route(/\/api\/listings\?.*limit=9/, async (route) => {
       await new Promise((r) => setTimeout(r, 2500));
       await route.continue();
       featured = true;

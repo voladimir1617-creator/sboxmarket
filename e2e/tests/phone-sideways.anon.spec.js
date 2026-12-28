@@ -61,6 +61,9 @@ test.describe('phone upright', () => {
 
   test('the round cookie button does not lie over Buy or Checkout', async ({ page }) => {
     await page.goto('/item/7');
+    // The page's own Buy is on the first screen; the bar comes once it is gone.
+    await expect(page.locator('.item-rail-actions-buy')).toBeInViewport({ ratio: 1, timeout: 20_000 });
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     await expect(page.locator('.item-buy-bar-buy')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.cookie-pill')).toBeVisible({ timeout: 10_000 });
     await clear(page, page.locator('.item-buy-bar-buy'));
