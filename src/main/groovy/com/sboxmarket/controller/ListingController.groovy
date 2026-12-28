@@ -226,6 +226,12 @@ class ListingController {
         // Affordable depends on the balance, which the address doesn't carry: a
         // stored answer would outlive a purchase or a deposit.
         def cache = affordableOnly ? 'private, no-store' : 'private, max-age=10'
+        // One row per item, with what the page can't count itself while more pages remain.
+        if (result.counts != null && '1' == req?.getParameter('counts')) {
+            return ResponseEntity.ok().header('Cache-Control', cache).body([
+                items: page, total: result.total, limit: safeLimit, offset: safeOffset,
+                listings: result.counts.listings, categories: result.counts.categories, rarities: result.counts.rarities])
+        }
         // Return the array directly when no pagination params were used (back-compat with
         // existing frontend); when limit/offset are present, return a PageResponse.
         if (bareArray) {

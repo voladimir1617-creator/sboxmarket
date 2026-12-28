@@ -211,7 +211,9 @@ class AuditService {
         // failing save() can't mark the caller's transaction rollback-only.
         // Not a dispute's: it moves no money, so this row, saved with it, is the
         // one lasting proof that it was filed when its commit gave no answer.
-        if (eventType == TRADE_DISPUTED) return auditLogRepository.save(entry)
+        // Nor a staff ruling's: who paid out or refunded must not be missing
+        // because the server stopped right after the money moved.
+        if (eventType in [TRADE_DISPUTED, TRADE_FORCE_RELEASED, TRADE_FORCE_CANCELLED]) return auditLogRepository.save(entry)
         deferOrRun { auditLogRepository.save(entry) }
         entry
     }

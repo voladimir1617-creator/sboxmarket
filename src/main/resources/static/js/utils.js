@@ -835,18 +835,28 @@ export function useLiveThread(view, setView, read, onNews) {
 // row) takes the focused control with it. Once it is gone, focus `prefer`
 // (a selector) or else what followed the block, instead of <body>.
 export function focusPastOnUnmount(block, prefer, focusOpts) {
-  if (!block || !block.contains(document.activeElement)) return;
+  const held = document.activeElement;
+  if (!block || held === document.body || !block.contains(held)) return;
   const next = Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'))
     .find(el => el.tabIndex >= 0 && !el.disabled && !block.contains(el)
       && (block.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
       && el.getClientRects().length > 0);
-  let until = Date.now() + 10000;
+  let until = Date.now() + 10000, wasOff = false;
   const go = () => {
     // Time spent on an open question (ask.js) does not count.
     if (document.querySelector('dialog.ask')) until = Date.now() + 10000;
-    if (block.isConnected) { if (Date.now() < until) requestAnimationFrame(go); return; }
-    const to = (prefer && document.querySelector(prefer)) || next;
-    if (to && to.isConnected && document.activeElement === document.body) to.focus(focusOpts);
+    if (block.isConnected) {
+      // A button switched off while its action ran drops focus: give it back when it is on again.
+      if (held.disabled) wasOff = true;
+      else if (wasOff) { wasOff = false; if (held.isConnected && document.activeElement === document.body) held.focus(focusOpts); }
+      if (Date.now() < until) requestAnimationFrame(go);
+      return;
+    }
+    if (document.activeElement !== document.body) return;
+    const to = (prefer && document.querySelector(prefer)) || (next && next.isConnected && next);
+    if (to) to.focus(focusOpts);
+    // A list that reloads behind a spinner: wait for it.
+    else if (prefer && Date.now() < until) requestAnimationFrame(go);
   };
   requestAnimationFrame(go);
 }

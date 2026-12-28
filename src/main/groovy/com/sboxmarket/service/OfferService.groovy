@@ -1366,7 +1366,7 @@ class OfferService {
             throw new OfferNotPendingException(offerId, offer.status)
         }
         boolean wasCountered = offer.status == 'COUNTERED'
-        offer.status = 'CANCELLED'
+        offer.status = offer.author == 'SELLER' ? 'DECLINED' : 'CANCELLED'
         offer.updatedAt = System.currentTimeMillis()
         def saved = offerRepository.save(offer)
         // If the buyer is withdrawing a COUNTERED original, the seller's
@@ -1464,7 +1464,7 @@ class OfferService {
                 boolean withdrawn = inTx {
                     def live = offerRepository.findByIdForUpdate(o.id) ?: o
                     if (live.status != 'PENDING') return false
-                    live.status = 'CANCELLED'
+                    live.status = live.author == 'SELLER' ? 'DECLINED' : 'CANCELLED'
                     live.updatedAt = now
                     offerRepository.save(live)
                     // Declining a seller counter must also close the buyer's

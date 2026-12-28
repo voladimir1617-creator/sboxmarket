@@ -63,6 +63,23 @@ test('a sale is not called "no sale" while its final bids are unread', async ({ 
   await expect(says(page)).toContainText('You won this auction!', { timeout: 15_000 });
 });
 
+test('a read asked before the closing event and answered after it does not open the auction again', async ({ page }) => {
+  const s = await open(page, 3, { currentBid: 20, bidCount: 1 }, [bid(1, 3, 20, 'WINNING')]);
+  await expect(says(page)).toContainText('top bidder');
+  let held;
+  await page.route(/\/api\/listings\/71(\?|$)/, r => { const was = json(s.row); held = () => r.fulfill(was); });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => !!held).toBe(true);
+  s.bids = [bid(1, 3, 20, 'WON')];
+  await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)),
+    { listingId: 71, currentBid: '20.00', bidCount: 1, expiresAt: Date.now() - 100, status: 'SOLD' });
+  await expect(says(page)).toContainText('You won this auction!');
+  await held();
+  await page.waitForTimeout(500);
+  await expect(says(page)).toContainText('You won this auction!');
+  await expect(says(page)).not.toContainText('Auction extended');
+});
+
 test('a leader whose wallet could not be charged is told so', async ({ page }) => {
   await open(page, 3, ended({ currentBid: 15 }), [bid(2, 3, 20, 'LOST'), bid(1, null, 15, 'WON')]);
   await expect(says(page)).toContainText("Your $20.00 bid couldn't be charged to your wallet, so the next bidder won at $15.00.");

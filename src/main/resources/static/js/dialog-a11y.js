@@ -1,6 +1,7 @@
 // Shared by app.js and modals.js. They live here, not in modals.js, so that
 // app.js can use them on the first screen while modals.js loads later.
 import { useEffect, useRef } from './utils.js';
+import { openLayer } from './router.js';
 
 export function fmtDelay(ms) {
   const m = Number(ms);
@@ -13,10 +14,15 @@ export function fmtDelay(ms) {
 
 // Android's Back button or gesture closes what is open instead of leaving the
 // page under it. Touch screens only: with a keyboard, Escape is the caller's.
-// Browsers without CloseWatcher (Safari) keep their own Back.
+// Browsers without CloseWatcher (Safari, Firefox), and a Back that comes as a
+// history move, are router.js's openLayer.
 export function useBackToClose(open, onClose) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    return openLayer(() => { if (closeRef.current) closeRef.current(); });
+  }, [open]);
   useEffect(() => {
     if (!open || typeof window.CloseWatcher !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return;
     let watcher = null, alive = true;

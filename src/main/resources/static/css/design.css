@@ -23,7 +23,7 @@
   --ink-2: #c6cad0;
   --ink-3: #a4aab3;
   --ink-4: #8e959f;
-  --ink-5: #5a6069;
+  --ink-5: #666d77;
 
   /* the studio plate items sit on */
   --plate-hi: #e4e6ea;
@@ -177,7 +177,7 @@ code, kbd, pre { font: 500 .92em/1.6 ui-monospace, 'SF Mono', Menlo, Consolas, m
 
 /* ── Fields ── */
 input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"], input[type="date"], input[type="datetime-local"], select, textarea {
-  width: 100%; min-height: 42px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--r-ctl);
+  width: 100%; min-height: 42px; padding: 0 14px; border: 1px solid var(--ink-5); border-radius: var(--r-ctl);
   background: var(--bg-1); color: var(--ink); font-size: 14px; transition: border-color .15s, background .15s;
 }
 textarea { min-height: 96px; padding: 12px 14px; line-height: 1.5; resize: vertical; }
@@ -186,7 +186,7 @@ select {
   background: var(--bg-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%239aa0a9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 14px center;
 }
 select option { background: var(--bg-2); color: var(--ink); }
-input:hover, select:hover, textarea:hover { border-color: #4a515a; }
+input:hover, select:hover, textarea:hover { border-color: var(--ink-4); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; border-color: var(--blue-t); box-shadow: var(--blue-glow); }
 input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--down); }
 input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { appearance: none; margin: 0; }

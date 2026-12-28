@@ -37,6 +37,7 @@ class PurchaseService {
     @Autowired WalletRepository walletRepository
     @Autowired TransactionRepository transactionRepository
     @Autowired(required = false) NotificationService notificationService
+    @Autowired(required = false) OwedWork owedWork
     @Autowired BanGuard banGuard
     @Autowired(required = false) AuditService auditService
     // Needed to resolve the seller's wallet via their Steam64 — every other
@@ -301,7 +302,8 @@ class PurchaseService {
         // Null-guard preserved so a missing item id is a quiet no-op.
         final Long _itemIdForBump = listing.item?.id
         if (_itemIdForBump != null && itemRepository != null) {
-            deferOrRun { itemRepository.incrementTotalSold(_itemIdForBump) }
+            def owed = owedWork?.owe('sold', _itemIdForBump, [item: _itemIdForBump])
+            deferOrRun { if (owed == null || owedWork.mine(owed)) itemRepository.incrementTotalSold(_itemIdForBump) }
         }
 
         // Record transaction on buyer side

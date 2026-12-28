@@ -4,7 +4,7 @@ import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
 import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS } from './utils.js';
 import {
-  fetchListings, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
+  fetchListings, fetchListingsPage, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, cancelDeposit, makeOffer,
   adminCheck, csrCheck, checkoutCart, fetchListingById, fetchPlatformRecentSales, fetchPublicStall, fetchPublicStallSold, fetchReviewsForUser,
   fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts, fetchBidHistory,
@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=544'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=545'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -2364,11 +2364,11 @@ function MarketBuyOrdersBoard({ me, search, category, rarity, sort }) {
         : shown.length === 0
           ? h('div', { className: 'empty-state', 'data-testid': 'market-buy-orders-empty' },
               h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'inventory_2', size: 42 })),
-              h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2 }, narrowed ? 'No buy orders match your filters' : 'No open buy orders yet'),
+              h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2 }, narrowed && rows.length > 0 ? 'No buy orders match your filters' : 'No open buy orders yet'),
               h('div', { className: 'empty-state-sub' },
-                narrowed ? 'Try another search, category or rarity.'
+                narrowed && rows.length > 0 ? 'Try another search, category or rarity.'
                   : 'Set a standing “pay up to” on any item and the next matching Buy Now listing is bought for you.'),
-              !narrowed && (me
+              !(narrowed && rows.length > 0) && (me
                 ? h('button', { className: 'btn btn-accent', onClick: () => navigate(paths.buyorders()) }, 'Create a new order')
                 : h('button', { className: 'btn btn-accent', onClick: () => signInWithSteam() }, 'Sign in to place one')))
           : narrow
@@ -4313,6 +4313,8 @@ export function App() {
   // fetch flips it to false. Resets on every filter change so a user who
   // narrows the grid doesn't leak stale offset state.
   const [hasMore, setHasMore]           = useState(false);
+  // What the server counted over all pages, and for which marketQuery; null when it didn't say.
+  const [pageTotals, setPageTotals]     = useState(null);
   const [loadingMore, setLoadingMore]   = useState(false);
 
   // filters
@@ -6965,11 +6967,13 @@ export function App() {
     const seqAtStart = loadSeqRef.current;
     try {
       let byItem = bigMarketRef.current;
-      let data = await fetchListings(byItem ? { ...marketQuery, group: 'item' } : marketQuery);
-      if (!byItem && data.length >= 100 && seqAtStart === loadSeqRef.current) {
-        data = await fetchListings({ ...marketQuery, group: 'item' });
+      const byItemQuery = { ...marketQuery, group: 'item', counts: 1 };
+      let answer = await fetchListingsPage(byItem ? byItemQuery : marketQuery);
+      if (!byItem && answer.items.length >= 100 && seqAtStart === loadSeqRef.current) {
+        answer = await fetchListingsPage(byItemQuery);
         byItem = bigMarketRef.current = true;
       }
+      const data = answer.items;
       // A newer load (filter change / explicit refresh) superseded this
       // one while the request was in flight — drop the stale response so
       // the grid keeps the newer filter set's data.
@@ -6978,10 +6982,9 @@ export function App() {
       // 1 only: replacing the grid with it dropped the appended rows and
       // brought the button back.
       if (silent && listingsLenRef.current > 100) return true;
-      // Conservative hasMore — a full 100-item page means there MAY be
-      // a second page. Only the "Load more" click can confirm by trying
-      // to fetch offset=100 and checking the response.
-      setHasMore(data.length >= 100);
+      // A full page MAY have a second one; the server's total says, when it came.
+      setHasMore(data.length >= 100 && !(answer.total <= data.length));
+      setPageTotals(answer.total >= 0 ? { ...answer, items: null, query: marketQuery } : null);
       const wasByItem = byItemRef.current;
       byItemRef.current = byItem;
       if (silent) {
@@ -7046,9 +7049,10 @@ export function App() {
     const cardLinks = () => document.querySelectorAll('.grid-card-link, tr .item-name a');
     const before = cardLinks().length;
     try {
-      const next = await fetchListings({
+      const answer = await fetchListingsPage({
         ...marketQuery,
         group:    byItemRef.current ? 'item' : null,
+        counts:   byItemRef.current ? 1 : null,
         limit:    100,
         // Overlap the last page by 25 rows: rows shown earlier may have sold
         // since (the poll stops past 100 rows), which shifts everything
@@ -7059,7 +7063,8 @@ export function App() {
       // Filters changed mid-flight — load() already replaced `listings`
       // with the new set. Appending this stale page would corrupt it.
       if (seqAtStart !== loadSeqRef.current) return;
-      if (!Array.isArray(next) || next.length === 0) {
+      const next = answer.items;
+      if (next.length === 0) {
         setHasMore(false);
         return;
       }
@@ -7071,6 +7076,7 @@ export function App() {
         return [...merged.values()];
       });
       setHasMore(next.length >= 100);
+      setPageTotals(answer.total >= 0 ? { ...answer, items: null, query: marketQuery } : null);
     } catch (e) {
       console.error(e);
       // A page for filters the user has since left says nothing about these.
@@ -7567,8 +7573,11 @@ export function App() {
   const swapped = cleanPriceParam(minPrice) != null && cleanPriceParam(maxPrice) != null
     && Number(cleanPriceParam(minPrice)) > Number(cleanPriceParam(maxPrice));
   const [loPrice, hiPrice] = swapped ? [maxPrice, minPrice] : [minPrice, maxPrice];
-  const filtersActive = !!(search || category !== 'All' || rarity !== 'All' || minPrice || maxPrice ||
-    minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine);
+  // The buy orders have only a category, a rarity and words to narrow by. The
+  // listings' own filters wait, unseen, until the listings are back.
+  const ordersView = marketView === 'buyorders';
+  const filtersActive = !!(search || category !== 'All' || rarity !== 'All' || (!ordersView && (minPrice || maxPrice ||
+    minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine)));
 
   // A shared Affordable link filters nothing signed out or with an empty wallet
   // (ListingController.spendableBalance), so no chip may say it does.
@@ -7588,16 +7597,22 @@ export function App() {
           : l?.listingType !== 'AUCTION');
     return pool;
   }, [listings, listingTypeFilter]);
+  // With pages still to load, the rows so far count only themselves ("Jackets 4+"
+  // beside 46 real ones, another figure in every order): the server's counts for
+  // these filters stand in, or none. Not over the rows of other filters.
+  const totals = hasMore && pageTotals?.query === marketQuery ? pageTotals : null;
   const catCounts = useMemo(() => {
+    if (hasMore) return totals?.categories || {};
     const counts = {};
     filteredPool.forEach(l => { if (l?.item?.category) counts[l.item.category] = (counts[l.item.category] || 0) + (l.copies || 1); });
     return counts;
-  }, [filteredPool]);
+  }, [filteredPool, hasMore, totals]);
   const rarityCounts = useMemo(() => {
+    if (hasMore) return totals?.rarities || {};
     const counts = {};
     filteredPool.forEach(l => { if (l?.item?.rarity) counts[l.item.rarity] = (counts[l.item.rarity] || 0) + (l.copies || 1); });
     return counts;
-  }, [filteredPool]);
+  }, [filteredPool, hasMore, totals]);
   // A picked rarity loads only its own rows, so the other rarities lost
   // their counts and read as empty ("Scarce 3" went blank on picking
   // Limited). They keep the counts of the last "All" load with the same
@@ -7607,13 +7622,11 @@ export function App() {
     minDiscountPct, dealsOnly, newOnly, affordableOnly, hideMine]);
   const allRarityCountsRef = useRef(null);
   useEffect(() => {
-    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts, more: hasMore };
-  }, [loading, rarityCounts, hasMore]);
+    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts };
+  }, [loading, rarityCounts]);
   const shownRarityCounts = rarity !== 'All' && allRarityCountsRef.current?.key === rarityPeersKey
     ? { ...allRarityCountsRef.current.counts, [rarity]: rarityCounts[rarity] || 0 }
     : rarityCounts;
-  // With pages still to load a count is only of the rows so far: "626+", as the results line says.
-  const rarityMore = r => shownRarityCounts === rarityCounts || r === rarity ? hasMore : allRarityCountsRef.current.more;
 
   // Representative hero item per category — the highest-priced listing
   // with an image wins so the tile never degrades to a blank poster.
@@ -7693,6 +7706,13 @@ export function App() {
   // all-caps 2-letter monogram. Sellers without an avatarUrl on file
   // are absent, and ListingRow falls through to the monogram.
   const [sellerAvatarUrls, setSellerAvatarUrls] = useState({});
+  // Under "Biggest discount" a copy with a discount keeps the card: a
+  // cheaper auction bid counts as no discount and sank the deal to the end.
+  const isDeal = (l) => l?.item && l.listingType !== 'AUCTION' && !l.item.steamStale &&
+    parseFloat(l.price) < parseFloat(l.item.steamPrice);
+  // The biggest come first, so with none among these rows there is none at all:
+  // the order is then the cheapest first, and the page says so.
+  const noDiscounts = useMemo(() => sort === 'discount' && filteredPool.length > 0 && !filteredPool.some(isDeal), [filteredPool, sort]);
   const dedupedListings = useMemo(() => {
     let pool = filteredPool;
     // Effective price for filtering / dedup. An AUCTION listing's `price`
@@ -7720,13 +7740,9 @@ export function App() {
     // listing's slot, so an auction ending in 2 minutes with a cheaper Buy
     // Now copy sank to the bottom with no countdown on its card.
     const firstWins = sort === 'ending_soon' || sort === 'newest';
-    // Under "Biggest discount" a copy with a discount keeps the card: a
-    // cheaper auction bid counts as no discount and sank the deal to the end.
-    const isDeal = (l) => sort === 'discount' && l.listingType !== 'AUCTION' && !l.item.steamStale &&
-      parseFloat(l.price) < parseFloat(l.item.steamPrice);
     withItem.forEach((l, idx) => {
       const current = byItem.get(l.item.id);
-      if (!current || (!firstWins && !isDeal(current.listing) && effPrice(l) < effPrice(current.listing))) {
+      if (!current || (!firstWins && !(sort === 'discount' && isDeal(current.listing)) && effPrice(l) < effPrice(current.listing))) {
         // Representative = the CHEAPEST listing of the item (its price / date /
         // discount is exactly what the card renders). Capture ITS index in the
         // API-sorted pool too — see the re-sort below.
@@ -7751,15 +7767,15 @@ export function App() {
     //     backend already applied that ordering to the listings, and the
     //     representative carries its own position.
     const rows = Array.from(byItem.values());
-    if (sort === 'price_desc' || sort === 'price_asc') {
-      const dir = sort === 'price_asc' ? 1 : -1;
+    if (sort === 'price_desc' || sort === 'price_asc' || noDiscounts) {
+      const dir = sort === 'price_desc' ? -1 : 1;
       const ep = (l) => { const v = effPrice(l); return isFinite(v) ? v : 0; };
       rows.sort((a, b) => dir * (ep(a.listing) - ep(b.listing)) || (a.idx - b.idx));
     } else {
       rows.sort((a, b) => a.idx - b.idx);
     }
     return rows.map(e => ({ ...e.listing, __listingCount: counts.get(e.listing.item.id) || 1 }));
-  }, [filteredPool, sort]);
+  }, [filteredPool, sort, noDiscounts]);
 
   // Bulk-fetch watcher counts for the visible item ids whenever the
   // marketplace grid recomputes. One round-trip, debounced by the dedup
@@ -8725,7 +8741,8 @@ export function App() {
           'aria-pressed': category === c
         }, c,
           // Silent on empty or still-loading buckets; the name stays the category alone.
-          c !== 'All' && !loading && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c] + (hasMore ? '+' : ''))
+          // They count listings, so not over the buy orders.
+          c !== 'All' && !loading && !ordersView && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c])
         ))
       )
     ),
@@ -9114,7 +9131,7 @@ export function App() {
       },
         // Categories live in the strip above; one list of them is enough.
         h('div', { className: 'filter-sheet-head', 'aria-hidden': 'true' }, 'Filters'),
-        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-quick' },
+        !ordersView && h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-quick' },
           h('summary', { className: 'filter-title', id: 'filter-title-quick' }, 'Quick filters'),
           h('button', {
             className: `deals-chip filter-toggle ${dealsOnly ? 'active' : ''}`,
@@ -9162,7 +9179,7 @@ export function App() {
             h('option', { value: '50' }, '50% off or more')
           )
         ),
-        h('div', { className: 'filter-divider' }),
+        !ordersView && h('div', { className: 'filter-divider' }),
         // Rarity is a radio group: one choice wins, arrows move it.
         h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-rarity' },
           h('summary', { className: 'filter-title', id: 'filter-title-rarity' }, 'Rarity'),
@@ -9205,13 +9222,13 @@ export function App() {
               // set), silent on a 0 bucket so the filter doesn't read as
               // broken before any listings load. CSFloat shows counts to
               // signal which buckets are populated.
-              r !== 'All' && !loading && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r] + (rarityMore(r) ? '+' : ''))
+              r !== 'All' && !loading && !ordersView && (shownRarityCounts[r] || 0) > 0 && h('span', { className: 'filter-count' }, shownRarityCounts[r])
             )
           )
           )
         ),
-        h('div', { className: 'filter-divider' }),
-        h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
+        !ordersView && h('div', { className: 'filter-divider' }),
+        !ordersView && h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-price' },
           h('summary', { className: 'filter-title', id: 'filter-title-price' }, 'Price range'),
           h('div', { className: 'price-inputs' },
             h(PriceBound, { side: 'min', value: minPrice, onChange: setMinPrice }),
@@ -9324,18 +9341,19 @@ export function App() {
                   // the listing total beside it is what the rarity and category
                   // counts in the sidebar add up to. "38 listings found" over a
                   // sidebar summing to 79 read as two different answers.
-                  // "+" while more pages remain: the count covers only the
-                  // listings loaded so far.
-                  (dedupedListings.length > 0 || hasMore) && h('strong', null, dedupedListings.length + (hasMore && dedupedListings.length > 0 ? '+' : '')),
+                  // While more pages remain the server's total stands here; without
+                  // one, "+": the count covers only the listings loaded so far.
+                  (dedupedListings.length > 0 || hasMore) && h('strong', null, totals ? totals.total : dedupedListings.length + (hasMore && dedupedListings.length > 0 ? '+' : '')),
                   (dedupedListings.length === 0 && !hasMore) ? 'No items found' : (dedupedListings.length === 1 && !hasMore) ? ' item found'
                     // Not "0+ items found": the loaded page held no match and more pages remain.
-                    : (dedupedListings.length === 0 && hasMore) ? ' items found so far' : ' items found',
+                    : (dedupedListings.length === 0 && hasMore && !totals) ? ' items found so far' : ' items found',
                   (() => {
                     // Sum the per-card counts, which honour the Deals, New,
                     // Hide-mine and type filters; the raw page did not.
-                    const n = dedupedListings.reduce((sum, l) => sum + (l.__listingCount || 1), 0);
-                    return n > dedupedListings.length
-                      ? h('span', { className: 'results-meta-listings' }, ` · ${n}${hasMore ? '+' : ''} listings`)
+                    if (totals && !totals.listings) return null;
+                    const n = totals ? totals.listings : dedupedListings.reduce((sum, l) => sum + (l.__listingCount || 1), 0);
+                    return n > (totals ? totals.total : dedupedListings.length)
+                      ? h('span', { className: 'results-meta-listings' }, ` · ${n}${hasMore && !totals ? '+' : ''} listings`)
                       : null;
                   })(),
                   // Rows left over from a failed filter change belong to the
@@ -9434,8 +9452,8 @@ export function App() {
         // complete when only a toolbar toggle is on.
         // A price box holding "abc" or "-3" filters nothing (cleanPriceParam
         // drops it), so it gets no chip claiming it does.
-        (search || category !== 'All' || rarity !== 'All' || cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
-         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOn) &&
+        (search || category !== 'All' || rarity !== 'All' || (!ordersView && (cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
+         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOn))) &&
           // a11y: each chip describes a REMOVAL action — without an
           // explicit aria-label a SR user just hears "Hats, X". The
           // ' ✕' glyph is also wrapped with aria-hidden so the same
@@ -9458,6 +9476,7 @@ export function App() {
               h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
             rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
               h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
+            !ordersView && h(React.Fragment, null,
             cleanPriceParam(loPrice) != null && h('button', { className: 'filter-chip', onClick: () => { setMinPrice(''); setMaxPrice(hiPrice); }, 'aria-label': `Remove minimum price filter ${currencySymbol()}${usdBoundToLocal(loPrice)}` },
               '≥ ' + currencySymbol(), h('strong', null, usdBoundToLocal(loPrice)), h('span', { 'aria-hidden': true }, ' ✕')),
             cleanPriceParam(hiPrice) != null && h('button', { className: 'filter-chip', onClick: () => { setMinPrice(loPrice); setMaxPrice(''); }, 'aria-label': `Remove maximum price filter ${currencySymbol()}${usdBoundToLocal(hiPrice)}` },
@@ -9476,13 +9495,16 @@ export function App() {
             newOnly && h('button', { className: 'filter-chip', onClick: () => setNewOnly(false), 'aria-label': 'Remove New (last 24h) filter' },
               h('strong', null, 'New'), h('span', { 'aria-hidden': true }, ' ✕')),
             affordableOn && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
-              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕')),
+              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕'))
+            ),
             h('button', { className: 'filter-chip clear-all', onClick: clearFilters, 'aria-label': 'Clear all active filters' },
               h('strong', null, 'Clear all'))
           ),
         marketView === 'buyorders'
           ? h(MarketBuyOrdersBoard, { me, search, category, rarity, sort })
           : h(React.Fragment, null,
+        !loading && !loadError && noDiscounts && h('p', { className: 'results-note', role: 'status' },
+          'No Buy Now listing here has a known discount vs Steam. Showing the cheapest first.'),
         // STALE-RESULTS NOTICE. The empty-state below can only speak when
         // the grid is empty — but a failed refresh while rows are already
         // on screen is the quieter half of the same defect: the fetch for

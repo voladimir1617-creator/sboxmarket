@@ -34,6 +34,17 @@ export const closedOfferWhy = (offer, rows, isIncoming) => {
   return isIncoming ? "You accepted, but the buyer's payment didn't go through, so nothing was sold."
     : "The offer was accepted, but your payment didn't go through, so nothing was bought. Check your free balance, then make a new offer.";
 };
+// How an offer stands, to its buyer, its seller or (no side) anyone. A counter
+// is the seller's: REJECTED means he took it back, DECLINED that the buyer said
+// no. A CANCELLED one ended some other way, or before DECLINED was kept.
+export const offerStatus = (o, side) => (o.author === 'SELLER' && {
+  DECLINED: side === 'buyer' ? 'You declined' : 'Buyer declined',
+  REJECTED: side === 'seller' ? 'You withdrew' : 'Seller withdrew',
+  CANCELLED: 'Closed' }[o.status]) ||
+  { PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
+    EXPIRED: 'Expired', COUNTERED: 'Countered', CLOSED: 'Closed', DECLINED: 'Declined' }[o.status] || o.status;
+/** The status filter that offer is under, and its colour. */
+export const offerBucket = (o) => (o.author === 'SELLER' && { REJECTED: 'CANCELLED', CANCELLED: 'CLOSED' }[o.status]) || o.status;
 export const fmtUsd = (v) => {
   const n = Math.round((Number(v) || 0) * 100) / 100;
   return (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -489,6 +500,10 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     try { const v = window.history.state && window.history.state.itemScroll; return Number.isFinite(v) && v > 0 ? v : null; }
     catch (_) { return null; }
   });
+  // Where on the screen that link was.
+  const [restoreLinkTop] = useState(() => {
+    try { const v = window.history.state.itemLinkTop; return restoreTop != null && Number.isFinite(v) ? v : null; } catch (_) { return null; }
+  });
   const itemRestoredRef = useRef(restoreTop == null);
   useEffect(() => {
     if (!isPageMode) return;
@@ -511,7 +526,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         : null;
       const rvCard = zone ? a.getAttribute('href') : undefined;
       const backIn = zone && zone !== 'rv' ? zone : undefined;
-      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard, itemBackIn: backIn }, ''); } catch (_) {}
+      const linkTop = zone ? a.getBoundingClientRect().top : undefined;
+      try { window.history.replaceState({ ...(window.history.state || {}), itemScroll: top, itemRvCard: rvCard, itemBackIn: backIn, itemLinkTop: linkTop }, ''); } catch (_) {}
     };
     document.addEventListener('click', keep, true);
     return () => document.removeEventListener('click', keep, true);
@@ -519,10 +535,12 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   useEffect(() => {
     if (itemRestoredRef.current || similar === null) return;
     itemRestoredRef.current = true;
-    try { const { itemScroll, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
-    // The rails arrive in any order, so the page can still be too short to
-    // reach the place. Keep trying while they draw, and stop as soon as it is
-    // reached or the reader moves the page themselves.
+    try { const { itemScroll, itemLinkTop, ...rest } = window.history.state; window.history.replaceState(rest, ''); } catch (_) {}
+    // The rails, the buy orders and the recent sales arrive in any order. A
+    // rail drawn before what goes above it made the page tall enough for the
+    // old scroll figure while its contents were still up to 188 px too high,
+    // so the place is held by the link itself, for as long as the page draws
+    // or until the reader moves it.
     const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     const until = Date.now() + 5000;
     let timer = 0;
@@ -532,10 +550,14 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     };
     const place = () => {
       const layout = document.querySelector('.layout');
-      if (layout) layout.scrollTop = restoreTop;
-      window.scrollTo({ top: restoreTop, behavior: 'instant' });
       const at = Math.max(layout ? layout.scrollTop : 0, window.scrollY || 0);
-      if (at >= restoreTop - 1 || Date.now() > until) stop();
+      const link = restoreLinkTop == null ? null : findBackLink();
+      const to = link ? at + link.getBoundingClientRect().top - restoreLinkTop : restoreTop;
+      if (Math.abs(to - at) > 1) {
+        if (layout) layout.scrollTop = to;
+        window.scrollTo({ top: to, behavior: 'instant' });
+      }
+      if (Date.now() > until) stop();
     };
     inputs.forEach(n => window.addEventListener(n, stop, { capture: true, passive: true }));
     timer = setInterval(place, 100);
@@ -555,18 +577,21 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const rvFocusedRef = useRef(rvBackCard == null);
   // The "More from" heading's Visit stall link and the cards under it.
   const MORE_FROM_LINKS = '[data-more-from] a, [data-more-from] + .similar-strip a';
-  // The rails arrive in any order. Focus the link as soon as it is drawn, not
-  // once every rail has answered: a slow Similar offers read lost the place.
-  const focusBackLink = () => {
-    if (rvFocusedRef.current) return;
+  const findBackLink = () => {
     const scope = backIn === 'more' ? MORE_FROM_LINKS
       : backIn === 'seller' ? 'section.seller-trust a.seller-trust-head'
       : backIn === 'similar' ? '.similar-strip a.similar-card'
       : backIn === 'head' ? 'nav.modal-breadcrumb a, a.modal-name-rarity'
       : 'section.recently-viewed a.recently-viewed-card';
+    return [...document.querySelectorAll(scope)].find(el => el.getAttribute('href') === rvBackCard);
+  };
+  // The rails arrive in any order. Focus the link as soon as it is drawn, not
+  // once every rail has answered: a slow Similar offers read lost the place.
+  const focusBackLink = () => {
+    if (rvFocusedRef.current) return;
     requestAnimationFrame(() => {
       if (rvFocusedRef.current) return;
-      const link = [...document.querySelectorAll(scope)].find(el => el.getAttribute('href') === rvBackCard);
+      const link = findBackLink();
       if (!link) return;
       rvFocusedRef.current = true;
       try { const { itemRvCard, itemBackIn, ...rest } = window.history.state || {}; window.history.replaceState(rest, ''); } catch (_) {}
@@ -1441,7 +1466,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
     auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet,
-      onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
+      onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
   const endedRow = gone?.row;
   // Taken down before its end; with no bids it reads SOLD back to the seller.
   const endedCancelled = !!endedRow && (endedRow.status === 'CANCELLED' ||
@@ -1689,8 +1714,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             pausedLink(wallet)),
           needsUrlNote && h('div', { className: 'item-note is-warn' },
             h('span', null, h('strong', null, 'Steam trade URL needed.'),
-              ' Sellers can\'t send you the item without it. Add yours before buying or bidding.'),
-            h('a', { href: '/profile', className: 'btn btn-sm' }, 'Open Profile')),
+              ' Sellers can\'t send you the item without it. You can paste it when you buy, bid or make an offer.'),
+            h('a', { href: '/profile?set=trade-url', className: 'btn btn-sm' }, 'Add it now')),
           // The buying decision is made HERE, next to the price. Keyed off
           // the listing the button targets, so the lines always describe the
           // purchase the button would make.
@@ -2020,27 +2045,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                               href: '/me/stall',
                               title: 'Your listing — manage it in My Stall'
                             }, 'Manage')
-                          : (() => {
-                              // Batch 793 — gate Buy on trade URL. Backend
-                              // PurchaseService.buy throws TRADE_URL_MISSING
-                              // when the buyer has no URL; the UI used to
-                              // fire into that error instead of blocking
-                              // the click. Now matches the cart + offer +
-                              // bid preflight pattern.
-                              // House rows (sellerUserId == null) deliver in-platform;
-                              // PurchaseService skips TRADE_URL_MISSING for them, so
-                              // the gate must too -- it was disabling a buy the server
-                              // accepts (the hero "Buy now" for the same row worked).
-                              const hasTradeUrl = l.sellerUserId == null || (me.tradeUrl && String(me.tradeUrl).trim());
-                              return h('button', {
-                                className: 'buy-btn',
-                                disabled: !hasTradeUrl,
-                                title: !hasTradeUrl
-                                  ? 'Add your Steam trade URL in Profile before buying'
-                                  : undefined,
-                                onClick: () => requestBuy(l.id, l.price, l.item)
-                              }, 'Buy');
-                            })(),
+                          // Without a trade URL the confirm dialog asks for it.
+                          : h('button', { className: 'buy-btn', onClick: () => requestBuy(l.id, l.price, l.item) }, 'Buy'),
                     // Report — a quiet flag. It was labelled "—" (an emoji
                     // stripped to a dash) and picked up the row's blue button
                     // styling, so the second-largest control on every row was a
@@ -2370,8 +2376,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   title: o.sellerReply
                 }, '“', h('span', { dir: 'auto' }, o.sellerReply), '”'),
                 h('div', { className: 'item-offer-status' },
-                  ({ PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
-                     EXPIRED: 'Expired', COUNTERED: 'Countered', CLOSED: 'Closed' })[o.status] || o.status),
+                  offerStatus(o, !me ? null : o.buyerUserId === me.id ? 'buyer' : o.sellerUserId === me.id ? 'seller' : null)),
                 // Only its two sides: everyone else gets the thread without names.
                 (() => {
                   const mine = me && o.buyerUserId === me.id;

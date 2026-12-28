@@ -43,6 +43,13 @@ class NotificationService {
      *  AUCTION_ENDING in BidService) share one implementation. */
     @Autowired(required = false) com.sboxmarket.repository.SteamUserRepository steamUserRepository
 
+    @Autowired(required = false) OwedWork owedWork
+
+    /** The steps of a trade: money or a deadline hangs on hearing of them, so
+     *  their bells are written down with the step and survive a hard stop. */
+    private static final Set<String> OWED_KINDS = ['TRADE_OPENED', 'TRADE_REQUESTED', 'TRADE_ACCEPTED', 'TRADE_SENT',
+                                                   'TRADE_VERIFIED', 'TRADE_CANCELLED', 'TRADE_DISPUTED'] as Set
+
     /**
      * Drop banned recipients from a fan-out list. Safe defaults: if the
      * repo isn't wired, or the lookup fails, return the input list
@@ -183,6 +190,8 @@ class NotificationService {
             refId:  refId,
             path:   path
         )
+        def owed = kind in OWED_KINDS ? owedWork?.owe('bell', refId,
+            [user: userId, about: kind, title: n.title, body: n.body, ref: refId, path: path]) : null
         // Defer the save until after the caller's transaction commits, so a
         // failing save() can't mark the caller's transaction rollback-only.
         // The post-commit trim bounds per-user growth (the retention sweep
@@ -190,10 +199,18 @@ class NotificationService {
         // who can trigger notifications to a victim could grow the table
         // without limit).
         deferOrRun {
+            if (owed != null && !owedWork.mine(owed)) return
             notificationRepository.save(n)
             trimToCapForUser(userId)
         }
         n
+    }
+
+    /** A bell from its note, in the transaction that takes the note away. */
+    void ringOwed(Map w) {
+        notificationRepository.save(new Notification(userId: w.user as Long, kind: w.about as String,
+            title: w.title as String, body: w.body as String, refId: w.ref as Long, path: w.path as String))
+        trimToCapForUser(w.user as Long)
     }
 
     /** Hard cap on notifications retained per user. The bell renders at most

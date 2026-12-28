@@ -38,7 +38,9 @@ class Offer {
      *  a COUNTERED original whose counter thread reached a terminal state,
      *  so the original is no longer live (frees the duplicate-offer guard),
      *  or an offer the seller accepted that the buyer could not pay for.
-     *  Either way the seller did answer. */
+     *  Either way the seller did answer. DECLINED: the buyer turned down the
+     *  seller's counter (rows before 2026-12-28 say CANCELLED, which a counter
+     *  also gets when its listing or an account goes away). */
     @Column(nullable = false)
     String status = "PENDING"
 

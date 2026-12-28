@@ -419,7 +419,11 @@ class BuyOrderService {
             (result.bell as Map).used = false
             if (result.bought) {
                 try { tradeService?.ringSaleAgain(listing.id) }
-                catch (Exception ex) { log.warn("Sale bell for listing ${listing.id} failed: ${ex.message}") }
+                catch (Exception ex) {
+                    // Both bells are still noted, and OwedWorkSweep rings them.
+                    (result.bell as Map).used = true
+                    log.warn("Sale bell for listing ${listing.id} failed: ${ex.message}")
+                }
             }
         }
         result

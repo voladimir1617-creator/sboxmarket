@@ -414,7 +414,7 @@ a.trade-party:hover { color: var(--ink); }
   .acct-link, .profile-tab { justify-content: center; min-width: 44px; }
   .profile-earnings-toggle, .trade-counterparty-copy { min-width: 44px; min-height: 44px; }
 
-  .profile-link { min-height: 44px; }
+  .profile-link, .profile-setup-steps li { min-height: 44px; }
   .offer-reply { flex: 1 0 100%; }
   .offer-reply-row > * { flex: 1; }
   .wallet-tx-filter-chip { min-width: 44px; }

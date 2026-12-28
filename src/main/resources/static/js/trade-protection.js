@@ -17,7 +17,7 @@
 //          → { tradeId, protected, protection }
 //   POST /api/trades/{id}/protection
 //          → TradeProtection | { error, code }
-import { h, useState, useEffect, useRef, fmt, approxNote, toast, serverNow, walletChanged, afterLostReply, LOST_TEXT } from './utils.js';
+import { h, useState, useEffect, useRef, fmt, approxNote, toast, focusPastOnUnmount, serverNow, walletChanged, afterLostReply, LOST_TEXT } from './utils.js';
 import { MaterialIcon } from './primitives.js';
 import { fetchTradeProtectionQuote, fetchTradeProtection, enableTradeProtection, noAnswer } from './api.js';
 
@@ -263,6 +263,8 @@ export function TradeProtectionPanel({ trade, me, onChanged }) {
   const onEnable = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
+    // The row's own name link next, not the trade below.
+    focusPastOnUnmount(document.activeElement, `#trade-${trade.id} a`);
     setBusy(true);
     setError('');
     try {
