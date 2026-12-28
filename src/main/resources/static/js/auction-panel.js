@@ -34,11 +34,11 @@ export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0
 
 /** The one line of buyer cover that stands with the price and the button. A
  *  copy SkinBox holds is handed over on payment, so nothing waits in escrow. */
-export function EscrowLine({ sellerUserId, sold }) {
-  if (!sold && sellerUserId === undefined) return null;
-  return h('div', { className: 'trust-badge item-escrow' + (sold ? ' is-sold' : ''), 'data-testid': 'escrow-line' },
+export function EscrowLine({ sellerUserId }) {
+  if (sellerUserId === undefined) return null;
+  return h('div', { className: 'trust-badge item-escrow', 'data-testid': 'escrow-line' },
     h(MaterialIcon, { name: 'lock', size: 14 }),
-    sold ? 'Payments held in escrow' : sellerUserId === null ? 'Held by SkinBox, yours as soon as you pay' : 'Payment held in escrow');
+    sellerUserId === null ? 'Held by SkinBox, yours as soon as you pay' : 'Payment held in escrow');
 }
 
 export function dayLabel(d) {
@@ -586,15 +586,26 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // the leader's live row is WINNING, and the winner's row reads WON.
   const viewerIsTop = !!me && history.some(b =>
     b.bidderUserId === me.id && (b.status === 'WINNING' || b.status === 'WON'));
+  const viewerHasBid = history.some(b => b.bidderUserId && me && b.bidderUserId === me.id);
+  const viewerIsLosing = viewerHasBid && !viewerIsTop && !ended;
+  // A poll reads the bids before the listing, so its current bid can lag them.
+  const outbidAt = Math.max(floor, ...history.map(b => parseFloat(b.amount) || 0));
   // Outbid here: that money is free again, and the wallet read before says it is not.
   const wasTop = useRef(false);
+  const outbidRef = useRef(null);
   useEffect(() => {
-    if (wasTop.current && !viewerIsTop) walletChanged();
+    if (wasTop.current && !viewerIsTop) {
+      walletChanged();
+      // The panel's own line says it. Where that is off the screen (a phone at
+      // the bid field) or behind something, a message does.
+      const line = outbidRef.current, box = line && line.getBoundingClientRect();
+      const seen = line && [box.top + 2, box.bottom - 2].every(y => line.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+      if (viewerIsLosing && !seen) toast(`You were outbid${listing.item?.name ? ` on "${listing.item.name}"` : ''}${copyName ? ` ${copyName}` : ''}, now ${fmt(outbidAt)}.`, 'warn');
+    }
     wasTop.current = viewerIsTop;
   }, [viewerIsTop]);
   const guest = guestGate(me ? 'done' : meCheck, onRetryMe);
   const auctionHadBids = (view.bidCount || 0) > 0 || view.currentBid != null;
-  const viewerHasBid = history.some(b => b.bidderUserId && me && b.bidderUserId === me.id);
   // The ended banner reads the settled outcome, not the clock: until the
   // sweep settles (status still ACTIVE) nothing is won yet, and a settle
   // that fails (winner can't pay, frozen, banned) leaves no WON row.
@@ -635,7 +646,6 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   const ownBidFailed = auctionClosed && !cancelled && ownLost > 0 &&
     (wonRow ? ownLost > parseFloat(wonRow.amount) : ownLost >= floor);
   const viewerWon = !!me && !!wonRow && wonRow.bidderUserId === me.id;
-  const viewerIsLosing = viewerHasBid && !viewerIsTop && !ended;
   const extensionActive = extendedUntil > now;
   // Distinct bidder count — lets the header read "12 bids · 4 bidders"
   // instead of just "12 bids". One person spamming 12 bids reads very
@@ -743,12 +753,13 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
       )
     ),
     viewerIsLosing && h('div', {
+      ref: outbidRef,
       className: 'auction-status-banner losing',
       role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true'
     },
             h('span', null,
         h('strong', null, `You were outbid${onCopy} — `),
-        `min next bid is ${fmt(minNext)}.`
+        `the bid is now ${fmt(outbidAt)}, min next bid is ${fmt(minNext)}.`
       )
     ),
     // Soft-close extension banner — fires when we detect a positive
@@ -800,7 +811,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           : viewerWon
             ? h('span', null,
                 h('strong', null, 'You won this auction! '),
-                'Paid ', fmt(wonRow.amount), house ? '. The item is in your Platform Inventory.' : '. The item comes as a Steam trade offer. Follow it in Profile → Trades.')
+                'Paid ', fmt(wonRow.amount), house ? '. The item is in your ' : '. The item comes as a Steam trade offer. Follow it in ',
+                h('a', { className: 'dk-link', href: house ? '/sell?source=internal' : '/profile/trades' }, house ? 'Platform Inventory' : 'Profile → Trades'), '.')
           : ownBidFailed
             ? h('span', null,
                 h('strong', null, 'You didn\'t win. '),
@@ -1015,7 +1027,14 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
         'aria-label': 'Bid amount in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
-        placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); } }),
+        placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); },
+        // The button's own steps, with every check and question they have.
+        onKeyDown: (e) => {
+          if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return;
+          e.preventDefault();
+          if (e.repeat) return;
+          if (me) submit(); else guest.press();
+        } }),
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,

@@ -49,20 +49,68 @@ interface NotificationRepository extends JpaRepository<Notification, Long> {
     long countRecentByKindAndRef(@Param("uid") Long uid, @Param("kind") String kind,
                                  @Param("refId") Long refId, @Param("since") Long since)
 
-    /** Bulk-delete a user's notifications older than `cutoff` (epoch ms).
-     *  Drives the per-user row cap: once a user exceeds the cap we purge
-     *  everything older than their Nth-newest row in one set-based DELETE
-     *  — no Hibernate session pressure, no window function. The previous
-     *  retention sweep only removed READ rows >180d and never bounded
-     *  UNREAD growth, so an attacker who can trigger notifications to a
-     *  victim could grow the table without limit. This caps it regardless
-     *  of read-state. Returns rows removed. */
-    // Own transaction: the scheduled sweep and NotificationService.push call
-    // this outside one, and a bare @Modifying query then throws.
-    @org.springframework.transaction.annotation.Transactional
+    /** What goes first when a user is over the row cap: read notices and the
+     *  `ordinary` kinds, oldest first. Walks (user_id, created_at) from its old
+     *  end and stops at the page size. */
+    @Query("""SELECT n.id FROM Notification n WHERE n.userId = :uid
+              AND (n.read = true OR n.kind IN (:ordinary)) ORDER BY n.createdAt ASC, n.id ASC""")
+    List<Long> findSpareIds(@Param("uid") Long uid, @Param("ordinary") Collection<String> ordinary, Pageable page)
+
+    @Query("SELECT n.id FROM Notification n WHERE n.userId = :uid ORDER BY n.createdAt ASC, n.id ASC")
+    List<Long> findOldestIds(@Param("uid") Long uid, Pageable page)
+
+    // Each of the four below finds the notice that a new one would only repeat,
+    // newest first. See NotificationService.repeatOf.
+
+    @Query("""SELECT n FROM Notification n WHERE n.userId = :uid AND n.kind = :kind AND n.refId = :refId
+              AND n.createdAt >= :since AND (:anyTitle = true OR n.title = :title)
+              ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findRecentAbout(@Param("uid") Long uid, @Param("kind") String kind, @Param("refId") Long refId,
+                                       @Param("title") String title, @Param("anyTitle") boolean anyTitle,
+                                       @Param("since") Long since, Pageable page)
+
+    /** The same words about a review that is gone: written, deleted, written again. */
+    @Query("""SELECT n FROM Notification n WHERE n.userId = :uid AND n.kind = :kind AND n.title = :title AND n.body = :body
+              AND n.createdAt >= :since AND NOT EXISTS (SELECT r.id FROM Review r WHERE r.id = n.refId)
+              ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findRecentAboutGoneReview(@Param("uid") Long uid, @Param("kind") String kind, @Param("title") String title,
+                                                 @Param("body") String body, @Param("since") Long since, Pageable page)
+
+    /** To the seller, about an offer by the same buyer on the same listing as
+     *  offer `offerId`, unless the seller countered or refused one since. */
+    @Query("""SELECT n FROM Notification n, Offer o, Offer mine
+              WHERE mine.id = :offerId AND mine.sellerUserId = :uid
+                AND o.listingId = mine.listingId AND o.buyerUserId = mine.buyerUserId
+                AND n.userId = :uid AND n.kind = :kind AND n.path = :path AND n.refId = o.id AND n.createdAt >= :since
+                AND NOT EXISTS (SELECT a.id FROM Offer a
+                                WHERE a.listingId = mine.listingId AND a.buyerUserId = mine.buyerUserId
+                                  AND ((a.author = 'SELLER' AND a.createdAt >= n.createdAt)
+                                       OR (a.status = 'REJECTED' AND a.updatedAt >= n.createdAt)))
+              ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findRecentAboutOffer(@Param("uid") Long uid, @Param("kind") String kind, @Param("path") String path,
+                                            @Param("offerId") Long offerId, @Param("since") Long since, Pageable page)
+
+    /** Staff notices about any ticket of the person who owns `ticketId` that no
+     *  member of staff has answered or closed since. */
+    @Query("""SELECT n FROM Notification n, SupportTicket t, SupportTicket mine
+              WHERE mine.id = :ticketId AND t.userId = mine.userId
+                AND n.userId = :uid AND n.kind = 'SUPPORT_REPLY' AND n.path NOT LIKE '/support%'
+                AND n.refId = t.id AND n.createdAt >= :since
+                AND NOT EXISTS (SELECT s.id FROM SupportMessage s
+                                WHERE s.ticketId = t.id AND s.author = 'STAFF' AND s.createdAt >= n.createdAt
+                                  AND (s.authorName IS NULL OR s.authorName <> :autoName))
+                AND NOT EXISTS (SELECT a.id FROM AuditLog a
+                                WHERE a.eventType = 'TICKET_CLOSED' AND a.resourceId = t.id AND a.createdAt >= n.createdAt)
+              ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findUnansweredTicketNotices(@Param("uid") Long uid, @Param("ticketId") Long ticketId,
+                                                   @Param("autoName") String autoName, @Param("since") Long since, Pageable page)
+
+    /** The newest words in a notice that is already there. Sets only these, so
+     *  the owner marking it read at the same moment is not undone. */
     @org.springframework.data.jpa.repository.Modifying
-    @Query("DELETE FROM Notification n WHERE n.userId = :uid AND n.createdAt < :cutoff")
-    int deleteForUserOlderThan(@Param("uid") Long uid, @Param("cutoff") Long cutoff)
+    @Query("UPDATE Notification n SET n.title = :title, n.body = :body, n.refId = :refId, n.path = :path WHERE n.id = :id")
+    int reword(@Param("id") Long id, @Param("title") String title, @Param("body") String body,
+               @Param("refId") Long refId, @Param("path") String path)
 
     /** Bulk-flip every UNREAD notification for a user to read in a
      *  single UPDATE. Drives "Mark all read" from the bell.

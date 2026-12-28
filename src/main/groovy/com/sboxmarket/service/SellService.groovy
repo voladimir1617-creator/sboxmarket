@@ -297,12 +297,15 @@ class SellService {
     /**
      * True when relisting this row from Platform Inventory would be refused
      * with RELIST_NEEDS_STEAM_DEPOSIT: the bot is on and the item is not
-     * platform-held. Cancel / auction-expired copy uses it to send the seller
+     * platform-held, or it is his own Steam item, which Platform Inventory
+     * does not show. Cancel / auction-expired copy uses it to send the seller
      * to the Steam tab instead of a relist that cannot work. Never throws.
      */
     boolean relistNeedsSteamDeposit(Long sellerUserId, Long listingId) {
         try {
-            return steamEscrowService?.escrowEnabled && !isPlatformHeld(sellerUserId, listingId)
+            if (steamEscrowService?.escrowEnabled) return !isPlatformHeld(sellerUserId, listingId)
+            def row = listingId == null ? null : listingRepository.findById(listingId)?.orElse(null)
+            return row != null && row.sellerUserId == sellerUserId && !!row.assetId?.trim()
         } catch (Exception e) {
             log.warn("relistNeedsSteamDeposit failed for listing ${listingId}: ${e.message}")
             return false
@@ -585,7 +588,13 @@ class SellService {
         def cancelled = [], failed = []
         listingIds.each { Long id ->
             try {
-                runInIsolatedTx { cancelListing(sellerUserId, id) }
+                try {
+                    runInIsolatedTx { cancelListing(sellerUserId, id) }
+                } catch (org.springframework.dao.ConcurrencyFailureException lost) {
+                    // Another take-down, sale or edit saved the row first. Read it
+                    // again: gone from sale says so, an edit no longer stands in the way.
+                    runInIsolatedTx { cancelListing(sellerUserId, id) }
+                }
                 cancelled << id
             } catch (com.sboxmarket.exception.ApiException e) {
                 failed << [listingId: id, code: e.code, message: e.message]

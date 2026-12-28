@@ -41,10 +41,11 @@ test.describe('defect pass 65', () => {
     await clickStaysInApp(page, page.locator('a.item-name', { hasText: 'Hat' }).first(), '**/item/7');
   });
 
-  test('Buy Orders "Open Profile" for a missing trade URL opens the profile without reloading', async ({ page }) => {
+  test('Buy Orders takes a missing trade URL on the page itself, without leaving it', async ({ page }) => {
     await signedIn(page, { ...ME, tradeUrl: null });
     await page.goto('/buy-orders');
-    await clickStaysInApp(page, page.getByRole('link', { name: 'Open Profile' }).first(), '**/profile');
+    await expect(page.getByLabel('A buy order needs your Steam trade URL')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('main').getByRole('link', { name: 'Open Profile' })).toHaveCount(0);
   });
 
   test('the staff-only page\'s "Back to marketplace" opens the market without reloading', async ({ page }) => {

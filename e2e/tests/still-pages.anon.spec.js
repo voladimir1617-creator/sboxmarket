@@ -202,8 +202,8 @@ test.describe('768px', () => {
     await page.goto('/me/stall');
     const payouts = page.getByTestId('seller-payouts');
     const bar = page.locator('.mystall-bar');
-    const bulk = page.getByRole('button', { name: 'Bulk price adjust' });
-    await expect(bulk).toBeVisible({ timeout: 20_000 });
+    const sell = page.locator('.stall-toolbar').getByRole('link', { name: 'Sell an item' });
+    await expect(sell).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.stall-toolbar')).toContainText('3 listings with offers');
     await expect(payouts).toHaveAttribute('aria-busy', 'true');
     const before = await top(bar);
@@ -213,7 +213,7 @@ test.describe('768px', () => {
     expect(await payouts.locator('p').evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p);
       return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom / 12))).size; })).toBeGreaterThan(1);
     expect(Math.abs(await top(bar) - before)).toBeLessThanOrEqual(1);
-    expect(Math.abs(await top(bulk) - await top(page.getByRole('button', { name: 'Share stall' })))).toBeLessThanOrEqual(1);
+    expect(Math.abs(await top(sell) - await top(page.getByRole('button', { name: 'Share stall' })))).toBeLessThanOrEqual(1);
   });
 
   test('the transactions never say there are none while they load', async ({ page }) => {

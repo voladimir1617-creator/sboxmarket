@@ -16,6 +16,10 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders as Re
 import spock.lang.Specification
 import spock.lang.Unroll
 
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** Taking down, or re-pricing, only the listings a seller picked in My Stall. */
@@ -30,6 +34,7 @@ class PickedListingsHttpSpec extends Specification {
     @Autowired SteamUserRepository userRepo
     @Autowired ItemRepository itemRepo
     @Autowired ListingRepository listingRepo
+    @Autowired com.sboxmarket.service.SellService sellService
 
     static final AtomicLong SEQ = new AtomicLong(1)
 
@@ -39,7 +44,7 @@ class PickedListingsHttpSpec extends Specification {
     }
     private Listing listing(SteamUser seller, BigDecimal price, Map extra = [:]) {
         def item = itemRepo.save(new Item(name: "Picked ${SEQ.getAndIncrement()}", category: 'Hats', rarity: 'Standard',
-            supply: 1, totalSold: 0, lowestPrice: price, isListed: true, iconEmoji: 'H'))
+            supply: 1, totalSold: 0, lowestPrice: price, steamPrice: price, isListed: true, iconEmoji: 'H'))
         listingRepo.save(new Listing([item: item, sellerUserId: seller.id, sellerName: seller.displayName, condition: '',
             price: price, status: 'ACTIVE', listingType: 'BUY_NOW'] + extra))
     }
@@ -102,6 +107,62 @@ class PickedListingsHttpSpec extends Specification {
 
         where:
         ids << [[], null, 'all', ['x'], (1..501).toList()]
+    }
+
+    def "the same listing taken down three times at once is down, and nobody is told of an internal error"() {
+        given:
+        def me = user()
+
+        expect:
+        (1..12).every {
+            def l = listing(me, 5G)
+            def pool = Executors.newFixedThreadPool(3)
+            def go = new CountDownLatch(1)
+            def answers = (1..3).collect {
+                pool.submit({ go.await(); sellService.cancelPicked(me.id, [l.id]) } as Callable)   // past the request limit
+            }
+            go.countDown()
+            def rows = answers.collect { it.get(60, TimeUnit.SECONDS) }
+            pool.shutdown()
+            def codes = rows.collectMany { it.failed*.code } as Set
+            assert codes - ['LISTING_NOT_AVAILABLE'] as Set == [] as Set
+            assert rows.collectMany { it.cancelled } == [l.id]
+            now(l).status != 'ACTIVE'
+        }
+    }
+
+    def "his own Steam item taken off sale is not also in the Platform Inventory, one bought here is"() {
+        given:
+        def me = user()
+        def fromSteam = listing(me, 5G, [assetId: '4400' + SEQ.getAndIncrement()])
+        def boughtHere = listing(me, 6G)
+
+        when:
+        send(me, Req.post('/api/listings/my-stall/cancel'), [listingIds: [fromSteam.id, boughtHere.id]])
+        def session = new MockHttpSession()
+        session.setAttribute(SteamAuthController.SESSION_USER_ID, me.id)
+        def shown = mvc.perform(Req.get('/api/listings/inventory').session(session)).andReturn().response
+
+        then:
+        new JsonSlurper().parseText(shown.contentAsString)*.id == [boughtHere.id]
+        shown.getHeader('X-Total-Count') == '1'
+        listingRepo.sumOwnedInventoryValueBy(me.id) == 6G
+        now(fromSteam).status == 'SOLD'
+    }
+
+    def "a price that can't move says why"() {
+        given:
+        def me = user()
+        def cut = listing(me, 10G), low = listing(me, 0.01G), small = listing(me, 0.04G)
+        def bidOn = listing(me, 8G, [listingType: 'AUCTION', expiresAt: System.currentTimeMillis() + 3_600_000L])
+
+        when:
+        def r = send(me, Req.put('/api/listings/my-stall/bulk-adjust'), [percent: -10, listingIds: [cut.id, low.id, small.id, bidOn.id]])
+
+        then:
+        r.json.touched == 1
+        r.json.skipped == 3
+        r.json.kept.collectEntries { [it.listingId, it.reason] } == [(low.id as int): 'LOWEST', (small.id as int): 'TOO_SMALL', (bidOn.id as int): 'AUCTION']
     }
 
     def "signed out, nothing comes down"() {

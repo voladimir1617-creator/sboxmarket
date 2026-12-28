@@ -9,8 +9,10 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
 
 /**
  * Persists user-facing notifications. Every non-trivial business event in the
@@ -194,6 +196,10 @@ class NotificationService {
             [user: userId, about: kind, title: n.title, body: n.body, ref: refId, path: path]) : null
         // Defer the save until after the caller's transaction commits, so a
         // failing save() can't mark the caller's transaction rollback-only.
+        if (kind in QUIET_KINDS && refId != null) {
+            ringUnlessRepeated(n)
+            return n
+        }
         // The post-commit trim bounds per-user growth (the retention sweep
         // only removes READ rows >180d and never caps UNREAD, so an attacker
         // who can trigger notifications to a victim could grow the table
@@ -205,6 +211,100 @@ class NotificationService {
         }
         n
     }
+
+    /** Kinds one person can cause again and again for another at no cost. Money,
+     *  trades, disputes and security are never in here: each of those rings. */
+    static final Set<String> QUIET_KINDS = ['REVIEW_UPDATED', 'REVIEW_REPLIED', 'REVIEW_RECEIVED', 'REVIEW_DELETED',
+                                            'OFFER_RECEIVED', 'OFFER_REJECTED', 'PRICE_DROPPED', 'SUPPORT_REPLY'] as Set
+
+    static final long REPEAT_WINDOW_MS = 60L * 60L * 1000L
+
+    /** Tickets of one person that may ring within the window while staff have
+     *  answered none of them. The rest wait in the queue without a bell. */
+    static final int TICKETS_THAT_RING = 3
+
+    private static final PageRequest LAST_ONE = PageRequest.of(0, 1)
+
+    /**
+     * Rings, unless the same person caused the same kind of notice about the
+     * same thing within the hour: then the notice already there takes the new
+     * words, and stays read or unread as it was.
+     *
+     * It looks at what is saved, after the caller's commit, so a bell lost to a
+     * crash silences nothing. The recipient's row is held while it looks and
+     * writes, so of two at once the second finds the first. If looking fails
+     * the bell rings: one too many is better than one missing.
+     */
+    private void ringUnlessRepeated(Notification n) {
+        Closure ring = {
+            notificationRepository.save(n)
+            trimToCapForUser(n.userId)
+        }
+        Closure look = {
+            steamUserRepository?.findByIdForUpdate(n.userId)
+            def last = repeatOf(n)
+            if (last == null) ring()
+            // A new ticket's subject says more to staff than the last reply.
+            else if (n.kind != 'SUPPORT_REPLY') notificationRepository.reword(last.id, n.title, n.body, n.refId, n.path)
+        }
+        if (transactionManager == null) {
+            look()
+            return
+        }
+        Runnable work = {
+            try {
+                inOwnTx(look)
+            } catch (Exception e) {
+                log.warn("Repeat check failed for user ${n.userId} kind=${n.kind}, ringing: ${e.message}")
+                n.id = null
+                try { inOwnTx(ring) } catch (Exception again) { log.warn("Bell failed for user ${n.userId}: ${again.message}") }
+            }
+        } as Runnable
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager, work, true)
+        } else {
+            work.run()
+        }
+    }
+
+    private void inOwnTx(Closure work) {
+        def tt = new TransactionTemplate(transactionManager)
+        tt.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+        tt.executeWithoutResult { work() }
+    }
+
+    /** The recent notice that `n` would only repeat, or null when it must ring. */
+    private Notification repeatOf(Notification n) {
+        long since = System.currentTimeMillis() - REPEAT_WINDOW_MS
+        switch (n.kind) {
+            case 'REVIEW_UPDATED':
+            case 'REVIEW_REPLIED':
+                return first(notificationRepository.findRecentAbout(n.userId, n.kind, n.refId, n.title, true, since, LAST_ONE))
+            case 'PRICE_DROPPED':
+                // The title too: "your offer now meets the price" is other news
+                // than a cheaper item in the cart.
+                return first(notificationRepository.findRecentAbout(n.userId, n.kind, n.refId, n.title, false, since, LAST_ONE))
+            case 'REVIEW_RECEIVED':
+            case 'REVIEW_DELETED':
+                return first(notificationRepository.findRecentAboutGoneReview(n.userId, n.kind, n.title, n.body, since, LAST_ONE))
+            case 'OFFER_RECEIVED':
+            case 'OFFER_REJECTED':
+                // Only what a buyer does to a seller, which links to /offers. A
+                // seller's answer and an offer about to lapse always ring.
+                if (n.path != '/offers') return null
+                return first(notificationRepository.findRecentAboutOffer(n.userId, n.kind, n.path, n.refId, since, LAST_ONE))
+            case 'SUPPORT_REPLY':
+                // Staff only: an answer to the customer always rings.
+                if (n.path == null || n.path.startsWith('/support')) return null
+                def open = notificationRepository.findUnansweredTicketNotices(n.userId, n.refId,
+                    SupportService.AUTO_REPLY_NAME, since, PageRequest.of(0, 50)) ?: []
+                return open.find { it.refId == n.refId } ?:
+                    (open*.refId.unique().size() >= TICKETS_THAT_RING ? open.first() : null)
+        }
+        null
+    }
+
+    private static Notification first(List<Notification> found) { found ? found.first() : null }
 
     /** A bell from its note, in the transaction that takes the note away. */
     void ringOwed(Map w) {
@@ -220,24 +320,38 @@ class NotificationService {
      *  would make PageRequest.of(0, 0) throw. */
     static final int MAX_NOTIFICATIONS_PER_USER = 500
 
+    /** Unread notices of these kinds make room before any other unread one. A
+     *  kind that is not listed counts as important, so a new one is safe. */
+    static final Set<String> ORDINARY_KINDS = (QUIET_KINDS + [
+        'OFFER_COUNTERED', 'REVIEW_REMINDER', 'TRADE_MESSAGE',
+        'WATCHLIST_PRICE_DROP', 'LISTING_MATCH', 'NEW_LISTING_FROM_SELLER', 'SELLER_FOLLOWED', 'CART_ITEM_SOLD',
+        'BUY_ORDER_ON_YOUR_ITEM', 'LISTING_UNDERCUT', 'AUCTION_OUTBID', 'AUCTION_LEADING', 'AUCTION_ENDING',
+        'TICKET_CLOSED', 'TICKET_AUTO_RESOLVED', 'REPORT_REVIEWED', 'REPORT_ACTIONED',
+        'LOADOUT_DELETED', 'STEAM_INVENTORY', 'WELCOME']) as Set
+
+    /** Most rows one push removes. Only an account from before the cap has more. */
+    private static final int TRIM_BATCH = 500
+
     /** Trim a user's notifications back to MAX_NOTIFICATIONS_PER_USER after a
-     *  push. Cheap path for normal users: an indexed COUNT that returns early
-     *  under the cap. Only an over-cap user pays the bounded "newest N" read +
-     *  one set-based delete of everything older than their Nth-newest row.
-     *  Keeps the newest CAP regardless of read-state (ties on the cutoff ms
-     *  keep a few extra — harmless). Best-effort: never throws into the push. */
+     *  push: read and ordinary ones first, oldest first, and an unread notice
+     *  about money, a trade or the account only when nothing else is left.
+     *  Under the cap it costs one indexed COUNT; at the cap, usually one id read
+     *  and one delete by id. Best-effort: never throws into the push. */
     private void trimToCapForUser(Long userId) {
         if (userId == null) return
         try {
-            long cnt = notificationRepository.countByUser(userId)
-            if (cnt <= MAX_NOTIFICATIONS_PER_USER) return
-            def newest = notificationRepository.findForUser(
-                userId, org.springframework.data.domain.PageRequest.of(0, MAX_NOTIFICATIONS_PER_USER))
-            if (newest.size() < MAX_NOTIFICATIONS_PER_USER) return
-            Long cutoff = newest.last().createdAt
-            if (cutoff == null) return
-            int removed = notificationRepository.deleteForUserOlderThan(userId, cutoff)
-            if (removed > 0) log.debug("Trimmed {} over-cap notifications for user {}", removed, userId)
+            long over = notificationRepository.countByUser(userId) - MAX_NOTIFICATIONS_PER_USER
+            if (over <= 0) return
+            int want = (int) Math.min(over, (long) TRIM_BATCH)
+            List<Long> ids = notificationRepository.findSpareIds(userId, ORDINARY_KINDS, PageRequest.of(0, want)) ?: []
+            if (ids.size() < want) {
+                // Everything spare is in `ids`, so what is new here is important.
+                def oldest = notificationRepository.findOldestIds(userId, PageRequest.of(0, want)) ?: []
+                ids = ids + (oldest - ids).take(want - ids.size())
+            }
+            if (ids.isEmpty()) return
+            notificationRepository.deleteAllByIdInBatch(ids)
+            log.debug("Trimmed {} over-cap notifications for user {}", ids.size(), userId)
         } catch (Exception e) {
             log.warn("Notification trim failed for user ${userId}: ${e.message}")
         }

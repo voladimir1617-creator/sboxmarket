@@ -113,10 +113,18 @@ class OwedWork {
         claims?.deleteSignaturesLike("${PREFIX}${kind}:${ref ?: 0}:%".toString())
     }
 
+    /** The same for only those bells of {@code ref} that are about one of {@code kinds}. */
+    void forgetBells(Long ref, Collection<String> kinds) {
+        def bells = openUnder("${PREFIX}bell:${ref}:".toString(), Long.MAX_VALUE, 200).findAll { it.work.about in kinds }
+        if (bells) inOwnTx { bells.each { mine(it) }; true }
+    }
+
     /** Whole notes made before {@code before}, oldest first. */
-    List<Note> openSince(long before, int maxRows) {
+    List<Note> openSince(long before, int maxRows) { openUnder(PREFIX, before, maxRows) }
+
+    private List<Note> openUnder(String head, long before, int maxRows) {
         if (claims == null) return []
-        def rows = claims.findBySignatureStartingWithAndClaimedAtLessThanOrderByIdAsc(PREFIX, before, PageRequest.of(0, maxRows))
+        def rows = claims.findBySignatureStartingWithAndClaimedAtLessThanOrderByIdAsc(head, before, PageRequest.of(0, maxRows))
         rows.groupBy { it.signature.split(':', 5)[0..3].join(':') }.values().findResults { List<FraudSignalClaim> parts ->
             def cut = parts.collect { it.signature.split(':', 6) }
             if (cut[0][4].split('/')[1].toInteger() != parts.size()) return null   // the rest is on the next page

@@ -170,6 +170,7 @@ class LandingPagesHttpSpec extends Specification {
         '/market'     | 'Marketplace'
         '/help'       | 'Help Center'
         '/faq'        | 'FAQ'
+        '/fees'       | 'Fees'
     }
 
     def "a stall lists what is for sale, escaped, and says when nothing is"() {

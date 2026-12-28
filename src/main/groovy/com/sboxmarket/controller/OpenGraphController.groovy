@@ -1190,6 +1190,12 @@ class OpenGraphController {
             .body(out)
     }
 
+    @GetMapping(value = ['/fees', '/fees/'], produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<String> feesPage(HttpServletRequest req) {
+        return spaStaticPage(req, '/fees', 'Fees · SkinBox',
+            'What SkinBox charges: sellers pay a flat 2% when an item sells, buyers pay the listed price. Card deposits and withdrawals carry the processing fee of Stripe, shown before you confirm.')
+    }
+
     @GetMapping(value = ['/faq', '/faq/'], produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<String> faqPage(HttpServletRequest req) {
         refreshTemplate()

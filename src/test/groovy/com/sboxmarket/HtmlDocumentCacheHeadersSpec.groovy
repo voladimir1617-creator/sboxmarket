@@ -58,7 +58,7 @@ class HtmlDocumentCacheHeadersSpec extends Specification {
         where:
         path << [
             '/', '/market', '/market/', '/search', '/db', '/help', '/loadout',
-            '/affiliate', '/faq',
+            '/affiliate', '/faq', '/fees',
             '/profile', '/wallet', '/cart', '/sell', '/me/stall', '/offers',
             '/buy-orders', '/notifications', '/watchlist', '/support',
             '/settings', '/admin', '/csr',

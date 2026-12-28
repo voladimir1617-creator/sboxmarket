@@ -51,6 +51,7 @@ class SitemapController {
         [loc: '/loadout',                   freq: 'daily',   priority: '0.6'],
         [loc: '/help',                      freq: 'monthly', priority: '0.5'],
         [loc: '/faq',                       freq: 'monthly', priority: '0.5'],
+        [loc: '/fees',                      freq: 'monthly', priority: '0.5'],
         // Batch 809 — Affiliate program page. Public recruitment
         // surface — creators search for "SkinBox affiliate" and expect
         // an indexable page with requirements + apply CTA. The footer

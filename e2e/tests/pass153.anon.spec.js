@@ -77,7 +77,7 @@ test.describe('pass153k · sorted columns say so (real jar)', () => {
   });
 });
 
-test.describe('pass153k · stall Joined stat (stubbed)', () => {
+test.describe('pass153k · stall Joined line (stubbed)', () => {
   test('a seller with no join date reads "Unknown", not a bare dash', async ({ page }) => {
     await consent(page);
     await signedIn(page);
@@ -86,10 +86,9 @@ test.describe('pass153k · stall Joined stat (stubbed)', () => {
       listings: [], count: 0, rating: { count: 0, histogram: [0, 0, 0, 0, 0] },
     })));
     await page.goto('/stall/9');
-    const stat = page.locator('.stall-stat').filter({ hasText: 'Joined' });
-    await expect(stat).toBeVisible({ timeout: 20_000 });
-    await expect(stat).toContainText('—');
-    await expect(stat).toContainText(/Unknown/);
+    const facts = page.locator('.stall-facts');
+    await expect(facts).toContainText('Join date unknown', { timeout: 20_000 });
+    await expect(facts).not.toContainText('—');
     expect(ME.id).not.toBe(9);
   });
 });

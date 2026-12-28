@@ -172,8 +172,9 @@ test('a seller page at tablet width: whole figures level with each other, search
   const vals = page.locator('.stall-stat-grid .stall-stat-val');
   await expect(vals.first()).toBeVisible({ timeout: 20_000 });
   const cells = await vals.evaluateAll((l) => l.map((e) => ({ y: Math.round(e.getBoundingClientRect().y), h: e.getBoundingClientRect().height })));
-  // Three to a row, each figure on one line.
-  expect(new Set(cells.map((c) => c.y)).size).toBe(Math.ceil(cells.length / 3));
+  // Four at most, on one row, each figure on one line.
+  expect(cells.length).toBeLessThanOrEqual(4);
+  expect(new Set(cells.map((c) => c.y)).size).toBe(1);
   expect(Math.max(...cells.map((c) => c.h))).toBeLessThan(40);
   const search = await box(page.locator('.stall-filter-row .stall-search'));
   const sort = await box(page.locator('.stall-filter-row .sort-select'));

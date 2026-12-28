@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=545'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=546'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -218,6 +218,7 @@ const HelpModal = lazyRouteModal('HelpModal', pageSkeleton, helpMods);
 const ItemModal = lazyRouteModal('ItemModal', itemPageSkeleton, itemMods);
 const WalletModal = lazyRouteModal('WalletModal');
 const FaqModal = lazyRouteModal('FaqModal');
+const FeesModal = lazyRouteModal('FeesModal');
 const SettingsModal = lazyRouteModal('SettingsModal');
 const ProfileModal = lazyRouteModal('ProfileModal');
 const AffiliateModal = lazyRouteModal('AffiliateModal');
@@ -3711,8 +3712,7 @@ export function SiteFooter() {
         h('a', { href: paths.faq(), 'aria-current': cur('faq') }, 'FAQ'),
         h('a', { href: paths.support(), 'aria-current': cur('support') }, 'Support'),
         h('a', { href: paths.support() + '?topic=bug' }, 'Report a Bug'),
-        // The FAQ opens on the fees; from its own footer, go back up to them.
-        h('a', { href: paths.faq(), onClick: () => { if (cur('faq')) window.scrollTo(0, 0); } }, 'Fees & Pricing'),
+        h('a', { href: paths.fees(), 'aria-current': cur('fees') }, 'Fees & Pricing'),
         h('a', { href: '/status.html' }, 'System Status'),
         h('a', { href: '/changelog.html' }, 'Changelog'),
         h('a', { href: paths.affiliate(), 'aria-current': cur('affiliate') }, 'Affiliate Program'),
@@ -4099,6 +4099,7 @@ export function App() {
       support:       `Support · ${BRAND.name}`,
       help:          `Help Center · ${BRAND.name}`,
       faq:           `FAQ · ${BRAND.name}`,
+      fees:          `Fees · ${BRAND.name}`,
       settings:      `Settings · ${BRAND.name}`,
       affiliate:     `Affiliate Program · ${BRAND.name}`,
       admin:         `Admin Panel · ${BRAND.name}`,
@@ -5956,6 +5957,12 @@ export function App() {
           });
         }
         setCartConfirmOpen(false);
+        // Rows are left: a phone was still scrolled to where the longer list
+        // had its button, now the page's footer. What is left, and the way to
+        // clear it, stands at the top.
+        if (failedIds.size > 0) requestAnimationFrame(() => {
+          if (window.location.pathname === paths.cart()) window.scrollTo({ top: 0, behavior: 'instant' });
+        });
         await loadWallet();
         load();
         if (allInsufficient) {
@@ -7818,7 +7825,7 @@ export function App() {
   // Full-page routes vs overlay routes. CSFloat-style: most destinations
   // are real pages that replace the marketplace body; only the item detail
   // stays as a slide-in overlay on top of the grid.
-  const FULL_PAGE_ROUTES = ['profile','wallet','cart','help','faq','watchlist','database','loadouts','loadout','sell','mystall','offers','buyorders','notifications','support','settings','affiliate','admin','csr','notfound','stall','item'];
+  const FULL_PAGE_ROUTES = ['profile','wallet','cart','help','faq','fees','watchlist','database','loadouts','loadout','sell','mystall','offers','buyorders','notifications','support','settings','affiliate','admin','csr','notfound','stall','item'];
   const isFullPage = FULL_PAGE_ROUTES.includes(routeName);
   // The account chip's name: one of only zero-width or filler characters (a
   // "blank" Steam name) left the chip and its label empty; say Player, as for no name.
@@ -8012,9 +8019,9 @@ export function App() {
           watchlist.length > 0 && h('span', { className: 'nav-link-badge' }, watchlist.length)
         ),
         h('a', {
-          className: `nav-link ${routeName === 'help' || routeName === 'faq' ? 'active' : ''}`,
+          className: `nav-link ${['help', 'faq', 'fees'].includes(routeName) ? 'active' : ''}`,
           href: paths.help(),
-          'aria-current': routeName === 'help' ? 'page' : routeName === 'faq' ? 'true' : undefined
+          'aria-current': routeName === 'help' ? 'page' : routeName === 'faq' || routeName === 'fees' ? 'true' : undefined
         }, 'Help'),
       ),
       h('div', { className: 'nav-right' },
@@ -9410,7 +9417,7 @@ export function App() {
               'aria-expanded': saveSearchDraft !== null,
               'aria-controls': 'save-search-drawer',
               title: 'Save the current filter combination as a named preset'
-            }, h(MaterialIcon, { name: 'bookmark_border', size: 16 }), 'Save search'),
+            }, h(MaterialIcon, { name: 'bookmark_border', size: 16 }), h('span', null, 'Save', h('span', null, ' search'))),
           h('button', {
             // Codex 17:28Z polish — `loading` flips on while load() runs.
             // Add a `busy` class so CSS can spin the refresh icon, and
@@ -10003,50 +10010,35 @@ export function App() {
                     onClick: (e) => e.stopPropagation()
                   }, h('span', { 'aria-hidden': 'true' }, '↗ '), 'Steam')
                 ),
-                h('div', { className: 'trust-badge stall-escrow', 'data-testid': 'escrow-line' },
-                  h(MaterialIcon, { name: 'lock', size: 14 }), 'Payment held in escrow'),
-                // S2 Boss-QA — decoration row was a free-form chain of
-                // chips ("1 last 30d / Active recently / Last sold 9d ago")
-                // that read like text salad. Replaced with an explicit
-                // labeled stat-card grid so each value has a clear
-                // header. Order: Joined / Last seen / Lifetime sales /
-                // Last listed / Last sale / Active listings.
-                h('div', { className: 'stall-meta stall-stat-grid' },
-                  // Joined — relative under 1y, year for older accounts.
-                  h('div', { className: 'stall-stat' },
-                    h('div', { className: 'stall-stat-label' }, 'Joined'),
-                    h('div', { className: 'stall-stat-val' },
-                      stallData.seller.joinedAt
-                        ? h('span', { title: new Date(stallData.seller.joinedAt).toLocaleString() },
-                            (() => {
-                              const ageMs = Date.now() - stallData.seller.joinedAt;
-                              if (ageMs < 365 * 24 * 3600_000) return timeAgo(stallData.seller.joinedAt);
-                              return new Date(stallData.seller.joinedAt).getFullYear();
-                            })())
-                        : [h('span', { key: 'd', 'aria-hidden': 'true' }, '—'),
-                           h('span', { key: 't', className: 'visually-hidden' }, 'Unknown')])
-                  ),
-                  // Last seen ON THIS SITE — the same presence field the
-                  // Online/Offline dot on every card reads. It used the Steam
-                  // sync time and called anything under 24h "Just now", next
-                  // to cards that said Offline.
+                // Who this is, said quietly in one line; the four figures that
+                // answer "will it arrive?" stand under it.
+                h('div', { className: 'stall-facts' },
+                  h('span', { className: 'trust-badge', 'data-testid': 'escrow-line' },
+                    h(MaterialIcon, { name: 'lock', size: 14 }), 'Payment held in escrow'),
+                  // Relative under 1y, year for older accounts.
+                  stallData.seller.joinedAt
+                    ? h('span', { title: new Date(stallData.seller.joinedAt).toLocaleString() },
+                        'Joined ', Date.now() - stallData.seller.joinedAt < 365 * 24 * 3600_000
+                          ? timeAgo(stallData.seller.joinedAt) : new Date(stallData.seller.joinedAt).getFullYear())
+                    : h('span', null, 'Join date unknown'),
+                  // Last seen ON THIS SITE: the same presence field the
+                  // Online/Offline dot on every card reads.
                   stallData.seller.lastSeenAt && (() => {
-                    const age = serverNow() - stallData.seller.lastSeenAt;
-                    const online = age < 15 * 60_000;
-                    return h('div', { className: 'stall-stat' },
-                      h('div', { className: 'stall-stat-label' }, 'Last seen'),
-                      h('div', {
-                        className: 'stall-stat-val',
-                        'data-online': online || undefined,
-                        title: `Last active on ${BRAND.name} ` + new Date(stallData.seller.lastSeenAt).toLocaleString()
-                      }, online ? 'Online now' : timeAgo(stallData.seller.lastSeenAt)));
+                    const online = serverNow() - stallData.seller.lastSeenAt < 15 * 60_000;
+                    return h('span', {
+                      'data-online': online || undefined,
+                      title: `Last active on ${BRAND.name} ` + new Date(stallData.seller.lastSeenAt).toLocaleString()
+                    }, online ? 'Online now' : 'Last seen ' + timeAgo(stallData.seller.lastSeenAt));
                   })(),
+                  stallData.seller.followerCount > 0 && h('span', { 'data-stat': 'followers' },
+                    `${Number(stallData.seller.followerCount).toLocaleString()} follower${stallData.seller.followerCount === 1 ? '' : 's'}`)
+                ),
+                h('div', { className: 'stall-meta stall-stat-grid' },
                   // Trade record, counted from TRADES: delivered, and the
                   // share of decided trades completed. "Lifetime sales"
                   // counted listings marked sold at the moment of purchase,
                   // before anyone knew whether the item would arrive, so it
-                  // could not answer "does this seller deliver?". It stays
-                  // only as the fallback when the record could not be read.
+                  // stays only as the fallback when the record could not be read.
                   stallData.seller.completedTrades != null
                     ? h('div', { className: 'stall-stat', 'data-stat': 'completed',
                         title: 'Trades this seller completed: the buyer confirmed the item, or the release timer ran out after it was marked sent.' },
@@ -10070,78 +10062,25 @@ export function App() {
                         h('span', { className: 'stall-stat-unit' }, ` ${done.toLocaleString()} of ${decided.toLocaleString()}`)));
                   })(),
                   // Delivery time: sale to the buyer having the item, median of
-                  // the last 90 days, from 3 confirmed trades. No figure, no cell.
-                  fmtDelay(stallData.seller.medianDeliveryMs) && h('div', { className: 'stall-stat', 'data-stat': 'delivery',
+                  // the last 90 days, from 3 confirmed trades. Until there is
+                  // one, the last sale (within 60d) stands in its place.
+                  fmtDelay(stallData.seller.medianDeliveryMs) ? h('div', { className: 'stall-stat', 'data-stat': 'delivery',
                     title: 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the last 90 days. Each buyer counts once.' },
                     h('div', { className: 'stall-stat-label' }, 'Delivery time'),
-                    h('div', { className: 'stall-stat-val' }, '~' + fmtDelay(stallData.seller.medianDeliveryMs))),
-                  // Sold in tightest active window (24h > 7d > 30d).
-                  (stallData.seller.soldLast24h > 0 || stallData.seller.soldLast7d > 0 || stallData.seller.soldLast30d > 0) && (() => {
-                    const n24 = Number(stallData.seller.soldLast24h) || 0;
-                    const n7  = Number(stallData.seller.soldLast7d)  || 0;
-                    const n30 = Number(stallData.seller.soldLast30d) || 0;
-                    const tightest = n24 > 0
-                      ? { n: n24, label: 'Last 24h',  title: `${n24} sale${n24 === 1 ? '' : 's'} in the last 24 hours` }
-                      : n7  > 0
-                      ? { n: n7,  label: 'Last 7d',   title: `${n7} sale${n7 === 1 ? '' : 's'} in the last 7 days` }
-                      : { n: n30, label: 'Last 30d',  title: `${n30} sale${n30 === 1 ? '' : 's'} in the last 30 days` };
-                    return h('div', { className: 'stall-stat', title: tightest.title },
-                      h('div', { className: 'stall-stat-label' }, tightest.label),
-                      h('div', { className: 'stall-stat-val dk-good' },
-                        tightest.n.toLocaleString(),
-                        h('span', { className: 'stall-stat-unit' },
-                          ' sale', tightest.n === 1 ? '' : 's')));
-                  })(),
-                  // Last listed (within 30d).
-                  stallData.seller.lastListedAt && (Date.now() - stallData.seller.lastListedAt) < 30 * 24 * 3600_000 && h('div', { className: 'stall-stat' },
-                    h('div', { className: 'stall-stat-label' }, 'Last listed'),
-                    h('div', {
-                      className: 'stall-stat-val',
-                      title: 'Most recent active listing by this seller: ' + new Date(stallData.seller.lastListedAt).toLocaleString()
-                    }, timeAgo(stallData.seller.lastListedAt))
-                  ),
-                  // Last sale (within 60d).
-                  stallData.seller.lastSoldAt && (Date.now() - stallData.seller.lastSoldAt) < 60 * 24 * 3600_000 && h('div', { className: 'stall-stat' },
+                    h('div', { className: 'stall-stat-val' }, '~' + fmtDelay(stallData.seller.medianDeliveryMs)))
+                  : stallData.seller.lastSoldAt && (Date.now() - stallData.seller.lastSoldAt) < 60 * 24 * 3600_000 && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Last sale'),
                     h('div', {
-                      className: 'stall-stat-val dk-good',
+                      className: 'stall-stat-val',
                       title: 'Most recent sale closed by this seller: ' + new Date(stallData.seller.lastSoldAt).toLocaleString()
                     }, timeAgo(stallData.seller.lastSoldAt))
                   ),
-                  // Active listings + followers — terminal stats.
                   // An anonymous shop's count isn't sent.
                   stallData.count != null && h('div', { className: 'stall-stat' },
                     h('div', { className: 'stall-stat-label' }, 'Active listings'),
                     h('div', { className: 'stall-stat-val' },
                       Number(stallData.count).toLocaleString())
-                  ),
-                  stallData.seller.followerCount > 0 && h('div', { className: 'stall-stat' },
-                    h('div', { className: 'stall-stat-label' }, 'Followers'),
-                    h('div', { className: 'stall-stat-val' },
-                      Number(stallData.seller.followerCount).toLocaleString())
-                  ),
-                  // Avg sale price — derived from the same `stallSold`
-                  // sample we already fetch for the 30-day sparkline.
-                  // Surfaces "is this a $5-flips seller or a $500-deals
-                  // seller?" without a buyer needing to scan the recent-
-                  // sales strip manually. Only renders when there's a
-                  // meaningful sample (≥3 sales) so a single anchor sale
-                  // doesn't fake-anchor the average.
-                  Array.isArray(stallSold) && stallSold.length >= 3 && (() => {
-                    const prices = stallSold.map(s => parseFloat(s.price)).filter(p => Number.isFinite(p) && p > 0);
-                    if (prices.length === 0) return null;
-                    const sum = prices.reduce((a, b) => a + b, 0);
-                    const avg = sum / prices.length;
-                    return h('div', { className: 'stall-stat', title: `Mean sale price across the most recent ${prices.length} closed sales` },
-                      h('div', { className: 'stall-stat-label' }, 'Avg sale price'),
-                      h('div', { className: 'stall-stat-val' }, fmt(avg))
-                    );
-                  })(),
-                  // Boss QA cycle 2 S2 — typical-response, response-rate,
-                  // and typical-ship moved out of the stat grid into the
-                  // trust-badges row below. Stats they replace (Joined /
-                  // Last seen / Lifetime sales / Last sale / Active
-                  // listings) stay above as proper stat cards.
+                  )
                 ),
                 // Rating chip — only shows if the seller has at least one
                 // review. Uses a simple star-count visual with the average,
@@ -10944,7 +10883,7 @@ export function App() {
             // probe came back with at least one listing that is no
             // longer ACTIVE. Offers a one-click cleanup so the buyer
             // doesn't have to hunt the ✕ on each stale row.
-            cartHasStale && h('div', { className: 'item-note is-bad' },
+            cartHasStale && h('div', { className: 'item-note is-bad cart-gone' },
               h('span', null,
                 'Some rows in your cart are no longer available. Checkout is paused until you remove them.'),
               h('button', {
@@ -11447,6 +11386,7 @@ export function App() {
       )
     ),
     routeName === 'faq'           && h(FaqModal,        { onClose: () => navigate(paths.market()) }),
+    routeName === 'fees'          && h(FeesModal,       { onClose: () => navigate(paths.market()) }),
     routeName === 'settings'      && h(SettingsModal,   { onClose: () => navigate(paths.market()), me, meLoaded }),
     routeName === 'affiliate'     && h(AffiliateModal,  { onClose: () => navigate(paths.market()) }),
     // Deep-link handling — notifications like TRADE_MESSAGE land us on
@@ -11487,7 +11427,7 @@ export function App() {
       initialTab: route.params?.tab
     }),
     routeName === 'database'      && h(DatabaseModal,      { onClose: () => navigate(paths.market()), onPickItem: (item) => { navigate(paths.item(item.id)); }, me, onWatchlistIds: setWatchlist }),
-    routeName === 'buyorders'     && h(BuyOrdersModal,     { onClose: () => { setPreselectedBuyItem(null); navigate(paths.market()); }, me, wallet, preselectedItem: preselectedBuyItem }),
+    routeName === 'buyorders'     && h(BuyOrdersModal,     { onClose: () => { setPreselectedBuyItem(null); navigate(paths.market()); }, me, wallet, onMeChanged: loadMe, preselectedItem: preselectedBuyItem }),
     routeName === 'loadouts'      && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id) }),
     routeName === 'loadout'       && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id), loadoutId: route.params?.id }),
     routeName === 'notifications' && h(NotificationsModal, { onClose: () => navigate(paths.market()), me }),

@@ -31,8 +31,8 @@ class AfterCommitWork implements TransactionSynchronization {
     }
 
     /** Queues {@code work}, to run without a transaction. Needs an active one now. */
-    static void queue(PlatformTransactionManager tm, Runnable work) {
-        TransactionSynchronizationManager.registerSynchronization(new AfterCommitWork(tm, work, false))
+    static void queue(PlatformTransactionManager tm, Runnable work, boolean bell = false) {
+        TransactionSynchronizationManager.registerSynchronization(new AfterCommitWork(tm, work, bell))
     }
 
     /** Queues best-effort {@code work}, to run in a transaction of its own. */

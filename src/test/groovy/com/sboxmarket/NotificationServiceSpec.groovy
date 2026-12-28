@@ -614,22 +614,33 @@ class NotificationServiceSpec extends Specification {
 
     // ── per-user row cap (write-path trim) ──────────────────────────
 
-    def "push trims a user back to the cap, deleting older than their Nth-newest"() {
-        given: "the user is over the cap; the newest CAP rows oldest is the cutoff"
+    def "push trims a user back to the cap, read and ordinary notices first"() {
+        given:
         notificationRepository.save(_) >> { Notification n -> n.id = 1L; n }
-        notificationRepository.countByUser(10L) >> (NotificationService.MAX_NOTIFICATIONS_PER_USER + 1L)
-        // recent-first; the LAST of the newest-CAP is the cutoff
-        def newest = (0..<NotificationService.MAX_NOTIFICATIONS_PER_USER).collect {
-            new Notification(id: (it + 1) as Long, userId: 10L, createdAt: 9000L - it)
-        }
-        Long expectedCutoff = newest.last().createdAt
-        notificationRepository.findForUser(10L, { it.pageSize == NotificationService.MAX_NOTIFICATIONS_PER_USER }) >> newest
+        notificationRepository.countByUser(10L) >> (NotificationService.MAX_NOTIFICATIONS_PER_USER + 3L)
 
         when:
         service.push(10L, 'SALE', 'over cap')
 
-        then: "everything older than the Nth-newest is purged in one set-based delete"
-        1 * notificationRepository.deleteForUserOlderThan(10L, expectedCutoff) >> 25
+        then: "just the number over the cap is asked for and deleted"
+        1 * notificationRepository.findSpareIds(10L, NotificationService.ORDINARY_KINDS, { it.pageSize == 3 }) >> [4L, 5L, 6L]
+        1 * notificationRepository.deleteAllByIdInBatch([4L, 5L, 6L])
+        0 * notificationRepository.findOldestIds(_, _)
+        0 * notificationRepository.findForUser(_, _)
+    }
+
+    def "push still keeps the cap when too few notices are read or ordinary"() {
+        given:
+        notificationRepository.save(_) >> { Notification n -> n.id = 1L; n }
+        notificationRepository.countByUser(10L) >> (NotificationService.MAX_NOTIFICATIONS_PER_USER + 3L)
+        notificationRepository.findSpareIds(10L, _, _) >> [2L]
+        notificationRepository.findOldestIds(10L, { it.pageSize == 3 }) >> [1L, 2L, 3L]
+
+        when:
+        service.push(10L, 'SALE', 'over cap')
+
+        then:
+        1 * notificationRepository.deleteAllByIdInBatch([2L, 1L, 3L])
     }
 
     def "push does NOT trim a user under the cap (cheap COUNT, no fetch/delete)"() {
@@ -640,8 +651,10 @@ class NotificationServiceSpec extends Specification {
         when:
         service.push(10L, 'SALE', 'under cap')
 
-        then: "under the cap → no newest-N read and no delete"
+        then: "under the cap → no read of old rows and no delete"
         0 * notificationRepository.findForUser(_, _)
-        0 * notificationRepository.deleteForUserOlderThan(_, _)
+        0 * notificationRepository.findSpareIds(_, _, _)
+        0 * notificationRepository.findOldestIds(_, _)
+        0 * notificationRepository.deleteAllByIdInBatch(_)
     }
 }

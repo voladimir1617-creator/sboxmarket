@@ -114,6 +114,7 @@ class SitemapControllerSpec extends Specification {
         body.contains('<loc>https://skinbox.test/loadout</loc>')
         body.contains('<loc>https://skinbox.test/help</loc>')
         body.contains('<loc>https://skinbox.test/faq</loc>')
+        body.contains('<loc>https://skinbox.test/fees</loc>')
         body.contains('<loc>https://skinbox.test/legal/terms.html</loc>')
         body.contains('<loc>https://skinbox.test/legal/cookies.html</loc>')
         // Batch 736 — changelog + status pages are public static HTML

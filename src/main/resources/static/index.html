@@ -150,7 +150,7 @@
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
   <link rel="stylesheet" href="/css/design.css?v=434">
-  <link rel="stylesheet" href="/css/item.css?v=21">
+  <link rel="stylesheet" href="/css/item.css?v=22">
   <!-- What the first paint waits for besides the stylesheets, ahead of the app's
        code. boot-line.js stands in the body, so the browser only asked for it
        after all of that, and the page stayed dark until the last of it. -->
@@ -159,8 +159,8 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/fonts/archivo-latin.woff2">
   <!-- After the stylesheets: nothing is drawn until those are in, and named
        first the scripts took the connection from them. -->
-  <link rel="modulepreload" href="/js/main.js?v=569">
-  <link rel="modulepreload" href="/js/app.js?v=598">
+  <link rel="modulepreload" href="/js/main.js?v=570">
+  <link rel="modulepreload" href="/js/app.js?v=599">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
@@ -256,10 +256,10 @@
   <!-- Pages behind the first paint: no opening above is drawn from these, so
        they stand after it and do not hold it back. The scripts below wait for
        them, so the app never draws without its styles. Same order as ever. -->
-  <link rel="stylesheet" href="/css/account.css?v=20">
-  <link rel="stylesheet" href="/css/sell.css?v=24">
-  <link rel="stylesheet" href="/css/info.css?v=11">
-  <link rel="stylesheet" href="/css/staff.css?v=8">
+  <link rel="stylesheet" href="/css/account.css?v=21">
+  <link rel="stylesheet" href="/css/sell.css?v=25">
+  <link rel="stylesheet" href="/css/info.css?v=12">
+  <link rel="stylesheet" href="/css/staff.css?v=9">
   <noscript>
     <div style="max-width:560px;margin:80px auto;padding:28px 32px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#e2e7f5;background:#0d1320;border:1px solid #1e2840;border-radius:10px;text-align:center;">
       <h2 style="margin:0 0 10px;font-size:20px;color:#1ea5ff;">JavaScript required</h2>
@@ -285,6 +285,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=569"></script>
+  <script type="module" src="/js/main.js?v=570"></script>
 </body>
 </html>

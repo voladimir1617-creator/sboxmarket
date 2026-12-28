@@ -119,7 +119,7 @@ test.describe('pass 98: stall followers for a visitor', () => {
     await page.route('**/api/follows/7', (r) => { following = r.request().method() === 'POST'; return r.fulfill(json({ sellerUserId: 7, following })); });
     await page.goto('/stall/7');
     await page.getByRole('button', { name: /^\+ ?Follow$/ }).click({ timeout: 15_000 });
-    const stat = page.locator('.stall-stat').filter({ hasText: /Followers/i });
+    const stat = page.locator('.stall-facts [data-stat="followers"]');
     await expect(stat).toContainText('1');
     await page.goto('/market');
     await page.goBack();

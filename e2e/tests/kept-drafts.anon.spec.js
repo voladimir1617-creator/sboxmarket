@@ -65,7 +65,7 @@ const FORMS = {
   'a trade chat message': { url: '/profile/trades',
     reach: (p) => row(p).getByRole('button', { name: /^Chat about/ }).click(), box: (p) => p.getByLabel('Message to your trade partner'), send: 'Send' },
   'a dispute': { url: '/profile/trades',
-    reach: (p) => row(p).getByRole('button', { name: /Dispute/ }).click(), box: (p) => p.getByLabel('Report details (optional)'), send: 'File dispute' },
+    reach: async (p) => { await row(p).getByRole('button', { name: /Dispute/ }).click(); await p.getByLabel('Dispute reason').selectOption('Other'); }, box: (p) => p.getByLabel('Report details (optional)'), send: 'File dispute' },
   'a refund request': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),
     reach: (p) => row(p).getByRole('button', { name: /refund/i }).click(), box: (p) => p.getByLabel('Refund / dispute reason'), send: 'Submit request' },
   'a review written from Trades': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),

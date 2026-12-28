@@ -228,9 +228,10 @@ export function LoadFailedNote({ text, onRetry, testId }) {
 
 /** Where a buyer without a Steam trade URL gives it: in the dialog that needs it. */
 export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where should the item be sent?', value, error, onChange }) {
-  // On a phone the reason came out under the dialog's buttons.
+  // On a phone the reason came out under the dialog's buttons. Those stick to
+  // the foot of the box that scrolls, so 'nearest' put it just behind them.
   const errRef = useRef(null);
-  useEffect(() => { if (error) errRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  useEffect(() => { if (error) errRef.current?.scrollIntoView({ block: 'center' }); }, [error]);
   return h('div', { className: 'buy-confirm-tradeurl', 'data-testid': id },
     h('label', { htmlFor: id + '-input', className: 'buy-confirm-tradeurl-label' }, label),
     h('div', { className: 'buy-confirm-tradeurl-hint' },

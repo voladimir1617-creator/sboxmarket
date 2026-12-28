@@ -1012,13 +1012,20 @@ class ListingService {
         def priceDrops = []
         def cutFrom = [:] as Map<Long, BigDecimal>
         int touched = 0, skipped = 0
+        // Why each untouched row kept its price, so the seller is not left guessing.
+        def kept = []
         active.each { l ->
-            if (l.listingType == 'AUCTION') { skipped++; return }
+            if (l.listingType == 'AUCTION') { skipped++; kept << [listingId: l.id, reason: 'AUCTION']; return }
             def newPrice = (l.price * factor).setScale(2, BigDecimal.ROUND_HALF_UP)
             // Respect the same bounds as the single-listing editor.
             if (newPrice < new BigDecimal('0.01')) newPrice = new BigDecimal('0.01')
             if (newPrice > new BigDecimal('100000')) newPrice = new BigDecimal('100000')
-            if (newPrice == l.price) { skipped++; return }
+            if (newPrice == l.price) {
+                skipped++
+                kept << [listingId: l.id, reason: percent < BigDecimal.ZERO && l.price <= new BigDecimal('0.01') ? 'LOWEST'
+                    : percent > BigDecimal.ZERO && l.price >= new BigDecimal('100000') ? 'HIGHEST' : 'TOO_SMALL']
+                return
+            }
             // Suppress PRICE_DROPPED bells for HIDDEN rows: PurchaseService.buy
             // rejects every hidden listing with ListingNotAvailableException,
             // so pinging cart-holders to "check out before it sells" points
@@ -1104,7 +1111,7 @@ class ListingService {
                 }
             }
         }
-        [touched: touched, skipped: skipped, percent: percent]
+        [touched: touched, skipped: skipped, kept: kept.take(500), percent: percent]
     }
 
     List<Listing> findOwnedBy(Long buyerUserId) {

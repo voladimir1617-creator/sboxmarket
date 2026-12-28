@@ -22,7 +22,7 @@ import spock.lang.Unroll
  *   - Logout aliases: /logout, /signout, /sign-out
  *   - Shopping:       /buy, /shop, /browse
  *   - Profile:        /me, /account, /preferences, /trades
- *   - Fees doc:       /fees, /pricing, /fees-and-pricing
+ *   - Fees doc:       /pricing, /fees-and-pricing
  *   - Database:       /database, /loadouts, /notification, /buyorders, /orders, /watch
  *   - Legal:          /refunds, /trade-safety, /safety, /disclaimer, /risk,
  *                     /acceptable-use, /aup, /responsible-disclosure, /security,
@@ -67,11 +67,9 @@ class ReflexiveRedirectSpec extends Specification {
         '/account'                    | '/profile/personal'
         '/preferences'                | '/settings'
         '/trades'                     | '/profile/trades'
-        // Fees / pricing — footer link points to /faq
-        // already; reflexive URLs match.
-        '/fees'                       | '/faq'
-        '/pricing'                    | '/faq'
-        '/fees-and-pricing'           | '/faq'
+        // Fees / pricing: /fees is a page of its own, as the footer links it.
+        '/pricing'                    | '/fees'
+        '/fees-and-pricing'           | '/fees'
         // Plural / singular drift from real route names.
         '/database'                   | '/db'
         '/loadouts'                   | '/loadout'

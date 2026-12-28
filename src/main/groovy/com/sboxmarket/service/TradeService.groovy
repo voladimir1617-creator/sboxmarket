@@ -814,13 +814,17 @@ class TradeService {
             t.id, '/profile?tab=trades')
     }
 
+    private static final List<String> SALE_BELLS = ['TRADE_REQUESTED', 'TRADE_OPENED']
+
     /** The seller's sale bell for a purchase that is in the database but whose
      *  commit never answered: the bell waited for that answer and was dropped. */
     void ringSaleAgain(Long listingId) {
         def t = tradeRepository.findByListingId(listingId)
         if (t?.sellerUserId == null) return
         // Both sides are told here and by the caller, not by the sweep as well.
-        owedWork?.forget('bell', t.id)
+        // Only the sale's own bells: the trade may have moved on meanwhile, and
+        // whoever cancelled or accepted it still has to ring theirs.
+        owedWork?.forgetBells(t.id, SALE_BELLS)
         def buyer = steamUserRepository?.findById(t.buyerUserId)?.orElse(null)
         pushSaleBell(t, buyer?.displayName ?: 'a buyer', t.state == 'PENDING_SELLER_SEND')
     }
