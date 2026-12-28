@@ -361,7 +361,7 @@ class CorrelationIdFilter extends OncePerRequestFilter {
                 path.startsWith('/loadout/') ||
                 ogExact in [
                     '/market', '/search', '/db', '/help', '/loadout',
-                    '/affiliate', '/faq',
+                    '/affiliate', '/faq', '/fees',
                     // privateShell() routes — it sets its own
                     // `no-cache, must-revalidate`; excluding them here
                     // stops a (harmless but malformed) duplicate header.

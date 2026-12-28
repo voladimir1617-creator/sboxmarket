@@ -152,8 +152,8 @@ test.describe('pass184 · Stall refetch lands on its own stall (real jar, writes
     await expect(page.getByRole('heading', { name: /^GhostlyDeals(, Verified)?$/ })).toBeVisible({ timeout: 20_000 });
     await (await status4).finished();
     await settle(page);
-    // GhostlyDeals has no followers, so no Followers stat.
-    const followers = page.locator('.stall-stat').filter({ hasText: /^Followers/ });
+    // GhostlyDeals has no followers, so no follower count.
+    const followers = page.locator('.stall-facts [data-stat="followers"]');
     await expect(followers).toHaveCount(0);
     release();
     await (await posted).finished();

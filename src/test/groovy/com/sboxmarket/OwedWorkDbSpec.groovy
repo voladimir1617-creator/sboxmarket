@@ -283,6 +283,25 @@ class OwedWorkDbSpec extends Specification {
         notes() == 0
     }
 
+    def "ringing a sale again leaves the bell of a later step alone"() {
+        given: "a sale nobody rang for yet, cancelled before the server rang it again"
+        def t = buy()
+        jdbc.update('delete from notifications')
+        new TransactionTemplate(tm).executeWithoutResult {
+            ['TRADE_REQUESTED', 'TRADE_OPENED', 'TRADE_CANCELLED'].each {
+                owedWork.owe('bell', t.id, [user: seller.id, about: it, title: it, body: 'é' * 180, ref: t.id, path: '/p'])
+            }
+        }
+
+        when:
+        tradeService.ringSaleAgain(t.listingId)
+        sweeper.sweep()
+
+        then: "the sale is told once, by this call, and the cancel by the sweep"
+        bells(seller, t.id) == ['TRADE_REQUESTED', 'TRADE_CANCELLED']
+        notes() == 0
+    }
+
     def "a bell that could not be saved is rung by the sweep"() {
         given:
         def l = listing()

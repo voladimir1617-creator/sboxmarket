@@ -50,11 +50,12 @@ test.describe('public smoke (signed out)', () => {
     await expect(box.locator('.modal-stat-val')).not.toHaveText('—');
   });
 
-  test('Fees & Pricing lands on fee tiles, and the FAQ ends with a way to support', async ({ page }) => {
+  test('Fees & Pricing lands on the fees, and the FAQ ends with a way to support', async ({ page }) => {
     await page.goto('/faq');
-    await expect(page.locator('.site-footer').getByRole('link', { name: 'Fees & Pricing' })).toHaveAttribute('href', '/faq', { timeout: 15_000 });
-    // From the FAQ's own footer it goes back up to the fees.
-    await page.locator('.site-footer').getByRole('link', { name: 'Fees & Pricing' }).click();
+    const link = page.locator('.site-footer').getByRole('link', { name: 'Fees & Pricing' });
+    await expect(link).toHaveAttribute('href', '/fees', { timeout: 15_000 });
+    await link.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Fees' })).toBeVisible();
     await expect(page.getByTestId('faq-fee-tiles')).toBeInViewport();
     // The legal pages' footers and old bookmarks still carry the old search.
     await page.goto('/faq?q=' + encodeURIComponent('platform fee'));

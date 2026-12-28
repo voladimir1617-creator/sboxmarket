@@ -249,12 +249,9 @@ class WebConfig implements WebMvcConfigurer {
         registry.addRedirectViewController('/security',               '/legal/responsible-disclosure.html')
         registry.addRedirectViewController('/tos',                    '/legal/terms.html')
         registry.addRedirectViewController('/eula',                   '/legal/terms.html')
-        // The FAQ opens on the fees; a ?q= here looked like a failed search.
-        // A user who types /fees or /pricing in the address bar should
-        // land on the same FAQ section instead of the SPA 404 view.
-        registry.addRedirectViewController('/fees',                   '/faq')
-        registry.addRedirectViewController('/pricing',                '/faq')
-        registry.addRedirectViewController('/fees-and-pricing',       '/faq')
+        // The fees have a page of their own; other words for it lead there.
+        registry.addRedirectViewController('/pricing',                '/fees')
+        registry.addRedirectViewController('/fees-and-pricing',       '/fees')
 
         // Batch 1063 — clean-URL aliases for the handful of .html static
         // pages that a human might type without the extension. These
@@ -365,7 +362,7 @@ class WebConfig implements WebMvcConfigurer {
         '/',
         '/market', '/search', '/cart', '/db', '/sell', '/loadout',
         '/profile', '/wallet', '/watchlist', '/offers', '/buy-orders',
-        '/notifications', '/support', '/help', '/faq', '/settings',
+        '/notifications', '/support', '/help', '/faq', '/fees', '/settings',
         '/affiliate', '/admin', '/csr',
         '/item/{id:[0-9]+}',
         '/stall/{id:[0-9]+}',

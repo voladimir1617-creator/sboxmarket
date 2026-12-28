@@ -18,7 +18,7 @@ import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialo
 import {
   fetchOfferThread, fetchSimilar, fetchItemVelocity, reportListing,
   fetchReportReasons, setTradeUrl, fetchItemsByIds, fetchReviewSummary, fetchRecentSales,
-  fetchBuyOrderCountForItem, fetchBuyOrderBook, fetchDeliveryPolicy, fetchSellerTrust, fetchListingById
+  fetchBuyOrderCountForItem, fetchBuyOrderBook, fetchDeliveryPolicy, fetchSellerTrust, fetchListingById, fetchBidHistory
 } from './api.js';
 
 // Where a pause is explained: a disputed deposit on the Wallet page, a claim on its trade.
@@ -37,14 +37,18 @@ export const closedOfferWhy = (offer, rows, isIncoming) => {
 // How an offer stands, to its buyer, its seller or (no side) anyone. A counter
 // is the seller's: REJECTED means he took it back, DECLINED that the buyer said
 // no. A CANCELLED one ended some other way, or before DECLINED was kept.
-export const offerStatus = (o, side) => (o.author === 'SELLER' && {
+// `rows` is the list the offer is in: an offer the buyer raised is closed as
+// CANCELLED, with the higher one pointing back at it.
+const raisedTo = (o, rows) => o.author !== 'SELLER' && o.status === 'CANCELLED'
+  && (rows || []).find(x => x.author !== 'SELLER' && x.parentOfferId === o.id);
+export const offerStatus = (o, side, rows) => (raisedTo(o, rows) && `Raised to ${fmt(raisedTo(o, rows).amount)}`) || (o.author === 'SELLER' && {
   DECLINED: side === 'buyer' ? 'You declined' : 'Buyer declined',
   REJECTED: side === 'seller' ? 'You withdrew' : 'Seller withdrew',
   CANCELLED: 'Closed' }[o.status]) ||
   { PENDING: 'Pending', ACCEPTED: 'Accepted', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
     EXPIRED: 'Expired', COUNTERED: 'Countered', CLOSED: 'Closed', DECLINED: 'Declined' }[o.status] || o.status;
 /** The status filter that offer is under, and its colour. */
-export const offerBucket = (o) => (o.author === 'SELLER' && { REJECTED: 'CANCELLED', CANCELLED: 'CLOSED' }[o.status]) || o.status;
+export const offerBucket = (o, rows) => (raisedTo(o, rows) && 'CLOSED') || (o.author === 'SELLER' && { REJECTED: 'CANCELLED', CANCELLED: 'CLOSED' }[o.status]) || o.status;
 export const fmtUsd = (v) => {
   const n = Math.round((Number(v) || 0) * 100) / 100;
   return (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -227,36 +231,28 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
     body = h('div', { className: 'seller-trust-note', 'data-state': 'none' }, 'No public trade record.');
   } else {
     // One row of figures for every seller with a record
-    // (White.market shows "1 Success deals · 100% · - Delivery time"). A
-    // figure we do not have reads "–", never a made-up value: the success
-    // rate only exists once a trade has been decided, and the time to send
-    // only from 3 timed trades.
+    // (White.market shows "1 Success deals · 100%"). A
+    // figure we do not have is left out: the success rate only exists once a
+    // trade has been decided, and both times only from 3 timed trades.
     const cells = [
       { key: 'completed', val: completed.toLocaleString(), label: completed === 1 ? 'trade completed' : 'trades completed',
         tip: 'Trades this seller completed: the buyer confirmed the item, or the release timer ran out after it was marked sent.' },
     ];
     if (decided > 0) cells.push({ key: 'rate', val: rec.completionRate + '%', label: `completed (${completed} of ${decided})`,
       tip: 'Share of this seller\'s decided trades they completed. Only trades the seller cancelled or let time out count against it; a buyer backing out does not.' });
-    cells.push({ key: 'ship', val: ship ? '~' + ship : '–', label: 'median time to send',
-      tip: ship
-        ? 'Median time from sale to the seller marking the Steam trade offer sent, over their last 90 days (shown from 3 trades).'
-        : 'Not enough timed trades yet: shown once the seller has sent 3 trades in the last 90 days.' });
+    if (ship) cells.push({ key: 'ship', val: '~' + ship, label: 'median time to send',
+      tip: 'Median time from sale to the seller marking the Steam trade offer sent, over their last 90 days (shown from 3 trades).' });
     // Delivery time: sale to the buyer HAVING the item (they confirmed it, or
-    // the escrow bot saw its Steam offer accepted). "–" until 3 such trades
+    // the escrow bot saw its Steam offer accepted). Shown from 3 such trades
     // in 90 days; a trade released by the timer or by staff never counts,
     // because nobody saw the item arrive.
-    cells.push({ key: 'delivery', val: delivery ? '~' + delivery : '–', label: 'delivery time',
-      tip: delivery
-        ? 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the seller\'s last 90 days (shown from 3 trades).'
-        : 'Not measured yet: shown once 3 of this seller\'s trades in the last 90 days were confirmed as received.' });
+    if (delivery) cells.push({ key: 'delivery', val: '~' + delivery, label: 'delivery time',
+      tip: 'Median time from sale to the buyer having the item (they confirmed it, or the escrow bot saw its Steam offer accepted), over the seller\'s last 90 days (shown from 3 trades).' });
     if (reviews > 0 && rec.rating != null) cells.push({ key: 'rating', val: Number(rec.rating).toFixed(1),
       label: `rating (${reviews} review${reviews === 1 ? '' : 's'})`, icon: 'star',
       tip: 'Average of the reviews buyers left after completed trades.' });
-    // Nothing known yet: the one true figure and what covers the buyer, not
-    // a row of dashes with a sentence under it saying the same.
-    const blank = decided === 0 && !ship && !delivery && !reviews;
     const stats = h('div', { className: 'seller-trust-stats' },
-      (blank ? cells.slice(0, 1) : cells).map(c => h('div', { key: c.key, className: 'seller-trust-stat', 'data-stat': c.key, title: c.tip },
+      cells.map(c => h('div', { key: c.key, className: 'seller-trust-stat', 'data-stat': c.key, title: c.tip },
         h('span', { className: 'seller-trust-val' }, c.icon && h(LineIcon, { name: c.icon, size: 12 }), c.val),
         h('span', { className: 'seller-trust-label' }, c.label))),
       decided === 0 && h('div', { className: 'seller-trust-note is-new', 'data-state': 'new' },
@@ -626,11 +622,16 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   useEffect(() => {
     if (shownAuctionId == null || listings.some(l => l && l.id === shownAuctionId)) { setGoneAuction(null); return; }
     let alive = true;
-    fetchListingById(shownAuctionId, { fresh: true }).then(l => {
-      if (alive) setGoneAuction({ id: shownAuctionId, row: l && l.item?.id === item?.id ? l : null });
+    fetchListingById(shownAuctionId, { fresh: true }).then(async l => {
+      const row = l && l.item?.id === item?.id ? l : null;
+      // The listing does not say who won; the viewer's own bid row does.
+      const bidRows = me?.id != null && row?.listingType === 'AUCTION' && row.status === 'SOLD' && !row.unsold && row.bidCount > 0
+        ? await fetchBidHistory(row.id).catch(() => null) : null;
+      const won = (bidRows || []).find(b => b.status === 'WON' && b.bidderUserId === me.id);
+      if (alive) setGoneAuction({ id: shownAuctionId, row, paid: won ? won.amount : null });
     });
     return () => { alive = false; };
-  }, [shownAuctionId, listings, item?.id]);
+  }, [shownAuctionId, listings, item?.id, me?.id]);
   // Seller rating cache — { sellerUserId → { count, average } }. Populated
   // in parallel when the modal opens so every row in the Active Listings
   // section can show an inline reputation chip next to the seller name.
@@ -1471,8 +1472,14 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // Taken down before its end; with no bids it reads SOLD back to the seller.
   const endedCancelled = !!endedRow && (endedRow.status === 'CANCELLED' ||
     (endedRow.unsold && endedRow.listingType === 'AUCTION' && !endedRow.bidCount && endedRow.soldAt < endedRow.expiresAt));
+  // The winner is back: that goes first, above another copy's price and Buy.
+  const wonNote = gone?.paid != null && listings.length > 0 &&
+    h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
+      h('span', null, h('strong', null, 'You won this auction! '), `You paid ${fmt(gone.paid)}. The listings here are other copies.`),
+      h('a', { className: 'btn btn-sm', href: endedRow.sellerUserId == null ? '/sell?source=internal' : '/profile/trades' },
+        endedRow.sellerUserId == null ? 'See your item' : 'Follow the trade'));
   // With no other copy to tell apart, the panel's own result says it once.
-  const endedNote = gone && !pickedFixed && !(auctionOver && listings.length === 0) && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
+  const endedNote = !wonNote && gone && !pickedFixed && !(auctionOver && listings.length === 0) && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
     h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
       // A cancelled or unpaid auction has a last bid too, but no price it ended at.
       h('span', null, h('strong', null, !endedRow ? 'The listing you opened is not available'
@@ -1546,6 +1553,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
 
         // ── Buy panel: name, price, the one action, who and when ──
         h('div', { className: 'item-panel', ref: setPanelEl },
+          wonNote,
           h('a', {
             className: 'modal-name-rarity rarity-' + (item.rarity || 'Standard').replace(/\s+/g, '-'),
             href: '/market?rarity=' + encodeURIComponent(item.rarity || 'Standard'),
@@ -1569,7 +1577,6 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
                 : h('div', { className: 'modal-stat-val' }, 'Not listed'),
               floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice)))),
-            soldOut && h(EscrowLine, { sold: true }),
             h('div', { className: 'modal-stat-box item-steam' },
               h('div', { className: 'visually-hidden' }, 'Steam reference'),
               h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),
@@ -2376,7 +2383,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   title: o.sellerReply
                 }, '“', h('span', { dir: 'auto' }, o.sellerReply), '”'),
                 h('div', { className: 'item-offer-status' },
-                  offerStatus(o, !me ? null : o.buyerUserId === me.id ? 'buyer' : o.sellerUserId === me.id ? 'seller' : null)),
+                  offerStatus(o, !me ? null : o.buyerUserId === me.id ? 'buyer' : o.sellerUserId === me.id ? 'seller' : null, thread)),
                 // Only its two sides: everyone else gets the thread without names.
                 (() => {
                   const mine = me && o.buyerUserId === me.id;

@@ -11,7 +11,7 @@ import {
   moneyInputError, itemBidTag
 } from './utils.js';
 import {
-  ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, ReasonDrawer, LineIcon, NearestNames, LoadFailed
+  ItemImage, posterGlyph, upscaleSteamImage, RarityBadge, MaterialIcon, ReasonDrawer, LineIcon, NearestNames, LoadFailed, TradeUrlField
 } from './primitives.js';
 import { InfoModal, SignInNeededEmptyState } from './info-modal.js';
 import { AccountPage } from './account-nav.js';
@@ -22,7 +22,7 @@ import {
   fetchLoadout, createLoadout, setLoadoutSlot, lockLoadoutSlot, generateLoadout, deleteLoadout,
   favoriteLoadout, cloneLoadout, updateLoadout, fetchListingsForItem, fetchNotifications,
   markAllNotificationsRead, markNotificationsReadBatch, markNotificationRead, clearReadNotifications,
-  deleteNotificationsBatch, deleteNotification, fetchWatchlist, starItem, unstarItem
+  deleteNotificationsBatch, deleteNotification, fetchWatchlist, starItem, unstarItem, setTradeUrl
 } from './api.js';
 import { maxOverFloor, fmtUsd, buyableNow, dayLabel } from './auction-panel.js';
 // An unlisted item has no floor to start below, so the field stays empty.
@@ -803,7 +803,7 @@ const deleteInFlight = new Set();
 
 // `OrderList` is Profile > Buy Orders (modals.js passes it in), so both pages
 // show the same orders with the same buttons.
-export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList }) {
+export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChanged, OrderList }) {
   const [shownCount, setShownCount] = useState(null);  // null until the orders load
   const [placed, setPlaced]   = useState(0);           // re-reads the list after each new order
   const [creating, setCreating] = useState(!!preselectedItem);
@@ -832,16 +832,46 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
   // pair. Refreshed with a 400ms debounce whenever the user edits the
   // max price so the chip updates as they tune the number.
   const [projectedPos, setProjectedPos] = useState(null);
+  // A max a copy on sale already meets is refused on sending; say it while typing.
+  const [over, setOver] = useState(null);
+  const overFloor = async (max) => {
+    const now = await buyableNow(picked.id, me?.id, max);
+    // An item nobody is selling has no floor, and a standing order on it is
+    // fine. The catalogue's floor stands in when the listings can't be read.
+    const floor = now ? now.floor : parseFloat(picked.lowestPrice);
+    return maxOverFloor(max, floor) && { max, floor };
+  };
   useEffect(() => {
     const maxNum = parseMoneyInput(maxPrice);
+    setOver(null);
     if (!picked?.id || !(maxNum > 0)) { setProjectedPos(null); return; }
     let alive = true;
     const t = setTimeout(async () => {
-      const n = await fetchBuyOrderProjectedPosition(picked.id, maxNum);
-      if (alive) setProjectedPos(n);
+      const [n, o] = await Promise.all([fetchBuyOrderProjectedPosition(picked.id, maxNum), overFloor(maxNum)]);
+      if (alive) { setProjectedPos(n); setOver(o); }
     }, 400);
     return () => { alive = false; clearTimeout(t); };
   }, [picked?.id, maxPrice]);
+  // The trade URL an order needs is set right here, as at the bid field.
+  const [urlDraft, setUrlDraft] = useState('');
+  const [urlErr, setUrlErr] = useState('');
+  const [urlBusy, setUrlBusy] = useState(false);
+  const tradeUrlMissing = !!me && !(me.tradeUrl && String(me.tradeUrl).trim());
+  const saveUrl = async () => {
+    if (!tradeUrlMissing) return true;
+    if (!urlDraft.trim()) {
+      setUrlErr('Paste your Steam trade URL first.');
+      document.getElementById('buyorder-tradeurl-input')?.focus();
+      return false;
+    }
+    const res = await setTradeUrl(urlDraft.trim());
+    if (!res || res.error || res.code) {
+      setUrlErr((res && (res.message || res.error)) || 'That trade URL was not accepted. Check it and try again.');
+      return false;
+    }
+    try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the order does not depend on it */ }
+    return true;
+  };
 
 
   // Catalogue pool for the autocomplete search
@@ -889,11 +919,9 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
     if (moneyInputError(maxPrice)) { setErr(moneyInputError(maxPrice)); return; }
     const max = parseMoneyInput(maxPrice);
     if (!max || max <= 0) { setErr('Enter a max price above zero'); return; }
-    // An item nobody is selling has no floor, and a standing order on it is
-    // fine. The catalogue's floor stands in when the listings can't be read.
-    const now = await buyableNow(picked.id, me.id, max);
-    const over = maxOverFloor(max, now ? now.floor : parseFloat(picked.lowestPrice));
-    if (over) { setErr(over); return; }
+    const tooHigh = await overFloor(max);
+    setOver(tooHigh);
+    if (tooHigh) return;
     // Quantity guard. The backend enforces @Positive + @Max(100) on
     // CreateBuyOrderRequest.quantity, so a typed `-3` / `0` / `250` / a
     // bare `2.5` would bounce back as a generic HTTP 400. Validate here
@@ -913,6 +941,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
     setBusy(true);
     const itemName = picked.name;
     try {
+      if (!await saveUrl()) return;
       const res = await createBuyOrder({
         itemId:   picked.id,
         category: picked.category,   // snapshot the category for display only
@@ -952,26 +981,23 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
     } finally { setBusy(false); }
   };
 
-  // Trade-URL nag (batch 388). A buy order that matches a listing fires
-  // PurchaseService.buy, which refuses without a Steam trade URL — the
-  // server also rejects buy-order creation itself. Surface the blocker
-  // upfront so the buyer fixes Profile before committing to a standing
-  // order. Only renders when the viewer actually has no URL set.
-  const tradeUrlMissing = me && !(me.tradeUrl && String(me.tradeUrl).trim());
+  // A buy order buys by itself, and PurchaseService refuses without a Steam
+  // trade URL, so the server refuses the order too. Ask for it first.
   return h(AccountPage, { title: shownCount === null ? 'Buy Orders' : `Buy Orders · ${shownCount}`, onClose, active: 'buyorders', me },
-    tradeUrlMissing && h('div', {
-      className: 'acct-note warn', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }
+    tradeUrlMissing && h('form', {
+      style: { maxWidth: 620, marginBottom: 16 },
+      onSubmit: async (e) => {
+        e.preventDefault();
+        if (urlBusy || busyRef.current) return;
+        setUrlBusy(true);
+        try { if (await saveUrl()) toast('Trade URL saved. You can place a buy order now.', 'ok'); } finally { setUrlBusy(false); }
+      }
     },
-      h('span', { style: { flex: '1 1 200px' } },
-        h('strong', null, 'Steam trade URL needed'),
-        ' — a buy order auto-purchases on match; sellers can\'t ship without your URL.'),
-      h('a', {
-        href: '/profile',
-        className: 'btn btn-accent btn-sm',
-        onClick: (e) => { e.stopPropagation(); onClose && onClose(); followInternalLink(e); }
-      }, 'Open Profile')
+      h(TradeUrlField, { id: 'buyorder-tradeurl', label: 'A buy order needs your Steam trade URL', value: urlDraft, error: urlErr,
+        onChange: (v) => { setUrlDraft(v); setUrlErr(''); } }),
+      h('button', { type: 'submit', className: 'btn btn-accent', 'aria-disabled': urlBusy || undefined }, urlBusy ? 'Saving…' : 'Save trade URL')
     ),
-    // No trade URL: the notice above holds the one thing to do next. A dead
+    // No trade URL: the field above is the one thing to do next. A dead
     // Create button under it read as a second, broken way forward.
     !tradeUrlMissing && h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
       h('button', {
@@ -1061,7 +1087,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
         // committing. Green at #1 (next to fill), amber #2–#3, muted
         // deeper. Silent while the request is in flight or inputs
         // are invalid.
-        projectedPos != null && (() => {
+        !over && projectedPos != null && (() => {
           const cls = projectedPos <= 1 ? 'var(--green)'
                    :  projectedPos <= 3 ? 'var(--warn)'
                    :                      'var(--text-muted)';
@@ -1073,6 +1099,13 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, OrderList 
             title: tip
           }, 'At this price · #' + projectedPos + ' in queue');
         })(),
+        over && h('div', { className: 'acct-note warn', role: 'alert', 'data-testid': 'buyorder-over', style: { marginTop: 8 } },
+          `A copy is on sale for ${fmtUsd(over.floor)}, so an order at ${fmtUsd(over.max)} has nothing to wait for. Buy it now, or set a max under ${fmtUsd(over.floor)}. `,
+          h('a', {
+            href: '/item/' + picked.id,
+            style: { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' },
+            onClick: (e) => { e.stopPropagation(); followInternalLink(e); }
+          }, 'See the copies on sale →')),
         h('div', { className: 'wallet-input-label' }, 'Quantity'),
         // max:100 mirrors the backend @Max(100) on quantity so the
         // native number-spinner clamps and the field hints the ceiling.

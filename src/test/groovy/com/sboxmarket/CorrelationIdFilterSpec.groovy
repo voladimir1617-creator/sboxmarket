@@ -197,7 +197,7 @@ class CorrelationIdFilterSpec extends Specification {
             '/market', '/market/', '/search', '/search/',
             '/db', '/db/', '/help', '/help/',
             '/loadout', '/affiliate', '/affiliate/',
-            '/faq', '/faq/',
+            '/faq', '/faq/', '/fees', '/fees/',
             // privateShell() routes — controller sets its own
             // `no-cache, must-revalidate`; filter must not duplicate it.
             '/profile', '/wallet', '/cart', '/offers', '/buy-orders',

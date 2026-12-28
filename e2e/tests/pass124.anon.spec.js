@@ -104,8 +104,6 @@ test.describe('Sales counts are grouped like the counts beside them', () => {
         soldAt: now - (i % 20) * 86400e3, listingType: 'BUY_NOW' }))));
     });
     await page.goto(`${base}/stall/2`);
-    // The stall stat already groups it; the sales strip now agrees.
-    await expect(page.locator('.stall-stat').filter({ hasText: 'Last 7d' })).toContainText('2,500');
     await expect(page.locator('.stall-recent-sales .stall-reviews-head').filter({ hasText: /^Sales · last 30 days/ })).toContainText(/^Sales · last 30 days\s*2,500 sales · /);
   });
 });

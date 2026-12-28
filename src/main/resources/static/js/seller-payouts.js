@@ -140,6 +140,16 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
         + (num(inFlight.amount) > 0 ? ' · ' + money(inFlight.amount) + ' on its way' : '') }
   ];
 
+  // Beside the figure where there is room, under Payout details on a phone.
+  const request = (cls, testId) => h('button', {
+    type: 'button',
+    className: 'btn btn-ghost btn-sm ' + cls,
+    disabled: action.disabled,
+    title: action.tip,
+    'data-testid': testId,
+    onClick: () => (action.to ? navigate(action.to) : navigate('/wallet/withdraw'))
+  }, action.label);
+
   return h('section', {
     className: 'seller-payouts',
     'data-testid': 'seller-payouts',
@@ -155,14 +165,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
         'aria-expanded': open, 'aria-controls': 'seller-payouts-details',
         onClick: () => setOpen(v => !v)
       }, open ? 'Hide details' : 'Payout details'),
-      h('button', {
-        type: 'button',
-        className: 'btn btn-ghost btn-sm',
-        disabled: action.disabled,
-        title: action.tip,
-        'data-testid': 'seller-payouts-request',
-        onClick: () => (action.to ? navigate(action.to) : navigate('/wallet/withdraw'))
-      }, action.label)
+      request('is-wide', 'seller-payouts-request')
     ),
     h('div', { id: 'seller-payouts-details', className: 'seller-payouts-details', hidden: !open },
     h('div', { className: 'wallet-activity-grid' },
@@ -180,7 +183,8 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
       h('strong', null, 'Next payout: '),
       loading ? null : next.text,
       !loading && next.date ? h('span', null, ' ', h('strong', null, day(next.date)), '.') : null,
-      !loading && !p.live && h('span', null, TEST_MODE)
+      !loading && !p.live && h('span', null, TEST_MODE),
+      request('is-phone')
     ),
     history.length > 0 && h('div', { className: 'seller-payouts-history' },
       h('div', { className: 'wallet-activity-label' }, 'Payout history'),

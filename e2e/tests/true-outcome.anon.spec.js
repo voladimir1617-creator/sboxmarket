@@ -99,7 +99,7 @@ test('the new buy order form drops its red error once the price is corrected', a
   const max = page.getByRole('textbox', { name: 'Maximum price per item' });
   await max.fill('3');
   await page.getByRole('button', { name: 'Place Buy Order' }).click();
-  const err = page.getByText(/is at or above the current floor/);
+  const err = page.getByText('A copy is on sale for $0.57, so an order at $3.00 has nothing to wait for.');
   await expect(err).toBeVisible();
   await max.fill('0.40');
   await expect(err).toHaveCount(0);

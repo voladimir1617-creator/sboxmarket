@@ -109,6 +109,16 @@ class RelistPlatformHeldSpec extends Specification {
         !service.relistNeedsSteamDeposit(10L, 50L)
     }
 
+    def "bot off: his own Steam item is listed again from the Steam tab, one bought here from Platform Inventory"() {
+        given:
+        def off = new SellService(listingRepository: listingRepository)
+        listingRepository.findById(50L) >>> [Optional.of(owned(10L, '111222333')), Optional.of(owned(null, null))]
+
+        expect:
+        off.relistNeedsSteamDeposit(10L, 50L)
+        !off.relistNeedsSteamDeposit(10L, 50L)
+    }
+
     def "bot on: someone else's row is never exempt"() {
         given:
         listingRepository.findById(50L) >> Optional.of(owned(null, null))

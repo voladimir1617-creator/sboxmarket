@@ -61,7 +61,9 @@ for (const [width, height] of SIZES) {
       await item(page, [], 24.97);
       await page.goto('/item/5');
       await expect(page.locator('.announce-banner')).toBeVisible({ timeout: 15_000 });
-      await onScreen(page, [['.item-sold .modal-stat-val', 'Sold out'], ['.item-sold .modal-stat-label', 'Last sold $24.97'], [ESCROW, 'Payments held in escrow']]);
+      await onScreen(page, [['.item-sold .modal-stat-val', 'Sold out'], ['.item-sold .modal-stat-label', 'Last sold $24.97']]);
+      // Nothing to pay for, so no word on where a payment waits.
+      await expect(page.locator(ESCROW)).toHaveCount(0);
       await expect(page.locator('.modal-stats')).not.toContainText('Listing price');
     });
   });
