@@ -253,7 +253,7 @@ class OwnerMoneyFiguresDbSpec extends Specification {
     def "each day stands on its own row, and older sales count in the total only"() {
         given:
         def seller = person(); def buyer = person(200G)
-        def today = System.currentTimeMillis() - System.currentTimeMillis() % DAY
+        def today = System.currentTimeMillis().intdiv(DAY) * DAY   // the clock is read once: two reads can lie a millisecond apart
         def before = admin.dashboardStats()
 
         when: 'the last moment of one day, the first of the next, and 40 days ago'
