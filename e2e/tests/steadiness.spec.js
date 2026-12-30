@@ -31,7 +31,7 @@ test('My stall keeps the Payouts card in place while its figures load', async ({
     await route.continue();
   });
   await page.goto('/me/stall');
-  const toolbar = page.locator('.stall-toolbar');
+  const toolbar = page.locator('.mystall-tabs');
   await expect(toolbar).toBeVisible({ timeout: 15_000 });
   // Where it sits at first paint, while the card's data is still held back.
   const before = await toolbar.evaluate((e) => e.getBoundingClientRect().top);

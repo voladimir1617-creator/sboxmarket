@@ -709,7 +709,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
       // "Request failed (HTTP 401)" string which reads as a bug.
       if (r.status === 401) {
         // Broadcast so the App can flip `me` back to null (the nav avatar
-        // becomes "Sign in with Steam" again) without waiting for a
+        // becomes "Sign in through Steam" again) without waiting for a
         // page refresh. Listeners are optional — the returned error
         // object is still the primary failure signal.
         try { window.dispatchEvent(new CustomEvent('sb:session-expired')); } catch (_) {}
@@ -2174,7 +2174,7 @@ export async function adminDeletionRequests() {
 }
 export async function adminFinalizeDeletion(id) {
   return writeJson(`${API}/admin/users/${id}/finalize-deletion`, {
-    method: 'POST', credentials: 'same-origin'
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: '{"confirm":true}'
   });
 }
 export async function adminReadNotes(id) {

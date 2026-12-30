@@ -35,7 +35,7 @@ for (const [name, figures] of Object.entries(CASES)) {
       await route.fulfill({ json: { ...PAYOUTS, ...figures } });
     });
     await page.goto('/me/stall');
-    const toolbar = page.locator('.stall-toolbar');
+    const toolbar = page.locator('.mystall-tabs');
     const card = page.getByTestId('seller-payouts');
     await expect(toolbar).toBeVisible({ timeout: 15_000 });
     await expect(card).toHaveAttribute('aria-busy', 'true');
@@ -60,7 +60,7 @@ test('My Stall keeps the payout history behind Payout details, and it moves noth
     await route.fulfill({ json: { ...PAYOUTS, paidOut: { amount: 50, count: 5 }, history: [1, 2, 3, 4, 5].map(row) } });
   });
   await page.goto('/me/stall');
-  const toolbar = page.locator('.stall-toolbar');
+  const toolbar = page.locator('.mystall-tabs');
   const card = page.getByTestId('seller-payouts');
   await expect(toolbar).toBeVisible({ timeout: 15_000 });
   await page.evaluate(() => document.fonts.ready);
@@ -173,7 +173,7 @@ test.describe('Android Back', () => {
     await expect(sheet).toBeVisible();
     expect(await back(page)).toBe(true);
     await expect(sheet).toHaveCount(0);
-    await expect(page.locator('.stall-toolbar')).toBeVisible();
+    await expect(page.locator('.mystall-tabs')).toBeVisible();
     expect(await back(page)).toBe(false);
   });
 });

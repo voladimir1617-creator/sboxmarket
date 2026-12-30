@@ -210,7 +210,6 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 40px 0 56px; color: var(--ink-3); }
 .empty-state-icon { color: var(--ink-5); margin-bottom: 6px; }
 /* a failed load must not look like an empty shelf */
-.empty-state:has([data-testid$="load-error"]) .empty-state-icon { color: var(--down); }
 .empty-state-title { max-width: 34ch; font-size: 22px; font-weight: 680; line-height: 1.25; letter-spacing: -.016em; color: var(--ink); overflow-wrap: anywhere; text-wrap: balance; }
 .empty-state-sub { max-width: 56ch; font-size: 15px; }
 .empty-state > .btn { margin-top: 14px; }
@@ -387,7 +386,7 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .user-menu { --menu-foot: 10px; width: 250px; overflow-y: auto; overscroll-behavior: contain; }
 /* Logout is always there; what scrolls behind it fades until the last row is in */
 .user-menu > .danger { position: sticky; bottom: 0; border-radius: 0; background: var(--bg-2); box-shadow: 0 7px var(--bg-2); }
-.user-menu > .danger::before { content: ''; position: absolute; inset: auto 0 100%; height: 44px; background: linear-gradient(transparent, var(--bg-2)); opacity: 0; pointer-events: none; animation: menu-more linear; animation-timeline: scroll(); }
+.user-menu > .danger::before { content: '↓'; position: absolute; inset: auto 0 100%; height: 44px; line-height: 60px; text-align: center; background: linear-gradient(transparent, var(--bg-2)); opacity: 0; pointer-events: none; animation: menu-more linear; animation-timeline: scroll(); }
 @keyframes menu-more { 0%, 85% { opacity: 1; } to { opacity: 0; } }
 .user-menu-divider { height: 1px; margin: 6px 0; background: var(--line-2); }
 .user-menu-backdrop { position: fixed; inset: 0; z-index: -1; }
@@ -443,6 +442,8 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .csfloat-mobile-nav { display: none; }
 @media (max-width: 760px) {
   .csfloat-mobile-nav { position: fixed; inset: auto 0 0; z-index: 70; display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--bg-1); }
+  /* Typing: the keyboard is up, and the menu would sit on it, over the form. */
+  .site-root:has(:is(input:not([type=checkbox], [type=radio], [type=range]), textarea):focus) .csfloat-mobile-nav { display: none; }
   .csfloat-mobile-nav-link { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 48px; border-radius: var(--r-ctl); color: var(--ink-4); font-size: 11px; font-weight: 600; }
   .csfloat-mobile-nav-link.is-active { color: var(--blue-t); }
   .csfloat-mobile-nav-link > :nth-child(2) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -706,24 +707,24 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 .csfloat-home-preview-hold { grid-column: 1 / -1; height: 46px; margin-top: 22px; }
 .csfloat-home-preview-tail:hover { background: var(--bg-2); }
 
-.csfloat-home-tiles-inner { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 0 72px; padding-top: 112px; }
-.csfloat-home-tile { align-self: stretch; padding: 32px 0; }
-.csfloat-home-tile + .csfloat-home-tile + .csfloat-home-tile { border-top: 1px solid var(--line-2); }
-.csfloat-home-tile:not(.is-lead) { display: flex; flex-direction: column; justify-content: center; }
-.csfloat-home-tile.is-lead { grid-row: 1 / 3; display: flex; align-items: center; gap: 48px; padding: 0; }
+/* the running auction, and beside it the words: one column, the two smaller texts as a pair */
+.csfloat-home-tiles-inner { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; padding-top: 112px; }
+.csfloat-home-tiles-inner:has(.home-auction) { grid-template-columns: minmax(0, 5fr) repeat(2, minmax(0, 4fr)); }
+.csfloat-home-tile { padding: 32px 0; border-top: 1px solid var(--line-2); }
+.csfloat-home-tile.is-lead { display: contents; }
+.is-lead > .csfloat-home-tile-copy { grid-column: -3 / -1; align-self: center; padding-bottom: 32px; }
 .csfloat-home-tile-title { font-size: 22px; font-weight: 680; letter-spacing: -.016em; }
-.csfloat-home-tile-copy { flex: 1 1 0; }
 .csfloat-home-tile-blurb { max-width: 40ch; margin-top: 10px; color: var(--ink-3); font-size: 15px; }
 .is-lead .csfloat-home-tile-blurb { margin-top: 16px; font-size: 16px; }
 .csfloat-home-tile-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: 22px; padding: 0 20px; border: 1px solid var(--line-2); border-radius: var(--r-md); font-weight: 600; transition: background .15s; }
 .csfloat-home-tile-link:hover { background: var(--bg-2); }
-.home-auction { flex: 1.15 1 0; min-width: 0; }
+.home-auction { grid-row: 1 / 3; min-width: 0; }
 .home-auction .plate { border-radius: var(--r-xl); }
 .home-auction:hover .item-img { transform: scale(1.03); }
 .home-auction .auction-countdown { left: 16px; top: 16px; height: 32px; padding: 0 14px; border-radius: 16px; font-size: 14px; }
-.home-auction-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; padding: 14px 4px 0; font-size: 16px; }
-.home-auction-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.home-auction-price { margin-left: auto; font-size: 20px; font-weight: 700; }
+.home-auction-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; padding-top: 14px; font-size: 16px; }
+.home-auction-name { flex: 1 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.home-auction-price { font-size: 20px; font-weight: 700; }
 .home-auction-bids { color: var(--ink-3); font-size: 14px; white-space: nowrap; }
 
 .csfloat-home-journey { margin-top: 112px; background: var(--bg-1); }
@@ -751,8 +752,7 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 @media (max-width: 1100px) {
   .csfloat-home-preview-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 32px; }
   .csfloat-home-hero-inner { gap: 32px; }
-  .csfloat-home-tiles-inner { gap: 0 48px; }
-  .csfloat-home-tile.is-lead { gap: 32px; }
+  .csfloat-home-tiles-inner { gap: 0 32px; }
   .csfloat-home-journey-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 44px; }
 }
 @media (max-width: 860px) {
@@ -772,9 +772,9 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
   .csfloat-home-rail-tabs { width: 100%; margin: 0; }
   .csfloat-home-rail-tab { padding: 10px 0; }
   .csfloat-home-rail-cta { display: none; }
-  .csfloat-home-tiles-inner { grid-template-columns: minmax(0, 1fr); padding-top: 72px; }
-  .csfloat-home-tile.is-lead { grid-row: auto; padding-bottom: 32px; }
-  .csfloat-home-tile + .csfloat-home-tile { border-top: 1px solid var(--line-2); }
+  .csfloat-home-tiles-inner:is(*, :has(.home-auction)) { grid-template-columns: minmax(0, 1fr); padding-top: 72px; }
+  .home-auction { grid-row: auto; margin-bottom: 32px; }
+  .is-lead > .csfloat-home-tile-copy { grid-column: auto; }
   .csfloat-home-journey { margin-top: 48px; }
   .csfloat-home-journey-inner, .csfloat-home-faq-inner { padding-block: 60px; }
   .csfloat-home-faq-inner { grid-template-rows: none; }
@@ -914,17 +914,6 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
 .ticker-time { align-self: start; color: var(--ink-3); font-size: 13px; }
 
 /* what a seller keeps */
-.homepage-trust { border-top: 1px solid var(--line); background: var(--bg-1); }
-.fee-calc { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 56px; max-width: var(--container); margin: 0 auto; padding: 64px var(--gutter); }
-.fee-calc-title { font-size: clamp(26px, 2.6vw, 36px); font-weight: 700; font-stretch: 110%; letter-spacing: -.026em; }
-.fee-calc-sub { margin-top: 10px; color: var(--ink-3); font-size: 16px; }
-.fee-calc-row { display: grid; gap: 8px; max-width: 260px; margin-top: 26px; color: var(--ink-2); font-size: 13px; font-weight: 600; }
-.fee-calc .fee-calc-input { height: 54px; font-size: 20px; font-weight: 650; }
-.fee-calc-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line-2); color: var(--ink-3); font-size: 16px; }
-.fee-calc-line strong { color: var(--ink-2); }
-.fee-calc-line.total { color: var(--ink); }
-.fee-calc-line.total strong { color: var(--ink); font-size: 34px; font-weight: 720; font-stretch: 110%; letter-spacing: -.025em; }
-.fee-calc-note { margin-top: 16px; color: var(--ink-3); font-size: 13px; }
 
 @media (min-width: 1100px) and (max-width: 1199px) { .toolbar { flex-wrap: wrap; } .search-wrap { flex-basis: 50%; } .type-toggle { order: 1; } }
 @media (max-width: 1099px) {
@@ -962,7 +951,6 @@ td .auction-countdown { position: static; height: auto; padding: 0; background: 
   .listing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 12px; }
   .just-listed-track { grid-auto-columns: 160px; gap: 12px; }
   .ticker-section { padding-bottom: 48px; }
-  .fee-calc { grid-template-columns: minmax(0, 1fr); padding-block: 44px; }
 }
 
 /* ── Question box (js/ask.js) ── */

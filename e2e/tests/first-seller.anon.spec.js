@@ -96,6 +96,7 @@ test('a finished sale says what was paid and from when it can be withdrawn', asy
   const now = Date.now(), rows = [trade(1, now), trade(2, now - 20 * 86400000)];
   await page.route(/\/api\/trades(\?.*)?$/, (r) => r.fulfill(json(rows)));
   await page.goto('/profile/trades');
+  for (const more of [0, 1]) await page.getByRole('button', { name: /^Details of/ }).nth(more).click({ timeout: 20_000 });
   const free = await page.evaluate((t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), now + 8 * 86400000);
   await expect(page.getByText(`$9.80 (after the $0.20 fee) was paid into your wallet. You can spend it now and withdraw it from ${free}.`)).toBeVisible();
   // The older sale's wait is over: no date is shown for it.

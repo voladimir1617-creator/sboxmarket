@@ -37,6 +37,7 @@ async function tradesWithReview(page, reviewReply) {
   await page.route('**/api/trades', (r) => r.fulfill({ ...json([TRADE]), headers: { 'X-Total-Count': '1' } }));
   await page.route('**/api/reviews', reviewReply);
   await page.goto('/profile/trades');
+  await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
   await page.getByRole('button', { name: /Leave Review for Cardboard Crown/ }).click();
   return page.getByRole('dialog', { name: 'Leave a review' });
 }

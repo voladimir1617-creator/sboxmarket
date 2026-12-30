@@ -1880,7 +1880,7 @@ class EmailServiceSpec extends Specification {
         then:
         1 * mailSender.send({ MimeMessage msg -> def f = fields(msg)
             f.to == ['seller@example.com'] &&
-            f.text.contains('back in your stall inventory')
+            f.text.contains('back in your Platform Inventory')
         })
     }
 

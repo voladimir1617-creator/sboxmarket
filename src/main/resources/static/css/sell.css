@@ -182,6 +182,7 @@
 .stall-row .item-thumb { width:64px; height:64px }
 .stall-pic { position:relative }
 .stall-pic > .sell-bulk-check { top:-4px; left:-4px }
+@media (hover:hover) { .is-calm > :not(:hover, :focus-within) .sell-bulk-check { opacity:0 } }
 .stall-row.hidden-listing .item-thumb { opacity:.45 }
 .stall-row .item-name { overflow:hidden; font-size:16px; font-weight:600; text-overflow:ellipsis; white-space:nowrap }
 .stall-row .item-sub { margin-top:3px }
@@ -350,6 +351,8 @@ tbody .db-row:hover { background:var(--bg-1) }
 /* the tabs lead, the category filter narrows what they show */
 .wl-page { display:flex; flex-direction:column }
 .wl-bar { order:-1; gap:8px 14px }
+.wl-bar > .sort-select { margin-left:auto }
+.wl-bar > .dk-grow { flex:0 }
 .wl-page > .dk-chips { margin-bottom:24px }
 .watchlist-delta { margin:8px 2px 0; color:var(--ink-3); font-size:13px }
 .watchlist-delta.drop, .watchlist-alert-hit { color:var(--up); font-weight:600 }
@@ -420,6 +423,7 @@ tbody .db-row:hover { background:var(--bg-1) }
 /* every row's price and actions stand in the same columns, locked or not */
 @media (min-width: 761px) {
   .stall-filters > .stall-types { flex:none }
+  .stall-filters .is-phone { display:none }
   .stall-row-actions > .btn { min-width:60px }
   .stall-row-actions > .price-val + .btn { min-width:102px }
   .stall-row-actions > .btn:last-child { min-width:40px }
@@ -556,11 +560,11 @@ tbody .db-row:hover { background:var(--bg-1) }
   .sell-source-tabs, .wl-bar { gap:8px 14px; border-bottom:0 }
   .sell-source-tabs > .dk-grow, .wl-bar > .dk-grow { flex-basis:100% }
   .sell-source-tabs > .sell-fresh { margin-right:auto }
-  .wl-bar > .sort-select { flex:0 1 172px; min-width:0; margin-left:auto; text-overflow:ellipsis }
+  .wl-bar > .sort-select { flex:0 1 172px; min-width:0; text-overflow:ellipsis }
   .wl-bar > .btn { flex:1 }
   /* who made it, on its own line; the buttons share the next */
   .loadout-action-row > .loadout-by { order:-1; flex:1 0 100% }
-  .loadout-action-spacer, .mystall-dot { display:none }
+  .loadout-action-spacer, .mystall-dot, .stall-toolbar.is-spare { display:none }
   .loadout-action-row { gap:10px 8px }
   .loadout-action-row > .btn { flex:1 1 auto; padding:0 10px }
   .dk-dialog { max-width:none; max-height:90dvh; padding:24px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-width:1px 0 0; border-radius:20px 20px 0 0 }

@@ -488,6 +488,19 @@ class OfferService {
         }
     }
 
+    /** What accepting this offer charges now, or null when it can't be accepted. */
+    BigDecimal priceToAccept(Long offerId) {
+        def offer = offerRepository.findById(offerId)?.orElse(null)
+        if (offer?.status != 'PENDING') return null
+        def listing = listingRepository.findById(offer.listingId)?.orElse(null)
+        if (listing?.status != 'ACTIVE' || Boolean.TRUE.equals(listing.hidden)) return null
+        listing.price != null && listing.price < offer.amount ? listing.price : offer.amount
+    }
+
+    boolean isBuyer(Long userId, Long offerId) {
+        offerRepository.findById(offerId)?.orElse(null)?.buyerUserId == userId
+    }
+
     /** Null when the service is built with `new` in a unit test. */
     @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager
 
@@ -1013,6 +1026,13 @@ class OfferService {
                     log.warn("Offer-insufficient-balance push failed for buyer ${offer.buyerUserId}: ${e.message}")
                 }
             }
+            try {
+                if (emailService?.canSendTo(buyer, 'TRADES')) {
+                    emailService.sendOfferNotPaid(buyer.email, buyer.displayName, offer.itemName, offer.amount, offer.id)
+                }
+            } catch (Exception e) {
+                log.warn("Offer-not-paid email failed for buyer ${offer.buyerUserId}: ${e.message}")
+            }
             throw new com.sboxmarket.exception.BuyerCannotPayException()
         }
 
@@ -1126,6 +1146,24 @@ class OfferService {
             // Restore price if purchase fails
             listing.price = originalPrice
             listingRepository.save(listing)
+            // buy() has already spoiled this transaction. These three would
+            // still try to commit it (noRollbackFor), and the seller got a 500.
+            // All were checked above, so something moved in between: a lost
+            // race, and the next try closes the offer with the right words.
+            if (e instanceof InsufficientBalanceException || e instanceof ForbiddenException) {
+                throw new org.springframework.orm.ObjectOptimisticLockingFailureException(
+                    com.sboxmarket.model.Wallet, (Object) actualWallet.id, e)
+            }
+            if (e instanceof ListingNotAvailableException) {
+                throw new org.springframework.orm.ObjectOptimisticLockingFailureException(
+                    Listing, (Object) offer.listingId, e)
+            }
+            // These two speak to the buyer, and the first carries the staff's
+            // reason. The seller, who pressed Accept, only learns it can't be paid.
+            if (!buyerAcceptingCounter && e instanceof BadRequestException && e.code in ['WALLET_FROZEN', 'PURCHASE_DISPUTE_HOLD']) {
+                throw new BadRequestException('BUYER_CANT_PAY',
+                    "The buyer can't pay for this offer right now. Your listing stays up and the offer stays open, so you can try again later or decline it.")
+            }
             throw e
         }
 
@@ -1339,7 +1377,7 @@ class OfferService {
                     if (emailService.canSendTo(buyer, 'TRADES')) {
                         emailService.sendOfferRejected(
                             buyer.email, buyer.displayName, offer.itemName,
-                            offer.amount, cleanReply, offer.itemId)
+                            offer.amount, cleanReply, offer.itemId, offer.listingId)
                     }
                 }
             } catch (Exception e) {

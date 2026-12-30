@@ -149,6 +149,8 @@ class TradeService {
     @Autowired(required = false) NotificationService notificationService
     @Autowired(required = false) OwedWork owedWork
     @Autowired(required = false) com.sboxmarket.repository.NotificationRepository notificationRepository
+    /** Things only one server may do, once; see {@link #sweepConfirmSoon}. */
+    @Autowired(required = false) com.sboxmarket.repository.FraudSignalClaimRepository confirmSoonClaims
     @Autowired(required = false) AuditService auditService
     @Autowired(required = false) com.sboxmarket.repository.AuditLogRepository auditLogRepository
     @Autowired(required = false) EmailService emailService
@@ -1157,11 +1159,11 @@ class TradeService {
                     if (emailService.canSendTo(seller, 'TRADES')) {
                         if (botVerified) {
                             emailService.sendSaleCompleted(seller.email, seller.displayName,
-                                t.itemName, (t.price - t.feeAmount), '/wallet/withdraw', null, false, true)
+                                t.itemName, (t.price - t.feeAmount), '/wallet/withdraw', null, false, true, t.id)
                         } else {
                             emailService.sendSaleCompleted(seller.email, seller.displayName,
                                 t.itemName, (t.price - t.feeAmount), '/wallet/withdraw',
-                                autoRelease ? autoReleaseDays : null, !forced)
+                                autoRelease ? autoReleaseDays : null, !forced, false, t.id)
                         }
                     }
                 }
@@ -1176,7 +1178,8 @@ class TradeService {
             // icon maps it to a star glyph.
             // Name the item: a buyer with two finished trades got two identical
             // "How did the trade go?" rows and could not tell them apart.
-            notificationService?.safePush(t.buyerUserId, 'REVIEW_REMINDER',
+            // Not right after staff decided against them.
+            if (!forced) notificationService?.safePush(t.buyerUserId, 'REVIEW_REMINDER',
                 "How did the trade go? · ${t.itemName ?: 'your purchase'}".toString(),
                 buyerConfirmed
                     ? "${MoneyText.usd(t.price - (t.feeAmount ?: 0))} was released to the seller. Leave them a review, it takes 10 seconds.".toString()
@@ -2323,10 +2326,61 @@ class TradeService {
                         } catch (Exception e) {
                             log.warn("Seller-nudge push failed on trade ${trade.id}: ${e.message}")
                         }
+                        mailAbout(trade, trade.sellerUserId) { u ->
+                            emailService.sendSellerNudge(u.email, u.displayName, trade.itemName, trade.price,
+                                trade.state == 'PENDING_SELLER_SEND', trade.id)
+                        }
                     }
                 }
             } catch (Exception e) {
                 log.warn("Slow-seller warning push failed on trade ${trade.id}: ${e.message}")
+            }
+        }
+    }
+
+    /** An email that goes with a bell about {@code trade}; never breaks the caller. */
+    private void mailAbout(Trade trade, Long userId, Closure send) {
+        try {
+            def u = userId == null ? null : steamUserRepository?.findById(userId)?.orElse(null)
+            if (u != null && emailService?.canSendTo(u, 'TRADES')) send(u)
+        } catch (Exception e) {
+            log.warn("Email about trade ${trade?.id} to user ${userId} failed: ${e.message}")
+        }
+    }
+
+    /**
+     * The last day before {@link #sweepPendingConfirm} pays the seller: the
+     * buyer is told once, by bell and email. Bot deliveries are left out, silence
+     * never pays those. The claim, unique in the database and saved together with
+     * the bell, keeps it to once; a claim outlives that day (kept 48h).
+     */
+    @Scheduled(fixedDelay = 30L * 60L * 1000L, initialDelay = 7L * 60L * 1000L)
+    void sweepConfirmSoon() {
+        if (autoReleaseDays < 2 || confirmSoonClaims == null) return
+        long dayMs = 24L * 60L * 60L * 1000L
+        long end = System.currentTimeMillis() - autoReleaseDays * dayMs
+        (tradeRepository.findPendingConfirmOlderThan(end + dayMs) ?: []).each { Trade trade ->
+            if (trade.updatedAt <= end || botDelivered(trade) || botOfferAwaitingAcceptance(trade)) return
+            // Of a banned seller's sale nothing is released: it is refunded.
+            if (trade.sellerUserId != null && banGuard.isBanned(trade.sellerUserId)) return
+            String claim = "confirm_soon:${trade.id}:${trade.updatedAt}".toString()
+            try {
+                if (confirmSoonClaims.existsBySignature(claim)) return
+                runInIsolatedTx {
+                    confirmSoonClaims.saveAndFlush(new com.sboxmarket.model.FraudSignalClaim(
+                        signature: claim, claimedAt: System.currentTimeMillis()))
+                    notificationService?.safePush(trade.buyerUserId, 'TRADE_SENT',
+                        "Did it arrive? · ${trade.itemName ?: "trade #${trade.id}"}".toString(),
+                        "In less than a day ${MoneyText.usd(trade.price)} is released to the seller automatically. If the item is missing or wrong, open a dispute before then.".toString(),
+                        trade.id, '/profile?tab=trades')
+                    mailAbout(trade, trade.buyerUserId) { u ->
+                        emailService.sendConfirmSoon(u.email, u.displayName, trade.itemName, trade.price, trade.id)
+                    }
+                }
+            } catch (org.springframework.dao.DataIntegrityViolationException ignore) {
+                // Another server told them.
+            } catch (Exception e) {
+                log.warn("Confirm-soon reminder failed on trade ${trade.id}: ${e.message}")
             }
         }
     }
@@ -2754,6 +2808,16 @@ class TradeService {
                 "review rather than being auto-released. Your item has not left our escrow.",
                 trade.id, '/profile?tab=trades')
         emailSaleOnHold(trade, "The buyer never accepted our bot's Steam trade offer. Your item is safe with our bot.")
+        mailAbout(trade, trade.buyerUserId) { u ->
+            emailService.sendPurchaseOnHold(u.email, u.displayName, trade.itemName, trade.price, trade.id)
+        }
+        // The seller is told staff will review it, so staff have to hear of it.
+        steamUserRepository?.findByRole('ADMIN')?.each { admin ->
+            notificationService?.safePush(admin.id, 'TRADE_DISPUTED',
+                "Trade on hold · ${trade.itemName ?: "trade #${trade.id}"}".toString(),
+                "The buyer never accepted our bot's Steam offer on trade #${trade.id}. ${MoneyText.usd(trade.price)} is held until staff refund or release it.".toString(),
+                trade.id, '/admin?tab=trades&filter=DISPUTED')
+        }
         log.warn("Trade #{} held at auto-release: bot offer never accepted by buyer {} — " +
                 "seller NOT credited, item still in custody", trade.id, trade.buyerUserId)
     }

@@ -54,7 +54,8 @@ test.describe('defect pass 48', () => {
     ])));
     await page.goto('/profile/trades');
     const bar = page.locator('.trade-filter-bar');
-    await expect(bar.getByRole('button', { name: 'Awaiting Steam offer', exact: true })).toBeVisible({ timeout: 20_000 });
+    await bar.locator('summary').click({ timeout: 20_000 });
+    await expect(bar.getByRole('button', { name: 'Awaiting Steam offer', exact: true })).toBeVisible();
     await expect(bar.getByRole('button', { name: 'pending seller send' })).toHaveCount(0);
   });
 

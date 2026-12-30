@@ -54,7 +54,7 @@ test('the watchlist card and its alert name the same copy, never the viewer\'s o
 
 test('an own copy with no other on sale still shows, marked as theirs', async ({ page }) => {
   await watch(page, [MINE]);
-  await expect(page.locator('.wl-cell')).toContainText('YOUR LISTING', { timeout: 20_000 });
+  await expect(page.locator('.wl-cell')).toContainText('Your listing', { timeout: 20_000 });
   await expect(page.locator('.wl-alert-row')).toContainText('only your own listing');
 });
 
@@ -108,6 +108,9 @@ test('Sold gives each sum once, and the picked dates their own', async ({ page }
   await expect(page.locator('.mystall-sold-label')).toHaveCount(0);
   await expect(page.locator('.mystall-sold-hint')).toHaveCount(0);
   await expect(page.getByText('Fees on finished sales: ')).toBeVisible();
+  await expect(page.locator('[data-stat="sold-open"]')).toHaveText('1 sale is still open. Your public stall shows a sale once it is complete.');
+  await expect(page.getByText('$20.00', { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/Lifetime|Past 7d/)).toHaveCount(0);
   await page.getByLabel('Date range start').fill('2020-01-01');
   await expect(page.locator('.mystall-sold-label')).toHaveText('Gross · last 2 sales');
 });

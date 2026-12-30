@@ -38,6 +38,7 @@ test.describe('defect pass 92 · a', () => {
       return r.fulfill(json(msgs));
     });
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.locator('#trade-41').getByRole('button', { name: /Chat/ }).click();
     const box = page.getByRole('textbox', { name: 'Message to your trade partner' });
     await box.scrollIntoViewIfNeeded();

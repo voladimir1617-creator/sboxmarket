@@ -1,6 +1,8 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.config.WalletRace
 import com.sboxmarket.dto.request.CreateOfferRequest
+import com.sboxmarket.exception.ConflictException
 import com.sboxmarket.exception.UnauthorizedException
 import com.sboxmarket.model.Offer
 import com.sboxmarket.repository.SteamUserRepository
@@ -10,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.ResponseEntity
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.web.bind.annotation.*
 
 /** Thin HTTP adapter for the offer flow. All business logic lives in OfferService. */
@@ -115,7 +118,19 @@ class OfferController {
     @PostMapping("/{id}/accept")
     ResponseEntity<Map> accept(@PathVariable Long id, HttpServletRequest req) {
         def uid = requireUser(req)
-        ResponseEntity.ok(com.sboxmarket.config.SaleWatch.confirm { offerService.acceptOffer(uid, id) })
+        // Only the buyer's wallet was busy: tried again, as a purchase is, while
+        // the offer stands and costs the same.
+        def agreed = offerService.priceToAccept(id)
+        try {
+            ResponseEntity.ok(WalletRace.again(agreed, { offerService.priceToAccept(id) }) {
+                com.sboxmarket.config.SaleWatch.confirm { offerService.acceptOffer(uid, id) }
+            })
+        } catch (ObjectOptimisticLockingFailureException lost) {
+            def now = WalletRace.lostWallet(lost) ? offerService.priceToAccept(id) : null
+            if (now == null || agreed == null || now.compareTo(agreed) != 0) throw lost
+            throw new ConflictException('WALLET_BUSY',
+                offerService.isBuyer(uid, id) ? WalletRace.BUSY : WalletRace.BUYER_BUSY)
+        }
     }
 
     @PostMapping("/{id}/reject")

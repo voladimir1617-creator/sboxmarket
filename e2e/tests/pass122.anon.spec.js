@@ -67,6 +67,7 @@ test.describe('Drawer submit buttons inside full pages sit beside Cancel', () =>
     const sent = page.getByRole('dialog', { name: 'Mark trade as sent' });
     await expectRowButtons(sent, /^Mark sent$/, 'Not sent yet');
     await sent.getByRole('button', { name: 'Not sent yet', exact: true }).click();
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Report dave on/ }).click();
     await expectRowButtons(page.getByRole('dialog', { name: 'Report counterparty' }), 'File report');
   });
@@ -115,6 +116,7 @@ test.describe('Quick-reply and template chips put the caret in the reply box', (
       return r.fulfill(json([]));
     });
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Chat about/ }).click();
     await page.getByRole('button', { name: '5 min', exact: true }).click();
     const box = page.getByRole('textbox', { name: 'Message to your trade partner' });

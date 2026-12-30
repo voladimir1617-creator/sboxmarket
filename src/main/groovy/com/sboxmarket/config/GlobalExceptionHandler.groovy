@@ -283,9 +283,13 @@ class GlobalExceptionHandler {
         // rolled back but the auction is still live. "Someone else bought
         // it first" made bidders think the auction was gone.
         if ((req?.requestURI ?: '') ==~ /^\/api\/bids\/?$/) {
+            // Or the bidder's own wallet moved: a purchase, or a bid elsewhere.
+            boolean wallet = WalletRace.lostWallet(ex)
             def bidBody = new ErrorResponse(
-                code         : 'BID_CONFLICT',
-                message      : 'Another bid landed at the same moment. Check the new high bid and try again.',
+                code         : wallet ? 'WALLET_BUSY' : 'BID_CONFLICT',
+                message      : wallet
+                    ? 'Your wallet changed at the same moment, so your bid was not placed. Try again.'
+                    : 'Another bid landed at the same moment. Check the new high bid and try again.',
                 path         : verboseErrors ? req.requestURI : null,
                 correlationId: MDC.get("cid")
             )
@@ -327,9 +331,9 @@ class GlobalExceptionHandler {
             )
             return ResponseEntity.status(HttpStatus.CONFLICT).body(stallBody)
         }
-        // Every other lost race that isn't about a listing (two staff freezing
-        // one wallet, a loadout deleted twice) has nothing to do with a sale.
-        if (!((req?.requestURI ?: '') ==~ /^\/api\/(admin\/|csr\/)?(listings|cart|offers|bids|buy-orders|steam)(\/.*)?$/)) {
+        // Only a purchase is lost to another buyer. A seller editing or
+        // cancelling in two tabs was told that somebody had bought the item.
+        if (!((req?.requestURI ?: '') ==~ /^\/api\/(listings\/\d+\/buy|cart(\/.*)?)\/?$/)) {
             return tryAgain(req)
         }
         def body = new ErrorResponse(
@@ -515,6 +519,7 @@ class GlobalExceptionHandler {
             // Why buying is paused, and what lifts it.
             case 'PURCHASE_DISPUTE_HOLD':
             case 'WALLET_FROZEN':
+            case 'BUYER_CANT_PAY':
             // Seller payout refusals (StripeService / WalletController). They
             // say the balance was not charged and when to try again; the
             // generic line sent sellers into a retry loop.

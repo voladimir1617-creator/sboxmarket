@@ -90,6 +90,7 @@ test('the buyer\'s row says what to do if Steam holds the trade', async ({ page 
 
 test('Trade Protection says its catch next to its button', async ({ page }) => {
   const row = await tradesTab(page, trade(BUYING), { '/api/trades/41/protection': { tradeId: 41, protected: false, protection: null } });
+  await row.getByRole('button', { name: /^Details of/ }).click();
   const panel = row.locator('.trade-protection-panel');
   await expect(panel.locator('.trade-protection-act')).toContainText('pauses all your purchases and withdrawals until staff decide. The fee is not refunded, and covers only this trade.');
   await panel.getByRole('button', { name: 'Terms and exceptions' }).click();
@@ -98,6 +99,7 @@ test('Trade Protection says its catch next to its button', async ({ page }) => {
 
 test('Request refund says the seller is paid and a refund is not certain', async ({ page }) => {
   const row = await tradesTab(page, trade({ ...BUYING, state: 'VERIFIED', settledAt: now, expiresAt: null }));
+  await row.getByRole('button', { name: /^Details of/ }).click();
   await row.getByRole('button', { name: /Request refund/ }).click();
   await expect(page.getByRole('dialog', { name: 'Request a refund' }))
     .toContainText('The seller has already been paid for this trade, so a refund is not certain.');

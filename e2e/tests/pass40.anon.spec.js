@@ -48,14 +48,14 @@ test.describe('defect pass 40', () => {
     await expect(page.locator('.watchlist-delta')).toHaveCount(0);
   });
 
-  test('a "NO LISTINGS" watchlist card opens its item page', async ({ page }) => {
+  test('a "No listings" watchlist card opens its item page', async ({ page }) => {
     await anon(page);
     await page.addInitScript(() => localStorage.setItem('sb_watchlist', JSON.stringify([999102])));
     const item = { id: 999102, name: 'Unlisted Hat', lowestPrice: 0, rarity: 'Standard', category: 'Hats', isListed: false };
     await page.route('**/api/items/batch**', (r) => r.fulfill(json([item])));
     await page.route('**/api/listings?**', (r) => r.fulfill(json([])));
     await page.goto('/watchlist');
-    await expect(page.getByText('NO LISTINGS')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('No listings', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.getByText('Unlisted Hat').first().click();
     await expect(page).toHaveURL(/\/item\/999102$/);
   });

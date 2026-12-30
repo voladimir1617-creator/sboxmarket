@@ -180,7 +180,7 @@ class PurchaseServiceSpec extends Specification {
         service.buy(1L, 999L, 5L)
 
         then:
-        1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', new BigDecimal('50.00'), 5L)
+        1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', new BigDecimal('50.00'), 5L, true, false, _)
     }
 
     def "the receipt for an item in our bot's custody says the bot delivers it"() {
@@ -201,7 +201,7 @@ class PurchaseServiceSpec extends Specification {
         service.buy(1L, 999L, 5L)
 
         then:
-        1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', 50.00G, 5L, true, true)
+        1 * emailSvc.sendPurchaseReceipt('alice@example.com', 'Alice', 'Wizard Hat', 'Bob', 50.00G, 5L, true, true, _)
     }
 
     def "buy skips the purchase-receipt email when the buyer's email is unverified (batch 571)"() {

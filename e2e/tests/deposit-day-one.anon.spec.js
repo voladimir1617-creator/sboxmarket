@@ -46,6 +46,19 @@ test('a deposit the bank is still processing has no cancel button', async ({ pag
   await expect(page.getByRole('button', { name: 'Cancel it' })).toHaveCount(0);
 });
 
+test('while the bank confirms a payment, a second one is asked about first', async ({ page }) => {
+  const sent = await stub(page, { rows: [tx(1, 'PENDING')], confirm: json({ code: 'DEPOSIT_PROCESSING', message: 'Your bank is still processing this payment.' }, 400) });
+  await page.goto('/wallet');
+  await expect(page.getByTestId('open-deposit')).toContainText('still processing', { timeout: 20_000 });
+  await page.locator('.wallet-amount-input-v2').fill('20');
+  await page.locator('.wallet-submit').click();
+  const ask = page.getByRole('alertdialog', { name: 'Pay again?' });
+  await expect(ask).toContainText('$96.80 is on its way');
+  await ask.getByRole('button', { name: 'Wait for the first' }).click();
+  await expect(ask).toHaveCount(0);
+  expect(sent.filter(([p]) => p === '/api/wallet/deposit')).toHaveLength(0);
+});
+
 test('the history shows what a deposit added to the balance, not what the card paid', async ({ page }) => {
   await stub(page, { rows: [tx(1, 'COMPLETED')], confirm: json({}) });
   await page.goto('/wallet/history');

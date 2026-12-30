@@ -219,6 +219,6 @@ test.describe('not-found pages', () => {
     await expect(page).toHaveTitle(/Stall not found/);
     const main = page.getByRole('main');
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Stall not found/);
-    await expect(main.getByRole('link', { name: 'Back to marketplace' })).toBeVisible();
+    await expect(main.getByRole('link', { name: 'Back to the market' })).toBeVisible();
   });
 });

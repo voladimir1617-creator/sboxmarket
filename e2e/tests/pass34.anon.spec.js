@@ -109,6 +109,7 @@ test.describe('defect pass 34: stall, trades, profile, CSR', () => {
     ])));
 
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     const edit = page.getByRole('button', { name: 'Edit Review' });
     await expect(edit).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Leave Review' })).toHaveCount(0);

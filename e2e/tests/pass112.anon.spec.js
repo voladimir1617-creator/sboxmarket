@@ -175,6 +175,7 @@ test.describe('pass112 trade and offer row thumbnails', () => {
     await brokenItemImages(page);
     await page.route('**/api/trades', (r) => r.fulfill(json([trade({})])));
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     const copy = page.getByRole('button', { name: 'Copy trade #41', exact: true });
     await expect(copy).toBeVisible();
     const row = page.locator('.trade-row', { has: copy });

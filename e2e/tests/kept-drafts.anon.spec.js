@@ -47,6 +47,13 @@ async function open(page, url, { stall = ME, row = trade() } = {}) {
 }
 const btn = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const row = (page) => page.locator('#trade-91');
+// A trade's row with everything under Details open.
+const opened = async (page) => {
+  const more = row(page).getByRole('button', { name: /^Details of/ });
+  await more.waitFor();
+  if (await more.getAttribute('aria-expanded') === 'false') await more.click();
+  return row(page);
+};
 
 // reach: opens the form. box: the field. send: the button. shown: the form is open again by itself.
 const FORMS = {
@@ -63,15 +70,15 @@ const FORMS = {
   'a report of a listing': { url: '/item/5', stall: OTHER, shown: true,
     reach: (p) => p.getByRole('button', { name: /^Report/ }).first().click(), box: (p) => p.getByLabel('Optional moderator note'), send: 'Submit report' },
   'a trade chat message': { url: '/profile/trades',
-    reach: (p) => row(p).getByRole('button', { name: /^Chat about/ }).click(), box: (p) => p.getByLabel('Message to your trade partner'), send: 'Send' },
+    reach: async (p) => (await opened(p)).getByRole('button', { name: /^Chat about/ }).click(), box: (p) => p.getByLabel('Message to your trade partner'), send: 'Send' },
   'a dispute': { url: '/profile/trades',
     reach: async (p) => { await row(p).getByRole('button', { name: /Dispute/ }).click(); await p.getByLabel('Dispute reason').selectOption('Other'); }, box: (p) => p.getByLabel('Report details (optional)'), send: 'File dispute' },
   'a refund request': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),
-    reach: (p) => row(p).getByRole('button', { name: /refund/i }).click(), box: (p) => p.getByLabel('Refund / dispute reason'), send: 'Submit request' },
+    reach: async (p) => (await opened(p)).getByRole('button', { name: /refund/i }).click(), box: (p) => p.getByLabel('Refund / dispute reason'), send: 'Submit request' },
   'a review written from Trades': { url: '/profile/trades', row: trade({ state: 'VERIFIED' }),
-    reach: async (p) => { await row(p).getByRole('button', { name: /review/i }).click(); await p.getByRole('radio', { name: '4 stars' }).click(); }, box: (p) => p.getByLabel(/Optional review text/), send: /Submit|Post/ },
+    reach: async (p) => { await (await opened(p)).getByRole('button', { name: /review/i }).click(); await p.getByRole('radio', { name: '4 stars' }).click(); }, box: (p) => p.getByLabel(/Optional review text/), send: /Submit|Post/ },
   'a report of a trade partner': { url: '/profile/trades', shown: true,
-    reach: (p) => row(p).getByRole('button', { name: /^Report dave/ }).click(), box: (p) => p.getByLabel('Report context (what happened)'), send: 'File report' },
+    reach: async (p) => (await opened(p)).getByRole('button', { name: /^Report dave/ }).click(), box: (p) => p.getByLabel('Report context (what happened)'), send: 'File report' },
   'a new support ticket': { url: '/support', shown: true,
     reach: async (p) => { await btn(p, '+ New Ticket').click(); await p.getByLabel('Ticket subject').fill('Help'); }, box: (p) => p.getByLabel('Ticket message body'), send: 'Submit Ticket' },
   'a reply to support': { url: '/support', shown: true,
@@ -272,7 +279,7 @@ test('a dispute being filed stays open, and says so when it is refused', async (
 test('closing the refund box gives the keyboard back to its button', async ({ page }) => {
   const f = FORMS['a refund request'];
   await open(page, f.url, f);
-  const opener = row(page).getByRole('button', { name: /refund/i });
+  const opener = (await opened(page)).getByRole('button', { name: /refund/i });
   for (const close of [() => page.keyboard.press('Escape'), () => page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()]) {
     await opener.focus();
     await page.keyboard.press('Enter');

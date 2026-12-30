@@ -732,6 +732,21 @@ class AdminServiceSpec extends Specification {
 
     // ── finalizeDeletion (GDPR) ──────────────────────────────────
 
+    def "finalizeDeletion refuses an account that is still an admin"() {
+        given:
+        def target = new SteamUser(id: 60L, steamId64: '999', role: 'ADMIN', deletionRequestedAt: 1L)
+        steamUserRepository.findById(60L) >> Optional.of(target)
+
+        when:
+        service.finalizeDeletion(1L, 60L)
+
+        then:
+        def ex = thrown(BadRequestException)
+        ex.code == 'CANT_DELETE_ADMIN'
+        !target.banned
+        0 * steamUserRepository.save(_)
+    }
+
     def "finalizeDeletion refuses when user has no pending deletion request"() {
         given:
         def target = new SteamUser(id: 60L, steamId64: '999', deletionRequestedAt: null)

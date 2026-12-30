@@ -153,10 +153,11 @@ test('a stack lists as many copies as he asks, and the payout counts each one', 
   await expect.poll(() => sent?.assetIds).toEqual(['911', '912', '913']);
 });
 
-test('My Stall says a sale waits to be sent, and its toolbar buttons fit a phone', async ({ page }) => {
+test('My Stall says a sale waits to be sent, and in Away Mode its toolbar buttons fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signedIn(page);
   await page.route('**/api/profile/pending-actions', (r) => r.fulfill(json({ sellerTrades: 2 })));
+  await page.route('**/api/listings/away', (r) => r.fulfill(json({ hidden: true, until: null })));
   await page.route('**/api/listings/my-stall**', (r) => r.fulfill(json([{ id: 5, price: 10.25, status: 'ACTIVE', listingType: 'BUY_NOW',
     sellerUserId: 1, listedAt: Date.now(), item: { id: 9, name: 'Alpha Hat', category: 'Hats', lowestPrice: 10.25 } }])));
   await page.goto('/me/stall');

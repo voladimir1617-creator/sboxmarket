@@ -39,8 +39,8 @@ test.describe('pass151k · Help Center headings (real jar)', () => {
     await noWrites(page);
     await page.goto(`${base}/help`);
     await expect(page.getByRole('heading', { level: 2, name: /Getting Started/ })).toBeVisible({ timeout: 20_000 });
-    // "Sign in with Steam" opens both walkthroughs.
-    await expect(page.getByRole('heading', { level: 3, name: 'Sign in with Steam', exact: true })).toHaveCount(2);
+    // "Sign in through Steam" opens both walkthroughs.
+    await expect(page.getByRole('heading', { level: 3, name: 'Sign in through Steam', exact: true })).toHaveCount(2);
     await expect(page.getByRole('heading', { level: 3, name: 'Top up your wallet', exact: true })).toBeVisible();
     const last = page.getByRole('heading', { level: 3, name: 'Get paid', exact: true });
     await last.scrollIntoViewIfNeeded();

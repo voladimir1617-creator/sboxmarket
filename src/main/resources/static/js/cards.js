@@ -91,7 +91,7 @@ function useWinningIds(meId, wanted) {
   return winning.meId === meId ? winning.ids : null;
 }
 
-export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride, first, picture = 'card' }) {
+export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride, first, own, picture = 'card' }) {
   // Before the early return below: hooks must run on every render.
   const winningIds = useWinningIds(meId,
     !!(listing && listing.listingType === 'AUCTION' && listing.bidCount > 0));
@@ -428,10 +428,11 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
               h('path', { d: 'M12 2L3 7v6c0 5 3.8 9.4 9 11 5.2-1.6 9-6 9-11V7l-9-5zm-1.4 14.6L7 13l1.4-1.4 2.2 2.2 4.6-4.6L16.6 11l-6 5.6z' })
             )
           );
-          if (!isOnline && !goes && !listedAgo && !verifiedMark) return null;
+          if (!own && !isOnline && !goes && !listedAgo && !verifiedMark) return null;
           return h('div', { className: 'gc-card-meta' },
             h(Destination, { sellerUserId: listing.sellerUserId }),
-            isOnline
+            own ? h('div', { className: 'gc-online-row' }, 'Your listing')
+              : isOnline
               ? h('div', {
                   className: 'gc-online-row is-online',
                   title: 'Seller is online and likely to answer offers quickly'
@@ -601,7 +602,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
         ? h('button', {
             className: 'btn btn-sm buy-btn',
             onClick: e => { e.preventDefault(); e.stopPropagation(); signInWithSteam(); },
-            title: 'Sign in with Steam to buy',
+            title: 'Sign in through Steam to buy',
             'aria-label': `Sign in to buy ${item.name}`
           }, 'Sign in')
         : meId === listing.sellerUserId

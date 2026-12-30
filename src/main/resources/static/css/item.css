@@ -166,18 +166,18 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .chart-wrap { margin-top:18px }
 .chart { width:100%; height:auto; overflow:visible; touch-action:pan-y }
 .chart:focus:not(:focus-visible) { outline:0 }
-.chart-empty { padding:34px 0; border-block:1px solid var(--line); color:var(--ink-3) }
+.chart-empty { color:var(--ink-3) }
 .chart-source, .chart-volume-legend { margin-top:8px; color:var(--ink-3); font-size:13px }
 .steam-history { margin-top:32px; padding-top:24px; border-top:1px solid var(--line) }
 .steam-history h3 { font-size:16px }
 .steam-history .sparkline-wrap { margin-top:16px }
 
-.item-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:0 48px }
+.item-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:0 48px }
 .item-book, .recent-sales-list { margin-top:12px }
 .item-book th, .item-book td { padding:10px 0; border-bottom:1px solid var(--line); text-align:right }
 .item-book th:first-child, .item-book td:first-child { text-align:left }
 .item-book td:first-child { font-weight:650 }
-.item-pair .item-note { margin-top:12px }
+.item-pair .item-note { margin-top:12px; padding:0; background:none }
 .recent-sales-list.is-long { max-height:420px; overflow-y:auto }
 
 .item-offer-thread { display:grid; gap:10px }
@@ -191,7 +191,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .item-details dt { color:var(--ink-3) }
 
 /* rails under both columns */
-.item-rails { margin-top:72px }
+.item-rails { min-width:0; margin-top:72px }
 .item-rails > * + .modal-section-title, .item-rails > * + div { margin-top:48px }
 .recently-viewed-clear { color:var(--ink-3); font-size:14px; font-weight:550; letter-spacing:0 }
 .recently-viewed-clear:hover { color:var(--ink) }

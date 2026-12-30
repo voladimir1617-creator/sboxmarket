@@ -3,7 +3,7 @@
 // InfoModal as the shell, and call into api.js for I/O.
 import { BRAND } from './brand.js';
 import { askConfirm, askForm, askText, askCopy } from './ask.js';
-import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError, unsentText, useLiveRead, useLiveThread } from './utils.js';
+import { h, React, useState, useEffect, useCallback, fmt, timeAgo, toast, linkifyText, parseMoneyInput, moneyInputError, unsentText, useLiveRead, useLiveThread, shortDate } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { navigate } from './router.js';
 import { useBackToClose } from './dialog-a11y.js';
@@ -3849,7 +3849,7 @@ function AdminUsersTab({ me }) {
                   h('div', { className: 'cell-sub' },
                     h('span', { role: 'img', 'aria-label': `${r.rating} out of 5 stars` }, [1, 2, 3, 4, 5].map(n => h(LineIcon, { key: n, name: 'star', fill: n <= r.rating }))),
                     ' · ', r.fromDisplayName || 'Anonymous',
-                    ' · ', new Date(r.createdAt).toLocaleDateString()
+                    ' · ', shortDate(r.createdAt)
                   ),
                   r.comment && h('div', { dir: 'auto', className: 'staff-text' }, r.comment)
                 ))
@@ -4305,7 +4305,7 @@ function AdminRefundsTab() {
         : dep.type !== 'DEPOSIT' ? h('span', { className: 'is-bad' }, `#${dep.id} is not a deposit (${sentence(dep.type).toLowerCase()}).`)
         : dep.status !== 'COMPLETED' ? h('span', { className: 'is-bad' }, `Deposit #${dep.id} is ${sentence(dep.status)}. Only a completed deposit can be refunded.`)
         : h('span', null, h('strong', null, `${usdAmount(left)} left to refund`),
-            ` · deposit #${dep.id} by ${dep.userName || 'user #' + dep.userId}, ${usdAmount(dep.amount)} on ${new Date(dep.createdAt).toLocaleDateString()}`,
+            ` · deposit #${dep.id} by ${dep.userName || 'user #' + dep.userId}, ${usdAmount(dep.amount)} on ${shortDate(dep.createdAt)}`,
             Number(dep.refunded) > 0 && ` · ${usdAmount(dep.refunded)} already refunded`,
             short > 0 && h('div', { className: 'is-warn' }, `Their wallet holds ${usdAmount(dep.walletBalance)}, so ${usdAmount(short)} of this refund could not be taken back from it.`))
     ),

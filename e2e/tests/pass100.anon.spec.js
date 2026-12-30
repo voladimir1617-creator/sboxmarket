@@ -80,10 +80,10 @@ test.describe('Item page listings', () => {
       { id: 311, price: 4, listingType: 'BUY_NOW', status: 'ACTIVE', sellerName: 'other', sellerUserId: 8, listedAt: Date.now(), item: HAT },
     ])));
     await page.goto('/item/31');
-    const second = page.getByRole('button', { name: /^Sign in with Steam to make an offer on listing #311$/ });
+    const second = page.getByRole('button', { name: /^Sign in through Steam to make an offer on listing #311$/ });
     await second.scrollIntoViewIfNeeded({ timeout: 45000 });
     await expect(second).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Sign in with Steam to make an offer on listing #310$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Sign in through Steam to make an offer on listing #310$/ })).toBeVisible();
   });
 });
 

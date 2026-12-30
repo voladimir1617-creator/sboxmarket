@@ -939,7 +939,7 @@ class OpenGraphController {
         ['What do I need before I buy?',
          "Sign in through Steam, save your Steam trade URL in Profile → Personal Info, and have enough in your wallet. Money behind an auction bid you are winning can't be spent on something else. Your Steam account must be able to trade: Steam Guard mobile authenticator on, no trade ban. The trade URL is where a seller sends the item, so you need it to buy from another player, bid, make an offer or place a buy order. Items sold by SkinBox itself don't need one."],
         ['Can I cancel a purchase or a sale?',
-         "As the buyer, you can cancel until the seller accepts: go to Profile → Trades and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."],
+         "As the buyer, you can cancel until the seller accepts: go to Profile → Trades, open Details and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."],
         ['Where does a refund go?',
          "A cancelled purchase is refunded to your SkinBox wallet, not to your card. You can spend it, or withdraw it to a bank account or debit card linked through Stripe. Money added by card can be withdrawn 7 days after you added it. A Trade Protection fee is not refunded."],
         ['Is SkinBox part of Steam or s&box?',
@@ -1113,7 +1113,7 @@ class OpenGraphController {
     /** The Help Center's walkthroughs, word for word from STEPS and SELL_STEPS
      *  in help-modal.js (HelpWalkthroughSpec compares them). */
     static final List<List<String>> HELP_BUY = [
-        ['Sign in with Steam', 'You sign in on steamcommunity.com. SkinBox never sees your password.'],
+        ['Sign in through Steam', 'You sign in on steamcommunity.com. SkinBox never sees your password.'],
         ['Top up your wallet', 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment.'],
         ['Browse the marketplace', 'Filter by category, rarity, price. Tap an item to see every listing of it.'],
         ['Buy Now or Place a Buy Order', 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.'],

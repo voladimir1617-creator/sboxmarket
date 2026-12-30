@@ -193,7 +193,7 @@ const FAQ = [
   {
     s: 'problems',
     q: 'Can I cancel a purchase or a sale?',
-    a: "As the buyer, you can cancel until the seller accepts: go to Profile → Trades and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."
+    a: "As the buyer, you can cancel until the seller accepts: go to Profile → Trades, open Details and press Cancel. The price goes back to your SkinBox wallet. After that you can't cancel, but if the item is not sent within 3 days of the purchase you are refunded automatically. As the seller, you can cancel until you mark the item sent; the buyer is refunded. Once a trade is in dispute, only staff can end it. A Trade Protection fee is not refunded."
   }
 ];
 
@@ -243,7 +243,7 @@ const SHORTCUTS = [
 ];
 
 const STEPS = [
-  { icon: 'login',        title: 'Sign in with Steam',  body: 'You sign in on steamcommunity.com. SkinBox never sees your password.' },
+  { icon: 'login',        title: 'Sign in through Steam',  body: 'You sign in on steamcommunity.com. SkinBox never sees your password.' },
   { icon: 'account_balance_wallet', title: 'Top up your wallet', body: 'Pay by card through Stripe Checkout. The balance is credited as soon as Stripe confirms the payment. Test mode: no real money moves yet.' },
   { icon: 'search',       title: 'Browse the marketplace', body: 'Filter by category, rarity, price. Tap an item to see every listing of it.' },
   { icon: 'shopping_cart', title: 'Buy Now or Place a Buy Order', body: 'Buy a listing now, or set the most you would pay and we buy the next one at or under it.' },
@@ -258,7 +258,7 @@ const STEPS = [
 // goes live once the bot has held it ({LIVE}, from the server), and
 // the seller is paid into the SkinBox wallet once delivery is confirmed.
 const SELL_STEPS = [
-  { icon: 'login',        title: 'Sign in with Steam', body: 'Use the Sign in through Steam button. Steam handles the login; your password never reaches SkinBox.' },
+  { icon: 'login',        title: 'Sign in through Steam', body: 'Use the Sign in through Steam button. Steam handles the login; your password never reaches SkinBox.' },
   { mode: 'bot', icon: 'swap_horiz',   title: 'Add your Steam trade URL', body: "Paste it into Profile → Personal Info. Our bot sends its trade offers to this link, so your listing can't go live without it." },
   { icon: 'mail',         title: 'Verify your email', body: 'Add and verify an email address in Profile → Personal Info. You need it to withdraw what you earn.' },
   { icon: 'inventory_2',  title: 'Pick an item in Sell', body: 'Open Sell Items from the user menu. The Steam Inventory tab lists your s&box items; your Steam inventory must be public.' },

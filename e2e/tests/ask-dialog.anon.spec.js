@@ -24,6 +24,7 @@ async function openTrades(page) {
     await r.fulfill(json({ id: 9, state: 'CANCELLED' }));
   });
   await page.goto('/profile/trades');
+  await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
   const opener = page.getByRole('button', { name: 'Cancel', exact: true });
   await expect(opener).toBeVisible({ timeout: 20_000 });
   return { state, opener };
@@ -132,8 +133,6 @@ test.describe('question box', () => {
   test('is a bottom sheet with full-size buttons on a phone', async ({ page }) => {
     const { opener } = await openTrades(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    // On a phone Cancel is under the row's Details.
-    await page.getByRole('button', { name: /^Details of/ }).first().click();
     await opener.click();
     await expect(question(page)).toBeVisible();
     await page.waitForTimeout(400);

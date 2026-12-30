@@ -1,6 +1,8 @@
 package com.sboxmarket.controller
 
+import com.sboxmarket.config.WalletRace
 import com.sboxmarket.dto.request.PlaceBidRequest
+import com.sboxmarket.exception.ConflictException
 import com.sboxmarket.exception.UnauthorizedException
 import com.sboxmarket.model.Bid
 import com.sboxmarket.repository.SteamUserRepository
@@ -10,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.ResponseEntity
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.web.bind.annotation.*
 
 @RestController
@@ -62,11 +65,12 @@ class BidController {
                                       HttpServletRequest req) {
         def uid = requireUser(req)
         def user = steamUserRepository.findById(uid).orElseThrow { new UnauthorizedException("Unknown user") }
+        BigDecimal expected = null
         // Optional price-match guard. Runs BEFORE buyNowAuction() so the
         // transactional path isn't entered at a surprise price — mirrors
         // the buy-listing and cart-checkout guards.
         if (body?.expectedPrice != null) {
-            BigDecimal expected = com.sboxmarket.util.MoneyParse.parse(body.expectedPrice, 'expectedPrice', 'INVALID_PRICE')
+            expected = com.sboxmarket.util.MoneyParse.parse(body.expectedPrice, 'expectedPrice', 'INVALID_PRICE')
             def lOpt = listingRepository?.findById(id)?.orElse(null)
             if (lOpt != null && !com.sboxmarket.util.ListingSight.offMarket(lOpt) && lOpt.buyNowPrice != null &&
                     lOpt.buyNowPrice.compareTo(expected) != 0) {
@@ -74,7 +78,21 @@ class BidController {
                     "The Buy Now price moved from \$${expected} to \$${lOpt.buyNowPrice}. You were not charged.")
             }
         }
-        def listing = com.sboxmarket.config.SaleWatch.confirm { bidService.buyNowAuction(uid, user.displayName ?: "Player", id) }
+        // Only the buyer's own wallet was busy: tried again, as a purchase is.
+        def priceNow = {
+            def now = listingRepository?.findById(id)?.orElse(null)
+            now?.status != 'ACTIVE' || com.sboxmarket.util.ListingSight.offMarket(now) ? null : now.buyNowPrice
+        }
+        def listing
+        try {
+            listing = WalletRace.again(expected, priceNow) {
+                com.sboxmarket.config.SaleWatch.confirm { bidService.buyNowAuction(uid, user.displayName ?: "Player", id) }
+            }
+        } catch (ObjectOptimisticLockingFailureException lost) {
+            def now = WalletRace.lostWallet(lost) ? priceNow() : null
+            if (now == null || (expected != null && now.compareTo(expected) != 0)) throw lost
+            throw new ConflictException('WALLET_BUSY', WalletRace.BUSY)
+        }
         ResponseEntity.ok([
             listingId: listing.id,
             status:    listing.status,

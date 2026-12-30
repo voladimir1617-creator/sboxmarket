@@ -325,7 +325,7 @@ class BidServiceSpec extends Specification {
         1 * notificationService.push(7L, 'AUCTION_OUTBID',
             'Auto-bid skipped — balance too low', _, 100L, _)
         // She is outbid like anyone else, so the outbid email goes too.
-        1 * emailService.sendAuctionOutbid('alice@example.com', 'Alice', _, new BigDecimal('25'), _)
+        1 * emailService.sendAuctionOutbid('alice@example.com', 'Alice', _, new BigDecimal('25'), _, true)
         // No bot-bid saved — only Bob's bid.
         // (bidRepository.save is called once for Bob's bid)
     }
@@ -1582,7 +1582,7 @@ class BidServiceSpec extends Specification {
 
         then:
         1 * emailService.sendAuctionOutbid('bob@example.com', 'Bob', 'Wizard Hat',
-            new BigDecimal('20'), '/item/1?listing=100')
+            new BigDecimal('20'), '/item/1?listing=100', false)
     }
 
     def "the outbid bell entry opens the auction the user was outbid on"() {
@@ -1617,7 +1617,7 @@ class BidServiceSpec extends Specification {
         service.placeBid(10L, 'Alice', 100L, new BigDecimal('20'), null)
 
         then:
-        0 * emailService.sendAuctionOutbid(_, _, _, _, _)
+        0 * emailService.sendAuctionOutbid(*_)
     }
 
     def "placeBid keeps going when the outbid email throws"() {
@@ -1631,7 +1631,7 @@ class BidServiceSpec extends Specification {
             new SteamUser(id: 7L, steamId64: '7', email: 'bob@example.com',
                 emailVerified: true, displayName: 'Bob')
         )
-        emailService.sendAuctionOutbid(_, _, _, _, _) >> { throw new RuntimeException('SMTP down') }
+        emailService.sendAuctionOutbid(*_) >> { throw new RuntimeException('SMTP down') }
 
         when:
         def bid = service.placeBid(10L, 'Alice', 100L, new BigDecimal('20'), null)

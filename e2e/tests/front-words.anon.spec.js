@@ -10,7 +10,7 @@ for (const width of [390, 1440]) {
     await page.goto('/market');
     const line = page.locator('.results-trust');
     await expect(line).toHaveText("Payment held until it's yours · only a card fee", { timeout: 15_000 });
-    await expect(line).toHaveAttribute('href', '/faq');
+    await expect(line).toHaveAttribute('href', '/fees');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await line.click();
     await expect(page.getByTestId('faq-fee-tiles')).toContainText(/0%\s*Buying fee/);
@@ -27,7 +27,7 @@ test('pages the Help Center names are links to them', async ({ page }) => {
   await expect(steps.getByRole('link', { name: 'Sell Items' })).toHaveAttribute('href', '/sell');
   await page.getByRole('button', { name: 'Can I cancel a purchase or a sale?' }).click();
   const answer = page.locator('.help-faq-a');
-  await expect(answer).toContainText('go to Profile → Trades and press Cancel');
+  await expect(answer).toContainText('go to Profile → Trades, open Details and press Cancel');
   await answer.getByRole('link', { name: 'Profile → Trades' }).click();
   await expect(page).toHaveURL(/\/profile\/trades$/);
 });

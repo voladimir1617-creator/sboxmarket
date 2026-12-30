@@ -28,24 +28,28 @@ test.describe('pass236d · buyer Cancel on Profile > Trades (stubbed)', () => {
     await signedIn(page, [{ ...base, id: 601, state: 'PENDING_SELLER_SEND', sellerUserId: 7, buyerUserId: ME.id }]);
     await page.goto('/profile/trades');
     await expect(page.getByText('Police Hat').first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await expect(cancelBtn(page)).toHaveCount(0);
   });
 
   test('a buyer keeps Cancel before the seller accepts and while a bot send is pending', async ({ page }) => {
     await signedIn(page, [{ ...base, id: 602, state: 'PENDING_SELLER_ACCEPT', sellerUserId: 7, buyerUserId: ME.id }]);
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await expect(cancelBtn(page)).toHaveCount(1, { timeout: 20_000 });
   });
 
   test('a buyer keeps Cancel on a bot-delivered trade awaiting its send', async ({ page }) => {
     await signedIn(page, [{ ...base, id: 603, state: 'PENDING_SELLER_SEND', sellerUserId: 7, buyerUserId: ME.id, botManaged: true }]);
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await expect(cancelBtn(page)).toHaveCount(1, { timeout: 20_000 });
   });
 
   test('the seller keeps Cancel on an accepted hand-delivered trade', async ({ page }) => {
     await signedIn(page, [{ ...base, id: 604, state: 'PENDING_SELLER_SEND', sellerUserId: ME.id, buyerUserId: 7 }]);
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await expect(cancelBtn(page)).toHaveCount(1, { timeout: 20_000 });
   });
 });

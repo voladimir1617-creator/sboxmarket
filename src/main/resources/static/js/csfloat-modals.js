@@ -2037,7 +2037,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
           className: 'btn btn-ghost btn-sm',
           // Boss QA cycle 3 C3-6 — shorter label so the loadout-header
           // button row doesn't word-wrap to two lines on a 390px viewport.
-          title: 'Sign in with Steam to clone this loadout',
+          title: 'Sign in through Steam to clone this loadout',
           onClick: () => signInWithSteam()}, 'Sign in to clone'),
         !isOwner && me && h('button', {
           className: 'btn btn-ghost btn-sm',
@@ -2078,7 +2078,7 @@ export function LoadoutLabModal({ onClose, me, loadoutId, meLoaded = true, onAdd
         // Says it signs in, as Clone's does: "♡ Favorite" left for Steam's sign-in page.
         !isOwner && !me && h('button', {
           className: 'btn btn-ghost btn-sm',
-          title: 'Sign in with Steam to favorite this loadout',
+          title: 'Sign in through Steam to favorite this loadout',
           onClick: () => signInWithSteam()}, 'Sign in to favorite'),
         isOwner && h('button', {
           className: 'btn btn-ghost btn-sm',

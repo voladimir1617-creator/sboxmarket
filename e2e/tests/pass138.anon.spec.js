@@ -94,6 +94,7 @@ test.describe('pass138 · profile trades (real jar)', () => {
 
   test('chat read receipts say Read / not read yet instead of a bare check mark', async ({ page }) => {
     await tradesPage(page);
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Chat about Vintage Design Crop Top \(trade #71\)/ }).click({ timeout: 20_000 });
     await expect(page.getByText('Any news?')).toBeVisible();
     await expect(page.getByRole('img', { name: /^Read / })).toHaveCount(1);
@@ -117,6 +118,7 @@ test.describe('pass138 · profile trades search (real jar)', () => {
     await page.route((u) => u.pathname === '/api/trades', (r) => (r.request().method() === 'GET' ? r.fulfill(json(TRADES)) : r.fallback()));
     await devLogin(page, 2);
     await page.goto(`${base}/profile/trades`);
+    await page.locator('#trade-72').getByRole('button', { name: /^Details of/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Copy trade #72' })).toHaveText(/#72/, { timeout: 20_000 });
     await page.getByRole('textbox', { name: 'Search trades' }).fill('#72');
     await expect(page.locator('.trade-row')).toHaveCount(1);

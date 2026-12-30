@@ -86,6 +86,7 @@ class SteamDeliveryService {
     @Autowired SteamDeliveryAttemptRepository attemptRepository
     @Autowired(required = false) SteamUserRepository steamUserRepository
     @Autowired(required = false) NotificationService notificationService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy EmailService emailService
     /** Custody store — the REAL bot-held asset id for a sold listing comes from
      *  here (the deposit/escrow leg). Optional so existing unit specs that wire
      *  this service field-by-field stay green without a stub; when absent (and
@@ -348,6 +349,10 @@ class SteamDeliveryService {
             advanceMarkSent(trade, res.offerId ? "https://steamcommunity.com/tradeoffer/${res.offerId}/".toString() : tradeUrl)
             safeNotifyBuyer(trade, 'Accept our Steam offer',
                 "Our bot has sent you a Steam trade offer for ${named(trade)}. Accept it in Steam to complete delivery.")
+            mailBuyer(trade) { u ->
+                emailService.sendBotOfferSent(u.email, u.displayName, trade.itemName, trade.id,
+                    res.offerId ? "https://steamcommunity.com/tradeoffer/${res.offerId}/".toString() : null)
+            }
         } else {
             // No offer id is persisted. A transient failure (rate limit / not
             // ready / transport) is retried next tick; one the sidecar marks
@@ -423,6 +428,9 @@ class SteamDeliveryService {
                     : "Your Steam trade offer for ${named(trade)} was ${status}."
             if (status == 'declined') buyerNotice += ' ' + SteamEscrowService.DECLINE_API_KEY_ADVICE
             safeNotifyBuyer(trade, status == 'declined' ? 'Steam offer declined' : 'Not delivered', buyerNotice)
+            mailBuyer(trade) { u ->
+                emailService.sendBotOfferEnded(u.email, u.displayName, trade.itemName, trade.id, buyerNotice)
+            }
         } else if (res.inEscrow) {
             log.info("SteamDelivery: offer ${offer.steamOfferId} for trade ${trade.id} is in Steam escrow/hold; will keep polling until it clears")
         } else {
@@ -583,6 +591,16 @@ class SteamDeliveryService {
             notificationService?.safePush(trade.buyerUserId, 'TRADE_SENT',
                     titled(step, trade), body, trade.id, '/profile?tab=trades')
         } catch (Exception ignore) { /* best-effort */ }
+    }
+
+    private void mailBuyer(Trade trade, Closure send) {
+        if (emailService == null) return
+        try {
+            def buyer = resolveBuyer(trade)
+            if (emailService?.canSendTo(buyer, 'TRADES')) send(buyer)
+        } catch (Exception e) {
+            log.warn("SteamDelivery: email about trade ${trade?.id} failed: ${e.message}")
+        }
     }
 
     private void safeNotifySeller(Trade trade, String step, String body) {

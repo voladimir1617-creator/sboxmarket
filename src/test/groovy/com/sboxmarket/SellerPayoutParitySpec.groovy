@@ -251,6 +251,6 @@ class SellerPayoutParitySpec extends Specification {
         'the sell-price preview'   | 'modals.js' | 'platformFee'   | /const fee = platformFee\(p\)/
         'the stall earnings total' | 'modals.js' | 'sellerPayoutTotal' | /const soldNet = sellerPayoutTotal\(/
         'the relist payout delta'  | 'modals.js' | 'sellerPayout'  | /const netNew = sellerPayout\(newP\)/
-        'the homepage fee calc'    | 'app.js'    | 'platformFee'   | /const fee = platformFee\(amt\)/
+        'the sum on the Fees page'  | 'modals.js' | 'sellerPayout'  | /get ', h\('strong', null, fmt\(sellerPayout\(amount\)\)\)/
     }
 }

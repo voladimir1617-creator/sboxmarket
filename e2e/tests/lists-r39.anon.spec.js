@@ -117,6 +117,7 @@ test('a review of a trade starts with no star, and Submit waits for one', async 
   const sent = [];
   await page.route('**/api/reviews', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill(json({ id: 1 })); });
   await page.goto('/profile/trades');
+  await page.getByRole('button', { name: /^Details of/ }).click({ timeout: 20_000 });
   await page.getByRole('button', { name: /Leave Review for Cardboard Crown/ }).click({ timeout: 20_000 });
   const dlg = page.getByRole('dialog', { name: 'Leave a review' });
   await expect(dlg.getByRole('radio', { checked: true })).toHaveCount(0);

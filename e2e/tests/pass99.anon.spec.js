@@ -93,14 +93,11 @@ test.describe('Item price history', () => {
     await expect(page.getByRole('heading', { name: 'Price history', exact: true })).toBeVisible();
   });
 
-  test('with one sale, a disabled range does not point to ALL, which is already showing nothing', async ({ page }) => {
+  test('with one sale there is no range to pick, since none could draw a chart', async ({ page }) => {
     await itemStubs(page, [{ id: 1, price: 0.54, volume: 1, recordedAt: Date.now() - 3600_000, dayLabel: 'Today' }]);
     await page.goto('/item/1');
-    const all = page.getByRole('button', { name: /ALL/ });
-    await all.scrollIntoViewIfNeeded();
-    await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.chart-empty')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^7D/ })).not.toHaveAttribute('title', /try ALL/);
+    await expect(page.locator('.chart-range')).toHaveCount(0);
   });
 });
 
