@@ -9574,7 +9574,7 @@ export function App() {
         ),
           // An advert often lands here, so the two promises stand here too. A buyer
           // is charged the listed price (PurchaseService); the FAQ says both in full.
-          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, "Payment held until it's yours · 0% buying fee + card fee"),
+          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, "Payment held until it's yours · only a card fee"),
           // Saved searches — dropdown of named filter presets. "Save current"
           // prompts for a name and stashes the full filter state. Picking
           // an entry re-applies every field in one click. Deliberately in
