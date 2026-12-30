@@ -104,12 +104,12 @@ test('Pixel buys Atlas\'s listing: he pays the price, Atlas is paid only after h
   const after = await H.call(ghost, 'GET', `/api/listings/${target.id}`);
   if (after.ok) expect(after.body.status).not.toBe('ACTIVE');
 
-  // Atlas: Accept, then Mark Sent (skipping the optional offer link).
+  // Atlas: Accept, then Mark sent (skipping the optional offer link).
   let row = await H.tradeRow(atlas, t.id);
   await row.getByRole('button', { name: /^Accept trade for / }).click();
   await expect.poll(async () => (await H.trade(atlas, t.id)).state).toBe('PENDING_SELLER_SEND');
   row = await H.tradeRow(atlas, t.id);
-  await row.getByRole('button', { name: /^Mark Sent for / }).click();
+  await row.getByRole('button', { name: /^Mark sent for / }).click();
   const sent = atlas.page.getByRole('button', { name: 'Mark sent', exact: true });
   await expect(sent).toBeVisible();
   await sent.click();

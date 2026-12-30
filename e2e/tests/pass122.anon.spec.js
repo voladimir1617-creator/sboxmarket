@@ -63,7 +63,7 @@ test.describe('Drawer submit buttons inside full pages sit beside Cancel', () =>
     await signedIn(page);
     await page.route('**/api/trades', (r) => r.fulfill(json([trade])));
     await page.goto('/profile/trades');
-    await page.getByRole('button', { name: /^Mark Sent for/ }).click();
+    await page.getByRole('button', { name: /^Mark sent for/ }).click();
     const sent = page.getByRole('dialog', { name: 'Mark trade as sent' });
     await expectRowButtons(sent, /^Mark sent$/, 'Not sent yet');
     await sent.getByRole('button', { name: 'Not sent yet', exact: true }).click();
@@ -151,7 +151,7 @@ test.describe('Profile > Trades empty filter state', () => {
     await page.getByRole('button', { name: /^Disputed$/ }).click();
     await expect(page.getByText('No trades match this filter.')).toBeVisible();
     await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Mark Sent for/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Mark sent for/ })).toBeVisible();
     const all = page.getByRole('button', { name: 'All', exact: true }).first();
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(all).toBeFocused();

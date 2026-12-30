@@ -152,7 +152,7 @@ test('purchases paused by a protection claim are said before the press', async (
   await expect(dialog.getByTestId('buy-confirm-paused')).toContainText('are paused while a protection claim');
   // No use in adding money or a trade URL first.
   await expect(dialog.getByRole('button', { name: /^Add|^Confirm|^Save/ })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.locator('.cart-confirm-actions').getByRole('button', { name: 'Close' }).click();
 
   await page.evaluate((c) => { localStorage.setItem('sb_cart', JSON.stringify(c)); localStorage.setItem('sb_cart_synced:1', '1'); },
     [{ id: l.id, itemId: l.item.id, name: l.item.name, price: l.price, thumb: null, sellerUserId: null }]);

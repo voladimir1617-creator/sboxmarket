@@ -120,7 +120,7 @@ test.describe('Sell: rarity filter labels', () => {
     for (let i = 0; i < 7; i++) rows.push(row(String(110040 + i), `Plain Hat ${i}`));
     await inventory(page, rows);
     await page.goto('/sell');
-    await expect(page.getByRole('button', { name: /^Scarce · 1$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Scarce 1$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Off-Market ·/ })).toHaveCount(0);
   });
 });

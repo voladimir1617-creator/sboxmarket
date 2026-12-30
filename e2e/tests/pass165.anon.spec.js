@@ -67,21 +67,21 @@ test.describe('Support ticket status filter (real jar)', () => {
     await setup(page);
     await page.goto(`${base}/profile/support`);
     const group = page.getByRole('group', { name: 'Ticket status' });
-    await group.getByRole('button', { name: /^Resolved · 1$/ }).click({ timeout: 20_000 });
+    await group.getByRole('button', { name: /^Resolved 1$/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /Open ticket #41/ })).toBeVisible();
     await page.reload();
-    await expect(group.getByRole('button', { name: /^Resolved · 1$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    await expect(group.getByRole('button', { name: /^Resolved 1$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
     await expect(page.getByRole('button', { name: /Open ticket #41/ })).toBeVisible();
   });
   test('the chosen filter is back after another tab and browser Back', async ({ page }) => {
     await setup(page);
     await page.goto(`${base}/profile/support`);
     const group = page.getByRole('group', { name: 'Ticket status' });
-    await group.getByRole('button', { name: /^Resolved · 1$/ }).click({ timeout: 20_000 });
+    await group.getByRole('button', { name: /^Resolved 1$/ }).click({ timeout: 20_000 });
     await page.getByRole('tab', { name: 'Developers' }).click();
     await expect(page).toHaveURL(/\/profile\/developers$/);
     await page.goBack();
-    await expect(group.getByRole('button', { name: /^Resolved · 1$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    await expect(group.getByRole('button', { name: /^Resolved 1$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
   });
 });
 

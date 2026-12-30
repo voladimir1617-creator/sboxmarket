@@ -42,8 +42,8 @@ test.describe('a phone', () => {
     await expect.poll(() => rows.evaluateAll((r) => r.map((x) => x.id))).toEqual(['trade-4', 'trade-3', 'trade-1', 'trade-2', 'trade-5']);
     expect((await rows.first().boundingBox())?.y).toBeLessThan(330);
     const send = page.locator('#trade-4');
-    await expect(send.locator('.trade-next')).toHaveText(/^Send the item in Steam by .+, then press Mark Sent\.$/);
-    await expect(send.getByRole('button', { name: /^Mark Sent/ })).toBeVisible();
+    await expect(send.locator('.trade-next')).toHaveText(/^Send the item in Steam by .+, then press Mark sent\.$/);
+    await expect(send.getByRole('button', { name: /^Mark sent/ })).toBeVisible();
     await expect(send.getByRole('link', { name: '@dave' })).toBeVisible(); // where to send it
     const confirm = page.locator('#trade-3');
     await expect(confirm.locator('.trade-next')).toHaveText(/^Accept the offer in Steam, then confirm once you have the item\. The seller is paid automatically on .+\.$/);
@@ -62,16 +62,21 @@ test.describe('a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('Trades: role, search, dates, CSV and the figures are behind Filter, which says when one is on', async ({ page }) => {
+  test('Trades: role, search, dates and the figures are behind Filter, CSV behind More, which says when one is on', async ({ page }) => {
     await account(page, { trades: TRADES });
     await page.goto('/profile/trades');
     const filter = page.getByRole('button', { name: /^Filter/ });
     await expect(filter).toBeVisible({ timeout: 20_000 });
     const tools = [page.getByRole('group', { name: 'Role' }), page.getByLabel('Search trades'), page.getByLabel('Date range start'),
-      page.getByRole('button', { name: 'Hide active' }), page.getByRole('link', { name: /CSV/ }), page.locator('.trade-summary-chips')];
+      page.getByRole('button', { name: 'Hide active' }), page.locator('.trade-summary-chips')];
+    const csv = page.getByRole('link', { name: /CSV/ });
+    await expect(csv).toBeHidden();
     for (const x of tools) await expect(x).toBeHidden();
     await filter.click();
     for (const x of tools) await expect(x).toBeVisible();
+    await page.locator('summary', { hasText: /^More$/ }).click();
+    await expect(csv).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Selling' }).click();
     await expect(page.locator('.trade-row')).toHaveCount(1);
     await filter.click();
@@ -121,10 +126,11 @@ test('Active Bids: a maximum shows only where one is set, and the number column 
   await expect(row(71).locator('.db-rank')).toBeHidden();
   await expect(row(71).getByRole('link')).toHaveAttribute('title', /bid #71/);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(row(71).locator('.db-rank')).toBeVisible();
+  await expect(row(71).locator('.db-rank')).toBeHidden();
+  await expect(row(71).getByText('· #71')).toBeVisible();
   await expect(row(71).getByText('—')).toBeHidden();
   await expect(page.getByLabel('Date range start')).toBeHidden();
-  await page.getByRole('button', { name: 'Dates' }).click();
+  await page.getByRole('button', { name: /^Filter/ }).click();
   await expect(page.getByLabel('Date range start')).toBeVisible();
 });
 

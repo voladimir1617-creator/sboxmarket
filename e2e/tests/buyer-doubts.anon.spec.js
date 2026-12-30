@@ -60,11 +60,14 @@ test('leaving the Mark sent dialog leaves; only Mark sent marks it', async ({ pa
   const open = () => row.locator('.trade-actions .buy-btn').click();
 
   await open();
-  await expect(dialog.getByRole('button')).toHaveText(['Not sent yet', 'Mark sent']);
+  await expect(dialog.getByRole('button')).toHaveText(['Not sent yet', 'Mark sent', '✕']);
   await dialog.getByRole('button', { name: 'Not sent yet' }).click();
   await expect(dialog).toHaveCount(0);
   await open();
   await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await open();
+  await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent).toHaveLength(0);
 

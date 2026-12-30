@@ -3,11 +3,11 @@
 import { askConfirm } from './ask.js';
 import {
   h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
-  approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, depositsClosedText, TopUpLink, ReactDOM
+  approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, biddingShown, depositsClosedText, TopUpLink, ReactDOM
 } from './utils.js';
 import { Sparkline, MaterialIcon, TradeUrlField } from './primitives.js';
 import {
-  fetchListingsForItem, fetchBidHistory, placeBid, fetchActiveBids, fetchMyBotCustody, setTradeUrl
+  fetchListingsForItem, fetchBidHistory, placeBid, changeCap, fetchActiveBids, fetchMyBotCustody, setTradeUrl
 } from './api.js';
 
 // Literal USD for amounts that sit beside a USD-only input (the buy-order
@@ -30,7 +30,7 @@ export async function buyableNow(itemId, meId, max) {
 }
 /** Why a max at or over the cheapest copy is refused, or null when it is under it. */
 export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0 && max >= floor
-  ? `Your max (${fmtUsd(max)}) is at or above the current floor (${fmtUsd(floor)}) — just buy now instead.` : null);
+  ? `Your max (${fmtUsd(max)}) is at or above the cheapest copy (${fmtUsd(floor)}) — just buy now instead.` : null);
 
 /** The one line of buyer cover that stands with the price and the button. A
  *  copy SkinBox holds is handed over on payment, so nothing waits in escrow. */
@@ -210,6 +210,16 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // Reads overlap (a poll, the stream, the viewer's own bid). One that started
   // before a bid but answered after it told the new leader "You were outbid".
   const histSeq = useRef({ asked: 0, shown: 0 });
+  // While it is open this panel tells the viewer of a rival's bid; afterwards
+  // the bell does, from the last bid shown here on.
+  const newestBid = useRef(0);
+  useEffect(() => {
+    const id = listing?.id;
+    if (!id) return;
+    newestBid.current = 0;
+    biddingShown.set(id, Infinity);
+    return () => { biddingShown.set(id, newestBid.current); };
+  }, [listing?.id]);
   const readHistory = useCallback(async () => {
     const seq = ++histSeq.current.asked;
     const hist = await fetchBidHistory(listing.id);
@@ -219,6 +229,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     if (!mountedRef.current || !Array.isArray(hist) || seq < histSeq.current.shown) return;
     histSeq.current.shown = seq;
     setHistory(hist);
+    newestBid.current = Math.max(0, ...hist.map(b => b.createdAt || 0));
   }, [listing?.id]);
   const load = useCallback(async () => {
     if (!listing?.id) return;
@@ -496,6 +507,11 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   const submit = async () => {
     setErr(''); setShortRefused(false);
     if (!me) { setErr('Sign in to bid'); return; }
+    const typedCap = !!String(maxAmount || '').trim();
+    if (capOnly) {
+      if (!typedCap) { setErr(yourAutoCap != null ? 'Type a new auto-bid cap, or a higher bid.' : 'Type an auto-bid cap, or a higher bid.'); return; }
+      return submitCap();
+    }
     if (moneyInputError(amount)) { setErr(moneyInputError(amount)); return; }
     const a = parseMoneyInput(amount);
     // Bids are typed and sent in USD (the inputs say so); the converted
@@ -509,8 +525,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     // otherwise it silently downgrades to a plain MANUAL bid and the
     // typed cap is discarded. Catch the nonsensical "cap ≤ bid" here so
     // the bidder isn't surprised their proxy-bidder never engages.
-    const capNum = maxAmount && String(maxAmount).trim() ? parseMoneyInput(maxAmount) : null;
-    if (maxAmount && String(maxAmount).trim()) {
+    const capNum = typedCap ? parseMoneyInput(maxAmount) : null;
+    if (typedCap) {
       if (moneyInputError(maxAmount)) { setErr(moneyInputError(maxAmount)); return; }
       const cap = capNum;
       if (!(cap > 0)) { setErr('Auto-bid cap must be a positive amount, or leave it blank.'); return; }
@@ -520,7 +536,20 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     if (busyRef.current) return;
     // $30 on a copy whose twin sells for $0.46 is a slip more often than a plan.
     const top = Math.max(a, capNum || 0);
-    if (buyNow && top > buyNow.price) {
+    if (viewerIsTop) {
+      // Nobody is bidding against them: only their own price goes up.
+      const lead = fmtUsd(view.currentBid), kept = capNum || (yourAutoCap > a ? yourAutoCap : 0);
+      if (!await askConfirm({
+        title: 'Raise your own bid?',
+        body: `You're already the top bidder at ${lead}. This raises your own price to ${fmtUsd(a)}, though nobody has bid more. ` +
+          (yourAutoCap != null ? `Your auto-bid cap of ${fmtUsd(yourAutoCap)} already answers other bids for you.`
+            : 'To answer other bids without raising it now, set an auto-bid cap instead.') +
+          (buyNow && top > buyNow.price ? ` Another copy can be bought right now for ${fmtUsd(buyNow.price)}.` : ''),
+        amount: { label: 'Your bid', value: `${lead} → ${fmtUsd(a)}`, note: kept ? `Auto-bid cap ${fmtUsd(kept)}` : undefined },
+        confirmLabel: `Raise to ${fmtUsd(a)}`, cancelLabel: `Stay at ${lead}`
+      })) return;
+      if (busyRef.current || !mountedRef.current) return;
+    } else if (buyNow && top > buyNow.price) {
       if (!await askConfirm({
         title: 'Bid more than the Buy Now price?',
         body: `Another copy${listing.item?.name ? ` of "${listing.item.name}"` : ''} can be bought right now for ${fmtUsd(buyNow.price)}. ` +
@@ -559,9 +588,9 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
       // state change couldn't tell the click actually landed. Now a
       // toast confirms with the exact amount + auto-bid cap if set,
       // matching the buy-success personalisation pattern.
-      // A leader's earlier, higher cap outlives a lower or blank one typed
-      // now (BidService.placeBid), so name the cap that really stands.
-      const cap = Math.max(capNum || 0, viewerIsTop ? yourAutoCap || 0 : 0);
+      // A leader's earlier cap outlives a blank one (BidService.capForNewBid),
+      // so name the cap that really stands.
+      const cap = capNum || (viewerIsTop && yourAutoCap) || 0;
       const name = listing?.item?.name;
       const parts = [`Bid ${fmtUsd(a)}`];
       if (name) parts.push(`on "${name}"${copyName ? ` ${copyName}` : ''}`);
@@ -576,6 +605,41 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     } finally { setBusy(false); }
   };
 
+  // The leader's cap by itself: the bid stays where it is.
+  const submitCap = async () => {
+    if (moneyInputError(maxAmount)) { setErr(moneyInputError(maxAmount)); return; }
+    const cap = parseMoneyInput(maxAmount), lead = parseFloat(view.currentBid) || 0;
+    if (!(cap > lead)) {
+      setErr(`Your auto-bid cap must be above your current bid (${fmtUsd(lead)}).` + (yourAutoCap != null ? ' To stop auto-bidding, use "cancel" next to your cap.' : ''));
+      return;
+    }
+    if (busyRef.current) return;
+    if (buyNow && cap > buyNow.price && !(cap <= yourAutoCap)) {
+      if (!await askConfirm({
+        title: 'Set a cap above the Buy Now price?',
+        body: `Another copy${listing.item?.name ? ` of "${listing.item.name}"` : ''} can be bought right now for ${fmtUsd(buyNow.price)}. Your auto-bid can go up to ${fmtUsd(cap)}.`,
+        amount: { label: 'Buy Now price of the other copy', value: fmtUsd(buyNow.price) },
+        confirmLabel: `Set cap ${fmtUsd(cap)} anyway`, cancelLabel: 'Go back'
+      })) return;
+      if (busyRef.current || !mountedRef.current) return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const res = await changeCap(listing.id, cap);
+      if (res.code || res.error) {
+        setErr(res.message || res.error);
+        setShortRefused(res.code === 'INSUFFICIENT_BALANCE');
+        load();
+        return;
+      }
+      setMax('');
+      walletChanged(); // what the cap holds
+      toast(`Auto-bid cap${onCopy} is now ${fmtUsd(cap)}. Your bid stays at ${fmtUsd(res.amount)}.`, 'ok');
+      await load();
+    } finally { setBusy(false); }
+  };
+
   // Self-bid awareness — flip the header accent and drop in a status
   // banner so the bidder knows whether they're currently winning, losing,
   // or yet to bid. Anti-sniping soft-close is server-side; this panel
@@ -585,10 +649,12 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // the leader's live row is WINNING, and the winner's row reads WON.
   const viewerIsTop = !!me && history.some(b =>
     b.bidderUserId === me.id && (b.status === 'WINNING' || b.status === 'WON'));
+  // Leading with the bid field empty, the form is about the cap alone.
+  const capOnly = viewerIsTop && !String(amount || '').trim();
   const viewerHasBid = history.some(b => b.bidderUserId && me && b.bidderUserId === me.id);
   const viewerIsLosing = viewerHasBid && !viewerIsTop && !ended;
   // A poll reads the bids before the listing, so its current bid can lag them.
-  const outbidAt = Math.max(floor, ...history.map(b => parseFloat(b.amount) || 0));
+  const outbidAt = Math.max(floor, ...history.filter(b => b.mark !== 'WITHDRAWN').map(b => parseFloat(b.amount) || 0));
   // Outbid here: that money is free again, and the wallet read before says it is not.
   const wasTop = useRef(false);
   const outbidRef = useRef(null);
@@ -603,9 +669,33 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     }
     wasTop.current = viewerIsTop;
   }, [viewerIsTop]);
+  // Viewer's own effective auto-bid cap on this auction — the highest
+  // maxAmount across any of their own AUTO bids still in the book.
+  // Only populated when the viewer is signed in, has bid here, and
+  // actually set a cap (manual bids have null maxAmount). Surfaces the
+  // value back to the user so they're not guessing "did my $50 cap go
+  // through?" — the server-side history already carries their own
+  // maxAmount (the redaction only nulls it out for third parties).
+  const yourAutoCap = (() => {
+    if (!me) return null;
+    let best = 0;
+    history.forEach(b => {
+      if (b.bidderUserId === me.id && b.maxAmount != null) {
+        const v = parseFloat(b.maxAmount);
+        if (Number.isFinite(v) && v > best) best = v;
+      }
+    });
+    // A cap the bidding has reached is spent, for the leader too: the next
+    // bid passes them, so "we'll keep you on top up to this amount" misleads.
+    const cur = view.currentBid != null ? parseFloat(view.currentBid) : null;
+    if (cur != null && best <= cur) return null;
+    return best > 0 ? best : null;
+  })();
   // What the wallet lacks for the typed bid (or cap), or null.
   const shortOf = (() => {
     if (!me || !wallet) return null;
+    // A lower cap promises nothing new.
+    if (capOnly && parseMoneyInput(maxAmount) <= yourAutoCap) return null;
     const commit = Math.max(parseMoneyInput(amount) || 0, parseMoneyInput(maxAmount) || 0);
     const bal = parseFloat(wallet.balance) || 0;
     // As the server counts: what backs the viewer's other leading bids is
@@ -673,28 +763,6 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     });
     return set.size;
   })();
-  // Viewer's own effective auto-bid cap on this auction — the highest
-  // maxAmount across any of their own AUTO bids still in the book.
-  // Only populated when the viewer is signed in, has bid here, and
-  // actually set a cap (manual bids have null maxAmount). Surfaces the
-  // value back to the user so they're not guessing "did my $50 cap go
-  // through?" — the server-side history already carries their own
-  // maxAmount (the redaction only nulls it out for third parties).
-  const yourAutoCap = (() => {
-    if (!me) return null;
-    let best = 0;
-    history.forEach(b => {
-      if (b.bidderUserId === me.id && b.maxAmount != null) {
-        const v = parseFloat(b.maxAmount);
-        if (Number.isFinite(v) && v > best) best = v;
-      }
-    });
-    // A cap the bidding has reached is spent, for the leader too: the next
-    // bid passes them, so "we'll keep you on top up to this amount" misleads.
-    const cur = view.currentBid != null ? parseFloat(view.currentBid) : null;
-    if (cur != null && best <= cur) return null;
-    return best > 0 ? best : null;
-  })();
   // Active AUTO bid row for the viewer — needed so we can cancel the
   // auto-raise in place (vs. forcing them to navigate to the Active
   // Bids tab in the profile). Prefer a row with status=WINNING so the
@@ -743,6 +811,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     } finally { setCancellingCap(false); }
   };
 
+  const unpaid = history.find(b => b.mark === 'UNPAID');
   // The bids arrive after the panel: hold their rows' height, so the delivery
   // and seller lines under it do not jump down.
   const bidsToCome = !histRead && history.length === 0 ? (view.bidCount || 0) : 0;
@@ -763,7 +832,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
           ? 'bidding has closed.'
           : yourAutoCap != null
             ? 'your auto-bid cap is set.'
-            : 'set an auto-bid cap above the current bid to stay on top automatically.'
+            : 'set an auto-bid cap above the current bid to stay on top automatically. Your bid does not change.'
       )
     ),
     viewerIsLosing && h('div', {
@@ -1041,7 +1110,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
         'aria-label': 'Bid amount in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,
         // The field takes USD. It showed the converted minimum ("Min ¥2,980")
         // and then sent the typed number as dollars.
-        placeholder: `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); },
+        placeholder: viewerIsTop ? `Raise bid (min ${fmtUsd(minNext)})` : `Min ${fmtUsd(minNext)} USD`, value: amount, onChange: e => { setAmount(e.target.value); setErr(''); },
         // The button's own steps, with every check and question they have.
         onKeyDown: (e) => {
           if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return;
@@ -1052,7 +1121,12 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
       h('input', { className: 'wallet-amount-input', type: 'text', step: '0.05',
         inputMode: 'decimal', enterKeyHint: 'done',
         'aria-label': 'Auto-bid maximum cap in US dollars', 'aria-describedby': err ? 'bid-err' : undefined,
-        placeholder: 'Auto-bid cap (optional)', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); } }),
+        placeholder: !viewerIsTop ? 'Auto-bid cap (optional)' : yourAutoCap != null ? 'New auto-bid cap' : 'Auto-bid cap', value: maxAmount, onChange: e => { setMax(e.target.value); setErr(''); },
+        onKeyDown: (e) => {
+          if (!capOnly || e.key !== 'Enter' || e.repeat || e.nativeEvent?.isComposing) return;
+          e.preventDefault();
+          submit();
+        } }),
       // Quick-bid chips — one-click increments from the minimum next
       // bid: the minimum itself, two steps that fit the price (bidSteps) and
       // +10%, smallest first. All pre-fill the amount input so the user can
@@ -1123,7 +1197,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
               className: 'btn btn-accent',
               disabled: busy,
               onClick: submit
-            }, busy ? 'Placing…' : needsUrl ? 'Save trade URL & bid' : 'Place Bid');
+            }, busy ? (capOnly ? 'Saving…' : 'Placing…') : capOnly ? (yourAutoCap != null ? 'Change cap' : 'Set cap')
+              : needsUrl ? 'Save trade URL & bid' : viewerIsTop ? 'Raise my bid' : 'Place Bid');
           })()
     ),
     bidsToCome > 0 && h('div', { style: { visibility: 'hidden' }, 'aria-hidden': true, 'data-testid': 'bids-to-come' },
@@ -1133,6 +1208,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     history.length > 0 && h('div', { className: 'auction-history' },
       h('h3', { className: 'auction-history-title' },
         `Bid history (${history.length}${distinctBidders > 1 ? ` · ${distinctBidders} bidders` : ''})`),
+      wonRow && unpaid && !ownBidFailed &&
+        h('p', { className: 'item-sub' }, `The ${fmt(unpaid.amount)} bidder couldn't pay, so the next bidder who could pay won at ${fmt(wonRow.amount)}.`),
       // Progression sparkline — lets a viewer see the climb at a glance.
       // The history list is amount-DESC; rebuild a time-ordered copy for
       // the chart so the line reads left-to-right from first bid to last.
@@ -1160,7 +1237,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
             isMine ? 'You' : (b.bidderName || 'anon'),
             isMine && h('span', { className: 'auction-history-you-tag' }, 'YOU')
           ),
-          h('div', { className: 'auction-history-kind' }, b.kind === 'AUTO' ? 'auto-bid' : ''),
+          h('div', { className: 'auction-history-kind' }, b.mark === 'UNPAID' ? 'not paid' : b.mark === 'WITHDRAWN' ? 'withdrawn' : b.kind === 'AUTO' ? 'auto-bid' : ''),
           h('div', { className: 'auction-history-amt' }, fmt(b.amount)),
           h('div', { className: 'auction-history-time' }, timeAgo(b.createdAt))
         );

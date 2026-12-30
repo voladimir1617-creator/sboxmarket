@@ -62,7 +62,7 @@ test.describe('pass153k · sorted columns say so (real jar)', () => {
     await expect(table).toBeVisible({ timeout: 20_000 });
     await expect(table.getByRole('columnheader', { name: 'Listings', exact: true })).toHaveAttribute('aria-sort', 'ascending');
     await page.getByRole('combobox', { name: 'Sort catalogue by' }).selectOption('price_desc');
-    await expect(table.getByRole('columnheader', { name: 'Floor', exact: true })).toHaveAttribute('aria-sort', 'descending');
+    await expect(table.getByRole('columnheader', { name: 'Lowest price', exact: true })).toHaveAttribute('aria-sort', 'descending');
     await expect(table.getByRole('columnheader', { name: 'Listings', exact: true })).not.toHaveAttribute('aria-sort', /.*/);
   });
 

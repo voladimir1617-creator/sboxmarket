@@ -105,7 +105,7 @@ test('a message that was sent is not kept, and one given up is not brought back'
   await d.box(page).fill(TEXT);
   await btn(page, 'File dispute').click();
   await expect(page.getByText('Not now')).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Keep trade as it is' }).click();
   await page.reload();
   await f.reach(page);
   await expect(f.box(page)).toHaveValue('');

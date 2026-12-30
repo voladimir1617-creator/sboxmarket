@@ -43,15 +43,17 @@ test.describe('question box', () => {
     const box = page.getByRole('alertdialog', { name: 'Cancel your purchase of "Ask Hat"?' });
     await expect(box).toHaveAttribute('aria-modal', 'true');
     await expect(box).toHaveAccessibleDescription(/You will be refunded\..*\$12\.50/s);
-    await expect(box.getByRole('button')).toHaveText(['Keep trade', 'Cancel trade']);
+    await expect(box.getByRole('button')).toHaveText(['Keep trade', 'Cancel trade', '✕']);
     await expect(box.getByRole('button', { name: 'Keep trade' })).toBeFocused();
     // Tab and Shift+Tab stay inside.
     await page.keyboard.press('Tab');
     await expect(box.getByRole('button', { name: 'Cancel trade' })).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(box.getByRole('button', { name: 'Close' })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(box.getByRole('button', { name: 'Keep trade' })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(box.getByRole('button', { name: 'Cancel trade' })).toBeFocused();
+    await expect(box.getByRole('button', { name: 'Close' })).toBeFocused();
   });
 
   test('Escape, the backdrop and Keep trade all do nothing and hand focus back', async ({ page }) => {

@@ -1,5 +1,5 @@
 // Top-right nav icons: notification bell + theme picker.
-import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite, walletChanged } from './utils.js';
+import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, toast, failedWrite, walletChanged, biddingShown } from './utils.js';
 import { fetchNotifications, fetchUnreadNotificationCount, markAllNotificationsRead, markNotificationRead, markNotificationsReadBatch } from './api.js';
 import { navigate, paths } from './router.js';
 import { useBackToClose } from './dialog-a11y.js';
@@ -254,6 +254,26 @@ export async function playNotifyDing(opts) {
 // Read state changed from the bell: the open /notifications page re-reads.
 // Tagged so the page can tell it from its own event and not reload itself
 // in a loop.
+// Outbid on another page: only the bell's number said so. Told once, in one tab
+// (ids only grow), and not where the auction's own panel says it.
+const OUTBID_TOLD = 'sb_outbid_told';
+function tellOutbid(rows, listOpen) {
+  const muted = readMuted();
+  let told = 0;
+  try { told = Number(localStorage.getItem(OUTBID_TOLD)) || 0; } catch (_) {}
+  const fresh = rows.filter(n => n.kind === 'AUCTION_OUTBID' && !n.read && n.id > told);
+  if (!fresh.length) return;
+  try { localStorage.setItem(OUTBID_TOLD, String(Math.max(...fresh.map(n => n.id)))); } catch (_) {}
+  if (listOpen || muted.has(kindBucket('AUCTION_OUTBID'))) return;
+  const last = new Map();   // one per auction, the newest (rows come newest first)
+  // The notice is written just after the bid it is about.
+  for (const n of fresh) if (!last.has(n.refId) && !(n.createdAt <= (biddingShown.get(n.refId) || 0) + 1500)) last.set(n.refId, n);
+  const [first, more] = last.values();
+  if (!first) return;
+  window.dispatchEvent(new CustomEvent('sb:toast', { detail: more
+    ? { kind: 'warn', text: `You were outbid on ${last.size} auctions.`, link: { href: '/profile/autobids', label: 'See your bids' } }
+    : { kind: 'warn', text: `${first.title}. ${first.body || ''}`, link: first.path ? { href: first.path, label: 'See the auction' } : null } }));
+}
 function tellNotificationsPage(unread) {
   try { window.dispatchEvent(new CustomEvent('sb:notifications-changed', { detail: { from: 'bell', unread } })); } catch (_) {}
 }
@@ -284,6 +304,7 @@ export function NotificationBell({ me }) {
   // "all caught up" (the Notifications page says the same).
   const [mutedOnly, setMutedOnly] = useState(false);
   const wrapRef = React.useRef(null);
+  const openRef = React.useRef(open); openRef.current = open;
   // Bumped on scroll/resize while open so the phone panel re-reads the
   // nav's bottom edge (see --notif-top below).
   const [, setNavTick] = useState(0);
@@ -316,6 +337,7 @@ export function NotificationBell({ me }) {
       : before != null && count > before ? rows.slice(0, count - before) : [];
     seenRef.current = { unread: count, id: rows.reduce((top, n) => Math.max(top, n.id), id || 0) };
     if (news.some(n => MOVES_MONEY.test(n.kind || ''))) walletChanged();
+    tellOutbid(news, openRef.current);
   }, []);
   // quiet: the count changed because of a mute, not a new notification, so
   // it becomes the ding's new baseline (un-muting a type dinged for old rows).

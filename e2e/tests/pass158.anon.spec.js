@@ -53,7 +53,7 @@ test.describe('Database keyboard order (real jar)', () => {
     await page.goto(`${JAR}/db`);
     const first = page.getByRole('link', { name: /^Open .+ detail · / }).first();
     await expect(first).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('textbox', { name: 'Maximum floor price' }).focus();
+    await page.getByRole('textbox', { name: 'Maximum price' }).focus();
     await page.keyboard.press('Tab');
     await expect(first).toBeFocused({ timeout: 3_000 });
   });
@@ -64,7 +64,7 @@ test.describe('Database keyboard order (real jar)', () => {
     await page.goto(`${JAR}/db`);
     const first = page.getByRole('link', { name: /^Open .+ detail · / }).first();
     await expect(first).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('textbox', { name: 'Maximum floor price' }).focus();
+    await page.getByRole('textbox', { name: 'Maximum price' }).focus();
     await page.keyboard.press('Tab');
     await expect(first).toBeFocused({ timeout: 3_000 });
   });

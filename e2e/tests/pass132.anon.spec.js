@@ -68,8 +68,8 @@ test.describe('pass132 · filter chips in named groups, no-match titles as headi
     await noWrites(page);
     await page.goto(`${base}/stall/2`);
     const group = page.getByRole('group', { name: 'Rarity' });
-    await expect(group.getByRole('button', { name: /^All · \d+/ })).toHaveCount(1, { timeout: 20_000 });
-    await expect(group.getByRole('button', { name: /^Limited · \d+/ })).toHaveCount(1);
+    await expect(group.getByRole('button', { name: /^All \d+/ })).toHaveCount(1, { timeout: 20_000 });
+    await expect(group.getByRole('button', { name: /^Limited \d+/ })).toHaveCount(1);
     await page.getByRole('searchbox', { name: 'Filter stall by item name or category' }).fill('zzqqxx');
     await expect(page.getByRole('heading', { level: 2, name: /No listings match .zzqqxx. in this stall/ })).toBeVisible();
   });
@@ -107,7 +107,7 @@ test.describe('pass132 · filter chips in named groups, no-match titles as headi
     await devLogin(page, 4);
     await page.goto(`${base}/sell`);
     const group = page.getByRole('group', { name: 'Rarity' });
-    await expect(group.getByRole('button', { name: /^Limited · 3/ })).toHaveCount(1, { timeout: 20_000 });
+    await expect(group.getByRole('button', { name: /^Limited 3/ })).toHaveCount(1, { timeout: 20_000 });
     await page.getByRole('textbox', { name: 'Search your inventory' }).fill('zzqqxx');
     await expect(page.getByRole('heading', { level: 2, name: /^No Steam items match this filter/ })).toBeVisible();
   });

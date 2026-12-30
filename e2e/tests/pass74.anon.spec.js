@@ -24,7 +24,7 @@ test('notifications: Clear visible read sends one request per click burst', asyn
   let posts = 0;
   await page.route('**/api/notifications/delete-batch', async (r) => { posts++; await new Promise(f => setTimeout(f, 600)); r.fulfill(json({ deleted: 2 })); });
   await page.goto('/notifications');
-  await page.getByRole('button', { name: /^Offers · / }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: /^Offers \d/ }).click({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Clear visible read (2)' }).dblclick();
   await page.waitForTimeout(1200);
   expect(posts).toBe(1);

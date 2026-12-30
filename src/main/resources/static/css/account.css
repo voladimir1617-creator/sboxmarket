@@ -45,17 +45,19 @@
 
 /* section switches and filters */
 .acct-main .offer-tabs, .wallet-tabs { display:flex; align-items:center; gap:26px; margin-bottom:22px; border-bottom:1px solid var(--line); overflow-x:auto; scrollbar-width:none }
-.acct-main .offer-tab, .acct-main .wallet-tx-filter-chip { display:inline-flex; align-items:center; flex:none; min-height:34px; padding:0 12px; border-radius:var(--r-ctl); color:var(--ink-3); font-size:13px; font-weight:550; white-space:nowrap; transition:color .15s, background .15s }
-.acct-main .offer-tab:hover, .acct-main .wallet-tx-filter-chip:hover { color:var(--ink); background:var(--bg-1) }
-.acct-main .offer-tab.active, .acct-main .wallet-tx-filter-chip.active { background:var(--bg-3); color:var(--ink) }
-.offer-tabs > .offer-tab, .wallet-tab { flex:none; min-height:44px; padding:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ink-3); font-size:15px; font-weight:600 }
-.wallet-tab:hover { color:var(--ink) }
-.acct-main .offer-tabs > .offer-tab { background:none }
+.offer-tabs > .offer-tab, .wallet-tab { display:inline-flex; align-items:center; flex:none; min-height:44px; padding:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ink-3); font-size:15px; font-weight:600; white-space:nowrap }
+.offer-tabs > .offer-tab:hover, .wallet-tab:hover { color:var(--ink) }
 .offer-tabs > .offer-tab.active, .wallet-tab.active { border-color:var(--ink); color:var(--ink) }
 .wallet-tx-filter-row, .profile-reviews-filter { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
 .acct-main .price-input, .acct-main .sell-filter-search, .acct-main .sort-select { min-height:38px }
 .acct-main .date-range-filter input { min-height:38px; width:auto }
 
+/* every list: its parts or its chips, then Filter (phones), search and dates, and More */
+.list-head, .list-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:14px }
+.list-head { border-bottom:1px solid var(--line) }
+.list-head > .offer-tabs { flex:1; margin:0; border:0 }
+.list-search { flex:1 0 100%; order:1; padding-bottom:12px }
+.list-tools > .sort-picker { margin-left:auto }
 .acct-tabset { flex:1 0 100%; min-width:0 }
 
 /* one primary action per row */
@@ -197,9 +199,6 @@
 .stripe-badge-mark { color:var(--ink); font-size:17px; font-weight:750; letter-spacing:-.04em }
 .wallet-stripe-title { margin-top:6px; color:var(--ink-2); font-weight:600 }
 
-/* the export sits at the end of the row, over the amounts it exports */
-.wallet-tx-filter-row > .btn { margin-left:auto }
-.wallet-tx-list { margin-top:14px }
 .wallet-tx { display:flex; align-items:center; gap:16px; padding:14px 0; border-bottom:1px solid var(--line) }
 .wallet-tx-icon { display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:50%; background:var(--bg-2); color:var(--ink-3); font-weight:650 }
 .wallet-tx-main { flex:1; min-width:0 }
@@ -219,8 +218,6 @@
 .trade-summary-num { color:var(--ink); font-size:18px; font-weight:680 }
 .trade-filter-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px 8px; padding-bottom:18px; border-bottom:1px solid var(--line) }
 .trade-filter-bar .price-input { flex:1 1 160px }
-.trade-role-seg { gap:2px; padding:3px; border-radius:11px; background:var(--bg-2) }
-.trade-role-seg .wallet-tx-filter-chip.active { background:var(--line-2) }
 .trade-filter-bar .offer-tabs { margin-bottom:4px }
 .trade-filter-bar .date-range-filter { margin-left:auto }
 .trade-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:16px 24px; padding:26px 0; border-bottom:1px solid var(--line); scroll-margin-top:calc(var(--nav-h) + 16px) }
@@ -237,7 +234,7 @@
   .trade-protection-panel, .trade-protection-badge { margin-left:92px }
   .fold-btn, .trade-next { display:none }
 }
-@media (min-width: 761px) and (max-width: 1023px) { .is-bids .db-rank { display:none } }
+@media (max-width: 1023px) { .acct-main .is-bids .db-rank { display:none } }
 .trade-role, .trade-party { display:inline-flex; align-items:center; color:var(--ink-3) }
 .trade-party { color:var(--ink-2); font-weight:550 }
 a.trade-party:hover { color:var(--ink) }
@@ -357,6 +354,9 @@ a.trade-party:hover { color:var(--ink) }
 .dlg-count { color:var(--ink-3); font-size:13px; font-weight:400; text-align:right }
 .dlg-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:20px }
 .trade-confirm-modal { width:100%; max-width:520px; margin:auto; padding:28px; border:1px solid var(--line-2); border-radius:var(--r-modal); background:var(--bg-1); box-shadow:var(--shadow-3) }
+/* room for the x in the corner */
+:is(.cart-confirm-panel, .trade-confirm-modal) { position:relative }
+:is(.ask-title, .cart-confirm-title, .trade-confirm-title) { padding-right:44px }
 .trade-confirm-title { font-size:22px; font-weight:680; letter-spacing:-.015em }
 .trade-confirm-sub { margin-top:6px; color:var(--ink-3) }
 .trade-confirm-detail { margin:20px 0; border-block:1px solid var(--line); padding:10px 0 }
@@ -418,7 +418,7 @@ a.trade-party:hover { color:var(--ink) }
   .offer-counter-form { justify-content:flex-start }
   .offer-counter-form .wallet-error { text-align:left }
   .acct-main .wallet-tx-filter-row { flex-wrap:nowrap; max-width:100%; overflow-x:auto; scrollbar-width:none }
-  .acct-main .wallet-tx-filter-row:is([aria-label$="type"], [aria-label$="status"]) { margin-right:calc(var(--gutter) * -1); padding-right:36px; mask-image:linear-gradient(90deg, #000 calc(100% - 36px), transparent) }
+  .acct-main .wallet-tx-filter-row:is([aria-label$="type"], [aria-label$="status"]) { padding-right:36px; mask-image:linear-gradient(90deg, #000 calc(100% - 36px), transparent) }
   .acct-main .settings-chips { flex-wrap:wrap; margin:0; padding:0; mask-image:none }
   .trade-row { grid-template-columns:minmax(0, 1fr); gap:12px; padding:20px 0 }
   .trade-main { min-height:56px; padding-left:70px }
@@ -435,12 +435,9 @@ a.trade-party:hover { color:var(--ink) }
   .offer-reply { flex:1 0 100% }
   .offer-reply-row > * { flex:1 }
   .wallet-tx-filter-chip { min-width:44px }
-  /* the money history: chips on their own strip, month and search under it */
-  .acct-main .wallet-tx-tools { flex-wrap:wrap; gap:10px; overflow:visible }
-  .wallet-tx-tools > .wallet-tx-filter-row { flex:1 0 100% }
-  .wallet-tx-tools > .sort-select { flex:1 1 130px }
-  .wallet-tx-tools > .sell-filter-search { flex:1 1 140px }
-  .wallet-tx-tools > .btn { flex:1 0 auto }
+  .list-tools > .wallet-tx-filter-row { flex:1 1 50% }
+  .list-tools > .fold-more { order:1; min-width:40% }
+  .list-head > .date-range-filter { padding-bottom:12px }
   .trade-confirm-modal { max-width:none; margin:auto 0 0; padding:24px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border-width:1px 0 0; border-radius:20px 20px 0 0 }
   .trade-confirm-actions > .btn { flex:1; min-height:48px }
   .trade-confirm-link { margin-block:-13px; padding-block:13px }
@@ -468,7 +465,6 @@ a.trade-party:hover { color:var(--ink) }
   .trade-fold { display:flex; align-items:center; min-height:44px; margin-left:auto; color:var(--ink-2); font-weight:600 }
   .is-folded .fold-more, .is-folded :is(.trade-protection-panel, .trade-protection-none), .acct-main .wide-only { display:none }
   .trade-filter-bar > .btn { padding:0 8px; gap:4px }
-  .trade-role-seg > .wallet-tx-filter-chip { padding:0 9px }
 }
 
 /* ── Two-step sign-in setup ── */

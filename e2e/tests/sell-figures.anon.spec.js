@@ -89,7 +89,7 @@ test('a slow answer about the last item does not price this one', async ({ page 
   await late;
   await page.waitForTimeout(300);
   await expect(page.locator('.sell-pick-anchor')).toHaveText('$3.00');
-  await expect(page.getByText('floor $98.00')).toHaveCount(0);
+  await expect(page.getByText('cheapest now $98.00')).toHaveCount(0);
 });
 
 test('My Stall shows a rating as it is: 2.3 is not 2.29', async ({ page }) => {

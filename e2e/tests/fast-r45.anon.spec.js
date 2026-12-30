@@ -105,7 +105,7 @@ test('Trades shows the step just taken, and what is asked before paying is asked
   const accept = row.getByRole('button', { name: /^Accept/ });
   await expect(accept).toBeVisible({ timeout: 20_000 });
   await accept.click();
-  await expect(row.getByRole('button', { name: /^Mark Sent/ })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Mark sent/ })).toBeVisible();
   await expect(accept).toHaveCount(0);
   balance = 1;
   expect(await page.evaluate(async () => (await (await import('/js/api.js')).fetchWallet()).balance)).toBe(1);

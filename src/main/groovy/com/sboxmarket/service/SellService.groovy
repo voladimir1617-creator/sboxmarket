@@ -834,7 +834,7 @@ class SellService {
         if (steamCustody) {
             listing.status = SteamEscrowService.STATUS_CANCELLED
             listingRepository.save(listing)
-            bidService?.announceCancelled(listing)
+            bidService?.announceCancelled(listing, 'The seller withdrew this auction.')
             return
         }
 
@@ -847,6 +847,6 @@ class SellService {
         listing.buyerUserId = sellerUserId
         listing.soldAt = System.currentTimeMillis()
         listingRepository.save(listing)
-        bidService?.announceCancelled(listing)
+        bidService?.announceCancelled(listing, 'The seller withdrew this auction.')
     }
 }

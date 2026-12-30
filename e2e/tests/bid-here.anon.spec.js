@@ -115,8 +115,8 @@ for (const [side, words] of [['outgoing', ['You declined', 'Seller withdrew', 'C
       await expect(page.locator('.offer-row .wallet-tx-status')).toHaveText(/** @type {string[]} */ (words), { timeout: 20_000 });
       if (!path.startsWith('/offers')) return;
       const chips = page.getByRole('group', { name: 'Offer status' });
-      await expect(chips.getByRole('button')).toHaveText(['All · 4', 'Declined · 1', 'Cancelled · 2', 'Closed · 1']);
-      await chips.getByRole('button', { name: 'Declined · 1' }).click();
+      await expect(chips.getByRole('button')).toHaveText(['All 4', 'Declined 1', 'Cancelled 2', 'Closed 1']);
+      await chips.getByRole('button', { name: 'Declined 1' }).click();
       await expect(page.locator('.offer-row')).toHaveCount(1);
     });
   }

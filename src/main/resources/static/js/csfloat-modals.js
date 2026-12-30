@@ -503,16 +503,16 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           // chips sweep (commit 9038358).
           placeholder: `${currencySymbol()} Min`, value: minPrice,
           onChange: e => setMinPrice(e.target.value),
-          'aria-label': 'Minimum floor price',
-          title: 'Minimum floor price (blank = no lower bound)'
+          'aria-label': 'Minimum price',
+          title: 'Minimum price (blank = no lower bound)'
         }),
         h('input', {
           className: 'price-input db-price', type: 'text', min: '0', max: '100000', step: '0.01',
           inputMode: 'decimal',
           placeholder: `${currencySymbol()} Max`, value: maxPrice,
           onChange: e => setMaxPrice(e.target.value),
-          'aria-label': 'Maximum floor price',
-          title: 'Maximum floor price (blank = no upper bound)'
+          'aria-label': 'Maximum price',
+          title: 'Maximum price (blank = no upper bound)'
         }))
     ),
     /* Hide the "N results · page X / Y" line on the error path — with a
@@ -630,7 +630,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
           // announce "table with 9 columns and N rows" with no
           // semantic anchor.
           h('caption', { className: 'visually-hidden' },
-            `s&box item database — ${data?.items?.length || 0} item${(data?.items?.length || 0) === 1 ? '' : 's'}, columns: rank, item, category, rarity, listings, sold, views, floor price, watchlist toggle.`),
+            `s&box item database — ${data?.items?.length || 0} item${(data?.items?.length || 0) === 1 ? '' : 's'}, columns: rank, item, category, rarity, listings, sold, views, lowest price, watchlist toggle.`),
           h('thead', null, h('tr', { className: 'db-row db-head' },
             h('th', { scope: 'col' }, '#'),
             h('th', { scope: 'col' }, 'Item'),
@@ -641,7 +641,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'rarest' ? 'ascending' : undefined }, 'Listings'),
             h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'most_traded' ? 'descending' : undefined }, 'Sold'),
             h('th', { scope: 'col', className: 'right', title: 'Times the item page was viewed', 'aria-sort': sort === 'most_viewed' ? 'descending' : undefined }, 'Views'),
-            h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : undefined }, 'Floor'),
+            h('th', { scope: 'col', className: 'right', 'aria-sort': sort === 'price_asc' ? 'ascending' : sort === 'price_desc' ? 'descending' : undefined }, 'Lowest price'),
             // Boss QA D5 — last column was just a glyph (★ / ☆) which
             // read like a stray chevron at viewport scale. Rename the
             // header to "Watch" so users know what the toggle does and
@@ -677,7 +677,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                       href: '/item/' + item.id,
                       // A phone cuts a long name with an ellipsis.
                       title: item.name,
-                      'aria-label': `Open ${item.name} detail · ${item.category} · ${(parseFloat(item.lowestPrice) || 0) > 0 ? (item.priceIsBid ? 'bid ' : 'floor ') + fmt(item.lowestPrice) : 'no listings yet'}`,
+                      'aria-label': `Open ${item.name} detail · ${item.category} · ${(parseFloat(item.lowestPrice) || 0) > 0 ? (item.priceIsBid ? 'bid ' : 'lowest price ') + fmt(item.lowestPrice) : 'no listings yet'}`,
                       onClick: (e) => {
                         // Ctrl/Cmd/Shift-click opens the item in a new tab; leave it to the browser.
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { e.stopPropagation(); return; }
@@ -832,6 +832,20 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
   // pair. Refreshed with a 400ms debounce whenever the user edits the
   // max price so the chip updates as they tune the number.
   const [projectedPos, setProjectedPos] = useState(null);
+  // `lowestPrice` also counts the viewer's own copy, which an order never buys.
+  // undefined = still read, null = none of theirs (or unreadable), 0 = only theirs.
+  const [othersFloor, setOthersFloor] = useState(undefined);
+  useEffect(() => {
+    setOthersFloor(undefined);
+    if (!picked?.id) return;
+    let alive = true;
+    fetchListingsForItem(picked.id).then(rows => {
+      const fixed = (rows || []).filter(l => l && l.listingType !== 'AUCTION');
+      const others = fixed.filter(l => l.sellerUserId !== me?.id).map(l => parseFloat(l.price)).filter(n => n > 0);
+      return me && others.length < fixed.length ? (others.length ? Math.min(...others) : 0) : null;
+    }).catch(() => null).then(n => { if (alive) setOthersFloor(n); });
+    return () => { alive = false; };
+  }, [picked?.id, me?.id]);
   // A max a copy on sale already meets is refused on sending; say it while typing.
   const [over, setOver] = useState(null);
   const overFloor = async (max) => {
@@ -983,9 +997,8 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
 
   // A buy order buys by itself, and PurchaseService refuses without a Steam
   // trade URL, so the server refuses the order too. Ask for it first.
-  return h(AccountPage, { title: shownCount === null ? 'Buy Orders' : `Buy Orders · ${shownCount}`, onClose, active: 'buyorders', me },
-    tradeUrlMissing && h('form', {
-      style: { maxWidth: 620, marginBottom: 16 },
+  const urlForm = tradeUrlMissing && h('form', {
+    style: { maxWidth: 620, marginBottom: 16 },
       onSubmit: async (e) => {
         e.preventDefault();
         if (urlBusy || busyRef.current) return;
@@ -996,7 +1009,10 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
       h(TradeUrlField, { id: 'buyorder-tradeurl', label: 'A buy order needs your Steam trade URL', value: urlDraft, error: urlErr,
         onChange: (v) => { setUrlDraft(v); setUrlErr(''); } }),
       h('button', { type: 'submit', className: 'btn btn-accent', 'aria-disabled': urlBusy || undefined }, urlBusy ? 'Saving…' : 'Save trade URL')
-    ),
+    );
+  return h(AccountPage, { title: shownCount ? `Buy Orders · ${shownCount}` : 'Buy Orders', onClose, active: 'buyorders', me },
+    // With no order yet the page first says what one is, then asks (below).
+    shownCount && urlForm,
     // No trade URL: the field above is the one thing to do next. A dead
     // Create button under it read as a second, broken way forward.
     !tradeUrlMissing && h('div', { style: { display: 'flex', gap: 10, marginBottom: 16 } },
@@ -1031,7 +1047,7 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
                 onClick: () => { setPicked(it); setMaxPrice(suggestedMax(it)); },
                 role: 'button',
                 tabIndex: 0,
-                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · ${it.priceIsBid ? 'bid' : 'floor'} ${fmt(it.lowestPrice)}`,
+                'aria-label': `Pick ${it.name} — ${it.category} · ${it.rarity === 'Off-Market' ? 'Scarce' : it.rarity} · ${it.priceIsBid ? 'bid' : 'lowest price'} ${fmt(it.lowestPrice)}`,
                 onKeyDown: (e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -1057,8 +1073,9 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
           h('div', { className: 'db-thumb plate', style: { width: 48, height: 48 } }, h(ItemImage, { item: picked, variant: 'mini' })),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { fontSize: 14, fontWeight: 650, color: 'var(--text-primary)' } }, picked.name),
-            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, picked.priceIsBid ? 'Auction only, bid · ' : 'Cheapest now · ', parseFloat(picked.lowestPrice) > 0
-              ? h('strong', { style: { color: 'var(--ink)' } }, fmtUsd(picked.lowestPrice))
+            h('div', { style: { fontSize: 13, color: 'var(--text-muted)' } }, othersFloor === 0 ? '' : picked.priceIsBid ? 'Auction only, bid · ' : 'Cheapest now · ', othersFloor === 0 ? 'Only your own copy is on sale'
+              : parseFloat(picked.lowestPrice) > 0
+              ? h('strong', { style: { color: 'var(--ink)', visibility: othersFloor === undefined ? 'hidden' : undefined } }, fmtUsd(othersFloor || picked.lowestPrice))
               : h('strong', { style: { color: 'var(--text-muted)' } }, 'no active listings'))
           ),
           !preselectedItem && h('button', {
@@ -1161,14 +1178,15 @@ export function BuyOrdersPage({ onClose, me, wallet, preselectedItem, onMeChange
       ),
       // The open form is the page's one job; "No buy orders yet" under it was noise.
       empty: creating ? null : h('div', { className: 'empty-inline acct-empty' },
-        h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'bolt', size: 26 })),
+        h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
         h('div', { className: 'empty-state-title' },
           'No buy orders yet'),
         h('div', { className: 'empty-state-sub' },
           'Set a standing "pay up to $X for this item" order and we buy the next listing at or under your max for you. Great for items you keep missing the drop on, and it works on items nobody is selling yet.'),
         // "+ Create Buy Order" is right above. A second create button here
         // stayed live when that one was off for a missing trade URL.
-        h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse items →'))
+        urlForm,
+        h('a', { className: 'btn btn-ghost', href: '/market' }, 'Browse the market'))
     })
   );
 }
@@ -3248,7 +3266,7 @@ export function NotificationsModal({ onClose, me }) {
           // ...nor the selected one once a delete empties it: it went dim and
           // unclickable while still filtering the list.
           disabled: !(loading || loadErr) && c === 0 && opt.id !== 'ALL' && opt.id !== typeFilter
-        }, (loading || loadErr) ? opt.label : `${opt.label} · ${c}`);
+        }, opt.label, !(loading || loadErr) && h('span', { className: 'filter-count' }, ' ', c));
       })
     ),
     // Read the narrowed count out: a search or filter changed the list
@@ -3348,7 +3366,7 @@ export function NotificationsModal({ onClose, me }) {
             h('div', { className: 'empty-state-sub' },
               data.items.length > 0 ? 'Every notification you have is a type you muted. Unmute types in Settings to see them here.' : "Every trade move, bid update, offer, price-alert hit, and seller-follow ping lands here. List an item, place a bid, or watchlist something — the first notification shows up the moment it happens."),
             h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
-              h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
+              h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market'),
               h('a', { className: 'btn btn-ghost', href: '/watchlist' }, 'Open watchlist')
             )
           );

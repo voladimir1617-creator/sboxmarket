@@ -100,8 +100,8 @@ test.describe('pass131 · filter chips in named groups (real jar)', () => {
     await page.goto(`${base}/me/stall`);
     const group = page.getByRole('group', { name: 'Listing type' });
     await expect(group).toBeVisible({ timeout: 20_000 });
-    await expect(group.getByRole('button', { name: /^All · \d+$/ })).toHaveAttribute('aria-pressed', /true|false/);
-    await expect(group.getByRole('button', { name: /^Auctions · \d+$/ })).toBeVisible();
+    await expect(group.getByRole('button', { name: /^All \d+$/ })).toHaveAttribute('aria-pressed', /true|false/);
+    await expect(group.getByRole('button', { name: /^Auctions \d+$/ })).toBeVisible();
   });
 
   test('Profile > Trades: the state and the role are told apart by their groups', async ({ page }) => {

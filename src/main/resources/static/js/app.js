@@ -15,7 +15,7 @@ import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshness
 import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=48';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
-import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
+import { useDialogA11y, closeX, useBackToClose, fmtDelay } from './dialog-a11y.js';
 /* modals.js + csfloat-modals.js (~330 KB gzipped, ~1.2 MB raw) hold only
    route surfaces: the item page, wallet, profile, sell, database and so on.
    None of them is on the first screen, yet in the static graph they held the
@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=548'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=549'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -1221,11 +1221,11 @@ function NavCartPopover({ cart, cartCount, cartTotal, privacy, removeFromCart, o
               h(MaterialIcon, { name: 'shopping_cart', size: 28 })
             ),
             h('div', { className: 'csfloat-cart-empty-msg' }, 'Your cart is empty'),
-            h('div', { className: 'csfloat-cart-empty-sub' }, 'Browse the marketplace to add listings.'),
+            h('div', { className: 'csfloat-cart-empty-sub' }, 'Browse the market to add listings.'),
             h('button', {
               className: 'btn btn-accent csfloat-cart-empty-cta',
               onClick: () => { setOpen(false); navigate(paths.market()); }
-            }, 'Browse marketplace')
+            }, 'Browse the market')
           )
         : h(React.Fragment, null,
             h('div', {
@@ -7405,7 +7405,7 @@ export function App() {
     const onToast = (e) => {
       const text = e?.detail?.text;
       const kind = e?.detail?.kind || 'ok';
-      if (typeof text === 'string' && text.length > 0) showToast(text, kind);
+      if (typeof text === 'string' && text.length > 0) showToast(text, kind, e.detail.link);
     };
     window.addEventListener('sb:toast', onToast);
     return () => window.removeEventListener('sb:toast', onToast);
@@ -10348,7 +10348,7 @@ export function App() {
             }),
             (stallData.count === 0 || stallData.anonymousShop)
               ? h('div', { className: 'empty-inline empty-state', 'data-testid': stallData.anonymousShop ? 'stall-anonymous' : undefined },
-                  h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inventory_2', size: 38 })),
+                  h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: stallData.away ? 'beach_access' : 'inbox', size: 26 })),
                   // A heading, like the stall's "No listings match" line.
                   h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
                     stallData.anonymousShop
@@ -10373,11 +10373,11 @@ export function App() {
                     h('a', {
                       className: 'btn ' + (me && me.id === stallData.seller.id && !stallData.away && !stallData.anonymousShop ? 'btn-ghost' : 'btn-accent'),
                       href: paths.market()
-                    }, 'Browse marketplace', h('span', { 'aria-hidden': 'true' }, ' →')),
+                    }, 'Browse the market'),
                     h('a', {
                       className: 'btn btn-ghost',
                       href: paths.database()
-                    }, 'Browse item catalogue')
+                    }, 'Open the database')
                   ))
               : (() => {
                   // Filter + sort — both purely client-side on the stall
@@ -10427,13 +10427,13 @@ export function App() {
                           className: `wallet-tx-filter-chip ${stallRarityOn === 'All' ? 'active' : ''}`,
                           'aria-pressed': stallRarityOn === 'All',
                           onClick: () => setStallRarity('All')
-                        }, `All · ${stallData.listings.length}`),
+                        }, 'All', h('span', { className: 'filter-count' }, ' ', stallData.listings.length)),
                         rarities.map(r => h('button', {
                           key: r,
                           className: `wallet-tx-filter-chip ${stallRarityOn === r ? 'active' : ''}`,
                           'aria-pressed': stallRarityOn === r,
                           onClick: () => setStallRarity(r)
-                        }, `${r === 'Off-Market' ? 'Scarce' : r} · ${stallData.listings.filter(l => (l?.item?.rarity || 'Standard') === r).length}`))
+                        }, r === 'Off-Market' ? 'Scarce' : r, h('span', { className: 'filter-count' }, ' ', stallData.listings.filter(l => (l?.item?.rarity || 'Standard') === r).length)))
                       ),
                       // Name search — only surfaces when the stall is big
                       // enough that eyeballing the grid isn't fast.
@@ -10958,12 +10958,12 @@ export function App() {
     routeName === 'cart'          && h(InfoModal,       { title: cartCount > 0 ? `Cart · ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart', onClose: () => navigate(paths.market()) },
       cartCount === 0
         ? h('div', null,
-            h('div', { className: 'empty-inline cart-empty' },
-              h('div', { className: 'empty-icon' }, h(Icon, { name: 'cart', size: 32 })),
-              h('h2', null, 'Nothing in your cart yet'),
-              h('p', null, 'Add a few listings from the market, then pay for them all at once here.'),
-              h('div', { className: 'cart-empty-actions' },
-                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse marketplace'),
+            h('div', { className: 'empty-inline empty-state' },
+              h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'inbox', size: 26 })),
+              h('h2', { className: 'empty-state-title' }, 'Nothing in your cart yet'),
+              h('p', { className: 'empty-state-sub' }, 'Add a few listings from the market, then pay for them all at once here.'),
+              h('div', { className: 'empty-state-actions' },
+                h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market'),
                 h('a', {
                   className: 'btn btn-ghost',
                   href: '/market?sort=discount'
@@ -11071,14 +11071,9 @@ export function App() {
                   h('div', { className: 'cart-price' },
                     privacy ? '$•••••' : fmt(newPrice != null ? newPrice : it.price)
                   ),
-                  // Batch 755 — per-row "Save for later" (move this one
-                  // cart row to the watchlist + drop from cart). Silent
-                  // when the item is already watchlisted or when the row
-                  // has no itemId (shouldn't happen for live listings but
-                  // defensive). Complements the bulk "Move to watchlist"
-                  // below; users with a mixed cart (some to-buy, some
-                  // to-watch) can now prune without clearing everything.
-                  it.itemId && !watchlist.includes(it.itemId) && h('button', {
+                  // Per-row "Save for later": to the watchlist, out of the cart. An item already
+                  // watched says so in its place, so that every row keeps its columns.
+                  watchlist.includes(it.itemId) ? h('span', { className: 'cart-save' }, 'On your watchlist') : h('button', {
                     className: 'btn btn-ghost btn-sm cart-save',
                     title: 'Move to watchlist — keep tracking the price without holding it in your cart',
                     onClick: (e) => {
@@ -11283,7 +11278,8 @@ export function App() {
             'aria-disabled': reportSellerBusy || undefined,
             onClick: submitReportSeller
           }, reportSellerBusy ? 'Submitting…' : 'File report')
-        ))
+        )),
+        closeX(closeReportSeller, reportSellerBusy)
       )
     ),
     cartConfirmOpen && h('div', { className: 'cart-confirm-backdrop', onClick: closeCartConfirm },
@@ -11307,15 +11303,10 @@ export function App() {
             `Buying ${cart.length} item${cart.length === 1 ? '' : 's'} · `, cart.every(it => it.sellerUserId === null)
               ? 'added to your Platform Inventory at once.' : cart.some(it => it.sellerUserId === null)
                 ? 'money for player items is held in escrow until they are delivered.' : 'funds held in escrow until each item is delivered.',
-            // Batch 804 — multi-seller chip. Tells the buyer how many
-            // distinct sellers they're about to contract with. Every
-            // seller item is its own trade and its own Steam offer, so
-            // the offers are counted per item, not per seller.
+            // Each player item is its own trade and its own Steam offer.
             (() => {
-              const sellers = new Set();
-              cart.forEach(it => { if (it.sellerUserId != null) sellers.add(it.sellerUserId); });
-              if (sellers.size <= 1) return null;
-              return h('span', null, ` ${sellers.size} sellers, so expect ${cart.filter(it => it.sellerUserId != null).length} separate trade offers.`);
+              const n = cart.filter(it => it.sellerUserId != null).length;
+              return n > 1 && h('span', null, ` ${n} items from players, so ${n} separate Steam offers.`);
             })())
         ),
         // WHAT "DELIVERED" MEANS, AT THE MOMENT THE MONEY MOVES.
@@ -11507,7 +11498,8 @@ export function App() {
                 ? 'Paste your Steam trade URL first'
                 : undefined
           }, cartBusy ? 'Placing order…' : !wallet && !walletFailed ? 'Checking your balance…' : `${cartTradeUrlMissing ? 'Save trade URL & buy' : 'Confirm'} · ${fmt(cartTotal)}`)
-        )
+        ),
+        closeX(closeCartConfirm)
       )
     ),
     routeName === 'faq'           && h(FaqModal,        { onClose: () => navigate(paths.market()) }),
@@ -11539,7 +11531,7 @@ export function App() {
       })()
     }),
     routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: marketMoved, onMeChanged: loadMe }),
-    routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: marketMoved, initialTab: route.params?.tab }),
+    routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, wallet, onRefresh: marketMoved, initialTab: route.params?.tab }),
     routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, wallet, onRefresh: () => { marketMoved(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
     routeName === 'watchlist'     && h(WatchlistModal,  {
       onClose: () => navigate(paths.market()),

@@ -37,9 +37,10 @@
 .loadout-tabset { display:flex; gap:26px }
 :is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar) .offer-tab { display:inline-flex; align-items:center; gap:7px; min-height:46px; margin-bottom:-1px; border-bottom:2px solid transparent; color:var(--ink-3); font-size:15px; font-weight:600; white-space:nowrap; transition:color .15s }
 :is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar) .offer-tab:hover { color:var(--ink) }
-:is(.dk-chips, .stall-filter-chips) .wallet-tx-filter-chip, :is(.dk-chips, .price-suggest-row) .price-suggest-chip { min-height:34px; padding:0 12px; border:1px solid var(--line-2); border-radius:var(--r-ctl); background:none; color:var(--ink-2); font-size:13px; font-weight:550; white-space:nowrap; transition:background .15s, border-color .15s }
-:is(.dk-chips, .stall-filter-chips) .wallet-tx-filter-chip:hover, :is(.dk-chips, .price-suggest-row) .price-suggest-chip:hover { background:var(--bg-2) }
-:is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar, .dk-chips, .stall-filter-chips) .active { border-color:var(--ink); color:var(--ink) }
+.wallet-tx-filter-chip, :is(.dk-chips, .price-suggest-row) .price-suggest-chip { flex:none; min-height:34px; padding:0 12px; border:1px solid var(--line-2); border-radius:var(--r-ctl); background:none; color:var(--ink-2); font-size:13px; font-weight:550; white-space:nowrap; transition:background .15s, border-color .15s }
+.wallet-tx-filter-chip:hover, :is(.dk-chips, .price-suggest-row) .price-suggest-chip:hover { background:var(--bg-2) }
+:is(.sell-source-tabs, .mystall-tabs, .loadout-tabset, .wl-bar, .dk-chips) .active, .wallet-tx-filter-chip.active { border-color:var(--ink); color:var(--ink) }
+.wallet-tx-filter-chip > .filter-count { margin-left:2px }
 
 /* loading bars */
 .db-row .skeleton-line { width:64px; height:11px; margin:5px 0 5px auto; border-radius:var(--r-xs) }
@@ -171,12 +172,11 @@
 .bot-code-account { color:var(--blue-t) }
 
 .stall-list { display:grid }
-.stall-filters { flex-wrap:nowrap; margin-bottom:12px }
+.stall-filters { flex-wrap:nowrap; justify-content:flex-end; margin-bottom:12px }
+.stall-types { margin-right:auto }
 .stall-filters .sell-filter-search { min-width:90px }
 .stall-filters + .dk-hint { margin:0 0 8px }
 .stall-filters > .btn { flex:none }
-.stall-filters > .btn:nth-last-child(2) { margin-left:auto }
-.stall-filters > .sell-filter-search + .btn { margin-left:0 }
 .item-thumb { width:56px; flex:none; border-radius:var(--r-md) }
 .stall-row { position:relative; display:grid; grid-template-columns:64px minmax(0, 1fr) auto; align-items:center; gap:20px; padding:12px 0; border-bottom:1px solid var(--line) }
 .stall-row .item-thumb { width:64px; height:64px }
@@ -461,15 +461,12 @@ tbody .db-row:hover { background:var(--bg-1) }
   /* the figure with its button on one line, the words under both */
   .seller-payouts { margin-bottom:12px }
   .seller-payouts-line { position:relative }
-  .seller-payouts-line p { flex-basis:100%; min-height:calc(2lh + 40px) }
-  .seller-payouts-line strong { display:block; line-height:40px }
+  .seller-payouts-line p { flex-basis:100%; min-height:calc(2lh + 48px) }
+  .seller-payouts-line strong { display:flex; align-items:center; min-height:48px; margin-right:120px; line-height:1.3 }
   .seller-payouts-line .btn { position:absolute; top:-2px; right:0 }
   .seller-payouts .is-wide { display:none }
   .seller-payouts .is-phone { display:flex; margin-top:12px }
   .stall-fact-name { width:100% }
-  .stall-row { grid-template-columns:64px minmax(0, 1fr); gap:10px 14px }
-  .stall-row-actions { grid-column:1 / -1; justify-content:flex-start; gap:2px }
-  .stall-row .price-val { min-width:0; margin:0 auto 0 0; text-align:left }
   .stall-edit-fields { grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)) }
   .stall-edit-fields .is-wide { grid-row:2; grid-column:1 / -1 }
   /* the count with its ✕, then two buttons side by side */
@@ -546,18 +543,15 @@ tbody .db-row:hover { background:var(--bg-1) }
   .stall-filter-row .stall-search { max-width:none; min-width:0 }
   .stall-filter-row .sort-select { flex:0 1 auto; max-width:52%; text-overflow:ellipsis }
   .stall-away-text { flex:1 1 88px; margin:0; line-height:1.3 }
-  .stall-filters { flex-wrap:wrap }
-  .stall-filters .sell-filter-search { flex:1 1 0; margin:0 }
   .stall-filters:not(:has(input)) > .stall-types { flex:1 1 0 }
   .mystall-sold-hint { flex:1 0 100%; order:1 }
   /* what is left sits under the gross, with CSV; the dates follow */
-  .mystall-sold-total + .mystall-sold-hint { flex-basis:190px; order:0 }
+  .mystall-sold-total + .mystall-sold-hint { flex-basis:calc(100% - 144px); order:0 }
   .mystall-sold-summary > .dk-right { flex:1 0 100%; order:1 }
   .stall-toolbar > .btn { flex:0 0 auto; padding:0 11px }
   .stall-toolbar > .dk-tag { margin-left:0 }
   .stall-filter-chips + .sort-select { max-width:none }
   .dk-dialog .price-suggest-chip { justify-content:center }
-  .stall-row-actions .btn { min-width:44px }
   /* tabs first, tools on the line under them */
   .sell-source-tabs, .wl-bar { gap:8px 14px; border-bottom:0 }
   .sell-source-tabs > .dk-grow, .wl-bar > .dk-grow { flex-basis:100% }
@@ -577,6 +571,18 @@ tbody .db-row:hover { background:var(--bg-1) }
   .stall-row .item-name { display:flex; flex-wrap:wrap; gap:0 10px; white-space:normal }
   .stall-row .item-sub { display:flex; flex-wrap:wrap; gap:0 8px }
   .stall-row .dk-tag, .stall-row-note { margin-left:0 }
+}
+/* the price and its buttons get a line of their own, Match another */
+@media (max-width: 900px) {
+  .stall-filters { flex-wrap:wrap }
+  .stall-filters:has(input) > .stall-types { flex:1 0 100% }
+  .stall-filters .sell-filter-search { flex:1 1 0; margin:0 }
+  .stall-row { grid-template-columns:64px minmax(0, 1fr); gap:10px 14px }
+  .stall-row-actions { grid-column:1 / -1; justify-content:flex-start; gap:2px }
+  .stall-row .price-val { min-width:0; margin:0 auto 0 0; text-align:left }
+  .stall-row-actions .btn { min-width:44px }
+  .stall-row-actions .is-match { order:1; margin-left:auto }
+  .stall-row-actions:has(.is-match)::after { content: ''; flex: 1 0 100% }
 }
 /* My Stall tools on their own line */
 @media (max-width: 1000px) {

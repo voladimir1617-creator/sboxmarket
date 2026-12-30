@@ -164,7 +164,7 @@ test.describe('defect pass 57', () => {
     await signedIn(page);
     await page.route('**/api/listings/my-stall/sold', (r) => r.fulfill({
       status: 200, contentType: 'application/json', headers: { 'X-Total-Count': '250' },
-      body: JSON.stringify([{ id: 1, price: 5, soldAt: Date.now(), listingType: 'BUY_NOW', item: { id: 2, name: 'Hat' } }]),
+      body: JSON.stringify([{ id: 1, price: 5, soldAt: Date.now() - 40 * 86400_000, listingType: 'BUY_NOW', item: { id: 2, name: 'Hat' } }]),
     }));
     await page.goto('/me/stall/sold');
     await expect(page.locator('.mystall-sold-label')).toHaveText('Gross · last 1 sale', { timeout: 20_000 });

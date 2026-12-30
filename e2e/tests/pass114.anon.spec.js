@@ -153,7 +153,7 @@ test.describe('Sell page item picker on a phone', () => {
 
   test('Clear on a rarity chip filter keeps focus in the picker', async ({ page }) => {
     await sellPage(page, steamItems(10));
-    await page.getByRole('button', { name: /^Scarce · 2/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Scarce 2/ }).click({ timeout: 20_000 });
     const clear = page.getByRole('button', { name: 'Clear', exact: true });
     await clear.focus();
     await page.keyboard.press('Enter');
@@ -227,14 +227,14 @@ test.describe('Offers page status filter', () => {
     await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json([4, 5, 6, 7].map(row))));
     await page.route(/\/api\/offers\/\d+$/, (r) => { gone = true; return r.fulfill(json({ ok: true })); });
     await page.goto('/offers/outgoing');
-    await page.getByRole('button', { name: /^Pending · 4/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Pending 4/ }).click({ timeout: 20_000 });
     await page.locator('.offer-list').getByRole('button', { name: /^Cancel/ }).first().click();
     await page.getByRole('button', { name: 'Cancel offer', exact: true }).click();
     const showAll = page.getByRole('button', { name: 'Show all offers' });
     await showAll.focus();
     await page.keyboard.press('Enter');
     await expect(showAll).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^All · 4/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: /^All 4/ })).toBeFocused();
   });
 });
 

@@ -89,7 +89,7 @@ test.describe('pass138 · profile trades (real jar)', () => {
     await tradesPage(page);
     const chip = page.locator('#trade-71').getByRole('img', { name: 'Rated 4.6 out of 5 from 12 reviews' });
     await expect(chip).toBeVisible({ timeout: 20_000 });
-    await expect(chip).toHaveText('4.6★');
+    await expect(chip).toHaveText('★ 4.6 (12)');
   });
 
   test('chat read receipts say Read / not read yet instead of a bare check mark', async ({ page }) => {

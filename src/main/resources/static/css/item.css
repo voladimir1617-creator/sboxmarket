@@ -302,7 +302,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 @media (min-width: 901px) { .cart-tray-pay { display:none } }
 @media (max-width: 760px) { body:has(.cart-gone) .sale-toast { top:auto; bottom:calc(76px + env(safe-area-inset-bottom, 0px)) } }
 .cart-list { border-top:1px solid var(--line) }
-.cart-row { display:grid; grid-template-columns:92px minmax(0, 1fr) auto auto 40px; align-items:center; gap:18px; padding:16px 0; border-bottom:1px solid var(--line); cursor:pointer }
+.cart-row { display:grid; grid-template-columns:92px minmax(0, 1fr) auto 114px 40px; align-items:center; gap:18px; padding:16px 0; border-bottom:1px solid var(--line); cursor:pointer }
 .cart-row.is-gone .cart-thumb, .cart-row.is-gone .cart-price { opacity:.45 }
 .cart-info { min-width:0 }
 .cart-name { font-size:16px; font-weight:600; overflow-wrap:anywhere }
@@ -310,6 +310,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .cart-id a, .csfloat-empty-cart-rail-link { color:var(--ink-2); font-weight:600 }
 .cart-flag { font-size:13px; font-weight:600 }
 .cart-price { font-size:19px; font-weight:700; letter-spacing:-.01em }
+.cart-save { color:var(--ink-3); font-size:13px }
 .cart-remove { display:grid; place-items:center; width:40px; height:40px; border-radius:var(--r-ctl); color:var(--ink-3) }
 .cart-summary { position:sticky; top:calc(var(--nav-h) + 24px) }
 .cart-summary-title { padding-bottom:12px; font-size:20px; font-weight:680; letter-spacing:-.016em }
@@ -322,11 +323,6 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .cart-summary-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px }
 .cart-summary-actions .btn-ghost { flex:1 }
 .cart-pay { order:-1; flex:1 0 100%; min-height:56px; border-radius:var(--r-md); font-size:16px }
-.cart-empty { padding:12px 0 0; text-align:left }
-.cart-empty .empty-icon { display:none }
-.cart-empty h2 { color:var(--ink); font-size:20px }
-.cart-empty p { max-width:48ch; margin-top:8px; font-size:15px }
-.cart-empty-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px }
 .recent-pills { margin-top:48px }
 .recent-pills h2 { margin-bottom:14px; font-size:16px }
 .recent-pills-row { display:flex; flex-wrap:wrap; gap:10px }
@@ -411,7 +407,9 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
   .cart-row .cart-thumb { grid-row:1 / 3 }
   .cart-row .cart-price { font-size:17px }
   /* words, not a button: the row stays one hand high */
-  .cart-row .cart-save { grid-area:2 / 2; justify-self:start; margin-block:-8px -12px; padding:0; border:0; background:none; color:var(--blue-t) }
+  .cart-row .cart-save { grid-area:2 / 2; justify-self:start; margin-block:-8px -12px; padding:0; border:0; background:none }
+  button.cart-save { color:var(--blue-t) }
+  span.cart-save { line-height:44px }
   .cart-row .cart-remove { grid-area:2 / 3; justify-self:end; width:44px; height:44px; margin:-8px -12px -12px 0 }
   .csfloat-empty-cart-rail-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:26px 12px }
   html:has(.item-page) { scroll-padding-bottom:calc(168px + env(safe-area-inset-bottom, 0px)) }

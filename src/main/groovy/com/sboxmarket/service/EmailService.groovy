@@ -925,6 +925,39 @@ ${itemUrl ? '\nSee the item:\n' + absUrl(itemUrl) + '\n' : ''}
         send(toEmail, "Auction lost · ${itemName ?: 'your bid'}", body, 'AUCTIONS')
     }
 
+    /** The leader's auction ended before its time: cancelled, or bought away
+     *  with Buy Now. Twin of their AUCTION_CANCELLED / AUCTION_LOST bell. */
+    void sendAuctionClosedEarly(String toEmail, String displayName, String itemName,
+                                BigDecimal bid, String reason, String itemUrl, boolean cancelled) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+The auction for ${itemName ?: 'an item'} ${cancelled ? 'was cancelled' : 'has ended'}, so you won't get this item. You had the top bid: ${usd(bid)}.
+
+${reason}
+
+No money was taken for your bid.
+${itemUrl ? '\nSee the item:\n' + absUrl(itemUrl) + '\n' : ''}
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Auction ${cancelled ? 'cancelled' : 'ended'} · ${itemName ?: 'your bid'}", body, 'AUCTIONS')
+    }
+
+    /** A higher bid was withdrawn, so an outbid bidder leads again. */
+    void sendAuctionLeadingAgain(String toEmail, String displayName, String itemName,
+                                 BigDecimal bid, String capNote, String itemUrl) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+A higher bid on ${itemName ?: 'an auction'} was withdrawn, so you're the top bidder again at ${usd(bid)}. If nobody outbids you, your wallet is charged that amount when the auction ends.
+${capNote ? '\n' + capNote + '\n' : ''}${itemUrl ? '\nSee the auction:\n' + absUrl(itemUrl) + '\n' : ''}
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "You're the top bidder again · ${itemName ?: 'your bid'}", body, 'AUCTIONS')
+    }
+
     /** Auction expired without a valid winner (batch 607). Three
      *  scenarios from `BidService.settle`: zero bids, top-bidder
      *  banned/deleted, or top-bidder couldn't pay at settle time. In
@@ -1345,7 +1378,7 @@ If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDa
      *  auto-cancel deadline quoted here is the one the sweeper enforces. */
     void sendTradeOpened(String toEmail, String displayName, String itemName,
                          String buyerName, BigDecimal price, Long tradeId,
-                         Long responseDays = 3L, boolean botHeld = false) {
+                         Long responseDays = 3L, boolean botHeld = false, String note = null) {
         if (!toEmail) return
         def tradeRef = tradeId ? " (trade #${tradeId})" : ''
         def subject = "New sale · ${itemName ?: 'your listing'}"
@@ -1354,7 +1387,7 @@ If the seller doesn't respond within ${sellerResponseDays} day${sellerResponseDa
         def body = """\
 Hi ${displayName ?: 'there'},
 
-${buyerName ?: 'A buyer'} just bought ${itemName ?: 'your item'} for ${usd(price)}${tradeRef}.
+${buyerName ?: 'A buyer'} just bought ${itemName ?: 'your item'} for ${usd(price)}${tradeRef}.${note ? '\n' + note : ''}
 You receive ${usd(net)} after the 2% fee.
 
 ${botHeld

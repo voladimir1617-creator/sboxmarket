@@ -129,7 +129,7 @@ test.describe('Report and Mark sent drawers keep their fields inside the panel',
     await signedIn(page);
     await page.route('**/api/trades', (r) => r.fulfill(json([trade])));
     await page.goto('/profile/trades');
-    await page.getByRole('button', { name: /^Mark Sent for/ }).click();
+    await page.getByRole('button', { name: /^Mark sent for/ }).click();
     await expectInset(page.getByRole('dialog', { name: 'Mark trade as sent' }));
   });
 

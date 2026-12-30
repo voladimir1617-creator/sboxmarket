@@ -70,12 +70,12 @@ test.describe('Notifications filters (real app, feed stubbed)', () => {
     await devLogin(page);
     await page.goto(`${base}/notifications?kind=trades&show=unread`);
     const types = page.getByRole('group', { name: 'Notification type' });
-    await expect(types.getByRole('button', { name: /^Trades · / })).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+    await expect(types.getByRole('button', { name: /^Trades \d/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
     await page.locator('body').click({ position: { x: 5, y: 300 } });
     await page.keyboard.press('g');
     await page.keyboard.press('n');
     await expect.poll(() => new URL(page.url()).search).toBe('');
-    await expect(types.getByRole('button', { name: /^All types · / })).toHaveAttribute('aria-pressed', 'true');
+    await expect(types.getByRole('button', { name: /^All types \d/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('group', { name: 'Read status' }).getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /Open notification: Welcome/ })).toBeVisible();
   });

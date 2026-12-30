@@ -35,7 +35,7 @@ test.describe('Stall listing filters survive Back from a listing', () => {
     await page.goto(`${base}/stall/2`);
     const sort = page.getByRole('combobox', { name: 'Sort stall listings' });
     await sort.selectOption('price_desc');
-    await page.getByRole('button', { name: /^Limited · \d+/ }).click();
+    await page.getByRole('button', { name: /^Limited \d+/ }).click();
     const box = page.getByRole('searchbox', { name: 'Filter stall by item name or category' });
     await box.fill('a');
     const first = page.locator('.listing-grid a[href*="/item/"]').first();
@@ -44,7 +44,7 @@ test.describe('Stall listing filters survive Back from a listing', () => {
     await page.goBack();
     await expect(sort).toHaveValue('price_desc');
     await expect(box).toHaveValue('a');
-    await expect(page.getByRole('button', { name: /^Limited · \d+/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Limited \d+/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('the stall filters stay out of the market search (real app)', async ({ page }) => {
@@ -59,7 +59,7 @@ test.describe('Stall listing filters survive Back from a listing', () => {
   test('a stall URL with a rarity the stall does not carry still shows its listings (real app)', async ({ page }) => {
     await consent(page);
     await page.goto(`${base}/stall/2?filter=Nope`);
-    await expect(page.getByRole('button', { name: /^All · \d+/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^All \d+/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.listing-grid a[href*="/item/"]').first()).toBeVisible();
   });
 });

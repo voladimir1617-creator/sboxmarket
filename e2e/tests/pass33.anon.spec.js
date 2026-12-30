@@ -35,9 +35,9 @@ test.describe('defect pass 33', () => {
     }));
 
     await page.goto('/notifications');
-    const matches = page.getByRole('button', { name: /^Matches · \d+$/ });
+    const matches = page.getByRole('button', { name: /^Matches \d+$/ });
     await expect(matches).toBeVisible({ timeout: 20_000 });
-    await expect(matches).toHaveText('Matches · 0');
+    await expect(matches).toHaveText('Matches 0');
     await expect(matches).toBeDisabled();
   });
 

@@ -308,7 +308,9 @@ class GlobalExceptionHandler {
         if ((req?.requestURI ?: '') ==~ /^\/api\/bids\/auto\/.*/) {
             def capBody = new ErrorResponse(
                 code         : 'BID_CONFLICT',
-                message      : 'A bid landed at the same moment, so your auto-bid was not cancelled. Try again.',
+                message      : req.requestURI.contains('/listing/')
+                    ? 'The auction or your wallet changed at the same moment, so your cap was not changed. Try again.'
+                    : 'A bid landed at the same moment, so your auto-bid was not cancelled. Try again.',
                 path         : verboseErrors ? req.requestURI : null,
                 correlationId: MDC.get("cid")
             )

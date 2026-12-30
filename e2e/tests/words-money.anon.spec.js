@@ -99,6 +99,7 @@ test('removing a listing says when an offer on it would count as ignored', async
   expect(said).toContain('answer it in Offers first');
   await remove('Blue Hat').click();
   expect(await answer(page, 'Keep listing')).not.toContain('ignored');
+  await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
   await page.getByRole('button', { name: /Cancel all/ }).click();
   expect(await answer(page, 'Keep listings')).toContain('counts as ignored');
 });

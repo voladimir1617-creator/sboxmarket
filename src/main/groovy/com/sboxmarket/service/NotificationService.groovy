@@ -159,6 +159,11 @@ class NotificationService {
         ACTION_BELLS.get()?.get(userId)?.ringsAgain == true
     }
 
+    /** A sentence the caller wants in this recipient's email too, or null. */
+    static String actionMailNote(Long userId) {
+        ACTION_BELLS.get()?.get(userId)?.mailNote as String
+    }
+
     static Map claimActionBell(Long userId, BigDecimal price = null) {
         if (userId == null) return null
         def bell = ACTION_BELLS.get()?.get(userId)

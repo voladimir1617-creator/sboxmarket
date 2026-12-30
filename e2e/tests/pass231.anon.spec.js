@@ -75,12 +75,12 @@ test.describe('pass231 · Support tickets list (real jar, tickets stubbed, write
     await expect(page.getByRole('heading', { name: /#45 · Payment stuck/ })).toBeVisible();
     await page.getByRole('button', { name: '← Tickets' }).click();
     await expect(page.getByRole('button', { name: /^Open ticket #45/ })).toBeFocused();
-    await expect(page.getByRole('button', { name: /^Open · \d+/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Open \d+/ })).toHaveAttribute('aria-pressed', 'true');
     expect(new URL(page.url()).search).not.toContain('status=');
     await go(page, '/support?ticket=43');
     await expect(page.getByRole('heading', { name: /#43 · Old question/ })).toBeVisible();
     await page.getByRole('button', { name: '← Tickets' }).click();
-    await expect(page.getByRole('button', { name: /^All · \d+/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^All \d+/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: /^Open ticket #43/ })).toBeFocused();
   });
 

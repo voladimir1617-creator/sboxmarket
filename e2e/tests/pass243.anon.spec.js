@@ -60,29 +60,29 @@ test.describe('pass243 · My Stall (real jar, writes stubbed)', () => {
     await signIn(page, 2);
     await page.goto(`${JAR}/me/stall`);
     const rows = page.locator('.stall-row');
-    await page.getByRole('button', { name: /^Hidden · 1$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Hidden 1$/ }).click({ timeout: 20_000 });
     await expect(rows).toHaveCount(1);
     await rows.first().getByRole('button', { name: /^Show / }).click();
     await expect(rows).toHaveCount(total);
     // Hiding another listing keeps the whole list the seller is looking at.
     await page.locator(`.stall-row[data-listing-id="${ids[1]}"]`).getByRole('button', { name: /^Hide / }).click();
-    await expect(page.getByRole('button', { name: /^Hidden · 1$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Hidden 1$/ })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(rows).toHaveCount(total);
-    await expect(page.getByRole('button', { name: /^All · / })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^All \d/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('empty stall: Back from Browse catalogue focuses that link again', async ({ page }) => {
+  test('empty stall: Back from Open the database focuses that link again', async ({ page }) => {
     await useJar(page, {
       read: (p) => (p === '/api/listings/my-stall'
         ? { status: 200, contentType: 'application/json', headers: { 'X-Total-Count': '0' }, body: '[]' } : null),
     });
     await signIn(page, 2);
     await page.goto(`${JAR}/me/stall`);
-    await page.getByRole('link', { name: 'Browse catalogue' }).click({ timeout: 20_000 });
+    await page.getByRole('link', { name: 'Open the database' }).click({ timeout: 20_000 });
     await page.waitForURL(/\/db/);
     await page.goBack();
-    await expect(page.getByRole('link', { name: 'Browse catalogue' })).toBeFocused({ timeout: 8000 });
+    await expect(page.getByRole('link', { name: 'Open the database' })).toBeFocused({ timeout: 8000 });
   });
 
   test('Share stall: a blank Steam name is not shared as "\'s stall"', async ({ page }) => {
@@ -111,7 +111,8 @@ test.describe('pass243 · My Stall (real jar, writes stubbed)', () => {
     });
     await signIn(page, 2);
     await page.goto(`${JAR}/me/stall`);
-    await page.getByRole('button', { name: '✕ Cancel all' }).click({ timeout: 20_000 });
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Cancel all' }).click({ timeout: 20_000 });
     await expect(page.locator('.sale-toast.err').first())
       .toContainText('Could not cancel your listings. Internal error · ref e2e243', { timeout: 8000 });
   });

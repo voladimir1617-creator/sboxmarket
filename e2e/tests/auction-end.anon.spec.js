@@ -213,5 +213,22 @@ test('Active Bids counts as auto-raising only the bids that lead', async ({ page
   const row = (id, status) => ({ id, listingId: id, status, kind: 'AUTO', amount: 2, maxAmount: 30, itemId: 5, itemName: 'End Hat', listingCurrentBid: 5, listingExpiresAt: Date.now() + 3600_000 });
   await page.route('**/api/bids/my-active', r => r.fulfill(json([row(1, 'WINNING'), row(2, 'OUTBID')])));
   await page.goto('/profile/autobids');
-  await expect(page.getByText('2 active bids · 1 auto-raising')).toBeVisible();
+  await expect(page.getByText('1 auto-raising', { exact: true })).toBeVisible();
+});
+
+test('the bid that could not be paid is marked, and the price under it explained', async ({ page }) => {
+  await open(page, 9, ended({ currentBid: 4, bidCount: 3 }),
+    [{ ...bid(3, null, 90, 'LOST'), mark: 'UNPAID' }, { ...bid(2, null, 4, 'WON'), bidderName: 'Bidder #2' }]);
+  await expect(says(page)).toContainText('Your auction sold for $4.00');
+  await expect(says(page)).toContainText("The $90.00 bidder couldn't pay, so the next bidder who could pay won at $4.00.");
+  await expect(page.locator('.auction-history-row').nth(0)).toContainText('not paid');
+  await expect(page.locator('.auction-history-row').nth(1)).not.toContainText('not paid');
+});
+
+test('the bid of someone who left is marked withdrawn', async ({ page }) => {
+  await open(page, 9, { currentBid: 4, bidCount: 1 },
+    [{ ...bid(2, null, 12, 'CANCELLED'), mark: 'WITHDRAWN' }, { ...bid(1, null, 4, 'WINNING'), bidderName: 'Bidder #2' }]);
+  await expect(page.locator('.auction-history-row').nth(0)).toContainText('withdrawn');
+  await expect(page.locator('.auction-history-row').nth(1)).not.toContainText('withdrawn');
+  await expect(says(page)).not.toContainText("couldn't pay");
 });

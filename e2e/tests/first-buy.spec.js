@@ -71,7 +71,7 @@ test('where payments are switched off, nothing leads to a deposit form', async (
   const dialog = await openBuy(page, l);
   await expect(dialog.getByTestId('buy-confirm-short')).toContainText('Payments are switched off here');
   await expect(dialog.getByRole('button', { name: /^Add|^Confirm/ })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.locator('.cart-confirm-actions').getByRole('button', { name: 'Close' }).click();
   await page.goto('/wallet');
   await expect(page.getByTestId('deposits-closed')).toContainText('Payments are switched off here');
   await expect(page.locator('.wallet-submit')).toHaveCount(0);

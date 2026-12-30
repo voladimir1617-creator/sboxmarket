@@ -104,6 +104,6 @@ class SellerPayoutsCardSpec extends Specification {
         def card = js('seller-payouts.js')
 
         expect:
-        ['Available', 'Pending', 'Paid out', 'Next payout: ', 'Payout history', 'Request payout'].every { card.contains(it) }
+        ['Available', 'In escrow', 'Paid out', 'Next payout: ', 'Payout history', 'Request payout'].every { card.contains(it) }
     }
 }

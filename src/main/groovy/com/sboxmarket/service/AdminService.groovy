@@ -1169,7 +1169,7 @@ class AdminService {
         // the banned seller's auctions only gets one ping per auction.
         def auctionListings = active.findAll { it.listingType == 'AUCTION' }
         auctionListings.each { listing ->
-            bidService?.announceCancelled(listing)
+            bidService?.announceCancelled(listing, 'The seller was banned by staff.')
             try {
                 def bids = bidRepository.findByListing(listing.id)
                 def uniqueBidders = new LinkedHashSet<Long>()
@@ -1850,7 +1850,7 @@ class AdminService {
                 "Offer cancelled · ${it.itemName ?: 'listing'}", 'The buyer closed their account.', it.id, '/offers')
         }
         closedListings.findAll { it.listingType == 'AUCTION' }.each { listing ->
-            bidService?.announceCancelled(listing)
+            bidService?.announceCancelled(listing, 'The seller closed their account.')
             def live = (bidRepository.findByListing(listing.id) ?: []).findAll { it.status in ['WINNING', 'OUTBID'] }
             if (live.isEmpty()) return
             live.each { it.status = 'CANCELLED' }
@@ -2640,7 +2640,7 @@ class AdminService {
         } catch (Exception e) {
             log.warn("Admin force-cancel offer cleanup failed for listing ${listingId}: ${e.message}")
         }
-        bidService?.announceCancelled(listing)
+        bidService?.announceCancelled(listing, 'Staff removed this listing.')
         // Mirror of SellService.cancelListing's auction-bidder fanout —
         // admin force-cancels should surface the same courtesy notification
         // so bidders aren't left wondering why their bid disappeared.

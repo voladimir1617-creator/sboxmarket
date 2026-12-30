@@ -161,7 +161,7 @@ test.describe('pass204 · Support ticket thread (real jar, writes stubbed)', () 
     await expect.poll(() => slowDone, { timeout: 10_000 }).toBe(true);
     await page.waitForTimeout(300);
     const status = page.getByRole('group', { name: 'Ticket status' });
-    await expect(status.getByRole('button', { name: /^Resolved · 1$/ })).toBeVisible();
+    await expect(status.getByRole('button', { name: /^Resolved 1$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Open ticket #6/ })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /No tickets in this filter/ })).toBeVisible();
   });

@@ -185,8 +185,28 @@ class BidService {
 
     /** An auction taken down before its end (seller, staff or a ban): open
      *  pages kept counting down and telling the leader they were on top. */
-    void announceCancelled(Listing listing) {
-        if (listing?.listingType == 'AUCTION') publishBidEvent(listing, 'cancelled')
+    void announceCancelled(Listing listing, String reason = null) {
+        if (listing?.listingType != 'AUCTION') return
+        publishBidEvent(listing, 'cancelled')
+        emailLeaderClosed(listing, listing.currentBidderId, listing.currentBid, reason ?: 'The auction was taken down.', true)
+    }
+
+    /** The leader may be counting on the item: a bell alone is easy to miss
+     *  when the auction is cancelled or bought away before its end. */
+    private void emailLeaderClosed(Listing listing, Long leaderId, BigDecimal bid, String reason, boolean cancelled) {
+        if (emailService == null || leaderId == null || bid == null) return
+        String itemName = listing.item?.name
+        String url = listing.item?.id != null ? "/item/${listing.item.id}".toString() : null
+        onceCommitted({
+            try {
+                def leader = steamUserRepository.findById(leaderId)?.orElse(null)
+                if (emailService.canSendTo(leader, 'AUCTIONS')) {
+                    emailService.sendAuctionClosedEarly(leader.email, leader.displayName, itemName, bid, reason, url, cancelled)
+                }
+            } catch (Exception e) {
+                log.warn("Auction-closed-early email failed for user ${leaderId}: ${e.message}")
+            }
+        } as Runnable)
     }
 
     /**
@@ -388,21 +408,7 @@ class BidService {
                 "You can Buy Now for ${MoneyText.usd(listing.buyNowPrice)}. Bid less than that, or use Buy Now.")
         }
 
-        // A leader raising their own bid keeps the auto-bid cap they
-        // already set. Without this the new MANUAL row (null cap) became
-        // the row a challenger is resolved against, so a $100 cap
-        // silently shrank to the raised amount and the next bidder won
-        // just above it.
-        if (listing.currentBidderId != null && listing.currentBidderId == bidderUserId) {
-            def standingCap = (bidRepository.findByListing(listingId) ?: [])
-                .findAll { it.bidderUserId == bidderUserId && it.status in ['WINNING', 'OUTBID'] &&
-                           it.kind == 'AUTO' && it.maxAmount != null }
-                .collect { it.maxAmount }
-                .max()
-            if (standingCap != null && standingCap > amount && (maxAmount == null || standingCap > maxAmount)) {
-                maxAmount = standingCap
-            }
-        }
+        maxAmount = capForNewBid(listing, bidderUserId, amount, maxAmount)
 
         def kind = (maxAmount != null && maxAmount > amount) ? 'AUTO' : 'MANUAL'
 
@@ -798,19 +804,46 @@ class BidService {
             listing.currentBid        = top?.amount
             listing.currentBidderId   = top?.bidderUserId
             listing.currentBidderName = top?.bidderName
+            BigDecimal oldCap = null
             if (top != null) {
+                // They were told their cap stopped when they were outbid, and
+                // may have promised that money elsewhere since.
+                def capped = rest.findAll { it.bidderUserId == top.bidderUserId && (it.maxAmount != null || it.kind == 'AUTO') }
+                oldCap = capped*.maxAmount.findAll { it != null && it > top.amount }.max()
+                capped.each { it.maxAmount = null; it.kind = 'MANUAL' }
                 top.status = 'WINNING'
-                bidRepository.save(top)
+                bidRepository.saveAll((capped + [top]).unique())
             }
             listingRepository.save(listing)
             publishBidEvent(listing, 'bid')
             if (top != null) {
+                String capNote = oldCap != null
+                    ? " Your ${MoneyText.usd(oldCap)} auto-bid cap stopped when you were outbid and is not back on." : ''
+                emailLeadingAgain(listing, top, capNote)
                 notificationService.push(top.bidderUserId, 'AUCTION_LEADING',
                     "You're the top bidder again · ${listing.item?.name ?: 'an auction'}",
-                    "A higher bid was withdrawn. Your ${MoneyText.usd(top.amount)} bid now leads.",
+                    "A higher bid was withdrawn. Your ${MoneyText.usd(top.amount)} bid now leads.${capNote}".toString(),
                     lid, listing.item?.id != null ? "/item/${listing.item.id}?listing=${lid}" : null)
             }
         }
+    }
+
+    private void emailLeadingAgain(Listing listing, Bid top, String capNote) {
+        if (emailService == null) return
+        Long userId = top.bidderUserId
+        BigDecimal amount = top.amount
+        String itemName = listing.item?.name
+        String url = listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}".toString() : null
+        onceCommitted({
+            try {
+                def user = steamUserRepository.findById(userId)?.orElse(null)
+                if (emailService.canSendTo(user, 'AUCTIONS')) {
+                    emailService.sendAuctionLeadingAgain(user.email, user.displayName, itemName, amount, capNote.trim(), url)
+                }
+            } catch (Exception e) {
+                log.warn("Leading-again email failed for user ${userId}: ${e.message}")
+            }
+        } as Runnable)
     }
 
     /**
@@ -836,10 +869,14 @@ class BidService {
                   adminAuthorization?.isStaff(viewerUserId)))) return []
         def all = bidRepository.findByListing(listingId,
             org.springframework.data.domain.PageRequest.of(0, HISTORY_PAGE_SIZE))
-        Map<Long, String> handles = [:]
+        // Numbered by first bid, the viewer included, so a number stays with
+        // one person as the lead changes and is the same on every page.
+        List<Long> order = bidRepository.findBiddersByFirstBid(listingId) ?: []
+        order = (order + all.sort(false) { it.id }*.bidderUserId).unique()
+        markFailedBids(listing, all)
         all.collect { b ->
             if (b.bidderUserId != null && b.bidderUserId == viewerUserId) return b
-            def handle = handles.computeIfAbsent(b.bidderUserId) { "Bidder #${handles.size() + 1}".toString() }
+            def handle = "Bidder #${order.indexOf(b.bidderUserId) + 1}".toString()
             new Bid(
                 id:           b.id,
                 listingId:    b.listingId,
@@ -849,9 +886,26 @@ class BidService {
                 maxAmount:    null,
                 kind:         b.kind,
                 status:       b.status,
-                createdAt:    b.createdAt
+                createdAt:    b.createdAt,
+                mark:         b.mark
             )
         }
+    }
+
+    /** Which rows of the bid list did not count in the end. Read off the
+     *  statuses settle() and withdrawBidsOf() leave behind. */
+    private static void markFailedBids(Listing listing, List<Bid> rows) {
+        if (listing == null || rows.isEmpty()) return
+        def won = rows.find { it.status == 'WON' }
+        // With no winner, only the top bid was tried and failed for certain.
+        def lost = rows.findAll { it.status == 'LOST' }
+        def failed = won != null ? lost.findAll { it.amount > won.amount } : lost.take(1)
+        failed.each { it.mark = 'UNPAID' }
+        // A cancelled auction cancels every bid but keeps its last price; the
+        // winner's own older bids read CANCELLED too.
+        if (listing.currentBid != null && rows.every { it.status == 'CANCELLED' }) return
+        rows.findAll { it.status == 'CANCELLED' && it.bidderUserId != won?.bidderUserId }
+            .each { it.mark = 'WITHDRAWN' }
     }
 
     List<Bid> autoBidsForUser(Long userId) {
@@ -1023,6 +1077,8 @@ class BidService {
         }
 
         // Snapshot existing bidders so we can notify them post-settle.
+        Long leaderBefore = listing.currentBidderId
+        BigDecimal leadBefore = listing.currentBid
         def existingBids = bidRepository.findByListing(listingId)
         def losingBidders = new LinkedHashSet<Long>()
         existingBids.each { b ->
@@ -1100,6 +1156,8 @@ class BidService {
                 log.warn("AUCTION_LOST (buy-now) push failed for user ${uid}: ${e.message}")
             }
         }
+        if (leaderBefore != buyerUserId) emailLeaderClosed(listing, leaderBefore, leadBefore,
+            "Another buyer used Buy Now at ${MoneyText.usd(listing.buyNowPrice)}.".toString(), false)
         publishBidEvent(listing, 'buy-now')
         listing
     }
@@ -1160,6 +1218,96 @@ class BidService {
         }
         stale.each { b -> b.maxAmount = null; b.kind = 'MANUAL' }
         if (!stale.isEmpty()) bidRepository.saveAll(stale)
+    }
+
+    /** The cap a new bid carries. A leader raising their own bid without
+     *  naming one keeps the cap they already set: a $100 cap silently shrank
+     *  to the raised amount and the next bidder won just above it. A cap that
+     *  is named counts as typed, also when it is lower than the old one. */
+    private BigDecimal capForNewBid(Listing listing, Long userId, BigDecimal amount, BigDecimal cap) {
+        if (listing.currentBidderId == null || listing.currentBidderId != userId) return cap
+        def standing = (bidRepository.findByListing(listing.id) ?: [])
+            .findAll { it.bidderUserId == userId && it.status in ['WINNING', 'OUTBID'] &&
+                       it.kind == 'AUTO' && it.maxAmount != null }
+            .collect { it.maxAmount }
+            .max()
+        if (standing == null) return cap
+        if (cap == null) return standing > amount ? standing : null
+        if (standing > cap) clearOtherLiveCaps(userId, listing.id, [] as Set)
+        cap
+    }
+
+    /**
+     * The leader sets, raises or lowers their auto-bid cap and nothing else:
+     * the price, the bid count and the clock stay as they are. Before, a cap
+     * could only come with a higher bid, so a leader raised the price against
+     * himself to change it.
+     */
+    @Transactional
+    Bid changeCap(Long userId, Long listingId, BigDecimal cap) {
+        // The same lock as placeBid, so two promises never both see the whole balance.
+        steamUserRepository.findByIdForUpdate(userId)
+        banGuard.assertNotBanned(userId)
+        cap = cap?.setScale(2, java.math.RoundingMode.HALF_UP)
+        if (cap == null || cap <= BigDecimal.ZERO || cap > new BigDecimal('100000')) {
+            throw new BadRequestException("INVALID_MAX_BID", "Auto-bid cap must be between \$0.01 and \$100,000")
+        }
+        def listing = listingRepository.findById(listingId)
+            .orElseThrow { new NotFoundException("Listing", listingId) }
+        if (listing.status != 'ACTIVE' || Boolean.TRUE.equals(listing.hidden)) {
+            throw new BadRequestException("NOT_ACTIVE", "Listing is not active")
+        }
+        if (listing.listingType != 'AUCTION') {
+            throw new BadRequestException("NOT_AUCTION", "Listing is not an auction")
+        }
+        if (listing.expiresAt != null && System.currentTimeMillis() > listing.expiresAt) {
+            throw new BadRequestException("EXPIRED", "Auction has ended")
+        }
+        claimAuction(listingId)
+        def leading = listing.currentBidderId != userId ? null : (bidRepository.findByListing(listingId) ?: [])
+            .find { it.bidderUserId == userId && it.status == 'WINNING' }
+        if (leading == null) {
+            throw new BadRequestException("NOT_LEADING",
+                "You're not the top bidder, so there is no bid to put a cap on. Place a new bid with a cap.")
+        }
+        if (cap <= listing.currentBid) {
+            throw new BadRequestException("INVALID_MAX_BID",
+                "Your auto-bid cap must be above your current bid (${MoneyText.usd(listing.currentBid)})")
+        }
+        // Lowering a cap promises nothing new.
+        if (cap > (leading.maxAmount ?: listing.currentBid)) assertCanPromise(userId, listingId, cap)
+        leading.maxAmount = cap
+        leading.kind = 'AUTO'
+        bidRepository.save(leading)
+        clearOtherLiveCaps(userId, listingId, [leading.id] as Set)
+        leading
+    }
+
+    /** placeBid's wallet checks, for a cap raised without a bid. */
+    private void assertCanPromise(Long userId, Long listingId, BigDecimal cap) {
+        def user = steamUserRepository.findById(userId)?.orElse(null)
+        def wallet = user?.steamId64 != null ? walletRepository.findByUsername("steam_${user.steamId64}") : null
+        if (wallet == null) return
+        if (Boolean.TRUE.equals(wallet.frozen)) {
+            throw new BadRequestException("WALLET_FROZEN",
+                "Your wallet is frozen by staff. Open a support ticket to resolve.")
+        }
+        if ((transactionRepository?.countActiveDisputedDeposits(wallet.id) ?: 0L) > 0L) {
+            throw new BadRequestException("PURCHASE_DISPUTE_HOLD",
+                "Bidding is paused while you have an unresolved deposit dispute on file.")
+        }
+        if ((tradeProtectionRepository?.countClaimedOnDisputedTrades(userId) ?: 0L) > 0L) {
+            throw new BadRequestException("PURCHASE_CLAIM_HOLD",
+                "Bidding is paused while a protection claim of yours is waiting for support to resolve it.")
+        }
+        def balance = wallet.balance ?: BigDecimal.ZERO
+        def committed = auctionFundsService?.committed(userId, listingId) ?: BigDecimal.ZERO
+        if (balance - committed < cap) {
+            throw new BadRequestException("INSUFFICIENT_BALANCE",
+                "You need ${MoneyText.usd(cap)} in your wallet for this cap. Your balance is ${MoneyText.usd(balance)}" +
+                (committed > BigDecimal.ZERO ? ", and ${MoneyText.usd(committed.min(balance))} of it is backing other auctions you're winning." : '.'))
+        }
+        auctionFundsService?.claimForBid(wallet)
     }
 
     /** Bulk cancel of every active auto-raise the user owns. Returns the
@@ -1667,6 +1815,16 @@ class BidService {
             transactionRepository.existsById(saleTxId)
         }
 
+        // Bids above the price that could not be charged: without a word on
+        // them the seller and the others saw only that the price had fallen.
+        def bids = bidRepository.findByListing(listing.id)
+        def unpaid = bids.findAll {
+            it.bidderUserId != winnerId && it.status in ['WINNING', 'OUTBID', 'LOST'] && it.amount > listing.currentBid
+        }
+        BigDecimal unpaidTop = unpaid*.amount.max()
+        String fellBack = unpaidTop == null ? null :
+            "The ${MoneyText.usd(unpaidTop)} bidder couldn't pay, so the next bidder who could pay won at ${MoneyText.usd(listing.currentBid)}.".toString()
+
         Map winnerBell = null
         Map sellerBell = null
         // P2P escrow: auction wins go through the same trade flow as
@@ -1702,8 +1860,10 @@ class BidService {
             // id + amount) carry the auction titles, so the winner no longer
             // gets "You won" + "Escrow opened" and the seller "Auction sold"
             // + "New sale".
-            winnerBell = [title: "You won · ${listing.item?.name}".toString()]
-            sellerBell = [title: "Auction sold · ${listing.item?.name ?: 'your auction'}".toString()]
+            winnerBell = [title: "You won · ${listing.item?.name}".toString(),
+                          lead: fellBack ? "The higher bidder couldn't pay, so your ${MoneyText.usd(listing.currentBid)} bid won.".toString() : null]
+            sellerBell = [title: "Auction sold · ${listing.item?.name ?: 'your auction'}".toString(),
+                          lead: fellBack, mailNote: fellBack]
             NotificationService.withActionBells([(winnerId): winnerBell, (listing.sellerUserId): sellerBell]) {
                 tradeService.open(
                     listing.id,
@@ -1780,7 +1940,6 @@ class BidService {
         // matching Trade History). Every losing bidder's non-terminal
         // rows — WINNING or OUTBID — all become LOST, so no stale row of
         // any kind survives on the SOLD listing.
-        def bids = bidRepository.findByListing(listing.id)
         def winnersLive = bids.findAll {
             it.bidderUserId == winnerId && it.status in ['WINNING', 'OUTBID']
         }
@@ -1820,9 +1979,13 @@ class BidService {
         losers.each { it.status = 'LOST' }
         if (!losers.isEmpty()) bidRepository.saveAll(losers)
         losers*.bidderUserId.unique().each { uid ->
+            BigDecimal ownUnpaid = unpaid.findAll { it.bidderUserId == uid }*.amount.max()
+            String why = ownUnpaid != null
+                ? "Your ${MoneyText.usd(ownUnpaid)} bid couldn't be charged to your wallet, so the winning bid was ${MoneyText.usd(listing.currentBid)}.".toString()
+                : fellBack ?: "Winning bid ${MoneyText.usd(listing.currentBid)}".toString()
             notificationService.push(uid, 'AUCTION_LOST',
                 "Auction lost · ${listing.item?.name}",
-                "Winning bid ${MoneyText.usd(listing.currentBid)}", listing.id,
+                why, listing.id,
                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listing.id}" : null)
         }
 
@@ -1906,7 +2069,8 @@ class BidService {
         }
         if (next == null) return
         def failedRows = rows.findAll { it.bidderUserId == failedId && it.status in ['WINNING', 'OUTBID'] }
-        failedRows.each { it.status = 'LOST' }
+        // A closed account's bid is withdrawn, as a ban does; it did not fail to pay.
+        failedRows.each { it.status = problem == 'account unavailable' ? 'CANCELLED' : 'LOST' }
         bidRepository.saveAll(failedRows)
         next.status = 'WINNING'
         bidRepository.save(next)

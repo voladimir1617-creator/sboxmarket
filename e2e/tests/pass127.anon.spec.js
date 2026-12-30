@@ -86,7 +86,7 @@ test.describe('Notifications page filters (real jar)', () => {
   test('the Unread and type filters are still on after opening a notification and pressing Back', async ({ page }) => {
     await openNotifications(page);
     const unread = page.getByRole('button', { name: /^Unread \d/ });
-    const offers = page.getByRole('button', { name: /^Offers · \d/ });
+    const offers = page.getByRole('button', { name: /^Offers \d/ });
     await unread.click();
     await offers.click();
     await page.getByRole('button', { name: /Open notification: New offer on Wooden Mask/ }).click();

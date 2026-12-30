@@ -979,11 +979,11 @@ body:has(.ask) { overflow: hidden; }
 .ask-danger { background: var(--down-solid); color: #fff; }
 .ask-danger:hover { background: var(--down-solid); filter: brightness(1.2); }
 @media (max-width: 760px) {
-  .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; scroll-padding-bottom: 150px; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
+  .ask { width: 100%; max-width: none; max-height: 88dvh; margin: auto 0 0; scroll-padding-bottom: 90px; border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-duration: .25s; }
   .ask-panel { padding: 26px 18px 0; }
   /* a long question scrolls behind its answers */
-  .ask-actions { position: sticky; bottom: 0; display: grid; justify-content: stretch; margin: 0; padding: 6px 0 calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--bg-1); box-shadow: 0 -10px 12px var(--bg-1); }
-  .ask-actions > .btn { min-height: 48px; font-size: 15px; white-space: normal; }
+  .ask-actions { position: sticky; bottom: 0; margin: 0; padding: 6px 0 calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--bg-1); box-shadow: 0 -10px 12px var(--bg-1); }
+  .ask-actions > .btn { flex: 1 1 auto; min-height: 48px; font-size: 15px; white-space: normal; }
 
   /* ── Phones: thumbs, keyboard, sheets ── */
   :root input:not(:where([type="checkbox"], [type="radio"], [type="range"])), :root select, .btn, .btn-sm, .results-actions > .btn, .toolbar-refresh, .search-clear, .notif-clear, .user-menu-item, .sort-picker-row, .type-toggle-btn, .nav-icon-btn, .wallet-btn, .steam-btn { min-height: 44px; }
@@ -1023,8 +1023,8 @@ body:has(.ask) { overflow: hidden; }
   .grid-star { top: 2px; right: 2px; width: 44px; height: 44px; background: radial-gradient(circle, rgba(255, 255, 255, .8) 16.5px, transparent 17px); }
 }
 /* phones and short windows: the cart bar is an edge of the screen, not a card over the cards */
-@media (max-width: 760px), (max-height: 720px) {
-  .cart-tray { left: 0; bottom: 0; width: 100%; padding: 8px max(var(--gutter), 50vw - 300px); border-width: 1px 0 0; border-radius: 0; background: var(--bg-1); box-shadow: none; transform: none; }
+@media (max-width: 900px), (max-height: 720px) {
+  .cart-tray { left: 0; bottom: 0; width: 100%; padding: 8px var(--gutter); border-width: 1px 0 0; border-radius: 0; background: var(--bg-1); box-shadow: none; transform: none; }
   .site-root:has(.cart-tray) .site-footer { padding-bottom: 80px; }
   .site-root:has(.cart-tray) .app-back-to-top { bottom: 76px; }
 }
@@ -1061,7 +1061,6 @@ body:has(.ask) { overflow: hidden; }
   .nav-icon-btn { width: 40px; }
   .nav-inner { gap: 0; }
   .wallet-btn { margin-left: 4px; padding: 0 8px; }
-  .nav-icon-btn[href="/offers"] { display: none; }
   .type-toggle-btn { padding: 0 4px; font-size: 13px; }
 }
-@media (max-width: 349px) { .nav-logo-text { display: none; } }
+@media (max-width: 349px) { .nav-logo-text, .nav-icon-btn[href="/offers"] { display: none; } }

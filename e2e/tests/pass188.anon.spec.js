@@ -92,7 +92,7 @@ test.describe('pass188 · a double space searches as one (Help and FAQ)', () => 
 });
 
 test.describe('pass188 · Notifications first load from a filtered link', () => {
-  test('?kind=trades&find= draws no "· 0" chips and no second search box while it loads', async ({ page }) => {
+  test('?kind=trades&find= draws no "0" chips and no second search box while it loads', async ({ page }) => {
     await signedIn(page);
     let release;
     const gate = new Promise((ok) => { release = ok; });
@@ -105,12 +105,12 @@ test.describe('pass188 · Notifications first load from a filtered link', () => 
     await expect(skeleton).toBeVisible();
     const types = page.getByRole('group', { name: 'Notification type' });
     await expect(types.getByRole('button', { name: 'Trades', exact: true })).toBeEnabled();
-    await expect(types.getByRole('button', { name: /· 0$/ })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: /\s0$/ })).toHaveCount(0);
     // Stand-ins only for controls not already on the page.
     await expect(skeleton.locator('.skeleton-thumb[style*="height: 36px"]')).toHaveCount(0);
     await expect(skeleton.locator('.skeleton-thumb[style*="height: 32px"]')).toHaveCount(0);
     release();
-    await expect(types.getByRole('button', { name: 'Trades · 3' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(types.getByRole('button', { name: 'Trades 3' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

@@ -11,6 +11,7 @@
 // to another page, or the account changing, answers the box with Cancel here.
 import { h, React, useState, useEffect, useRef } from './utils.js';
 import { openLayer } from './router.js';
+import { closeX } from './dialog-a11y.js';
 
 let current = null;   // the open question
 let asked = 0;
@@ -234,6 +235,8 @@ function AskBox({ q }) {
           type: 'submit', className: `btn ask-confirm ${q.danger ? 'ask-danger' : 'btn-accent'}`,
           onClick: (e) => { if (again(e)) e.preventDefault(); }
         }, copied ? 'Copied' : q.confirmLabel)),
-      q.kind === 'copy' && h('span', { className: 'visually-hidden', role: 'status' }, copied ? 'Copied to clipboard.' : ''))
+      q.kind === 'copy' && h('span', { className: 'visually-hidden', role: 'status' }, copied ? 'Copied to clipboard.' : ''),
+      // A notice and a copy box already end in a Close button.
+      q.kind !== 'notice' && q.kind !== 'copy' && closeX((e) => { if (!again(e)) dismiss(q); }))
   );
 }

@@ -38,7 +38,7 @@ test.describe('defect pass 56', () => {
     await page.getByRole('button', { name: /Set Price Alert/ }).first().click({ timeout: 20_000 });
     const box = page.getByRole('textbox', { name: 'Price alert target (USD)' });
     await box.fill('4.25');
-    await expect(page.getByText('Current floor $5.00', { exact: false })).toBeVisible();
+    await expect(page.getByText('Cheapest now $5.00', { exact: false })).toBeVisible();
     await expect(page.getByText("We'll ping you when someone else's buy-now listing drops to $4.25 or lower.")).toBeVisible();
   });
 
@@ -76,7 +76,7 @@ test.describe('defect pass 56', () => {
     await page.route('**/api/listings/stall/7/**', (r) => r.fulfill(json([])));
     await page.route('**/api/reviews/**', (r) => r.fulfill(json([])));
     await page.goto('/stall/7');
-    await expect(page.getByRole('button', { name: 'Scarce · 1' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Scarce 1' })).toBeVisible({ timeout: 20_000 });
   });
 
   test('the trade URL copy button is named', async ({ page }) => {
