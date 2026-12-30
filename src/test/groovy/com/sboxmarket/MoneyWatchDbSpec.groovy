@@ -151,7 +151,7 @@ class MoneyWatchDbSpec extends Specification {
         tradeRepo.findAllByListingId(a.id).size() == 1
     }
 
-    def "a bidder put back in the lead with an old cap can cancel the cap to free the money"() {
+    def "a bidder put back in the lead has only the bid held, and a cap set then can be cancelled to free the money"() {
         given: 'outbid, spent most of the balance, then the winner is banned'
         def (seller, low, top) = [user(0G), user(100G), user(200G)]
         def a = auction(seller, 10G)
@@ -161,10 +161,16 @@ class MoneyWatchDbSpec extends Specification {
         def t = userRepo.findById(top.id).get(); t.banned = true; userRepo.save(t)
         bidService.withdrawBidsAfterCommit(top.id)
 
-        expect: 'leading at 10, but the old 90 cap holds the whole 20'
+        expect: 'leading at 10 with 20 left; the old 90 cap stopped when they were outbid and holds nothing'
         fresh(a).currentBidderId == low.id
         fresh(a).currentBid == 10G
-        auctionFundsService.free(wallet(low), low.id) == 0G
+        auctionFundsService.free(wallet(low), low.id) == 10G
+
+        when:
+        bidService.changeCap(low.id, a.id, 15G)
+
+        then:
+        auctionFundsService.free(wallet(low), low.id) == 5G
 
         when:
         bidService.cancelAllAutoBidsForUser(low.id)
