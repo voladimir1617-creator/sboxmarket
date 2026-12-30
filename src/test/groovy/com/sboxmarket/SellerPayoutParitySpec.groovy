@@ -247,7 +247,7 @@ class SellerPayoutParitySpec extends Specification {
         where:
         site                       | f           | imported        | call
         'the trade-confirm dialog' | 'modals.js' | 'sellerPayout'  | /fmt\(sellerPayout\(confirmTrade\.price/
-        'the incoming-offer net'   | 'modals.js' | 'sellerPayout'  | /const net = sellerPayout\(amt\)/
+        'the incoming-offer net'   | 'modals.js' | 'sellerPayout'  | /'You receive ', fmt\(sellerPayout\(parseFloat\(o\.amount\)\)\)/
         'the sell-price preview'   | 'modals.js' | 'platformFee'   | /const fee = platformFee\(p\)/
         'the stall earnings total' | 'modals.js' | 'sellerPayoutTotal' | /const soldNet = sellerPayoutTotal\(/
         'the relist payout delta'  | 'modals.js' | 'sellerPayout'  | /const netNew = sellerPayout\(newP\)/

@@ -133,3 +133,25 @@ test('a shared Affordable link claims no filter for a signed-out visitor', async
   await expect(page.locator('.active-filters')).toContainText('≤ $50', { timeout: 20_000 });
   await expect(page.locator('.active-filters')).not.toContainText('Affordable');
 });
+
+for (const q of ['sbox hoodie', 's&box hoodie']) {
+  test(`"${q}" finds what "hoodie" does, on every page that searches`, async ({ page }) => {
+    const typed = encodeURIComponent(q);
+    // An old link to the front page's search lands on the market.
+    await page.goto(`${JAR}/?q=${typed}`);
+    await expect(page.locator('.listing-grid')).toContainText('Halloween Hoodie 2025', { timeout: 20_000 });
+    await page.goto(`${JAR}/db?q=${typed}`);
+    await expect(page.getByRole('link', { name: /Open Halloween Hoodie 2025 detail/ })).toBeVisible({ timeout: 20_000 });
+    await page.goto(`${JAR}/market`);
+    await page.getByRole('combobox', { name: /search/i }).first().fill(q);
+    await expect(page.locator('#search-suggest-listbox')).toContainText('Halloween Hoodie 2025', { timeout: 20_000 });
+  });
+}
+
+test('the Buy orders board drops the site name from a search too', async ({ page }) => {
+  await page.route(/\/api\/buy-orders\/public/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(
+    ['Wizard Hat', 'Halloween Hoodie 2025'].map((itemName, i) => ({ id: i + 1, itemId: i + 1, itemName, bestPrice: 5, orders: 1, quantity: 1, category: i ? 'Jackets' : 'Hats', rarity: 'Standard' }))) }));
+  await page.goto(`${JAR}/market?view=buyorders&q=s%26box%20hoodie`);
+  await expect(page.locator('main')).toContainText('Halloween Hoodie 2025', { timeout: 20_000 });
+  await expect(page.locator('main').getByText('Wizard Hat')).toHaveCount(0);
+});

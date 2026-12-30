@@ -9,7 +9,7 @@ for (const [width, mobile] of [[390, true], [1440, false]]) {
     test.use({ viewport: { width, height: 900 }, isMobile: mobile, hasTouch: mobile });
 
     test('the Enable 2FA button is a row button and stays inside its row', async ({ page }) => {
-      await page.goto('/profile');
+      await page.goto('/profile/personal');
       const btn = page.locator('.profile-row-value button.btn-accent', { hasText: 'Enable 2FA' });
       await expect(btn).toBeVisible({ timeout: 15_000 });
       const m = await btn.evaluate((b) => {

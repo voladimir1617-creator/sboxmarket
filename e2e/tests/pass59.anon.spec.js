@@ -92,7 +92,7 @@ test.describe('defect pass 59', () => {
   test('double-clicking Sync Now runs one Steam sync', async ({ page }) => {
     await signedIn(page);
     const posts = await countSlow(page, '**/api/steam/sync', 'POST', { ok: true });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Sync Now' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);

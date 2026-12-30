@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=546'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=547'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -282,7 +282,7 @@ function LazyStaffPanel({ which, me, onClose }) {
   return h(Mod, { onClose, me });
 }
 import { InfoModal, markAuthKnown } from './info-modal.js';
-import { useRoute, navigate, paths, parsePath, installAnchorInterceptor, closeToPrevious, followInternalLink } from './router.js';
+import { useRoute, navigate, paths, parsePath, installAnchorInterceptor, closeToPrevious, followInternalLink, goBack, pushAddress } from './router.js';
 
 // ── Pending trade reminder — surfaces a card in the corner (it
 // arrives after the page, so it must not push it) whenever the signed-in
@@ -359,7 +359,10 @@ const categoryOfWord = (w) => CATEGORY_WORDS[w] || Object.values(CATEGORY_WORDS)
 function nameMatchesSearch(raw, name, category, rarity) {
   const text = cleanSearchText(raw).toLowerCase().replace(/\u2019/g, "'");
   if (!text) return true;
-  const words = text.split(/[\s\-\u2013\u2014,&]+/).map(w => w.replace(/^["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+$/g, '')).filter(Boolean).slice(0, 8);
+  const split = (t) => t.split(/[\s\-\u2013\u2014,&]+/).map(w => w.replace(/^["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+|["'\u2018\u201C\u201D\u00AB\u00BB()[\]{}.:;!?]+$/g, '')).filter(Boolean);
+  // The site's own name beside other words is no word of a skin's.
+  const rest = split(text.replace(/(^|[^\p{L}\p{N}'])(?:s\s*&\s*box|s[\s-]?box|skinbox)(?![\p{L}\p{N}])/gu, '$1 '));
+  const words = (rest.length ? rest : split(text)).slice(0, 8);
   const low = String(name || '').toLowerCase();
   return (words.length ? words : [text]).every(w => {
     const one = w.length < 4 ? w : /(ch|sh|ss|x)es$/.test(w) ? w.slice(0, -2) : /[^s]s$/.test(w) ? w.slice(0, -1) : w;
@@ -4039,6 +4042,26 @@ function guestStars() {
 function keepGuestStars(ids, on) {
   store('sb_watchlist_guest', JSON.stringify([...guestStars().filter(id => !ids.includes(id)), ...(on ? ids : [])]));
 }
+// Total and Checkout above the bottom bar while the cart's own button is off
+// screen: on a phone it comes after every row.
+function CartPayBar({ count, total, label, disabled, onPay }) {
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    const pay = document.querySelector('.cart-pay');
+    if (!pay || typeof IntersectionObserver === 'undefined') { setOut(false); return; }
+    const io = new IntersectionObserver((seen) => setOut(!seen[seen.length - 1].isIntersecting),
+      // The bottom bar covers the last 60px.
+      { rootMargin: '0px 0px -61px 0px', threshold: .9 });
+    io.observe(pay);
+    return () => io.disconnect();
+  }, [label, count]);
+  return out && h('div', { className: 'cart-tray cart-tray-pay', role: 'region', 'aria-label': 'Checkout' },
+    h('div', { className: 'cart-tray-info' },
+      h('span', { className: 'cart-tray-count' }, 'Total'),
+      h('span', { className: 'cart-tray-total' }, total)),
+    h('button', { className: 'btn btn-accent', disabled, onClick: onPay }, label));
+}
+
 export function App() {
   // Router — every feature is reachable by its own URL. Modal state has been
   // replaced with route-driven rendering. `routeName` is what we switch on.
@@ -4584,7 +4607,7 @@ export function App() {
       ? `Saved search "${target.name}" deleted.`
       : 'Saved search deleted.',
       'ok');
-    if (!me) return;
+    if (guestRef.current) return;   // not `me`: the account may have loaded while the question was open
     try {
       const { deleteSavedSearchById } = await import('./api.js');
       const res = await deleteSavedSearchById(id);
@@ -4898,8 +4921,8 @@ export function App() {
   // Called with nothing once something was bought: there is no way back to keep.
   const startTopUp = (want) => {
     if (!want) { keepBuyReturn(null); return; }
-    const { href, label, price, listingId } = want;
-    keepBuyReturn({ href, label, price, listingId, uid: me?.id, at: Date.now() });
+    const { href, label, price, listingId, kind, orderId } = want;
+    keepBuyReturn({ href, label, price, listingId, kind, orderId, uid: me?.id, at: Date.now() });
     setWalletInitialTab('deposit');
     navigate(paths.wallet());
   };
@@ -4931,9 +4954,9 @@ export function App() {
   // links do; every item read the same on its own page. Watchlist left as is.
   const menuCur = (name) => {
     const tab = route.params && route.params.tab;
-    // Profile > Reviews (or any tab but Personal Info) is under Profile, not the
+    // Profile > Reviews (or any section but the overview) is under Profile, not the
     // page the Profile link opens.
-    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? (!tab || tab === 'personal' ? 'page' : 'true') : undefined;
+    if (name === 'profile') return routeName === 'profile' && tab !== 'trades' ? (tab ? 'true' : 'page') : undefined;
     if (name === 'trades') return routeName === 'profile' && tab === 'trades' ? 'page' : undefined;
     if (name === 'loadouts') return routeName === 'loadouts' ? 'page' : routeName === 'loadout' ? 'true' : undefined;
     return routeName === name ? 'page' : undefined;
@@ -4964,6 +4987,8 @@ export function App() {
   // anonymous (no badge rendered).
   const [pendingActions, setPendingActions] = useState(null);
   const tradesToDo = (pendingActions?.sellerTrades || 0) + (pendingActions?.buyerTrades || 0);
+  // The number on the avatar is the Trades and Offers tabs' numbers together.
+  const toDo = tradesToDo + (pendingActions?.incomingOffers || 0) + (pendingActions?.offerCounters || 0);
   const tradeExtras = [['unreadChat', 'unread message', 'unread messages'], ['disputedTrades', 'dispute', 'disputes'], ['pendingReviews', 'to review', 'to review']]
     .filter(([k]) => pendingActions?.[k] > 0)
     .map(([k, one, many]) => `${pendingActions[k]} ${pendingActions[k] === 1 ? one : many}`.replace(/ /g, '\u00a0')).join(' · ');
@@ -6796,10 +6821,44 @@ export function App() {
   // wiping the params the visitor just arrived with.
   // The query string the market URL-sync last wrote (see below).
   const lastSyncedSearchRef = useRef(null);
+  // Back or Forward can land after a render and before its URL-sync runs; the
+  // filters it drew are then the other entry's and must not be written here.
+  const addressDrawn = window.location.search;
+  // Each read of the address below, and the last one this render holds: until
+  // they agree, the filters drawn are still the ones from before that read.
+  const readRef = useRef(0);
+  const [readTick, setReadTick] = useState(0);
+  // A picked category is a step in the browser's history: Back returns to the
+  // market as it was before (from an ad, it left the site). Switching between
+  // categories stays on that step, and picking the one it came from goes back
+  // to it, so no Back is ever a dead press. `categoryStep` in the entry's state
+  // holds the category it came from. Typing, prices and the rest replace.
+  const categoryPushRef = useRef(null);   // the category left; the URL-sync below pushes
+  const categoryBackRef = useRef(null);   // the category to have once Back has landed
+  const pickCategory = (c) => {
+    if (categoryBackRef.current != null || c === category) return;
+    const from = routeName === 'market' ? window.history.state?.categoryStep : undefined;
+    if (from === c) {
+      categoryBackRef.current = c;
+      goBack();
+      setTimeout(() => { if (categoryBackRef.current === c) { categoryBackRef.current = null; setCategory(c); } }, 1500);
+      return;
+    }
+    if (routeName === 'market' && from == null) categoryPushRef.current = category;
+    setCategory(c);
+  };
   useEffect(() => {
     if (routeName !== 'market' && routeName !== 'home') return;
     // Back can land before this runs: the address is already another page's, so leave it alone.
     if (parsePath(window.location.pathname).name !== routeName) return;
+    // Back from a category by its own button: only the category goes, the other
+    // filters stay as they are now, and the sync below writes them here.
+    if (categoryBackRef.current != null && window.history.state?.categoryStep == null) {
+      const c = categoryBackRef.current;
+      categoryBackRef.current = null;
+      setCategory(c);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     // Browser-search redirect: `/` is the marketing landing per memory
     // feedback_no_skin_rails_on_market.md — no grid, no filters. If a
@@ -6835,6 +6894,15 @@ export function App() {
       window.history.replaceState({}, '', window.location.pathname + lastSyncedSearchRef.current);
       return;
     }
+    // From here on the filters are this address's: a quick Back to the one
+    // before must be read again, not taken for the address the sync last wrote.
+    // React draws a Back before what the effects of the entry left had set, so
+    // `category` and the rest may be behind: set each one, changed or not.
+    const leftQ = /[?&]q=/.test(lastSyncedSearchRef.current || '');
+    if (routeName === 'market') {
+      if (lastSyncedSearchRef.current !== null) setReadTick(++readRef.current);
+      lastSyncedSearchRef.current = window.location.search;
+    }
     // A link that names any filter (breadcrumb, rarity chip, home rail)
     // describes the whole view: filters it leaves out go back to their
     // defaults instead of keeping what an earlier search left behind.
@@ -6842,20 +6910,20 @@ export function App() {
                          'type', 'listingType', 'deals', 'new', 'aff', 'discount', 'sort'];
     if (bareAgain || FILTER_KEYS.some(k => params.has(k))) {
       const has = (...ks) => ks.some(k => params.has(k));
-      if (!has('q', 'search', 'query') && search) { setSearch(''); setSearchInput(''); }
-      if (!has('category') && category !== 'All') setCategory('All');
-      if (!has('rarity') && rarity !== 'All') setRarity('All');
-      if (!has('min', 'minPrice') && minPrice) setMinPrice('');
-      if (!has('max', 'maxPrice') && maxPrice) setMaxPrice('');
-      if (!has('type', 'listingType') && listingTypeFilter !== 'ALL') setListingTypeFilter('ALL');
-      if (!has('deals') && dealsOnly) setDealsOnly(false);
-      if (!has('new') && newOnly) setNewOnly(false);
-      if (!has('aff') && affordableOnly) setAffordableOnly(false);
-      if (!has('discount') && minDiscountPct) setMinDiscountPct(0);
+      if (!has('q', 'search', 'query') && (search || leftQ)) { setSearch(''); setSearchInput(''); }
+      if (!has('category')) setCategory('All');
+      if (!has('rarity')) setRarity('All');
+      if (!has('min', 'minPrice')) setMinPrice('');
+      if (!has('max', 'maxPrice')) setMaxPrice('');
+      if (!has('type', 'listingType')) setListingTypeFilter('ALL');
+      if (!has('deals')) setDealsOnly(false);
+      if (!has('new')) setNewOnly(false);
+      if (!has('aff')) setAffordableOnly(false);
+      if (!has('discount')) setMinDiscountPct(0);
       // The URL leaves sort out when it is the default (High→Low), so a
       // shared link without one means High→Low, not the viewer's own
       // remembered sort.
-      if (!has('sort') && sort !== 'price_desc') setSort('price_desc');
+      if (!has('sort')) setSort('price_desc');
     }
     const urlSort = params.get('sort')?.toLowerCase();
     const urlCategory = canonFilter(ALLOWED_CATEGORIES, params.get('category'));
@@ -6867,27 +6935,27 @@ export function App() {
     const urlQ = cleanSearchText(params.get('q') ?? params.get('search') ?? params.get('query'));
     const urlDiscount = parseInt(params.get('discount') || '0', 10);
     const urlType = params.get('type') ?? params.get('listingType');
-    if (urlSort && ALLOWED_SORTS.includes(urlSort) && urlSort !== sort) setSort(urlSort);
-    if (urlCategory && urlCategory !== category) setCategory(urlCategory);
-    if (urlRarity && urlRarity !== rarity) setRarity(urlRarity);
+    if (urlSort && ALLOWED_SORTS.includes(urlSort)) setSort(urlSort);
+    if (urlCategory) setCategory(urlCategory);
+    if (urlRarity) setRarity(urlRarity);
     const priceOrBlank = (v) => (cleanPriceParam(v) != null ? v : '');
-    if (urlMin != null && priceOrBlank(urlMin) !== minPrice) setMinPrice(priceOrBlank(urlMin));
-    if (urlMax != null && priceOrBlank(urlMax) !== maxPrice) setMaxPrice(priceOrBlank(urlMax));
+    if (urlMin != null) setMinPrice(priceOrBlank(urlMin));
+    if (urlMax != null) setMaxPrice(priceOrBlank(urlMax));
     if (urlQ && urlQ !== search) { setSearch(urlQ); setSearchInput(urlQ); }
-    if ([0, 5, 10, 20, 30, 50].includes(urlDiscount) && urlDiscount !== minDiscountPct) setMinDiscountPct(urlDiscount);
+    if ([0, 5, 10, 20, 30, 50].includes(urlDiscount)) setMinDiscountPct(urlDiscount);
     // Same canonical form as the initial read: "?type=auction" left
     // 'auction' in state, which the grid treats as buy-now only.
     const canonType = urlType ? String(urlType).toUpperCase() : null;
-    if (canonType && ['ALL', 'BUY_NOW', 'AUCTION'].includes(canonType) && canonType !== listingTypeFilter) setListingTypeFilter(canonType);
+    if (canonType && ['ALL', 'BUY_NOW', 'AUCTION'].includes(canonType)) setListingTypeFilter(canonType);
     // A link names the Buy orders board with view=buyorders; any other
     // market link is the listings grid.
     const urlView = params.get('view') === 'buyorders' ? 'buyorders' : 'listings';
-    if (routeName === 'market' && urlView !== marketView) setMarketView(urlView);
+    if (routeName === 'market') setMarketView(urlView);
     // The quick toggles were only ever cleared here, so Back to (or a link
     // naming) `deals=1` / `new=1` / `aff=1` left them off.
-    if (params.get('deals') === '1' && !dealsOnly) setDealsOnly(true);
-    if (params.get('new') === '1' && !newOnly) setNewOnly(true);
-    if (params.get('aff') === '1' && !affordableOnly) setAffordableOnly(true);
+    if (params.get('deals') === '1') setDealsOnly(true);
+    if (params.get('new') === '1') setNewOnly(true);
+    if (params.get('aff') === '1') setAffordableOnly(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeName, route.path, window.location.search]);
 
@@ -6922,13 +6990,20 @@ export function App() {
     if (marketView === 'buyorders') qs.set('view', 'buyorders');
     const q = qs.toString();
     const nextSearch = q ? '?' + q : '';
+    if (readTick !== readRef.current) return;
     lastSyncedSearchRef.current = nextSearch;
+    const leftCategory = categoryPushRef.current;
+    categoryPushRef.current = null;
+    if (window.location.search !== addressDrawn) return;   // the effect above reads the address next
     if (window.location.search !== nextSearch) {
-      window.history.replaceState({}, '', window.location.pathname + nextSearch);
+      const step = window.history.state?.categoryStep;
+      const url = window.location.pathname + nextSearch;
+      if (leftCategory != null) { pushAddress(url, { categoryStep: leftCategory, marketBare: !nextSearch }); return; }
+      window.history.replaceState(step != null ? { categoryStep: step } : {}, '', url);
     }
     if (!nextSearch) window.history.replaceState({ ...(window.history.state || {}), marketBare: true }, '');
   }, [routeName, search, sort, category, rarity, minPrice, maxPrice,
-      minDiscountPct, dealsOnly, newOnly, affordableOnly, listingTypeFilter, marketView]);
+      minDiscountPct, dealsOnly, newOnly, affordableOnly, listingTypeFilter, marketView, readTick]);
 
   // What the grid asks the server for. Page 1 and Load more send the same
   // filters and sort, so later pages continue the same filtered list.
@@ -7551,13 +7626,21 @@ export function App() {
       const copy = itemName
         ? `Offered ${fmt(n)} on "${itemName}"${windowBit}`
         : `Offered ${fmt(n)}${windowBit}`;
-      showToast(copy, 'ok');
+      // Nothing is held for an offer, and one accepted on an empty wallet lapses.
+      const short = missingFor(wallet, n);
+      if (short > 0) {
+        const want = { kind: 'offer', href: '/offers/outgoing', label: `your offer on ${itemName || 'the item'}`, listingId, price: n };
+        const sum = depositFor(wallet, short), hide = stored('sb_privacy') === '1';
+        showToast(`${copy} Add ${hide ? 'money' : fmt(sum)} before the seller answers, or the offer lapses.`, 'warn',
+          depositsClosedText(wallet) ? null : { href: '/wallet?prefill=' + sum, label: 'Add money',
+            onClick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); startTopUp(want); } });
+      } else showToast(copy, 'ok');
     }
     return res;
   };
 
   const clearFilters = () => {
-    setCategory('All'); setRarity('All');
+    pickCategory('All'); setRarity('All');
     setMinPrice(''); setMaxPrice(''); setSearch(''); setSearchInput('');
     // Batch 651 — include the new chip in the full-reset action.
     setMinDiscountPct(0);
@@ -7625,15 +7708,26 @@ export function App() {
   // Limited). They keep the counts of the last "All" load with the same
   // other filters; stored once a load lands, never from the rows of the
   // filters before it.
-  const rarityPeersKey = JSON.stringify([search, category, minPrice, maxPrice, sort, listingTypeFilter,
-    minDiscountPct, dealsOnly, newOnly, affordableOnly, hideMine]);
-  const allRarityCountsRef = useRef(null);
+  // The same for a picked category. With no such load (another filter changed
+  // since, or a link that names the pick) the server is asked for the counts
+  // alone, once the grid is up.
+  const [peerCounts, setPeerCounts] = useState({});
+  const facets = [['category', category, catCounts, 'categories'], ['rarity', rarity, rarityCounts, 'rarities']]
+    .map(([name, picked, counts, field]) => ({ name, picked, counts, field, key: JSON.stringify({ ...marketQuery, sort: null, [name]: null }) }));
   useEffect(() => {
-    if (!loading && !loadError && rarity === 'All') allRarityCountsRef.current = { key: rarityPeersKey, counts: rarityCounts };
-  }, [loading, rarityCounts]);
-  const shownRarityCounts = rarity !== 'All' && allRarityCountsRef.current?.key === rarityPeersKey
-    ? { ...allRarityCountsRef.current.counts, [rarity]: rarityCounts[rarity] || 0 }
-    : rarityCounts;
+    if (loading || loadError || routeName !== 'market' || ordersView) return;
+    let alive = true;
+    facets.forEach(({ name, picked, counts, field, key }) => {
+      const keep = (all) => setPeerCounts(p => (p[name]?.key === key && p[name].counts === all ? p : { ...p, [name]: { key, counts: all } }));
+      if (picked === 'All') { if (!hasMore || totals) keep(counts); return; }
+      if (peerCounts[name]?.key === key) return;
+      fetchListingsPage({ ...marketQuery, sort: null, [name]: null, group: 'item', counts: 1, limit: 1 })
+        .then(a => { if (alive && a[field]) keep(a[field]); }).catch(() => { /* the numbers stay away */ });
+    });
+    return () => { alive = false; };
+  }, [loading, loadError, routeName, ordersView, catCounts, rarityCounts, facets[0].key, facets[1].key]);
+  const [shownCatCounts, shownRarityCounts] = facets.map(({ name, picked, counts, key }) =>
+    picked !== 'All' && peerCounts[name]?.key === key ? { ...peerCounts[name].counts, [picked]: counts[picked] || 0 } : counts);
 
   // Representative hero item per category — the highest-priced listing
   // with an image wins so the tile never degrades to a blank poster.
@@ -7865,7 +7959,7 @@ export function App() {
     /* Chat removed — was placeholder with fake messages */
 
     /* The site's one confirm / question box. Leaving the page or changing account cancels it. */
-    h(AskHost, { scope: `${me?.id ?? ''}|${route.path}` }),
+    h(AskHost, { path: route.path, account: meLoaded ? me?.id ?? 'guest' : null }),
 
     /* Sitewide ops announcement — one row at a time, dismissible. */
     h(AnnouncementBanner, null),
@@ -8151,7 +8245,8 @@ export function App() {
               // resolve which popup the chip activates.
               'aria-controls': 'user-menu-panel',
               'aria-label': `User menu · @${chipName}${
-                pendingActions && pendingActions.total > 0 ? ` · ${pendingActions.total} ${pendingActions.total === 1 ? 'action needs' : 'actions need'} attention` : ''
+                toDo > 0 ? ` · ${toDo} ${toDo === 1 ? 'trade or offer waits' : 'trades and offers wait'} for you`
+                : pendingActions && pendingActions.total > 0 ? ` · ${pendingActions.total} ${pendingActions.total === 1 ? 'action needs' : 'actions need'} attention` : ''
               }`,
               onKeyDown: (e) => {
                 // A role=menu promises arrow keys: Up/Down step through the
@@ -8207,7 +8302,7 @@ export function App() {
                     if (chat)   parts.push(`${chat} unread message${chat === 1 ? '' : 's'}`);
                     if (revs)   parts.push(`${revs} trade${revs === 1 ? '' : 's'} to review`);
                     return parts.length > 0
-                      ? `${pendingActions.total} action${pendingActions.total === 1 ? '' : 's'} · ${parts.join(' · ')}`
+                      ? parts.join(' · ')
                       : `${pendingActions.total} ${pendingActions.total === 1 ? 'action needs' : 'actions need'} your attention`;
                   })()
                 : null
@@ -8223,9 +8318,9 @@ export function App() {
                 // Pending-actions badge. Red dot with the count, ≤99
                 // caps to '99+'. Absolute-positioned on the avatar so it
                 // survives the chip-layout without shoving the name.
-                pendingActions && pendingActions.total > 0 && h('span', {
+                toDo > 0 && h('span', {
                   className: 'pending-actions-badge'
-                }, pendingActions.total > 99 ? '99+' : pendingActions.total)
+                }, toDo > 99 ? '99+' : toDo)
               ),
               h('span', { className: 'user-chip-name', title: chipName }, chipName),
               menuOpen && h('div', {
@@ -8744,12 +8839,12 @@ export function App() {
         CATEGORIES.map(c => h('button', {
           key: c,
           className: `csfloat-subnav-tab ${category === c ? 'active' : ''}`,
-          onClick: () => setCategory(c),
+          onClick: () => pickCategory(c),
           'aria-pressed': category === c
         }, c,
           // Silent on empty or still-loading buckets; the name stays the category alone.
           // They count listings, so not over the buy orders.
-          c !== 'All' && !loading && !ordersView && (catCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, catCounts[c])
+          c !== 'All' && !loading && !ordersView && (shownCatCounts[c] || 0) > 0 && h('span', { className: 'filter-count', 'aria-hidden': 'true' }, shownCatCounts[c])
         ))
       )
     ),
@@ -9479,7 +9574,7 @@ export function App() {
             } },
             search && h('button', { className: 'filter-chip', onClick: () => { setSearchInput(''); setSearch(''); }, 'aria-label': `Remove search filter "${search}"` },
               'search: ', h('strong', null, '"' + search + '"'), h('span', { 'aria-hidden': true }, ' ✕')),
-            category !== 'All' && h('button', { className: 'filter-chip', onClick: () => setCategory('All'), 'aria-label': `Remove category filter: ${category}` },
+            category !== 'All' && h('button', { className: 'filter-chip', onClick: () => pickCategory('All'), 'aria-label': `Remove category filter: ${category}` },
               h('strong', null, category), h('span', { 'aria-hidden': true }, ' ✕')),
             rarity !== 'All' && h('button', { className: 'filter-chip', onClick: () => setRarity('All'), 'aria-label': `Remove rarity filter: ${rarity === 'Off-Market' ? 'Scarce' : rarity}` },
               h('strong', null, rarity === 'Off-Market' ? 'Scarce' : rarity), h('span', { 'aria-hidden': true }, ' ✕')),
@@ -10922,9 +11017,8 @@ export function App() {
                   h('div', { className: 'cart-info' },
                     h('div', { className: 'cart-name' }, it.name),
                     h('div', { className: 'cart-id' },
-                      'Listing #' + it.id,
                       it.sellerName && h('span', null,
-                        '\u00a0· by ',
+                        'by ',
                         it.sellerUserId
                           ? h('a', {
                               href: paths.stall(it.sellerUserId),
@@ -11413,7 +11507,7 @@ export function App() {
         } catch { return undefined; }
       })()
     }),
-    routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: load }),
+    routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: load, onMeChanged: loadMe }),
     routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: load, initialTab: route.params?.tab }),
     routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, wallet, onRefresh: () => { load(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
     routeName === 'watchlist'     && h(WatchlistModal,  {
@@ -11427,7 +11521,7 @@ export function App() {
       initialTab: route.params?.tab
     }),
     routeName === 'database'      && h(DatabaseModal,      { onClose: () => navigate(paths.market()), onPickItem: (item) => { navigate(paths.item(item.id)); }, me, onWatchlistIds: setWatchlist }),
-    routeName === 'buyorders'     && h(BuyOrdersModal,     { onClose: () => { setPreselectedBuyItem(null); navigate(paths.market()); }, me, wallet, onMeChanged: loadMe, preselectedItem: preselectedBuyItem }),
+    routeName === 'buyorders'     && h(BuyOrdersModal,     { onClose: () => { setPreselectedBuyItem(null); navigate(paths.market()); }, me, wallet, onTopUp: startTopUp, onMeChanged: loadMe, preselectedItem: preselectedBuyItem }),
     routeName === 'loadouts'      && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id) }),
     routeName === 'loadout'       && h(LoadoutLabModal,    { onClose: () => navigate(paths.market()), me, meLoaded, onAddToCart: addToCart, cartHas: (id) => cart.some(c => c.id === id), loadoutId: route.params?.id }),
     routeName === 'notifications' && h(NotificationsModal, { onClose: () => navigate(paths.market()), me }),
@@ -11591,7 +11685,7 @@ export function App() {
         h('div', { className: 'sale-toast-thumb' }, glyph),
         h('div', { className: 'sale-toast-text' },
           h('div', { className: 'sale-toast-line2' }, toast.text),
-          toast.link && h('a', { className: 'sale-toast-link', href: toast.link.href, onClick: followInternalLink }, toast.link.label)
+          toast.link && h('a', { className: 'sale-toast-link', href: toast.link.href, onClick: toast.link.onClick || followInternalLink }, toast.link.label)
         )
       );
     })(),
@@ -11688,6 +11782,14 @@ export function App() {
         onClick: followInternalLink
       }, 'Checkout')
     ),
+
+    // The cart page's own bar, up to 900px wide, where the order summary is
+    // below every row: total and Checkout in reach until its button is on screen.
+    routeName === 'cart' && cartCount > 0 && h(CartPayBar, {
+      count: cartCount, total: privacy ? '$•••••' : cart.some(it => it.price == null) ? '…' : fmt(parseFloat(cartTotal) || 0),
+      label: me ? 'Checkout' : 'Sign in', disabled: !!me && cartHasStale,
+      onPay: () => { if (me) setCartConfirmOpen(true); else signInWithSteam(); }
+    }),
 
     /* CSFloat-1:1 — fixed bottom navigation bar, mobile only (shown at
        ≤720px via the .csfloat-mobile-nav @media rule in design.css). The

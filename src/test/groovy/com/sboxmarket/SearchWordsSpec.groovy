@@ -63,6 +63,19 @@ class SearchWordsSpec extends Specification {
         'wizard hats'    | 'Chef Hat'              | 'Workshop'    | false
         '-'              | 'Wizard Hat'            | 'Hats'        | false
         '%'              | 'Wizard Hat'            | 'Hats'        | false
+        // The game's and the site's own names say nothing about the skin.
+        'sbox hoodie'    | 'Halloween Hoodie 2025' | 'Jackets'     | true
+        's&box hoodie'   | 'Halloween Hoodie 2025' | 'Jackets'     | true
+        'S & Box hats'   | 'Wizard Hat'            | 'Hats'        | true
+        'wizard hat sbox' | 'Wizard Hat'           | 'Hats'        | true
+        'SkinBox s-box wizard' | 'Wizard Hat'      | 'Hats'        | true
+        'sbox hoodie'    | 'Wizard Hat'            | 'Hats'        | false
+        // Nothing else typed: looked for as it is.
+        'sbox'           | 'Wizard Hat'            | 'Hats'        | false
+        's&box'          | 'Wizard Hat'            | 'Hats'        | false
+        // Part of another word, it is that word.
+        "santa's box"    | 'Santa Cap'             | 'Hats'        | false
+        'jukebox hat'    | 'Wizard Hat'            | 'Hats'        | false
         verb = found ? 'finds' : 'does not find'
     }
 
@@ -80,6 +93,7 @@ class SearchWordsSpec extends Specification {
         'wizardhat'      | ['Wizard Hat']
         'hallowen hoody' | ['Halloween Hoodie 2025']
         'fishermans cap' | ['Fisherman Cap']
+        'sbox wizzard'   | ['Wizard Hat']
         'bqg'            | []
         'zzzzzz'         | []
         '%%%%'           | []

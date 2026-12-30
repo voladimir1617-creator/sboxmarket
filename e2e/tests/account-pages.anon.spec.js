@@ -33,15 +33,19 @@ for (const path of ['/wallet', '/notifications', '/settings', '/offers', '/buy-o
   });
 }
 
-test('phone: sales in escrow stand clear of the figure under them', async ({ page }) => {
+test('phone: held money and totals stand on lines of their own', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signedIn(page);
   await page.route('**/api/profile/me', (r) => r.fulfill(json({ user: { id: 3 }, stats: { totalSold: 0, salesInEscrow: 0.66, totalPurchased: 3.36, net: -3.36 }, portfolio: { totalValue: 4 } })));
-  await page.goto('/profile/personal');
-  const escrow = await page.getByText('+ $0.66 in escrow').boundingBox();
-  const next = await page.getByText('Sales minus purchases').boundingBox();
-  if (!escrow || !next) throw new Error('figures missing');
-  expect(next.y - (escrow.y + escrow.height)).toBeGreaterThan(8);
+  await page.goto('/profile');
+  const rows = page.locator('.profile-facts > div');
+  await expect(rows.filter({ hasText: 'In escrow, items you sold' })).toContainText('$0.66', { timeout: 20_000 });
+  const boxes = await rows.evaluateAll((l) => l.map((e) => { const [a, b] = [...e.children].map((c) => c.getBoundingClientRect()); return { top: a.top, bottom: a.bottom, clear: b.left - a.right }; }));
+  expect(boxes).toHaveLength(7);
+  boxes.forEach((b, i) => {
+    expect(b.clear).toBeGreaterThan(8);
+    if (i) expect(b.top - boxes[i - 1].bottom).toBeGreaterThan(8);
+  });
 });
 
 test('phone: a buy order shows its price beside the name and its actions in one row', async ({ page }) => {

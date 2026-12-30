@@ -296,7 +296,7 @@ test.describe('The seller journey — what he is shown', () => {
   });
 
   test('the summary strip hides zero counts, uses our name, and adds up only real Steam prices', async ({ page }) => {
-    // Zero chips ("0 locked", "0 already in catalogue") were noise, and the
+    // Zero chips ("0 locked", "0 known to SkinBox") were noise, and the
     // last chip called the site "sboxmarket" when everywhere else it is
     // SkinBox. The Steam-worth chip sums only rows Steam has priced and
     // says how many that is, rather than guessing the rest.
@@ -312,7 +312,7 @@ test.describe('The seller journey — what he is shown', () => {
     await expect(strip).toContainText(/2\s*new to SkinBox/);
     await expect(strip).not.toContainText(/sboxmarket/i);
     await expect(strip).not.toContainText(/0\s*locked/i);
-    await expect(strip).not.toContainText(/already in catalogue/i);
+    await expect(strip).not.toContainText(/known to SkinBox/i);
     const worth = page.getByTestId('sell-summary-steam-worth');
     await expect(worth).toContainText(/Worth about\s*\$3\.50\s*on Steam/);
     await expect(worth).toContainText(/1 of 2 priced/);

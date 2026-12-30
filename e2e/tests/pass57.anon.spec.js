@@ -29,7 +29,7 @@ test.describe('defect pass 57', () => {
   test('Copy Steam ID flashes a tick instead of opening a Copy prompt', async ({ page }) => {
     await fakeClipboard(page);
     await signedIn(page);
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Copy Steam ID', exact: true });
     await btn.click({ timeout: 20_000 });
     await expect(btn).toHaveText('✓');
@@ -111,7 +111,7 @@ test.describe('defect pass 57', () => {
       if (r.request().method() === 'DELETE') deletes += 1;
       return slow({})(r);
     });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Unblock eve' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
@@ -128,7 +128,7 @@ test.describe('defect pass 57', () => {
       if (r.request().method() === 'DELETE') deletes += 1;
       return slow({})(r);
     });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: /Unfollow eve/ });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);

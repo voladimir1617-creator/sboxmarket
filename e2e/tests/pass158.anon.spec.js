@@ -106,7 +106,7 @@ test.describe('Personal Info Following and Blocked rows (real jar)', () => {
       { id: 902, sellerUserId: 5, notificationsMuted: true },
     ])));
     await devLogin(page, 2);
-    await page.goto(`${JAR}/profile`);
+    await page.goto(`${JAR}/profile/personal`);
     const panel = page.getByRole('tabpanel', { name: 'Personal Info' });
     await expect(panel.getByRole('button', { name: /^Unfollow (?!all)/ }).first()).toBeVisible({ timeout: 20_000 });
     const list = panel.getByRole('list', { name: 'Sellers you follow' });
@@ -121,7 +121,7 @@ test.describe('Personal Info Following and Blocked rows (real jar)', () => {
       { blockedUserId: 5, displayName: 'BoneTender' },
     ], total: 2 })));
     await devLogin(page, 2);
-    await page.goto(`${JAR}/profile`);
+    await page.goto(`${JAR}/profile/personal`);
     const panel = page.getByRole('tabpanel', { name: 'Personal Info' });
     await expect(panel.getByRole('button', { name: 'Unblock GhostlyDeals' })).toBeVisible({ timeout: 20_000 });
     const list = panel.getByRole('list', { name: 'Blocked users' });

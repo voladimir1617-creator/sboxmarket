@@ -66,15 +66,21 @@ test('a sale is not called "no sale" while its final bids are unread', async ({ 
 test('a read asked before the closing event and answered after it does not open the auction again', async ({ page }) => {
   const s = await open(page, 3, { currentBid: 20, bidCount: 1 }, [bid(1, 3, 20, 'WINNING')]);
   await expect(says(page)).toContainText('top bidder');
-  let held;
-  await page.route(/\/api\/listings\/71(\?|$)/, r => { const was = json(s.row); held = () => r.fulfill(was); });
+  // Every read asked before the end waits; those asked later get the ended auction.
+  const waiting = [];
+  await page.route(/\/api\/listings\/71(\?|$)/, r => {
+    const was = json(s.row);
+    if (s.row.status !== 'ACTIVE') return r.fulfill(was);
+    waiting.push(() => r.fulfill(was));
+  });
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(() => !!held).toBe(true);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
   s.bids = [bid(1, 3, 20, 'WON')];
+  s.row = { ...s.row, ...ended({ bidCount: 1 }) };
   await page.evaluate(d => window.stream.fire('bid', JSON.stringify(d)),
     { listingId: 71, currentBid: '20.00', bidCount: 1, expiresAt: Date.now() - 100, status: 'SOLD' });
   await expect(says(page)).toContainText('You won this auction!');
-  await held();
+  await Promise.all(waiting.map(answerNow => answerNow()));
   await page.waitForTimeout(500);
   await expect(says(page)).toContainText('You won this auction!');
   await expect(says(page)).not.toContainText('Auction extended');

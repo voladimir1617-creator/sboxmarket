@@ -465,12 +465,14 @@ class SteamEscrowHoldSpec extends Specification {
         1 * escrowRepository.findByListingIds([10L]) >> [e]
         !view[10L].offerSent
         view[10L].message.contains(expected)
+        view[10L].tradeUrlRefused == (lastError ?: '').contains('BAD_TRADE_URL')
 
         where:
         lastError                                                                  || expected
         'INVENTORY_ERROR: an item in this offer is not in the inventory it should come from' || 'couldn\'t find this item in your Steam inventory'
         're-request INVENTORY_ERROR: not in inventory'                             || 'couldn\'t find this item in your Steam inventory'
         'BOT_NOT_READY: bot is not logged in'                                      || 'We\'ll keep trying'
+        'halted 0a1b2c3d4e5f BAD_TRADE_URL: trade url is not a valid Steam trade url' || 'Steam did not accept your trade URL'
         'seller has no Steam trade URL — set one in Profile to deposit'            || 'Check that your Steam trade URL is set'
         null                                                                       || 'Check that your Steam trade URL is set'
     }

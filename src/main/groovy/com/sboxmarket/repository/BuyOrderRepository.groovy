@@ -172,6 +172,30 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
         org.springframework.data.domain.Pageable page
     )
 
+    /** The orders findMatching leaves out for want of money alone, in the
+     *  same order: they would have matched, but the buyer can't pay :price. */
+    @Query("""
+        SELECT b FROM BuyOrder b, SteamUser u
+        WHERE b.status = 'ACTIVE'
+          AND b.quantity > 0
+          AND b.maxPrice >= :price
+          AND (b.itemId   IS NULL OR b.itemId   = :itemId)
+          AND (b.category IS NULL OR b.category = :category)
+          AND (b.rarity   IS NULL OR b.rarity   = :rarity)
+          AND b.buyerUserId = u.id
+          AND (u.banned IS NULL OR u.banned = false)
+          AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
+                      AND (w.balance >= :price OR w.frozen = true))
+        ORDER BY b.maxPrice DESC, b.createdAt ASC
+    """)
+    List<BuyOrder> findMatchingWithoutMoney(
+        @Param("itemId")   Long itemId,
+        @Param("category") String category,
+        @Param("rarity")   String rarity,
+        @Param("price")    BigDecimal price,
+        org.springframework.data.domain.Pageable page
+    )
+
     /** How many other ACTIVE buy orders pinned to the same item would
      *  match a seller's listing before this one. Mirrors the ordering
      *  the matching engine uses (`maxPrice DESC, createdAt ASC`) so

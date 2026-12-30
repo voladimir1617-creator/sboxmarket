@@ -29,7 +29,7 @@ test.describe('defect pass 52', () => {
       await new Promise((ok) => setTimeout(ok, 400));
       return r.fulfill(json({ email: 'new@example.com', verified: false }));
     });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const row = page.locator('.profile-row', { hasText: 'Email' }).first();
     await row.getByRole('button', { name: 'Edit email address' }).click({ timeout: 20_000 });
     const box = page.getByRole('textbox', { name: 'Email address' });

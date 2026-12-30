@@ -584,6 +584,28 @@ class MarketInvariantsDbSpec extends Specification {
         bells(w, 'LISTING_MATCH').size() == 1
     }
 
+    def "beside the watcher's own copy, an auction bid does not use up a price alert"() {
+        given:
+        def s = user('s'); def w = user('w'); def it = item()
+        row(w, it, '1')
+        auction(s, it, '1.50')
+        listingFloorRefreshService.refreshItem(it.id)
+        def alert = watchlistAlertService.upsertAlert(w.id, it.id, 2G)
+
+        when: "the page says alerts follow other sellers' buy-now prices"
+        watchlistAlertService.sweep()
+
+        then:
+        alertRepo.findById(alert.id).get().status == 'ACTIVE'
+
+        when: "somebody else lists one to buy now"
+        row(s, it, '1.80')
+        watchlistAlertService.sweep()
+
+        then:
+        alertRepo.findById(alert.id).get().status == 'FIRED'
+    }
+
     def "a price alert waits out a blocked seller's copy, then names the price the watcher can see"() {
         given:
         def bad = user('bad'); def s = user('s'); def w = user('w'); def it = item()

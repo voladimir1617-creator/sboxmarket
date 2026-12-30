@@ -65,7 +65,7 @@ test.describe('defect pass 62', () => {
     await page.route('**/api/follows?limit=200', (r) => r.fulfill(json([{ id: 1, sellerUserId: 8 }, { id: 2, sellerUserId: 9 }])));
     await page.route('**/api/sellers/names*', (r) => r.fulfill(json({ 8: 'dan', 9: 'eve' })));
     const deletes = await countSlow(page, '**/api/follows', 'DELETE', { unfollowed: 2 });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Unfollow all sellers' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
@@ -77,7 +77,7 @@ test.describe('defect pass 62', () => {
     await signedIn(page);
     await page.route('**/api/profile/blocks?limit=200', (r) => r.fulfill(json({ count: 2, items: [{ blockedUserId: 8, displayName: 'dan' }, { blockedUserId: 9, displayName: 'eve' }] })));
     const deletes = await countSlow(page, '**/api/profile/blocks', 'DELETE', { removed: 2 });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const btn = page.getByRole('button', { name: 'Unblock all users' });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
@@ -159,7 +159,7 @@ test.describe('defect pass 62', () => {
     expect(posts.n).toBe(1);
   });
 
-  test('double-clicking ✕ Clear all on the watchlist sends one clear', async ({ page }) => {
+  test('double-clicking Clear all on the watchlist sends one clear', async ({ page }) => {
     await signedIn(page);
     await page.addInitScript(() => localStorage.setItem('sb_watchlist', JSON.stringify([999403])));
     const item = { id: 999403, name: 'Clear Hat', lowestPrice: 5, rarity: 'Standard', category: 'Hats', isListed: true };
@@ -167,7 +167,8 @@ test.describe('defect pass 62', () => {
     await page.route('**/api/listings?**', (r) => r.fulfill(json([{ id: 83, price: 5, listingType: 'BUY_NOW', status: 'ACTIVE', sellerName: 's', item }])));
     const deletes = await countSlow(page, '**/api/watchlist', 'DELETE', { removed: 1 });
     await page.goto('/watchlist');
-    const btn = page.getByRole('button', { name: '✕ Clear all' });
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    const btn = page.getByRole('button', { name: 'Clear all', exact: true });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
     await page.waitForTimeout(800);

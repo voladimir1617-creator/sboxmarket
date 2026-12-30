@@ -161,6 +161,30 @@ class QuietBellsDbSpec extends Specification {
         bellsOf(seller, 'OFFER_RECEIVED').size() == 3
     }
 
+    def "a better offer is new again to a seller who read the first, and stands above an older withdrawal"() {
+        given:
+        def (buyer, seller) = [user(), user()]
+        def l = listing(seller)
+        def o = offerService.makeOffer(buyer.id, 'B', l.id, 2G)
+        bells.markAllRead(seller.id)
+
+        when:
+        o = offerService.buyerRaise(buyer.id, o.id, 9G)
+
+        then:
+        bells.countUnread(seller.id) == 1
+        bellsOf(seller, 'OFFER_RECEIVED')*.body == ['New offer: $9.00 (was $2.00)']
+
+        when:
+        offerService.cancelOffer(buyer.id, o.id)
+        earlier(seller, 1000L)
+        offerService.makeOffer(buyer.id, 'B', l.id, 8G)
+
+        then: "the newest line is the offer that waits"
+        bellsOf(seller)*.kind == ['OFFER_RECEIVED', 'OFFER_REJECTED']
+        bellsOf(seller).first().body == 'B offered $8.00 (asking $10.00)'
+    }
+
     def "raises are quiet until the seller answers, then the next one rings"() {
         given:
         def (buyer, seller) = [user(), user()]

@@ -65,9 +65,11 @@ for (const path of ['/buy-orders', '/profile/buyorders']) {
 
   test(`${path}: has Edit, Pause, Cancel, Cancel all and CSV`, async ({ page }) => {
     await open(page, path, [order(), order({ id: 4, itemName: 'Second Hat' })], ASKS);
-    for (const name of ['Edit buy order for Second Hat', 'Pause buy order for Second Hat', 'Cancel buy order for Second Hat', /Cancel all active/]) {
+    for (const name of ['Edit buy order for Second Hat', 'Pause buy order for Second Hat', 'Cancel buy order for Second Hat']) {
       await expect(page.getByRole('button', { name })).toBeVisible({ timeout: 20_000 });
     }
+    await page.locator('summary', { hasText: /^More$/ }).click();
+    await expect(page.getByRole('button', { name: /Cancel all active/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /CSV/ })).toBeVisible();
   });
 }
@@ -83,10 +85,10 @@ test('when the market cannot be read, a higher max is asked about, naming the mo
   expect(sent).toEqual([]);
 });
 
-test('Lifetime shows what was paid, not the max price', async ({ page }) => {
+test('Paid so far shows what was paid, not the max price', async ({ page }) => {
   await open(page, '/buy-orders', [order({ status: 'FILLED', maxPrice: 5, quantity: 0, spent: 3.35 }),
     order({ id: 4, maxPrice: 5, quantity: 1, originalQuantity: 2, spent: 1 })], []);
-  await expect(page.getByRole('region', { name: 'Buy orders capital summary' })).toContainText('Lifetime: $4.35', { timeout: 20_000 });
+  await expect(page.getByRole('region', { name: 'Buy orders capital summary' })).toContainText('Paid so far: $4.35', { timeout: 20_000 });
 });
 
 test('typed money: dollar signs and real thousands separators are read, ambiguous text is not', async ({ page }) => {

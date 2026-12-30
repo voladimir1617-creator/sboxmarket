@@ -112,7 +112,7 @@ test.describe('pass115 · Profile email verification code field', () => {
   test('the code box takes the lower-case code as typed (no auto-capital, autocorrect or spellcheck) and offers one-time-code autofill', async ({ page }) => {
     await consent(page);
     await page.request.get(`${base}/api/auth/steam/dev-login?userId=4&next=/`);
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     const edit = page.getByRole('button', { name: 'Edit email address' });
     await edit.scrollIntoViewIfNeeded({ timeout: 20_000 });
     const code = page.getByRole('textbox', { name: 'Email verification code' });

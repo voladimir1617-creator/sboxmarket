@@ -24,7 +24,7 @@ function fallbackPath(kind, refId) {
   if (k === 'WATCHLIST_PRICE_DROP') return refId ? ('/item/' + refId) : paths.watchlist();
   if (k === 'NEW_LISTING_FROM_SELLER' || k === 'LISTING_MATCH') return paths.market();
   if (k === 'FRAUD_SIGNAL_HIGH') return '/admin?tab=fraud';
-  if (k === 'BUY_ORDER_FILLED' || k === 'BUY_ORDER_EXPIRED') return paths.buyorders();
+  if (k.startsWith('BUY_ORDER_') && k !== 'BUY_ORDER_ON_YOUR_ITEM') return paths.buyorders();
   if (k === 'OFFER_RECEIVED' || k === 'OFFER_ACCEPTED' || k === 'OFFER_REJECTED' || k === 'OFFER_COUNTERED') return paths.offers();
   if (k === 'SUPPORT_REPLY' || k === 'TICKET_AUTO_RESOLVED') return paths.support();
   if (k === 'STEAM_INVENTORY') return paths.sell();
@@ -46,7 +46,7 @@ function kindBucket(kind) {
   const k = (kind || '').toUpperCase();
   if (k.startsWith('TRADE_') || k === 'ITEM_PURCHASED') return 'TRADES';
   if (k.startsWith('AUCTION_')) return 'AUCTIONS';
-  if (k.startsWith('OFFER_') || k === 'BUY_ORDER_FILLED' || k === 'BUY_ORDER_EXPIRED') return 'OFFERS';
+  if (k.startsWith('OFFER_') || k.startsWith('BUY_ORDER_') && k !== 'BUY_ORDER_ON_YOUR_ITEM') return 'OFFERS';
   if (k === 'DEPOSIT_COMPLETE' || k === 'DEPOSIT_EXPIRED' || k.startsWith('WITHDRAWAL_') ||
       k === 'ADMIN_CREDIT' || k === 'ADMIN_DEBIT' || k === 'CSR_CREDIT' ||
       k === 'DISPUTE_CLEARED' || k === 'REFUND_ISSUED' ||
@@ -143,6 +143,7 @@ const KIND_ICONS = {
   // Buy orders
   BUY_ORDER_FILLED:  '↗',
   BUY_ORDER_EXPIRED: '—',
+  BUY_ORDER_NO_FUNDS: '$',
   LISTING_MATCH:     '↗',
   // Catalogue + misc
   CART_ITEM_SOLD:    '$',

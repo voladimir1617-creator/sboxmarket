@@ -75,14 +75,20 @@ export const askCopy = (title, text) => ask({
 }, null);
 export const askNotice = (title, body) => ask({ kind: 'notice', title, body, confirmLabel: 'Close' }, null);
 
-export function AskHost({ scope }) {
+export function AskHost({ path, account }) {
   const [q, setQ] = useState(null);
   useEffect(() => {
     show = setQ;
     return () => { dismiss(current); show = null; };
   }, []);
-  // Another page or another account: the question no longer stands.
-  useEffect(() => () => dismiss(current), [scope]);
+  // Another page or another account: the question no longer stands. Learning
+  // who is signed in while the page loads (null until then) is not a change.
+  const asker = useRef({ path, account });
+  useEffect(() => {
+    const was = asker.current;
+    asker.current = { path, account: account ?? was.account };
+    if (was.path !== path || (was.account != null && account != null && was.account !== account)) dismiss(current);
+  }, [path, account]);
   useEffect(() => {
     const onPop = () => dismiss(current);
     window.addEventListener('popstate', onPop);

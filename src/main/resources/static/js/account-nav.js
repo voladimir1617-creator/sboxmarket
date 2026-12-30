@@ -6,6 +6,7 @@ import { InfoModal } from './info-modal.js';
 
 // Sections that live under /profile. ProfileModal renders these as its tabs.
 export const PROFILE_SECTIONS = [
+  { id: 'overview',     label: 'Overview' },
   { id: 'personal',     label: 'Personal Info' },
   { id: 'listings',     label: 'Listings' },
   { id: 'transactions', label: 'Transactions' },
@@ -17,6 +18,8 @@ export const PROFILE_SECTIONS = [
   { id: 'support',      label: 'Support' },
   { id: 'developers',   label: 'Developers' }
 ];
+// The overview is /profile itself.
+export const profilePath = (id) => id === 'overview' ? '/profile' : '/profile/' + id;
 const PAGES = [
   { id: 'wallet',        label: 'Wallet',        href: '/wallet' },
   { id: 'notifications', label: 'Notifications', href: '/notifications' },
@@ -59,7 +62,8 @@ export function useAccountBadges(me, refresh) {
       const [tr, oc, ti] = await Promise.all([
         getJson('/api/trades'), getJson('/api/offers/counts'), getJson('/api/support/tickets')]);
       const part = {};
-      if (Array.isArray(tr)) part.trades = tr.filter(t => waitsOnMe(t, uid)).length;
+      // rows: the overview names and pictures the last purchases from them.
+      if (Array.isArray(tr)) { part.trades = tr.filter(t => waitsOnMe(t, uid)).length; part.rows = tr; }
       // Seller counters wait on this user as buyer: the nav badge counts them too.
       if (oc) part.offers = Number(oc.incomingPending || 0) + Number(oc.countersAwaiting || 0);
       if (Array.isArray(ti)) part.support = ti.filter(t => t.status === 'WAITING_USER').length;
@@ -103,7 +107,7 @@ export function AccountNav({ active, me, children }) {
   return h('div', { ref, className: 'acct-nav' },
     children,
     h('nav', { className: 'acct-links', 'aria-label': 'Account' },
-      !children && PROFILE_SECTIONS.map(s => link(s.id, s.label, '/profile/' + s.id)),
+      !children && PROFILE_SECTIONS.map(s => link(s.id, s.label, profilePath(s.id))),
       !children && h('hr', { key: 'hr' }),
       PAGES.map(p => link(p.id, p.label, p.href))));
 }

@@ -88,7 +88,7 @@ test.describe('defect pass 67', () => {
   test('editing the Steam trade URL puts the caret in the box', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/profile/me', (r) => r.fulfill(json({ user: { id: 1, displayName: 'Pass Tester', tradeUrl: ME.tradeUrl } })));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     await page.getByRole('button', { name: 'Edit Steam trade URL' }).click({ timeout: 20_000 });
     await expect(page.locator('input[type="url"][aria-label="Steam trade URL"]')).toBeFocused();
   });

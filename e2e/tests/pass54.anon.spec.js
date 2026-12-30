@@ -69,7 +69,7 @@ test.describe('defect pass 54', () => {
     await signedIn(page);
     let puts = 0;
     await page.route('**/api/profile/email-notifications', (r) => { puts += 1; return r.fulfill(json({ enabled: false })); });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const sw = page.getByRole('switch', { name: 'Email notifications' });
     await expect(sw).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
     await expect(sw).toHaveAttribute('tabindex', '0');
@@ -82,7 +82,7 @@ test.describe('defect pass 54', () => {
     await signedIn(page);
     let puts = 0;
     await page.route('**/api/profile/trade-url', (r) => { puts += 1; return r.fulfill(json({ tradeUrl: ME.tradeUrl })); });
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const row = page.locator('.profile-row', { hasText: 'Steam trade URL' }).first();
     const edit = row.getByRole('button', { name: /^(Add|Edit) Steam trade URL$/ });
     await edit.click({ timeout: 20_000 });

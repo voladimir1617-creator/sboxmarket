@@ -251,16 +251,16 @@ class DesignTokenContractSpec extends Specification {
     // the block the failure message prints. Do not paste the hashes without
     // bumping the tokens — that records the breakage instead of fixing it.
     private static final Map<String, List<String>> RECORDED_TOKENISED_ASSETS = [
-            '/static/css/account.css': ['415b8cc46644', '21'],
+            '/static/css/account.css': ['d815a372f155', '22'],
             '/static/css/design.css': ['52d5aacd07a8', '434'],
-            '/static/css/info.css': ['18f16bb5b41b', '12'],
-            '/static/css/item.css': ['7fef99660722', '22'],
-            '/static/css/sell.css': ['b2de7f1efdb6', '25'],
-            '/static/css/staff.css': ['10e71084d0f1', '9'],
-            '/static/js/app.js': ['7955e78428bc', '599'],
+            '/static/css/info.css': ['bf883deac1e1', '13'],
+            '/static/css/item.css': ['b83fdedec6b1', '23'],
+            '/static/css/sell.css': ['f7af48f850d7', '26'],
+            '/static/css/staff.css': ['723bfa198e99', '10'],
+            '/static/js/app.js': ['2caca4b66fc4', '600'],
             '/static/js/cards.js': ['0aa35063e98c', '47'],
-            '/static/js/main.js': ['04c7348da25d', '570'],
-            '/static/js/modals.js': ['1fe802a0fa70', '546'],
+            '/static/js/main.js': ['d8cb0882b05f', '571'],
+            '/static/js/modals.js': ['d862d6f1eb8e', '547'],
     ].asImmutable()
 
     /**

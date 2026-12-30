@@ -147,6 +147,7 @@ test.describe('pass131 · stubbed empty and failed-load headings', () => {
       await page.route('**/api/trades', (r) => r.fulfill(json(TRADES)));
       await page.goto('/profile/trades');
       const role = page.getByRole('group', { name: 'Role' });
+      await page.getByRole('button', { name: /^Filter/ }).click({ timeout: 20_000 });
       await expect(role.getByRole('button', { name: 'Buying', exact: true })).toBeVisible({ timeout: 20_000 });
       const sw = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(sw).toBeLessThanOrEqual(390);

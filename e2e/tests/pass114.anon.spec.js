@@ -92,12 +92,16 @@ test.describe('Profile overview (real jar)', () => {
     await prep(page);
     await useStaticAssets(page);
     await devLogin(page, 2);
+    await page.route(`${JAR}/api/profile/me`, async (r) => {
+      const res = await r.fetch();
+      return r.fulfill(json({ ...await res.json(), accountStanding: { state: 'poor', label: 'Poor', note: 'Average rating 2.4★ across 5 reviews.' } }));
+    });
     await page.goto(`${JAR}/profile`);
     const gauge = page.getByTestId('account-standing');
     await expect(gauge).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 });
     const current = gauge.locator('[aria-current="step"]');
     await expect(current).toHaveCount(1);
-    await expect(current).toHaveText(/(Excellent|Good|Poor|At Risk|Banned)$/);
+    await expect(current).toHaveText('Poor');
   });
 });
 

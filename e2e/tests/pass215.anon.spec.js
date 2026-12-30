@@ -37,7 +37,7 @@ const PRESETS = [
   { id: 12, name: 'Gloves', q: 'gloves', category: 'All', rarity: 'All', sort: 'price_desc' },
 ];
 // Signed in as user 3 with two presets already synced to this browser.
-async function marketWithPresets(page, write) {
+async function marketWithPresets(page, write, hold = null) {
   await page.addInitScript((list) => {
     try {
       localStorage.setItem('sb_saved_searches', JSON.stringify(list));
@@ -45,6 +45,7 @@ async function marketWithPresets(page, write) {
     } catch (_) {}
   }, PRESETS);
   await useJar(page, { read: (p) => (p === '/api/saved-searches' ? json(PRESETS) : null), write });
+  if (hold) await page.route('**/api/auth/steam/me', async (r) => { await hold; await r.fallback(); });
   await signIn(page, 3);
   await page.goto(`${JAR}/market`);
   const pick = page.getByRole('combobox', { name: 'Apply a saved search' });
@@ -65,6 +66,19 @@ test.describe('pass215 · saved searches that fail late (real jar, writes stubbe
     await answer(page, 'Delete search');
     await expect(page.locator('.sale-toast').first()).toContainText('Could not delete saved search "Cheap hats"', { timeout: 8000 });
     await expect.poll(() => presetNames(pick)).toEqual(['Cheap hats']);
+  });
+
+  test('a question opened before the account has loaded stays open, and its answer reaches the server', async ({ page }) => {
+    const sent = [];
+    let known;
+    const wait = new Promise((ok) => { known = ok; });
+    const pick = await marketWithPresets(page, async (p, req) => { sent.push(`${req.method()} ${p}`); return json({ ok: true }); }, wait);
+    await pick.selectOption('del:11');
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    known();
+    await expect(page.locator('.user-chip')).toBeAttached({ timeout: 10_000 });
+    await answer(page, 'Delete search');
+    await expect.poll(() => sent).toContain('DELETE /api/saved-searches/11');
   });
 
   test('a save that fails after a preset was deleted takes back only the new preset and names it', async ({ page }) => {

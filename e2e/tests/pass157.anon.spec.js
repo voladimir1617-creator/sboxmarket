@@ -56,7 +56,7 @@ test.describe('Profile Account setup checklist', () => {
       twoFactorEnabled: true, stats: {}, portfolio: {}
     };
     await page.route('**/api/profile/me', slow(profile, 6000));
-    await page.goto('/profile');
+    await page.goto('/profile/personal');
     const panel = page.getByRole('tabpanel', { name: 'Personal Info' });
     await expect(panel.getByText('Display Name')).toBeVisible({ timeout: 20_000 });
     // While /profile/me is still out, nothing says the steps are undone.
@@ -66,16 +66,24 @@ test.describe('Profile Account setup checklist', () => {
     await expect(panel.getByText('(not set)', { exact: true })).toHaveCount(0, { timeout: 1000 });
     // Once it answers the checklist stays away (all four done) and the email shows.
     await expect(panel.getByText('carol@example.com')).toBeVisible({ timeout: 15_000 });
-    await expect(panel.getByText(/steps complete/)).toHaveCount(0);
+    await page.goto('/profile');
+    const overview = page.getByRole('tabpanel', { name: 'Overview' });
+    await expect(overview.getByRole('heading', { name: 'Needs you' })).toBeVisible({ timeout: 20_000 });
+    await expect(overview.getByRole('heading', { name: /steps complete/ })).toHaveCount(0, { timeout: 1000 });
+    await expect(page.locator('[data-testid="account-standing"][aria-busy]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(overview.getByText(/steps complete/)).toHaveCount(0);
   });
 
   test('Account setup title is a heading (real jar)', async ({ page }) => {
     await prep(page); await useStaticAssets(page);
     await devLogin(page, 2);
     await page.goto(`${JAR}/profile`);
-    const panel = page.getByRole('tabpanel', { name: 'Personal Info' });
-    await expect(panel.getByRole('heading', { level: 2, name: /Account setup · \d\/4 steps complete/ })).toBeVisible({ timeout: 20_000 });
-    await expect(panel.locator('.profile-setup-banner').getByRole('list').getByRole('listitem')).toHaveCount(4);
+    const panel = page.getByRole('tabpanel', { name: 'Overview' });
+    const title = panel.getByRole('heading', { level: 3, name: /Account setup · \d\/4 steps complete/ });
+    await expect(title).toBeVisible({ timeout: 20_000 });
+    // The steps still open are listed, and only those.
+    const done = Number((await title.innerText()).match(/(\d)\/4/)?.[1]);
+    await expect(panel.locator('.profile-setup-banner').getByRole('list').getByRole('listitem')).toHaveCount(4 - done);
   });
 });
 

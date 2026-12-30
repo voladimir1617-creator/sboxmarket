@@ -39,7 +39,7 @@ test.describe('defect pass 56', () => {
     const box = page.getByRole('textbox', { name: 'Price alert target (USD)' });
     await box.fill('4.25');
     await expect(page.getByText('Current floor $5.00', { exact: false })).toBeVisible();
-    await expect(page.getByText("We'll ping you when any listing on this item drops to $4.25 or lower.")).toBeVisible();
+    await expect(page.getByText("We'll ping you when someone else's buy-now listing drops to $4.25 or lower.")).toBeVisible();
   });
 
   test('the item title chip names the Off-Market tier "Scarce", like its badge', async ({ page }) => {

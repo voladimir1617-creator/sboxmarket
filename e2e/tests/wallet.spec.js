@@ -105,6 +105,7 @@ test('a protection refund taken back is named apart from what was bought', async
   await page.goto('/wallet');
   const bought = page.getByTestId('wallet-activity').locator('[data-kind="purchases"]');
   await page.getByRole('group', { name: 'Activity period' }).getByRole('button', { name: 'All' }).click();
+  await expect(bought.locator('.wallet-activity-label')).toHaveText('Paid');
   await expect(bought.locator('.wallet-activity-amt')).toHaveText('−$62.89');
   await expect(bought).toContainText('3 purchases · $57.50 refunded · $57.50 refund taken back');
   await page.getByRole('button', { name: '7D' }).click();

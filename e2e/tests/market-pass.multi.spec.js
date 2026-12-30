@@ -55,7 +55,7 @@ test('a buyer adds a Steam trade URL on the profile page', async () => {
   // Clear it first so the form, not a leftover, is what saves it.
   await H.call(pixel, 'PUT', '/api/profile/trade-url', { tradeUrl: '' });
   const page = pixel.page;
-  await page.goto('/profile');
+  await page.goto('/profile/personal');
   await page.getByRole('button', { name: 'Add Steam trade URL', exact: true }).click();
   await page.getByPlaceholder(/tradeoffer\/new/).fill(H.tradeUrlFor(pixel.steamId64));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -395,7 +395,7 @@ test('Atlas cashes out from the payouts card: email first, then the withdrawal l
   const ap = atlas.page;
   // Withdrawals need a verified email. Add it on the profile page; in test
   // mode the page shows the verification token instead of emailing it.
-  await ap.goto('/profile');
+  await ap.goto('/profile/personal');
   const emailRow = ap.locator('.profile-row').filter({ hasText: 'Email' }).first();
   await emailRow.getByRole('button', { name: /Edit|Add/ }).first().click();
   await ap.locator('input[type=email]').fill('atlas.e2e@example.test');

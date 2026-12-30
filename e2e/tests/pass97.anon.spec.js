@@ -90,14 +90,14 @@ test.describe('pass 97: buy orders after a fill', () => {
     await expect(page.locator('.buyorder-row.filled')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/No active buy orders/)).toHaveCount(0);
   });
-  test('a filled or cancelled order does not read "above floor" as if it could still match', async ({ page }) => {
+  test('a filled or cancelled order does not quote the cheapest copy as if it could still match', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/buy-orders', (r) => r.fulfill(json([order(5, 'FILLED'), order(6, 'CANCELLED', { quantity: 1 }), order(8, 'ACTIVE', { quantity: 1, itemName: 'Blue Hat' })])));
     await page.goto('/profile/buyorders');
     await page.getByRole('button', { name: /^All · 3$/ }).click({ timeout: 15_000 });
-    await expect(page.locator('.buyorder-row.active')).toContainText(/Floor \$3\.50 · above floor/);
-    await expect(page.locator('.buyorder-row.filled')).not.toContainText(/above floor/);
-    await expect(page.locator('.buyorder-row.cancelled')).not.toContainText(/above floor/);
+    await expect(page.locator('.buyorder-row.active')).toContainText(/Cheapest now \$3\.50 · you offer enough/);
+    await expect(page.locator('.buyorder-row.filled')).not.toContainText(/Cheapest now/);
+    await expect(page.locator('.buyorder-row.cancelled')).not.toContainText(/Cheapest now/);
   });
 });
 

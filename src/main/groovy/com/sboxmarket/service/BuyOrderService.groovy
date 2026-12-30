@@ -1044,6 +1044,8 @@ class BuyOrderService {
             listing.item?.id, listing.item?.category, listing.item?.rarity, listing.price,
             org.springframework.data.domain.PageRequest.of(0, 50)
         )
+        // Has the money, but it is promised to an auction.
+        List<BuyOrder> tiedUp = []
         for (BuyOrder order : candidates) {
             if (order.quantity <= 0 || order.status != 'ACTIVE') continue
             if (listing.sellerUserId != null && listing.sellerUserId == order.buyerUserId) continue
@@ -1071,7 +1073,10 @@ class BuyOrderService {
             def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
             if (wallet == null || wallet.balance < listing.price) continue
             // Money backing an auction they're winning is not the order's to spend.
-            if (auctionFundsService != null && auctionFundsService.free(wallet, user.id) < listing.price) continue
+            if (auctionFundsService != null && auctionFundsService.free(wallet, user.id) < listing.price) {
+                tiedUp << order
+                continue
+            }
 
             // Wallet-freeze / dispute-hold fast path (batch 517). Without
             // this, a frozen or disputed wallet's order sits ACTIVE
@@ -1100,10 +1105,51 @@ class BuyOrderService {
                 if (!fill.bought) continue
                 announceFill(fill.order as BuyOrder, listing, fill)
                 log.info("Buy order ${order.id} auto-filled by listing ${listing.id}")
+                tellPassedOver(listing, tiedUp, order)
                 return // listing is now sold; stop iterating
             } catch (Exception e) {
                 log.warn("Buy order ${order.id} match attempt failed: ${e.message}")
             }
+        }
+        tellPassedOver(listing, tiedUp, null)
+    }
+
+    static final String NO_MONEY_KIND = 'BUY_ORDER_NO_FUNDS'
+
+    /**
+     * Tells buyers whose order this listing matched, but who can't pay for it.
+     * With a `winner`, only those who stood ahead of it: the rest lost nothing.
+     * One bell per order until it is changed, and one a day per buyer
+     * (NotificationService.repeatOf), however often sellers move their prices.
+     */
+    private void tellPassedOver(Listing listing, List<BuyOrder> tiedUp, BuyOrder winner) {
+        try {
+            def broke = buyOrderRepository.findMatchingWithoutMoney(
+                listing.item?.id, listing.item?.category, listing.item?.rarity, listing.price,
+                org.springframework.data.domain.PageRequest.of(0, 50)) ?: []
+            Set<Long> told = []
+            (tiedUp + broke).sort { a, b -> b.maxPrice <=> a.maxPrice ?: a.createdAt <=> b.createdAt }.each { order ->
+                if (winner != null && !(order.maxPrice > winner.maxPrice ||
+                        (order.maxPrice == winner.maxPrice && order.createdAt < winner.createdAt))) return
+                if (order.buyerUserId == listing.sellerUserId || pastIdleLimit(order)) return
+                if (order.buyerUserId in told || blockedPair(listing.sellerUserId, order.buyerUserId)) return
+                if (notificationService.saidSince(order.buyerUserId, NO_MONEY_KIND, order.id, order.updatedAt)) return
+                def user = steamUserRepository.findById(order.buyerUserId).orElse(null)
+                def wallet = user == null ? null : walletRepository.findByUsername("steam_${user.steamId64}")
+                // More money would not help an order that a dispute holds back.
+                if (user == null || (wallet != null && transactionRepository != null
+                        && transactionRepository.countActiveDisputedDeposits(wallet.id) > 0L)) return
+                // Bids past the balance count too, as on the wallet page.
+                BigDecimal free = (wallet?.balance ?: BigDecimal.ZERO) - (auctionFundsService?.committed(user.id) ?: BigDecimal.ZERO)
+                told << order.buyerUserId
+                notificationService.safePush(order.buyerUserId, NO_MONEY_KIND,
+                    "Buy order needs money · ${listing.item?.name ?: order.itemName ?: 'item'}".take(200),
+                    "A copy was listed for ${MoneyText.usd(listing.price)}, within your max of ${MoneyText.usd(order.maxPrice)}, " +
+                        "but your wallet was ${MoneyText.usd(listing.price - free)} short, so the order did not buy it. Add money to keep it working.",
+                    order.id, '/buy-orders')
+            }
+        } catch (Exception e) {
+            log.warn("Could not tell buyers passed over by listing ${listing.id}: ${e.message}")
         }
     }
 

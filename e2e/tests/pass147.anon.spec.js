@@ -83,7 +83,7 @@ test.describe('switch descriptions (real app)', () => {
   test('Personal Info: Email notifications and Anonymous shop read their hint lines', async ({ page }) => {
     await noWrites(page);
     await page.request.get(`${base}/api/auth/steam/dev-login?userId=2&next=/`);
-    await page.goto(`${base}/profile`);
+    await page.goto(`${base}/profile/personal`);
     const email = page.getByRole('switch', { name: 'Email notifications' });
     await expect(email).toBeVisible({ timeout: 20_000 });
     await expect(email).toHaveAccessibleDescription(/Security \+ account-state emails .* always send/);

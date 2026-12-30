@@ -64,6 +64,31 @@ const LINE_ICON_PATHS = {
 };
 /** What every CSV download button reads. */
 export const csvLabel = () => [h(LineIcon, { key: 'i', name: 'download', size: 15 }), 'CSV'];
+
+/** What a list needs now and then (download it, end all of it), behind one quiet button. */
+export function MoreMenu({ children }) {
+  const ref = useRef(null);
+  const shut = (focus) => {
+    const d = ref.current;
+    if (!d || !d.open) return;
+    d.open = false;
+    if (focus) d.firstElementChild.focus();
+  };
+  useEffect(() => {
+    const out = (e) => { if (!ref.current?.contains(e.target)) shut(); };
+    document.addEventListener('pointerdown', out);
+    return () => document.removeEventListener('pointerdown', out);
+  }, []);
+  return h('details', {
+    className: 'sort-picker', ref,
+    onKeyDown: (e) => { if (e.key === 'Escape' && ref.current.open) { e.stopPropagation(); shut(true); } },
+    onBlur: (e) => { if (e.relatedTarget && !ref.current.contains(e.relatedTarget)) shut(); }
+  },
+    h('summary', { className: 'btn btn-ghost btn-sm' }, 'More'),
+    // Shut before the choice acts, so a question it opens hands focus back to More.
+    h('div', { className: 'sort-picker-panel', onClickCapture: (e) => { if (e.target.closest('a, button')) shut(true); } }, children));
+}
+
 export function LineIcon({ name, size, title, fill }) {
   const s = size || 14;
   const d = LINE_ICON_PATHS[name] || [];
@@ -227,7 +252,7 @@ export function LoadFailedNote({ text, onRetry, testId }) {
 }
 
 /** Where a buyer without a Steam trade URL gives it: in the dialog that needs it. */
-export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where should the item be sent?', value, error, onChange }) {
+export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where should the item be sent?', hint = 'Paste your Steam trade URL. The item is sent to it, and it is saved to your profile for next time.', value, error, onChange }) {
   // On a phone the reason came out under the dialog's buttons. Those stick to
   // the foot of the box that scrolls, so 'nearest' put it just behind them.
   const errRef = useRef(null);
@@ -235,7 +260,7 @@ export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where shou
   return h('div', { className: 'buy-confirm-tradeurl', 'data-testid': id },
     h('label', { htmlFor: id + '-input', className: 'buy-confirm-tradeurl-label' }, label),
     h('div', { className: 'buy-confirm-tradeurl-hint' },
-      'Paste your Steam trade URL. The item is sent to it, and it is saved to your profile for next time. Find it on ',
+      hint, ' Find it on ',
       h('a', { href: 'https://steamcommunity.com/my/tradeoffers/privacy', target: '_blank', rel: 'noopener noreferrer' },
         'Steam \u2192 Trade offers \u2192 Who can send me offers'),
       '.'),
@@ -1020,7 +1045,7 @@ export function ReasonDrawer({ title, hint, initial, cta, busy, onCancel, onSubm
 //     the first/last hours of a day landed in the wrong month. Date.UTC()
 //     keeps the picked calendar day aligned with the UTC row contents.
 //   - A clear button surfaces only when at least one bound is set.
-export function DateRangeFilter({ from, to, onChange, compact }) {
+export function DateRangeFilter({ from, to, onChange, compact, className }) {
   // Read back with UTC getters so the round-trip (input string -> UTC
   // epoch -> input string) is stable; mixing local getters here with the
   // UTC builders below would show the previous day in the box for users
@@ -1048,7 +1073,7 @@ export function DateRangeFilter({ from, to, onChange, compact }) {
   };
   const hasBound = from != null || to != null;
   return h('span', {
-    className: 'date-range-filter' + (compact ? ' is-compact' : '')
+    className: 'date-range-filter' + (compact ? ' is-compact' : '') + (className ? ' ' + className : '')
   },
     h('span', null, 'From'),
     h('input', {

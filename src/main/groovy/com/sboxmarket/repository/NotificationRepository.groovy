@@ -69,6 +69,11 @@ interface NotificationRepository extends JpaRepository<Notification, Long> {
                                        @Param("title") String title, @Param("anyTitle") boolean anyTitle,
                                        @Param("since") Long since, Pageable page)
 
+    @Query("""SELECT n FROM Notification n WHERE n.userId = :uid AND n.kind = :kind AND n.createdAt >= :since
+              ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findRecentOfKind(@Param("uid") Long uid, @Param("kind") String kind,
+                                        @Param("since") Long since, Pageable page)
+
     /** The same words about a review that is gone: written, deleted, written again. */
     @Query("""SELECT n FROM Notification n WHERE n.userId = :uid AND n.kind = :kind AND n.title = :title AND n.body = :body
               AND n.createdAt >= :since AND NOT EXISTS (SELECT r.id FROM Review r WHERE r.id = n.refId)
@@ -111,6 +116,15 @@ interface NotificationRepository extends JpaRepository<Notification, Long> {
     @Query("UPDATE Notification n SET n.title = :title, n.body = :body, n.refId = :refId, n.path = :path WHERE n.id = :id")
     int reword(@Param("id") Long id, @Param("title") String title, @Param("body") String body,
                @Param("refId") Long refId, @Param("path") String path)
+
+    /** Moves a notice to the top of the list with the time it now speaks of. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE Notification n SET n.createdAt = :at WHERE n.id = :id")
+    int moveUp(@Param("id") Long id, @Param("at") Long at)
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE Notification n SET n.read = false WHERE n.id = :id")
+    int markUnread(@Param("id") Long id)
 
     /** Bulk-flip every UNREAD notification for a user to read in a
      *  single UPDATE. Drives "Mark all read" from the bell.

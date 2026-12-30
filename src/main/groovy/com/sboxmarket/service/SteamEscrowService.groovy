@@ -1686,6 +1686,8 @@ class SteamEscrowService {
                         ? 'Waiting for you to accept our bot\'s Steam trade offer — your listing goes live automatically after a safety hold once we receive the item.'
                         : err.contains('INVENTORY_ERROR')
                         ? 'Our bot couldn\'t find this item in your Steam inventory, so no trade offer was sent. If you traded or moved it, cancel this listing; otherwise we\'ll keep trying.'
+                        : err.contains('BAD_TRADE_URL')
+                        ? 'Steam did not accept your trade URL, so no trade offer was sent. Copy it again from Steam and save it in Profile; we then try again by ourselves.'
                         : (!err || err.contains('trade URL'))
                         ? 'We haven\'t been able to send you a trade offer yet. Check that your Steam trade URL is set in Profile.'
                         : 'Our bot couldn\'t send you a trade offer yet. We\'ll keep trying; there is nothing for you to accept until it does.'
@@ -1726,6 +1728,9 @@ class SteamEscrowService {
                 itemLeftSeller:  e.depositAcceptedAt != null,
                 returnQueued:    e.returnRequestedAt != null,
                 offerSent:       e.depositOfferId != null,
+                // No offer can go out until the seller sets another trade URL.
+                tradeUrlRefused: e.custodyState == EscrowedItem.PENDING_DEPOSIT && e.depositOfferId == null &&
+                                 (e.lastError ?: '').contains('BAD_TRADE_URL'),
                 securityCode:    e.securityCode,
                 message:         message
             ]
