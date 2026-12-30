@@ -2,7 +2,7 @@
 import { h, useState, useEffect, fmt, timeAgo, listingSaving, signInWithSteam, highlightMatch, steamPriceNote, serverNow, bidTag, itemBidTag } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
-import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon, LineIcon } from './primitives.js';
+import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, LineIcon, Destination, destinationWord } from './primitives.js';
 import { navigate } from './router.js';
 
 // The ✓ rule the server applies (SellerVerifiedRule; the Help Center says the
@@ -173,6 +173,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
     // The ✓ mark below is a titled icon a screen reader never reaches.
     if (listing.sellerName && listing.sellerVerified === true) segs.push('verified seller');
     if (disc > 0) segs.push(disc + '% off Steam');
+    if (destinationWord(listing.sellerUserId)) segs.push(destinationWord(listing.sellerUserId).replace(/^[GS]/, (x) => x.toLowerCase()));
     return segs.join(', ');
   })();
   // The card is a plain box; its link is the item name, stretched over the
@@ -405,7 +406,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
                   at < 0 ? note : [note.slice(0, at), ' · ', h('span', { key: 'w', className: 'grid-steam-word' }, 'updated '), note.slice(at + 11)]);
               })()
         ),
-        // Card footer: seller presence (real `sellerLastSeenAt` within 15
+        // Card footer: where the copy goes, seller presence (real `sellerLastSeenAt` within 15
         // minutes, honestly Offline when there is none), the verified mark
         // at 5+ reviews, and on the right the listing's age or the auction's
         // bid count. One row replaces the old status row, presence row and
@@ -420,28 +421,22 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
           const listedAgo = !isAuction && listing.listedAt ? 'Listed ' + timeAgo(listing.listedAt).replace(/^Just now$/, 'just now') : null;
           // Presence is the signal, absence is silent: real markets never
           // label sellers offline on a card, and a grid where nearly every
-          // card read "Offline" looked like a dead market. A listing SkinBox
-          // holds itself (sellerUserId === null) has no seller to wait on,
-          // so it carries the item page's lightning mark instead.
-          const isHouse = listing.sellerUserId === null;
+          // card read "Offline" looked like a dead market.
+          const goes = destinationWord(listing.sellerUserId);
           const verifiedMark = isVerified && h('span', { className: 'grid-status-verified', title: VERIFIED_SELLER_RULE },
             h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
               h('path', { d: 'M12 2L3 7v6c0 5 3.8 9.4 9 11 5.2-1.6 9-6 9-11V7l-9-5zm-1.4 14.6L7 13l1.4-1.4 2.2 2.2 4.6-4.6L16.6 11l-6 5.6z' })
             )
           );
-          if (!isOnline && !isHouse && !listedAgo && !verifiedMark) return null;
+          if (!isOnline && !goes && !listedAgo && !verifiedMark) return null;
           return h('div', { className: 'gc-card-meta' },
-            isHouse
+            h(Destination, { sellerUserId: listing.sellerUserId }),
+            isOnline
               ? h('div', {
-                  className: 'gc-online-row gc-house-row',
-                  title: isAuction ? 'Held by SkinBox: delivered once the auction ends' : 'Held by SkinBox: delivered in-platform, no seller to wait on'
-                }, !isAuction && h(MaterialIcon, { name: 'bolt', size: 14 }), isAuction ? 'Sold by SkinBox' : 'Instant')
-              : isOnline
-                ? h('div', {
-                    className: 'gc-online-row is-online',
-                    title: 'Seller is online and likely to answer offers quickly'
-                  }, h('span', { className: 'gc-online-dot', 'aria-hidden': 'true' }), 'Online', verifiedMark)
-                : h('div', { className: 'gc-online-row gc-presence-quiet' }, verifiedMark),
+                  className: 'gc-online-row is-online',
+                  title: 'Seller is online and likely to answer offers quickly'
+                }, h('span', { className: 'gc-online-dot', 'aria-hidden': 'true' }), 'Online', verifiedMark)
+              : h('div', { className: 'gc-online-row gc-presence-quiet' }, verifiedMark),
             listedAgo && h('span', { className: 'gc-card-age' }, listedAgo)
           );
         })()
@@ -501,7 +496,7 @@ export function ListingRow({ listing, onClick, onBuy, meId, hasTradeUrl, sellerA
             // card's `grid-auction-tag` so list-view rows carry the same
             // listing-type signal as the grid.
             isAuction && h('span', { className: 'grid-auction-tag' }, 'Auction '),
-            item.category
+            item.category, ' ', h(Destination, { sellerUserId: listing.sellerUserId })
           )
         )
       )

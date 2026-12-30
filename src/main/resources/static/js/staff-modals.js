@@ -132,6 +132,9 @@ export function AdminModal({ onClose, me }) {
   // 60s so the tab bar shows "⚠ Disputes (3)" / "💸 Withdrawals (5)"
   // without clicking in. Helps admins notice work piling up in tabs
   // they're not currently looking at.
+  // Only where the server lets it run: never on the real site.
+  const [simulator, setSimulator] = useState(null);
+  useEffect(() => { if (simulator === false && tab === 'simulator') selectTab('dashboard'); }, [simulator, tab]);
   const [badgeCounts, setBadgeCounts] = useState({ disputes: 0, withdrawals: 0, tickets: 0, trades: 0, reported: 0 });
   // Badges widen the row when the counts arrive, so look again then.
   const badges = Object.values(badgeCounts).filter(Boolean).length;
@@ -142,6 +145,7 @@ export function AdminModal({ onClose, me }) {
       try {
         const s = await adminStats();
         if (!alive || !s) return;
+        if (typeof s.simulator === 'boolean') setSimulator(s.simulator);
         setBadgeCounts({
           disputes:    Number(s.activeChargebacks || 0),
           withdrawals: Number(s.pendingWithdrawals || 0),
@@ -174,7 +178,7 @@ export function AdminModal({ onClose, me }) {
     { id: 'tickets',     label: 'Tickets',     badge: badgeCounts.tickets },
     { id: 'refunds',     label: 'Refunds' },
     { id: 'catalogue',   label: 'Catalogue' },
-    { id: 'simulator',   label: 'Simulator' },
+    ...(simulator ? [{ id: 'simulator', label: 'Simulator' }] : []),
     { id: 'fraud',       label: 'Fraud' },
     { id: 'disputes',    label: 'Chargebacks', badge: badgeCounts.disputes },
     { id: 'reported',    label: 'Reports',     badge: badgeCounts.reported },
@@ -412,6 +416,8 @@ function AdminHealthTab() {
       (() => {
         const b = data.backup;
         if (!b) return card('H2 backup', '—', 'Reporter not wired');
+        // The states below are about an H2 file; on Postgres none is made.
+        if (b.applies === false) return card('Backups', 'Not checked here', "Backups are made by your database host. Look there that they are on.");
         const age = b.ageMinutes;
         const ageLabel = age == null ? 'never recorded'
           : age < 60 ? age + 'm ago'

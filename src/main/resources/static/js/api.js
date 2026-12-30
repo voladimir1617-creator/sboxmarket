@@ -1144,7 +1144,9 @@ async function readDeliveryPolicy() {
   return {
     sellerResponseDays: days,
     ...(Number.isFinite(release) && release > 0 ? { buyerConfirmDays: release } : {}),
-    ...(Number.isFinite(hold) && hold > 0 ? { saleHoldDays: hold } : {})
+    ...(Number.isFinite(hold) && hold > 0 ? { saleHoldDays: hold } : {}),
+    // What a card payment costs here; absent where none can be made.
+    ...(data.cardTerms ? { cardTerms: data.cardTerms } : {})
   };
 }
 

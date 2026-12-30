@@ -1,5 +1,7 @@
 package com.sboxmarket
 
+import com.sboxmarket.service.PlatformLedgerService
+import com.sboxmarket.service.StripeService
 import com.sboxmarket.service.TradeService
 import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
@@ -86,6 +88,36 @@ class DeliveryPolicyIsServedNotGuessedSpec extends Specification {
 
         then: 'one policy, not two — the page must not promise a deadline the sweep will not honour'
         served == tradeService.sellerResponseDays
+    }
+
+    def "no card price is served where no card can be charged"() {
+        when: 'the test profile has no Stripe key'
+        def body = new JsonSlurper().parseText(mockMvc.perform(MockMvcRequestBuilders.get('/api/listings/delivery-policy'))
+                         .andReturn().response.contentAsString)
+
+        then:
+        !ctx.getBean(StripeService).isLive()
+        body.containsKey('cardTerms')
+        body.cardTerms == null
+    }
+
+    def "the card terms a visitor gets are the wallet's own schedule"() {
+        given:
+        def ledger = new PlatformLedgerService(processingFeePercent: 2.9G, processingFeeFixed: 0.30G, maxFeeShare: 0.10G)
+        def stripe = Spy(StripeService) { isLive() >> true }
+        stripe.platformLedgerService = ledger
+        stripe.dailyDepositCap = cap
+
+        expect:
+        def terms = stripe.cardTerms()
+        (terms == null) == (cap == 0G)
+        terms == null || terms == stripe.passThroughFeeSchedule().subMap(['active', 'depositFeePercent', 'depositFeeFixed', 'minDeposit']) + [maxDeposit: most]
+
+        where:
+        cap    | most
+        5000G  | 5000G
+        50000G | 10000G
+        0G     | null
     }
 
     def "the release window the sell form quotes is the one the auto-release sweep uses"() {

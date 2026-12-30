@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS } from './utils.js';
+import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS, FRONT_SUB } from './utils.js';
 import {
   fetchListings, fetchListingsPage, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, cancelDeposit, makeOffer,
@@ -11,8 +11,8 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setTradeUrl, setMoneyUser, ACCOUNT_SWITCHED_KEY, sharedRead
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, TradeUrlField, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=48';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, TradeUrlField, CardPrice, DeliveryBrief, bootPictures, Destination, destinationWord } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=49';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, closeX, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=549'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=550'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -188,10 +188,19 @@ async function firstBids(listings, meRead) {
   const rows = shown.bidCount > 0 ? await fetchBidHistory(shown.id).catch(() => null) : null;
   return rows && { id: shown.id, rows, at: Date.now() };
 }
+// The name and price the server wrote into this page (OpenGraphController), for
+// the loading frame until the item itself is in. Never drawn a second time: by
+// then the price could be out of date.
+let bootItem = (() => {
+  const of = (c) => document.querySelector('.boot-skel .item-panel ' + c)?.textContent;
+  return of('.modal-name') ? { path: location.pathname, name: of('.modal-name'), label: of('.modal-stat-label'), price: of('.modal-stat-val') } : null;
+})();
 // The item page's loading frame: shown while the item loads, and while the
 // item page's own code is still on its way.
 function itemPageSkeleton({ item } = {}) {
   const picture = loadingPicture(item);
+  const boot = bootItem && bootItem.path === location.pathname ? bootItem : null;
+  const name = item?.name || boot?.name;
   return h('div', { className: 'modal-backdrop page-mode' },
     // In-page loading state: the item page's own frame (preview
     // column + buy column) in the grid's skeleton classes, so the
@@ -212,7 +221,10 @@ function itemPageSkeleton({ item } = {}) {
           picture && h(ItemImage, { item: picture, variant: 'hero', alt: '' })),
         h('div', { className: 'item-panel', 'aria-hidden': true },
           ['tag', 'name', 'price', 'button', 'block', 'block'].map((k, i) =>
-            h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
+            k === 'name' && name ? h('div', { key: i, className: 'modal-name' }, name)
+            : k === 'price' && boot?.price ? h('div', { key: i, className: 'item-price' },
+                h('div', { className: 'modal-stat-label' }, boot.label), h('div', { className: 'modal-stat-val accent' }, boot.price))
+            : h('div', { key: i, className: 'item-skel item-skel-' + k }))))));
 }
 // A sheet's buttons lie right over the phone tab bar. The second tap of a
 // double tap on "Add $6.81" or Cancel reached the bar once the sheet had gone,
@@ -4046,6 +4058,27 @@ const FIRST_LISTING = {
   buy: 'Pick a category or price range on the market and press Save search: you get a notification when a match is listed.',
   guestBuy: 'Sign in, pick a category or price range on the market and press Save search: you get a notification when a match is listed.'
 };
+/** The front page's search. It comes with the page (OpenGraphController) and
+ *  works before the app does: what was typed by then is kept. */
+function HeroSearch() {
+  const [typed] = useState(() => {
+    const el = document.querySelector('.boot-skel .search-input');
+    return { text: el ? el.value : '', here: !!el && el === document.activeElement };
+  });
+  return h('form', {
+    className: 'search-wrap hero-search', role: 'search', action: '/market',
+    onSubmit: (e) => {
+      e.preventDefault();
+      const q = e.currentTarget.elements.q.value.trim();
+      navigate(paths.market() + (q ? '?q=' + encodeURIComponent(q) : ''));
+    }
+  },
+    h('span', { className: 'search-icon' }, h(Icon, { name: 'search', size: 14 })),
+    h('input', {
+      className: 'search-input', type: 'search', name: 'q', maxLength: 120, enterKeyHint: 'search', autoComplete: 'off',
+      placeholder: 'Search hats, jackets, shoes…', 'aria-label': 'Search the market', defaultValue: typed.text, autoFocus: typed.here
+    }));
+}
 const HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'];
 
 /** Starred while signed out, and not yet in an account. */
@@ -4086,9 +4119,6 @@ export function App() {
   // resolved from the server rather than hardcoded. Mode-neutral wording until
   // the answer lands, so no paint ever asserts something that isn't true.
   const custody = useCustodyCopy();
-  // The opening line keeps the words it was first drawn with (true either way):
-  // the other wording is a line shorter, and swapping it moved the whole page up.
-  const heroSub = useRef(custody.heroSub + ' Sellers pay a flat 2% fee when an item sells.').current;
 
   // Toast state hoisted to the top of App() — earlier in the body, effects
   // at lines ~3986/4660+/4860 fire toasts before showToast is even declared.
@@ -4491,6 +4521,10 @@ export function App() {
                          sort !== 'price_desc' || minPrice || maxPrice ||
                          minDiscountPct > 0 || dealsOnly || newOnly ||
                          affordableOnly || listingTypeFilter !== 'ALL';
+    if (!hasAnyFilter && steamOnly) {
+      showToast(`"${destinationWord(0)}" can't be saved in a search. Add another filter first.`, 'err');
+      return;
+    }
     if (!hasAnyFilter) {
       showToast('Adjust at least one filter before saving a search.', 'err');
       return;
@@ -4554,9 +4588,11 @@ export function App() {
     // fresh listing matches; surfacing it here raises retention.
     // Signed-out saves live only in this browser, so no alert can fire.
     const verb = existing ? 'Updated' : 'Saved';
-    showToast(me
+    // A saved search has no place for it, so a match may be a copy that stays here.
+    const without = steamOnly ? ` "${destinationWord(0)}" is not saved with it.` : '';
+    showToast((me
       ? `${verb} search "${entry.name}" — you'll get a match alert when a fresh listing fits.`
-      : `${verb} search "${entry.name}" in this browser. Sign in to get match alerts.`, 'ok');
+      : `${verb} search "${entry.name}" in this browser. Sign in to get match alerts.`) + without, 'ok');
     if (!me) return;
     try {
       const { upsertSavedSearch } = await import('./api.js');
@@ -4599,6 +4635,7 @@ export function App() {
     setDealsOnly(s.dealsOnly === true);
     setNewOnly(s.newOnly === true);
     setAffordableOnly(s.affordableOnly === true);
+    setSteamOnly(false);
     const validTypes = ['ALL', 'BUY_NOW', 'AUCTION'];
     setListingTypeFilter(validTypes.includes(s.listingType) ? s.listingType : 'ALL');
   };
@@ -4825,6 +4862,9 @@ export function App() {
   // Batch 812 — hydrate from `?aff=1`.
   const [affordableOnly, setAffordableOnly] = useState(__urlParams.get('aff') === '1');
 
+  // Leaves out what SkinBox sells itself: those copies stay on the site.
+  const [steamOnly, setSteamOnly] = useState(__urlParams.get('steam') === '1');
+
   // item detail
   const [selected, setSelected]         = useState(null);
   // Cold deep-link guard: when the very first URL is already /item/:id, seed
@@ -4860,6 +4900,10 @@ export function App() {
   // Retry gives way to the loading skeleton; once the load settles, focus
   // the new Retry or the item page instead of leaving it on <body>.
   const itemRetryFocusRef = useRef(false);
+  // The price the page came with is for the page's first opening only.
+  useEffect(() => {
+    if (bootItem && (itemRetry > 0 || bootItem.path !== location.pathname)) bootItem = null;
+  }, [route.path, itemRetry]);
   // Same after a purchase, which re-loads the page the Buy button was on: the
   // item's name, so the next key press can't buy or open anything by itself.
   const itemBoughtFocusRef = useRef(false);
@@ -4939,6 +4983,8 @@ export function App() {
     setWalletInitialTab('deposit');
     navigate(paths.wallet());
   };
+  // The purchase to ask about again, once, on the page the way back leads to.
+  const [confirmAgain, setConfirmAgain] = useState(null);
   // Drop a cart-shortfall prefill once the user leaves /wallet by any route
   // other than its close button, so the wallet nav button later opens clean.
   useEffect(() => { if (routeName !== 'wallet') setWalletPrefillAmount(null); }, [routeName]);
@@ -5896,8 +5942,33 @@ export function App() {
   // Browser Back/Forward with the confirm open left it floating over the
   // item page the user went back to. It belongs to /cart only.
   useEffect(() => { if (routeName !== 'cart') setCartConfirmOpen(false); }, [routeName]);
+  useEffect(() => {
+    if (confirmAgain?.href !== '/cart' || routeName !== 'cart' || !me || !wallet || cart.length === 0) return;
+    setConfirmAgain(null);
+    if (Date.now() - confirmAgain.at < 60_000) setCartConfirmOpen(true);
+  }, [confirmAgain, routeName, !!me, !!wallet, cart.length]);
   const cartPaused = me ? purchasesPausedText(wallet) : null;
   const cartMissing = me && !cartPaused ? missingFor(wallet, cartTotal) : 0;
+  /** True once the server took it; its reason stands in the dialog otherwise. */
+  const saveCartUrl = async () => {
+    const saved = await setTradeUrl(cartUrl.trim());
+    if (!saved || saved.error || saved.code) {
+      setCartUrlErr((saved && (saved.message || saved.error)) || 'That trade URL was not accepted. Check it and try again.');
+      return false;
+    }
+    try { await loadMe(); } catch (_) { /* the purchase does not depend on it */ }
+    return true;
+  };
+  const cartUrlBusyRef = React.useRef(false);
+  const topUpForCart = async () => {
+    if (cartUrlBusyRef.current) return;
+    cartUrlBusyRef.current = true;
+    // Refused, or the dialog closed meanwhile: stay here.
+    try { if (cartTradeUrlMissing && (!await saveCartUrl() || !cartConfirmPanelRef.current)) return; }
+    finally { cartUrlBusyRef.current = false; }
+    setCartConfirmOpen(false);
+    startTopUp({ href: '/cart', label: 'your cart', price: cartTotal });
+  };
   const doCheckout = async () => {
     if (cart.length === 0) return;
     // Synchronous in-flight latch — a rapid double-click on Confirm must not fire
@@ -5910,14 +5981,7 @@ export function App() {
     try {
       // Saved first, as in the single-item confirm. A refused URL stays in the
       // dialog with the server's reason: nothing has been charged yet.
-      if (cartTradeUrlMissing) {
-        const saved = await setTradeUrl(cartUrl.trim());
-        if (!saved || saved.error || saved.code) {
-          setCartUrlErr((saved && (saved.message || saved.error)) || 'That trade URL was not accepted. Check it and try again.');
-          return;
-        }
-        try { await loadMe(); } catch (_) { /* the purchase does not depend on it */ }
-      }
+      if (cartTradeUrlMissing && !await saveCartUrl()) return;
       const ids = cart.map(x => x.id);
       // Build the expectedPrices map from whatever price the user
       // actually saw in the confirm dialog. Prefer the fresh server
@@ -6932,6 +6996,7 @@ export function App() {
       if (!has('deals')) setDealsOnly(false);
       if (!has('new')) setNewOnly(false);
       if (!has('aff')) setAffordableOnly(false);
+      if (!has('steam')) setSteamOnly(false);
       if (!has('discount')) setMinDiscountPct(0);
       // The URL leaves sort out when it is the default (High→Low), so a
       // shared link without one means High→Low, not the viewer's own
@@ -6969,6 +7034,7 @@ export function App() {
     if (params.get('deals') === '1') setDealsOnly(true);
     if (params.get('new') === '1') setNewOnly(true);
     if (params.get('aff') === '1') setAffordableOnly(true);
+    if (params.get('steam') === '1') setSteamOnly(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeName, route.path, window.location.search]);
 
@@ -6997,6 +7063,7 @@ export function App() {
     if (dealsOnly)                 qs.set('deals', '1');
     if (newOnly)                   qs.set('new', '1');
     if (affordableOnly)            qs.set('aff', '1');
+    if (steamOnly)                 qs.set('steam', '1');
     if (listingTypeFilter && listingTypeFilter !== 'ALL') {
       qs.set('type', listingTypeFilter);
     }
@@ -7016,7 +7083,7 @@ export function App() {
     }
     if (!nextSearch) window.history.replaceState({ ...(window.history.state || {}), marketBare: true }, '');
   }, [routeName, search, sort, category, rarity, minPrice, maxPrice,
-      minDiscountPct, dealsOnly, newOnly, affordableOnly, listingTypeFilter, marketView, readTick]);
+      minDiscountPct, dealsOnly, newOnly, affordableOnly, steamOnly, listingTypeFilter, marketView, readTick]);
 
   // What the grid asks the server for. Page 1 and Load more send the same
   // filters and sort, so later pages continue the same filtered list.
@@ -7034,10 +7101,11 @@ export function App() {
     // The server compares with the signed-in wallet itself; the balance is
     // never put in an address. Signed out, it filters nothing.
     aff:      affordableOnly ? 1 : null,
+    steam:    steamOnly ? 1 : null,
     // The server knows whose they are; signed out, it filters nothing.
     hideMine: hideMine ? 1 : null
   }), [sort, category, rarity, minPrice, maxPrice, search, listingTypeFilter,
-      dealsOnly, minDiscountPct, newOnly, affordableOnly, hideMine]);
+      dealsOnly, minDiscountPct, newOnly, affordableOnly, steamOnly, hideMine]);
 
   // 2026-05-20 — monotonic load generation. Bumped on every fresh
   // (non-silent) listings fetch so an in-flight loadMore() can detect
@@ -7092,7 +7160,7 @@ export function App() {
           // not counted as sold. Only a short page shows every match.
           // Nor do the quick filters: a listing leaves New by turning a day old
           // and Deals when Steam's price moves.
-          const quickOn = marketQuery.deals || marketQuery.discount || marketQuery.new || marketQuery.aff || marketQuery.hideMine;
+          const quickOn = marketQuery.deals || marketQuery.discount || marketQuery.new || marketQuery.aff || marketQuery.steam || marketQuery.hideMine;
           // One row per item: another copy taking the row over is no sale.
           const soldCount = data.length >= 100 || quickOn || byItem || wasByItem ? 0 : [...prevIds].filter(id => !nextIds.has(id)).length;
           // Gated by the Settings > "Sale notifications" toggle. Default
@@ -7542,6 +7610,10 @@ export function App() {
     window.addEventListener('sb:money-settled', on);
     return () => window.removeEventListener('sb:money-settled', on);
   }, []);
+  // The last thing bought from an item page, said there also after a reload.
+  const [lastBought, setLastBought] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('sb_bought') || 'null'); } catch (_) { return null; }
+  });
   const handleBuy = async (listingId, expectedPrice) => {
     // In-flight guard — a double-click (or a second Buy on the next-cheapest
     // listing after a grid refresh) must not fire two purchase POSTs. A ref,
@@ -7570,7 +7642,7 @@ export function App() {
         showToast(msg, 'err');
         // Stale view (sold / removed / repriced since render): re-load so the
         // dead row and the header balance don't linger.
-        if (['LISTING_NOT_AVAILABLE', 'PRICE_CHANGED', 'LISTING_CHANGED', 'NETWORK_ERROR', 'REQUEST_UNKNOWN'].includes(res.code)) {
+        if (['LISTING_NOT_AVAILABLE', 'PRICE_CHANGED', 'LISTING_CHANGED', 'WALLET_BUSY', 'NETWORK_ERROR', 'REQUEST_UNKNOWN'].includes(res.code)) {
           if (routeName === 'item') setItemRetry(n => n + 1);
           load();
           loadWallet();
@@ -7582,7 +7654,12 @@ export function App() {
       // staring at "Item not found · removed or never existed" right after
       // a successful buy. Re-load the item instead, so the bought listing
       // drops out and any other listings of the same item stay on screen.
-      if (routeName === 'item') { itemBoughtFocusRef.current = true; setItemRetry(n => n + 1); }
+      if (routeName === 'item') {
+        const mine = { itemId: String(route.params?.id), me: me?.id, price: Number(res?.price ?? expectedPrice), house: res?.tradeOpened === false };
+        setLastBought(mine);
+        try { sessionStorage.setItem('sb_bought', JSON.stringify(mine)); } catch (_) {}
+        itemBoughtFocusRef.current = true; setItemRetry(n => n + 1);
+      }
       else setSelected(null);
       // The purchase creates an escrow trade; the item only lands in
       // inventory after the seller sends + buyer confirms. Old toast
@@ -7672,6 +7749,7 @@ export function App() {
     setDealsOnly(false);
     setNewOnly(false);
     setAffordableOnly(false);
+    setSteamOnly(false);
     setListingTypeFilter('ALL');
     // Hide-mine is remembered across visits, so an empty grid it caused
     // must be clearable from here too.
@@ -7689,7 +7767,7 @@ export function App() {
   // listings' own filters wait, unseen, until the listings are back.
   const ordersView = marketView === 'buyorders';
   const filtersActive = !!(search || category !== 'All' || rarity !== 'All' || (!ordersView && (minPrice || maxPrice ||
-    minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || hideMine)));
+    minDiscountPct > 0 || listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOnly || steamOnly || hideMine)));
 
   // A shared Affordable link filters nothing signed out or with an empty wallet
   // (ListingController.spendableBalance), so no chip may say it does.
@@ -8466,9 +8544,8 @@ export function App() {
       h('div', { className: 'csfloat-home-hero-inner' },
         h('div', { className: 'csfloat-home-hero-copy' },
           h('h1', { className: 'csfloat-home-hero-title' }, 'Buy & Sell s&box Skins'),
-          // Custody is a runtime fact (STEAM_BOT_BASE_URL), not a constant —
-          // custodyCopy resolves it so this line can't outlive the config.
-          h('p', { className: 'csfloat-home-hero-sub' }, heroSub),
+          h('p', { className: 'csfloat-home-hero-sub' }, FRONT_SUB),
+          h(HeroSearch),
           h('div', { className: 'csfloat-home-hero-actions' },
             h('a', {
               className: 'csfloat-home-hero-cta primary',
@@ -8789,7 +8866,7 @@ export function App() {
         h('div', { className: 'csfloat-home-journey-left' },
           h('h2', { className: 'csfloat-home-journey-title' }, 'A trade clears in six clean steps.'),
           h('p', { className: 'csfloat-home-journey-blurb' },
-            'No Discord deals and no sending first. Your payment is held in escrow, the item comes to you as a Steam trade offer, and the seller is paid when delivery is confirmed.')
+            `No Discord deals and no sending first. When you buy from another player, your payment is held in escrow, the item goes to Steam as a trade offer, and the seller is paid when delivery is confirmed. An item ${BRAND.name} sells itself stays on ${BRAND.name}: it is yours as soon as you pay, but can’t be moved to Steam.`)
         ),
         h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
           [
@@ -9258,6 +9335,12 @@ export function App() {
         !ordersView && h('details', { className: 'filter-section', open: true, 'aria-labelledby': 'filter-title-quick' },
           h('summary', { className: 'filter-title', id: 'filter-title-quick' }, 'Quick filters'),
           h('button', {
+            className: 'filter-toggle',
+            onClick: () => setSteamOnly(v => !v),
+            title: `Leave out what ${BRAND.name} sells itself: those items can't be moved to your Steam inventory`,
+            'aria-pressed': steamOnly
+          }, destinationWord(0)),
+          h('button', {
             className: `deals-chip filter-toggle ${dealsOnly ? 'active' : ''}`,
             onClick: () => setDealsOnly(d => !d),
             title: 'Only show listings priced below the Steam Market price',
@@ -9491,7 +9574,7 @@ export function App() {
         ),
           // An advert often lands here, so the two promises stand here too. A buyer
           // is charged the listed price (PurchaseService); the FAQ says both in full.
-          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, 'Payment held until the item is yours · no buying fee'),
+          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, "Payment held until it's yours · only a card fee"),
           // Saved searches — dropdown of named filter presets. "Save current"
           // prompts for a name and stashes the full filter state. Picking
           // an entry re-applies every field in one click. Deliberately in
@@ -9577,7 +9660,7 @@ export function App() {
         // A price box holding "abc" or "-3" filters nothing (cleanPriceParam
         // drops it), so it gets no chip claiming it does.
         (search || category !== 'All' || rarity !== 'All' || (!ordersView && (cleanPriceParam(minPrice) != null || cleanPriceParam(maxPrice) != null || minDiscountPct > 0 ||
-         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOn))) &&
+         listingTypeFilter !== 'ALL' || dealsOnly || newOnly || affordableOn || steamOnly))) &&
           // a11y: each chip describes a REMOVAL action — without an
           // explicit aria-label a SR user just hears "Hats, X". The
           // ' ✕' glyph is also wrapped with aria-hidden so the same
@@ -9619,7 +9702,9 @@ export function App() {
             newOnly && h('button', { className: 'filter-chip', onClick: () => setNewOnly(false), 'aria-label': 'Remove New (last 24h) filter' },
               h('strong', null, 'New'), h('span', { 'aria-hidden': true }, ' ✕')),
             affordableOn && h('button', { className: 'filter-chip', onClick: () => setAffordableOnly(false), 'aria-label': 'Remove Affordable (within wallet balance) filter' },
-              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕'))
+              h('strong', null, 'Affordable'), h('span', { 'aria-hidden': true }, ' ✕')),
+            steamOnly && h('button', { className: 'filter-chip', onClick: () => setSteamOnly(false), 'aria-label': `Remove ${destinationWord(0)} filter` },
+              h('strong', null, destinationWord(0)), h('span', { 'aria-hidden': true }, ' ✕'))
             ),
             h('button', { className: 'filter-chip clear-all', onClick: clearFilters, 'aria-label': 'Clear all active filters' },
               h('strong', null, 'Clear all'))
@@ -9689,7 +9774,7 @@ export function App() {
                 // A quick filter (Deals, New, Affordable, Hide mine) can
                 // empty a type-filtered grid too; that is "nothing matches",
                 // not "no auctions right now".
-                const quickOn = dealsOnly || newOnly || affordableOnly || (hideMine && !!me?.id);
+                const quickOn = dealsOnly || newOnly || affordableOnly || steamOnly || (hideMine && !!me?.id);
                 const onlyTypeFilter  = !hasQueryFilters && listingTypeFilter !== 'ALL' && !quickOn;
                 const hasQuickFilters = !hasQueryFilters && quickOn;
                 const isError = !!loadError;
@@ -9708,7 +9793,7 @@ export function App() {
                   // Name the filters that are on (as their chips do): price
                   // and discount can't be on here, Affordable and Hide mine can.
                   const on = [listingTypeFilter === 'AUCTION' ? 'Auctions only' : listingTypeFilter !== 'ALL' && 'Buy-now only',
-                    dealsOnly && 'Deals', newOnly && 'New', affordableOnly && 'Affordable',
+                    dealsOnly && 'Deals', newOnly && 'New', affordableOnly && 'Affordable', steamOnly && destinationWord(0),
                     hideMine && me?.id && 'Hide mine'].filter(Boolean);
                   const named = on.length > 1 ? on.slice(0, -1).join(', ') + ' or ' + on[on.length - 1] : on[0];
                   sub   = on.length ? 'Try clearing the ' + named + ' filter' + (on.length > 1 ? 's' : '') + ' to broaden the view.' : 'Try clearing your filters to broaden the view.';
@@ -9770,7 +9855,7 @@ export function App() {
                       onClick: () => {
                         clearFilters();
                         setListingTypeFilter('ALL');
-                        setDealsOnly(false); setNewOnly(false); setAffordableOnly(false);
+                        setDealsOnly(false); setNewOnly(false); setAffordableOnly(false); setSteamOnly(false);
                         // This button goes away with the empty state; land on
                         // the category strip's "All" tab instead of <body>.
                         document.querySelector('.csfloat-subnav-tab')?.focus();
@@ -9982,7 +10067,10 @@ export function App() {
             initialTab: route.params?.tab || (new URLSearchParams(window.location.search).has('connect') ? 'withdraw' : walletInitialTab),
             prefillAmount: walletPrefillAmount,
             buyReturn: buyReturn && buyReturn.uid === me.id ? buyReturn : null,
-            onBuyReturn: () => keepBuyReturn(null)
+            onBuyReturn: (paid) => {
+              if (paid && buyReturn && !buyReturn.kind) setConfirmAgain({ href: buyReturn.href, listingId: buyReturn.listingId, at: Date.now() });
+              keepBuyReturn(null);
+            }
           })
     ),
     routeName === 'stall' && h(InfoModal, {
@@ -11056,8 +11144,10 @@ export function App() {
                               onClick: (e) => e.stopPropagation(),
                               title: `View ${it.sellerName}'s stall`
                             }, it.sellerName)
-                          : h('span', null, it.sellerName)
-                      )
+                          : h('span', null, it.sellerName),
+                        '  '
+                      ),
+                      h(Destination, { sellerUserId: it.sellerUserId })
                     ),
                     stale
                       ? h('div', { className: 'cart-flag is-down' }, 'No longer available')
@@ -11118,25 +11208,23 @@ export function App() {
                 h('span', null, 'Subtotal'),
                 h('span', { className: 'mono' }, privacy ? '$•••••' : fmt(cartTotal))
               ),
+              // Only what goes to Steam waits in escrow; a copy SkinBox sells
+              // itself is the buyer's on payment and stays on the site.
               h('div', { className: 'cart-summary-row' },
-                h('span', null, 'Trade escrow'),
-                h('span', null, 'Held until the trade completes')
+                ...(cart.every(it => it.sellerUserId === null)
+                  ? [h('span', { key: 'k' }, destinationWord(null)), h('span', { key: 'v' }, 'Yours as soon as you pay')]
+                  : [h('span', { key: 'k' }, 'Trade escrow'), h('span', { key: 'v' }, cart.some(it => it.sellerUserId === null)
+                      ? 'For what goes to Steam' : 'Held until the trade completes')])
               ),
               cartSavings > 0 && h('div', { className: 'cart-summary-row cart-summary-savings' },
                 h('span', null, 'Savings vs Steam'),
                 h('span', { className: 'mono' }, privacy ? '$•••••' : (fmt(cartSavings)))
               ),
-              // Buyer fee — csfloat parity. csfloat's cart summary
-              // prominently states the buyer pays no fee; the wallet is
-              // debited exactly the subtotal (Total below == Subtotal), so
-              // this is a display-only clarity row. Reuses the Savings row's
-              // `cart-summary-savings` treatment so the value renders in the
-              // same canonical positive-green (the design.css rule keys on
-              // that row class) with a neutral grey label. No fee math is
-              // touched — buyer genuinely pays 0.
+              // Ours is nothing: the wallet pays exactly the subtotal. A card
+              // top-up carries Stripe's fee, said under the total.
               h('div', { className: 'cart-summary-row' },
-                h('span', null, 'Buyer fee'),
-                h('span', { className: 'mono' }, 'Free')
+                h('span', null, `${BRAND.name} buying fee`),
+                h('span', { className: 'mono' }, 'None')
               ),
               // Total is the bare subtotal — the server debits exactly the
               // item price with no buyer fee, so this matches the Confirm
@@ -11146,6 +11234,7 @@ export function App() {
                 h('span', { className: 'mono' }, privacy ? '$•••••' : fmt(cartTotal))
               ),
               !privacy && approxNote(cartTotal) && h('div', { className: 'item-sub' }, approxNote(cartTotal)),
+              !privacy && !cartHasStale && h(CardPrice, { me, meCheck, wallet, price: cartTotal, className: 'item-sub' }),
               h('div', { className: 'cart-summary-actions' },
                 // The rows and this button go once the cart is empty; land on the empty state's Browse link, not <body>.
                 h('button', { className: 'btn btn-ghost', onClick: (e) => clearCart(e.currentTarget) }, 'Clear cart'),
@@ -11335,14 +11424,10 @@ export function App() {
             'data-testid': anySeller ? 'delivery-expectation-seller' : 'delivery-expectation-platform'
           },
             h(MaterialIcon, { name: anySeller ? 'schedule' : 'bolt', size: 20 }),
-            h('span', null, anySeller
-              ? h('span', null,
-                  h('strong', null, 'Delivery is not instant. '),
-                  'Your wallet is charged now and the item comes to you as a Steam trade offer' + custodyCopy().offerFrom + '. ',
-                  'Your money stays in escrow until the item is yours — and if it is never sent, ',
-                  'the purchase cancels itself and you are refunded in full.',
-                  // trade.auto-release-days, as in the FAQ above (BuyerDoubtsDbSpec).
-                  " If Steam holds the trade and the item still hasn't reached you, open a dispute within 8 days of it being marked sent. After that the seller is paid automatically.",
+            h('div', null, anySeller
+              ? h('div', null,
+                  // trade.seller-response-days and trade.auto-release-days, as in the FAQ above (BuyerDoubtsDbSpec).
+                  h(DeliveryBrief, { days: 3, confirmDays: 8, offerFrom: custodyCopy().offerFrom }),
                   // A mixed cart: the house items do not wait on anyone, and
                   // the copy above alone told the buyer they all did.
                   (() => {
@@ -11351,7 +11436,7 @@ export function App() {
                       ` ${house === 1 ? 'One item here is' : `${house} items here are`} held by ${BRAND.name} and ${house === 1 ? 'goes' : 'go'} straight to your Platform Inventory. You can sell ${house === 1 ? 'it' : 'them'} again here, but not move ${house === 1 ? 'it' : 'them'} to your Steam inventory.`);
                   })())
               : h('span', null,
-                  h('strong', null, 'Delivered in-platform. '),
+                  h('strong', null, destinationWord(null), '. '),
                   `These listings are held by ${BRAND.name}, so there is no seller to wait on and no Steam trade offer to accept. You can sell them again here, but they can't be moved to your Steam inventory.`))
           );
         })(),
@@ -11373,7 +11458,7 @@ export function App() {
                 // Matches the cart-list row styling so the buyer can
                 // eyeball which seller(s) they're about to commit to
                 // before the wallet is charged.
-                it.sellerName && h('span', { className: 'cart-confirm-seller' }, it.sellerName),
+                it.sellerName && h('span', { className: 'cart-confirm-seller' }, [it.sellerName, destinationWord(it.sellerUserId)].filter(Boolean).join(' · ')),
                 priceMoved && h('span', {
                   className: 'is-warn',
                   title: `Price changed since added to cart (was ${fmt(it.price)})`
@@ -11400,7 +11485,7 @@ export function App() {
         ),
         // The server refuses a person's listing without a trade URL. Asked for
         // here, as in the single-item confirm: the way to Profile led out of the cart.
-        me && cartTradeUrlMissing && !cartPaused && !(cartMissing > 0) && h(TradeUrlField, {
+        me && cartTradeUrlMissing && !cartPaused && !(cartMissing > 0 && depositsClosedText(wallet)) && h(TradeUrlField, {
           id: 'cart-tradeurl', label: 'Where should your items be sent?', value: cartUrl, error: cartUrlErr,
           onChange: (v) => { setCartUrl(v); setCartUrlErr(''); }
         }),
@@ -11473,9 +11558,10 @@ export function App() {
           }, cartBusy ? 'Close' : 'Cancel'),
           cartMissing > 0 ? !depositsClosedText(wallet) && h('button', {
             className: 'btn btn-accent',
-            disabled: cartBusy || cartHasStale,
-            onClick: () => { setCartConfirmOpen(false); startTopUp({ href: '/cart', label: 'your cart', price: cartTotal }); }
-          }, `Add ${fmt(depositFor(wallet, cartMissing))}`) : h('button', {
+            disabled: cartBusy || cartHasStale || (cartTradeUrlMissing && !cartUrl.trim()),
+            title: cartTradeUrlMissing && !cartUrl.trim() ? 'Paste your Steam trade URL first' : undefined,
+            onClick: topUpForCart
+          }, `${cartTradeUrlMissing ? 'Save trade URL & add' : 'Add'} ${fmt(depositFor(wallet, cartMissing))}`) : h('button', {
             className: 'btn btn-accent',
             onClick: doCheckout,
             // Batch 789 — also gate the Confirm button on trade-URL
@@ -11617,6 +11703,7 @@ export function App() {
             history: selected.history,
             historyFailed: !!selected.historyFailed,
             bids: selected.bids,
+            bought: me && lastBought && lastBought.me === me.id && lastBought.itemId === String(selected.item?.id) ? lastBought : null,
             me,
             meCheck,
             onRetryMe: retryMe,
@@ -11635,6 +11722,7 @@ export function App() {
             onClose: () => closeToPrevious(paths.market()),
             onBuy: handleBuy,
             onTopUp: startTopUp,
+            confirmAgain, onConfirmAgain: () => setConfirmAgain(null),
             onMakeOffer: handleMakeOffer,
             // Also re-read this item and its listings: a bid or a settled auction
             // otherwise left the old price, sold count and a live Bid on the page.

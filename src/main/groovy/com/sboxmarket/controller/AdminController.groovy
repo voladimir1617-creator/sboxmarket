@@ -72,7 +72,7 @@ class AdminController {
     @GetMapping("/stats")
     ResponseEntity<Map> stats(HttpServletRequest req) {
         requireAdmin(req)
-        ResponseEntity.ok(adminService.dashboardStats())
+        ResponseEntity.ok(adminService.dashboardStats() + [simulator: adminSimulatorService != null && adminSimulatorService.refusalReason() == null])
     }
 
     /** System-health snapshot — JVM memory, thread count, Hikari pool

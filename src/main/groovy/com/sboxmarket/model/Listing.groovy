@@ -250,6 +250,12 @@ class Listing {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     Integer copies
 
+    /** True on the seller's own Sold list while the sale is in dispute, so its
+     *  money is not counted as his yet. Left out everywhere else. Not persisted. */
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    Boolean inDispute
+
     /** True when it left the market without a sale: an ended auction goes back
      *  to its seller as SOLD to themselves, so status alone says it sold. */
     @Transient

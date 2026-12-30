@@ -117,12 +117,14 @@ class FrontPageOpeningSpec extends Specification {
         given:
         def app = new File('src/main/resources/static/js/app.js').text
         def utils = new File('src/main/resources/static/js/utils.js').text
-        def neutral = (utils =~ /known: {4}false,[\s\S]*?heroSub: {3}'([^']+)'/)[0][1]
+        def form = '<form class="search-wrap hero-search" role="search" action="/market">'
 
         expect:
         app.contains("}, '${OpenGraphController.FRONT_TITLE}')")
-        app.contains("custody.heroSub + ' Sellers pay a flat 2% fee when an item sells.'")
-        OpenGraphController.FRONT_SUB == neutral + ' Sellers pay a flat 2% fee when an item sells.'
+        utils.contains("export const FRONT_SUB = '" + OpenGraphController.FRONT_SUB.replace("'", "\\'") + "';")
+        app.contains("className: 'csfloat-home-hero-sub' }, FRONT_SUB)")
+        page('/').contains(form)
+        ['Search hats, jackets, shoes…', 'Search the market'].every { app.contains("'" + it + "'") && page('/').contains('"' + it + '"') }
         app.contains('const HERO_SIZES = [' + OpenGraphController.HERO_SIZES.collect { "'${it}'" }.join(', ') + '];')
     }
 

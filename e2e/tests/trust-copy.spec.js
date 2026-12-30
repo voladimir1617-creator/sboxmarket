@@ -69,6 +69,7 @@ test('the buy confirm prices only what the click charges', async ({ page }) => {
   const sum = rows.reduce((a, t) => a + Number(t.replace(/[^0-9.]/g, '')), 0);
   const total = Number((await dialog.locator('.cart-confirm-total-amt').innerText()).replace(/[^0-9.]/g, ''));
   expect(sum).toBeCloseTo(total, 2);
-  await expect(dialog.getByTestId('buy-confirm-protection-note')).toContainText('refunded either way');
+  // Trade Protection can't be chosen here: it is offered, with its terms, on the trade (the test above).
+  await expect(dialog).not.toContainText('Trade Protection');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 });

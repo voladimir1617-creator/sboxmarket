@@ -24,7 +24,7 @@ class FirstBuyerPromisesSpec extends Specification {
     def "no page says the seller is paid only after delivery"() {
         expect:
         [js('utils'), js('app'), js('modals'), js('item-modal'), js('help-modal'), OG].every { !it.contains('paid only after delivery') }
-        js('utils').contains(OpenGraphController.FRONT_SUB.replace(' Sellers pay a flat 2% fee when an item sells.', ''))
+        !OpenGraphController.FRONT_SUB.contains('after delivery')
     }
 
     @Unroll

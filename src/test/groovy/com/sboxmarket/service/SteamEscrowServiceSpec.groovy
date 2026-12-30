@@ -528,7 +528,7 @@ class SteamEscrowServiceSpec extends Specification {
         1 * listingRepository.findById(10L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
         // seller told to re-list
-        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
+        1 * notificationService.safePush(1L, 'TRADE_DEPOSIT', _, _, _, '/sell')
         // sweeper does NOT touch any bot network API (timed-out deposit = item
         // never reached the bot; nothing to return/poll)
         0 * bot.requestItems(_, _, _)
@@ -636,6 +636,52 @@ class SteamEscrowServiceSpec extends Specification {
         0 * escrowRepository._
         0 * listingRepository._
         0 * notificationService._
+    }
+
+    def "sweep: the seller hears once, by bell and by email, which items were given up"() {
+        given:
+        bot.enabled >> true
+        service.depositTimeoutHours = 24
+        def emails = Mock(EmailService)
+        service.emailService = emails
+        def old = System.currentTimeMillis() - (48L * 60L * 60L * 1000L)
+        def rows = ['Gumball Machine', 'Halloween Hoodie'].withIndex().collect { name, i ->
+            new EscrowedItem(id: 21L + i, listingId: 31L + i, sellerUserId: 1L, marketHashName: name,
+                    custodyState: EscrowedItem.PENDING_DEPOSIT, createdAt: old)
+        }
+        def seller = new SteamUser(id: 1L, email: 'n@example.com', displayName: 'Nora')
+        steamUserRepository.findById(1L) >> Optional.of(seller)
+
+        when:
+        service.sweepStalePendingDeposits()
+
+        then:
+        1 * escrowRepository.findStalePendingDeposits(_ as Long, _) >> rows
+        2 * escrowRepository.claimTimeoutPendingDeposit(_, _, _ as Long) >> 1
+        2 * listingRepository.findById(_) >> Optional.empty()
+        1 * notificationService.safePush(1L, 'TRADE_DEPOSIT', 'Listings cancelled · 2 items', {
+            it.contains('Gumball Machine and Halloween Hoodie within 24 hours') }, 31L, '/sell')
+        0 * notificationService._
+        1 * emails.canSendTo(seller, 'TRADES') >> true
+        1 * emails.sendDepositsTimedOut('n@example.com', 'Nora', ['Gumball Machine', 'Halloween Hoodie'], '24 hours')
+    }
+
+    def "an open deposit offer carries the time it is given up, an accepted one does not"() {
+        given:
+        bot.enabled >> true
+        service.depositTimeoutHours = 24
+        def at = System.currentTimeMillis()
+        escrowRepository.findByListingIds(_) >> [
+            new EscrowedItem(id: 1L, listingId: 31L, sellerUserId: 1L, depositOfferId: '9', custodyState: EscrowedItem.PENDING_DEPOSIT, createdAt: at),
+            new EscrowedItem(id: 2L, listingId: 32L, sellerUserId: 1L, depositOfferId: '8', custodyState: EscrowedItem.IN_TRADE_PROTECTION,
+                createdAt: at, depositAcceptedAt: at, protectedUntil: at + 1000L)]
+
+        when:
+        def view = service.custodyViewForListings([31L, 32L])
+
+        then:
+        view[31L].acceptBy == at + 24L * 60L * 60L * 1000L
+        view[32L].acceptBy == null
     }
 
     def "sweep: per-row try/catch — one row whose listing revert throws can't abort the batch"() {

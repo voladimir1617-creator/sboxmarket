@@ -61,6 +61,9 @@ class ListingController {
     @Autowired(required = false) com.sboxmarket.service.AnonymousShopService anonymousShopService
     @Autowired(required = false) com.sboxmarket.service.FrontPagePictures frontPagePictures
     @Autowired(required = false) com.sboxmarket.service.AuctionFundsService auctionFundsService
+    @Autowired(required = false) com.sboxmarket.service.StripeService stripeService
+    /** Only on the public demo, where no deposit can be made. */
+    @Autowired(required = false) com.sboxmarket.config.PublicDemoFilter publicDemoFilter
 
     // Batch 659 — canonical enum lists + normaliser live in
     // `com.sboxmarket.util.ListingEnums` (shared with ItemController
@@ -176,6 +179,8 @@ class ListingController {
             deals: dealsOnly, minDiscountPct: Math.min(Math.max(minDiscountPct, 0), 99), newOnly: newOnly,
             budget: affordableOnly ? spendableBalance(viewer) : null,
             hideSellerId: hideMine ? viewer : null,
+            // "Goes to Steam": without the copies SkinBox sells itself, which stay on SkinBox.
+            toSteam: req?.getParameter('steam') in ['1', 'true'],
             // The front page's picks: one copy per item, those priced out of line last.
             showcase: 'true' == req?.getParameter('showcase'),
             // The market grid's one card per item, in any sort.
@@ -625,6 +630,12 @@ class ListingController {
         // the cap. Counted via the existing indexed countSoldBySeller
         // query — no extra scan.
         long total = listingService.countSoldBySeller(userId)
+        try {
+            def disputed = (tradeRepository?.findDisputedListingIds(userId) ?: []) as Set
+            rows.each { if (it.id in disputed) it.inDispute = true }
+        } catch (Exception e) {
+            log.warn("sold list: dispute marks failed for user {}: {}", userId, e.message)
+        }
         ResponseEntity.ok()
             .header("X-Total-Count", String.valueOf(total))
             .body(rows)
@@ -1409,10 +1420,15 @@ class ListingController {
         // purchase transaction actually charges (2026-09-28 review).
         def result
         try {
-            result = com.sboxmarket.config.SaleWatch.confirm {
-                expected != null
-                    ? purchaseService.buy(wallet.id, userId, id, expected)
-                    : purchaseService.buy(wallet.id, userId, id)
+            result = com.sboxmarket.config.WalletRace.again(expected, {
+                def now = listingService.findById(id)
+                now?.status != 'ACTIVE' || com.sboxmarket.util.ListingSight.offMarket(now) ? null : now.price
+            }) {
+                com.sboxmarket.config.SaleWatch.confirm {
+                    expected != null
+                        ? purchaseService.buy(wallet.id, userId, id, expected)
+                        : purchaseService.buy(wallet.id, userId, id)
+                }
             }
         } catch (org.springframework.orm.ObjectOptimisticLockingFailureException lost) {
             throw lostPurchaseRace(id, expected, lost)
@@ -1448,6 +1464,9 @@ class ListingController {
         if (expected != null && now.price != null && now.price.compareTo(expected) != 0) {
             return new com.sboxmarket.exception.BadRequestException("PRICE_CHANGED",
                 "The price moved from \$${expected} to \$${now.price}. You were not charged.")
+        }
+        if (com.sboxmarket.config.WalletRace.lostWallet(lost)) {
+            return new com.sboxmarket.exception.ConflictException("WALLET_BUSY", com.sboxmarket.config.WalletRace.BUSY)
         }
         new com.sboxmarket.exception.ConflictException("LISTING_CHANGED",
             "This listing changed while you were buying it. You were not charged. Check it and try again.")
@@ -1713,7 +1732,10 @@ class ListingController {
             buyerConfirmDays:   buyerConfirmDays,
             // How long sale money waits before it can be withdrawn. Same
             // property and default as StripeService.saleHoldDays.
-            saleHoldDays:       saleHoldDays
+            saleHoldDays:       saleHoldDays,
+            // What a card payment costs, so the price can be told before
+            // sign-in. Null where no card can be charged.
+            cardTerms:          publicDemoFilter?.enabled ? null : stripeService?.cardTerms()
         ] as Map)
     }
 

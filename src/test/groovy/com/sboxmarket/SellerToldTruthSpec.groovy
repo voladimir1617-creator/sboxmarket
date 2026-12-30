@@ -34,6 +34,22 @@ class SellerToldTruthSpec extends Specification {
         !new TradeSafetyController().custody().containsKey('holdHours')
     }
 
+    def "/api/custody names the hours a seller has to accept the bot's offer"() {
+        given:
+        def svc = escrow(true, 192)
+        svc.depositTimeoutHours = 36
+
+        expect:
+        new TradeSafetyController(steamEscrowService: svc).custody().acceptHours == 36
+        svc.acceptWithinText() == '36 hours'
+        !new TradeSafetyController(steamEscrowService: escrow(false, 192)).custody().containsKey('acceptHours')
+    }
+
+    def "a hold date reads like the money dates on the site"() {
+        expect:
+        SteamEscrowService.formatHoldRelease(java.time.Instant.parse('2027-01-07T13:10:00Z').toEpochMilli()) == 'Thu, Jan 7 (UTC)'
+    }
+
     def "a bot offer that ended #status tells the seller there is nothing to do"() {
         when:
         def text = SteamBotResult.sellerNoticeFor(status, 'Wizard Hat')

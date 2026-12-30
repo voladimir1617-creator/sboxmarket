@@ -994,6 +994,17 @@ class BackupFreshnessIsReportedSpec extends Specification {
         BackupFreshnessReporter.class.isAnnotationPresent(Component)
     }
 
+    def "the Health tile is told that the H2 verdict says nothing about #url"() {
+        expect:
+        new BackupFreshnessReporter(datasourceUrl: url,
+            configuredStatusPath: tmp.resolve('none.json').toString()).currentReport().applies == applies
+
+        where:
+        url                                | applies
+        'jdbc:postgresql://db:5432/skinbox' | false
+        'jdbc:h2:file:./data/sboxmarket'   | true
+    }
+
     def "a Postgres server is told once to back up its own database, never sent after the H2 job"() {
         given:
         def logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(BackupFreshnessReporter)

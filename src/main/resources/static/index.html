@@ -149,8 +149,8 @@
        edge + browsers refetch instead of serving a stale design.css (the
        no-cache header alone wasn't defeating the edge cache, so live users
        kept seeing the pre-parity look). index.html itself is no-store. -->
-  <link rel="stylesheet" href="/css/design.css?v=436">
-  <link rel="stylesheet" href="/css/item.css?v=24">
+  <link rel="stylesheet" href="/css/design.css?v=437">
+  <link rel="stylesheet" href="/css/item.css?v=25">
   <!-- What the first paint waits for besides the stylesheets, ahead of the app's
        code. boot-line.js stands in the body, so the browser only asked for it
        after all of that, and the page stayed dark until the last of it. -->
@@ -159,12 +159,12 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin="anonymous" href="/fonts/archivo-latin.woff2">
   <!-- After the stylesheets: nothing is drawn until those are in, and named
        first the scripts took the connection from them. -->
-  <link rel="modulepreload" href="/js/main.js?v=573">
-  <link rel="modulepreload" href="/js/app.js?v=602">
+  <link rel="modulepreload" href="/js/main.js?v=574">
+  <link rel="modulepreload" href="/js/app.js?v=603">
   <link rel="modulepreload" href="/js/utils.js">
   <link rel="modulepreload" href="/js/api.js">
   <link rel="modulepreload" href="/js/primitives.js">
-  <link rel="modulepreload" href="/js/cards.js?v=48">
+  <link rel="modulepreload" href="/js/cards.js?v=49">
   <link rel="modulepreload" href="/js/nav-widgets.js">
   <link rel="modulepreload" href="/js/router.js">
   <link rel="modulepreload" href="/js/info-modal.js">
@@ -193,7 +193,7 @@
     /* boot-line.js: words wait for their typeface, or they were drawn in
        another one and moved when it came. */
     .boot-type .boot-skel .nav-logo-text, .boot-type .boot-skel .boot-skel-link,
-    .boot-type .boot-skel .csfloat-home-hero { visibility: hidden; }
+    .boot-type .boot-skel .csfloat-home-hero, .boot-type .boot-skel .item-panel { visibility: hidden; }
     /* React's createRoot.render() removes #root's children synchronously, so
        the skeleton is replaced in one frame. A tiny CSS fade-in on the new
        content turns the swap from a snap into a 200ms ease — no FOUC. */
@@ -285,6 +285,6 @@
           integrity="sha384-bm7MnzvK++ykSwVJ2tynSE5TRdN+xL418osEVF2DE/L/gfWHj91J2Sphe582B1Bh"
           src="/js/vendor/react-dom.production.min.js"></script>
 
-  <script type="module" src="/js/main.js?v=573"></script>
+  <script type="module" src="/js/main.js?v=574"></script>
 </body>
 </html>

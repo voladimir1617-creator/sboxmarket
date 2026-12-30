@@ -9,7 +9,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/market');
     const line = page.locator('.results-trust');
-    await expect(line).toHaveText('Payment held until the item is yours · no buying fee', { timeout: 15_000 });
+    await expect(line).toHaveText("Payment held until it's yours · only a card fee", { timeout: 15_000 });
     await expect(line).toHaveAttribute('href', '/faq');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await line.click();

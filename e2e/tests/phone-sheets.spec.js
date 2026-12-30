@@ -17,6 +17,7 @@ const PAYOUTS = {
 const DAY = 86_400_000;
 const CASES = {
   'nothing yet': { available: 0 },
+  'some ready, some waiting, some in escrow': { available: 1234.56, held: 1234.56, heldNextFreeAt: Date.now() + DAY, heldAllFreeAt: Date.now() + 3 * DAY, pending: { amount: 1234.56, count: 12 }, onHold: { amount: 99.99, count: 1 } },
   'money waiting': { held: 1234.56 },
   'money waiting and on bids': { held: 1234.56, onBids: 250.5 },
   'the same money waiting and on bids': { available: 0, held: 1234.56, onBids: 1250.5, balance: 1250.5 },
@@ -80,14 +81,24 @@ for (const [name, figures, line] of [
   ['only a dispute', { onHold: { amount: 1, count: 1 } }, '$1.00 in escrow All of it is in dispute, held until support settles it.'],
   ['a wait that ends in parts', { held: 5, heldNextFreeAt: Date.now() + DAY, heldAllFreeAt: Date.now() + 3 * DAY }, /^\$5\.00 in your wallet Withdraw it in parts from /],
   ['a sale our bot delivers', { pending: { amount: 1.96, count: 1, byBot: 1 }, autoReleaseDays: 8 }, '$1.96 in escrow Paid into your wallet once the buyer has the item.'],
+  ['money ready beside money that waits', { available: 3.95, held: 6.67, heldNextFreeAt: Date.now() + DAY }, /^\$3\.95 ready to withdraw \$6\.67 more from .+\.$/],
+  ['money ready and a sale in escrow', { available: 3.95, pending: { amount: 0.2, count: 1 } }, '$3.95 ready to withdraw Also $0.20 in escrow.'],
+  ['a frozen wallet', { available: 3.95, frozen: true }, '$3.95 in your wallet Payouts are paused while your wallet is frozen.'],
   ['nothing', {}, 'Nothing waiting Money from your next sale shows here.'],
 ]) {
   test(`My Stall's money line says what is waiting and until when: ${name}`, async ({ page }) => {
-    await page.route(/\/api\/wallet\/payouts/, (route) => route.fulfill({ json: { ...PAYOUTS, ...figures } }));
+    await page.route(/\/api\/wallet\/payouts/, (route) => route.fulfill({ json: { ...PAYOUTS, available: 0, ...figures } }));
     await page.goto('/me/stall');
     await expect(page.getByTestId('seller-payouts').locator('p')).toHaveText(line, { timeout: 15_000 });
   });
 }
+
+test('My Stall: money that is ready is one press from the withdraw form on a phone', async ({ page }) => {
+  await page.route(/\/api\/wallet\/payouts/, (route) => route.fulfill({ json: { ...PAYOUTS, available: 3.95 } }));
+  await page.goto('/me/stall');
+  await page.getByRole('button', { name: '$3.95 ready to withdraw' }).click({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/wallet\/withdraw/);
+});
 
 test('My Stall: listings come before the rare tools, and an edit has visible labels with Save beside Cancel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

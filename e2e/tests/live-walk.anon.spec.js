@@ -91,17 +91,20 @@ test.describe('buying', () => {
     await page.locator('.item-rail-actions-buy').first().click({ timeout: 15_000 });
     const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId('buy-confirm-protection-note')).toHaveCount(0);
+    await expect(dialog).not.toContainText('Trade Protection');
   });
 
-  test('protection is still offered on an item worth protecting', async ({ page }) => {
+  // It can't be chosen here: the trade offers it, with its terms (trust-copy.spec.js).
+  test('the dialog leaves protection to the trade, also on an item worth protecting', async ({ page }) => {
     await signIn(page, 5);
     const id = await stubItem(page, 3);
     // Short of the price, the dialog offers a top-up instead of extras.
     await page.route('**/api/wallet', (r) => r.fulfill(json({ balance: 50, currency: 'USD' })));
     await page.goto(`/item/${id}`);
     await page.locator('.item-rail-actions-buy').first().click({ timeout: 15_000 });
-    await expect(page.getByRole('dialog', { name: 'Confirm purchase' }).getByTestId('buy-confirm-protection-note')).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
+    await expect(dialog).toContainText('Sent within');
+    await expect(dialog).not.toContainText('Trade Protection');
   });
 
   test('the bought message links to the trade', async ({ page }) => {

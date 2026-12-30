@@ -64,16 +64,24 @@ export function nextPayoutLine(p, now = Date.now(), emailVerified = true) {
 const cents = (v) => Math.round(num(v) * 100);
 const escrowOf = (p) => (cents(p.pending?.amount) + cents(p.onHold?.amount)) / 100;
 
-// The money line: [figure, what happens to it]. Two kinds of money, each under
-// its own name: paid but not yet withdrawable, and in escrow, with the part of
-// it that is in dispute. The first of them leads; the other follows in short.
-function moneyLine(p, money) {
+// The money line: [figure, what happens to it, can it be withdrawn now]. Three
+// kinds of money, each under its own name: ready to withdraw, paid but still
+// waiting, and in escrow, with the part of it that is in dispute. The first of
+// them leads; the others follow in short.
+function moneyLine(p, money, min) {
   const pending = p.pending || {}, now = Date.now();
-  const parts = [];
+  const parts = [], available = num(p.available);
+  const ready = available > 0 && available >= min && !p.frozen && !p.paused;
+  if (available > 0) {
+    parts.push([money(available) + (ready ? ' ready to withdraw' : ' in your wallet'),
+      available < min ? `The smallest withdrawal is ${money(min)}.` : '']);
+  }
   if (num(p.held) > 0) {
     const inParts = p.heldAllFreeAt && p.heldNextFreeAt && day(p.heldAllFreeAt) !== day(p.heldNextFreeAt);
-    parts.push([money(p.held) + ' in your wallet', p.heldNextFreeAt
-      ? `Withdraw it${inParts ? ' in parts' : ''} from ${day(Math.max(p.heldNextFreeAt, now))}.` : 'You can withdraw it later.']);
+    const from = p.heldNextFreeAt && `${inParts ? ' in parts' : ''} from ${day(Math.max(p.heldNextFreeAt, now))}.`;
+    // Beside money that is ready it is one more sentence, not a second lead.
+    if (available > 0) parts[0][1] += ` ${money(p.held)} more${from || ' later.'}`;
+    else parts.push([money(p.held) + ' in your wallet', from ? 'Withdraw it' + from : 'You can withdraw it later.']);
   }
   const escrow = escrowOf(p), disputed = num(p.onHold && p.onHold.amount);
   if (escrow > 0) {
@@ -87,13 +95,13 @@ function moneyLine(p, money) {
   }
   if (!parts.length) parts.push(['Nothing waiting', 'Money from your next sale shows here.']);
   const [[figure, words, note], ...rest] = parts;
-  return [figure, (p.frozen || p.paused ? nextPayoutLine(p).text : words)
+  return [figure, (p.frozen || p.paused ? nextPayoutLine(p).text : words.trim())
     + (note ? ' ' + note + '.' : '')
-    + rest.map(x => ' Also ' + x[0] + (disputed > 0 ? ', ' + money(disputed) + ' of it in dispute' : '') + '.').join('')];
+    + rest.map(x => ' Also ' + x[0] + (disputed > 0 ? ', ' + money(disputed) + ' of it in dispute' : '') + '.').join(''), ready];
 }
 
 // `bidsInAvailable`: money that can be withdrawn and also backs a leading bid.
-export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvailable }) {
+export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvailable, minWithdrawal = 0 }) {
   const [data, setP] = useState(undefined);     // undefined = loading, null = failed
   const [reload, setReload] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -123,7 +131,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvail
   const next = nextPayoutLine(p, Date.now(), emailVerified);
   const history = p.history || [];
   const shown = showAll ? history : history.slice(0, 3);
-  const [figure, words] = loading ? ['\u2014', ''] : moneyLine(p, money);
+  const [figure, words, ready] = loading ? ['\u2014', ''] : moneyLine(p, money, minWithdrawal);
 
   const action = loading
     ? { label: 'Request payout', disabled: true, tip: 'Loading your payouts.' }
@@ -170,7 +178,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvail
     disabled: action.disabled,
     title: action.tip,
     'data-testid': testId,
-    onClick: () => (action.to ? navigate(action.to) : navigate('/wallet/withdraw'))
+    onClick: () => navigate(action.to || '/wallet/withdraw')
   }, action.label);
 
   return h('section', {
@@ -181,7 +189,9 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvail
   },
     h('div', { className: 'seller-payouts-line' },
       h('p', null,
-        h('strong', null, figure), ' ', words),
+        // On a phone the button is inside the details, so the figure leads to the
+        // form too, which says itself what is still to be set up.
+        h('strong', null, ready ? h('button', { type: 'button', className: 'dk-link', onClick: () => navigate('/wallet/withdraw') }, figure) : figure), ' ', words),
       h('button', {
         type: 'button', className: 'btn btn-ghost btn-sm',
         'aria-expanded': open, 'aria-controls': 'seller-payouts-details',

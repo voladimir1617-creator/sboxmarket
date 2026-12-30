@@ -1,7 +1,7 @@
 // Standalone Help Center — FAQ accordion, getting started guide, keyboard
 // shortcut reference, and a Contact Support CTA. Lives on its own route
 // `/help`, but also accepts being opened from any button via the same shell.
-import { h, useState, useEffect, useRef, highlightMatch, useTestMode, testModeCopy, useCustodyCopy, goesLive } from './utils.js';
+import { h, useState, useEffect, useRef, highlightMatch, useTestMode, testModeCopy, useCustodyCopy, goesLive, acceptWithin } from './utils.js';
 import { InfoModal } from './info-modal.js';
 import { MaterialIcon } from './primitives.js';
 import { navigate, paths } from './router.js';
@@ -43,7 +43,7 @@ const FAQ = [
     s: 'trade',
     q: 'How do I list an item I own on Steam?',
     a: "Open Sell Items from the user menu. The Steam Inventory tab shows your s&box items — click any item, pick Buy Now or Auction, set a price (or starting bid + duration for auctions), and hit List for Sale. A 2% platform fee is deducted when it sells.",
-    bot: ' Our bot collects the item by Steam trade offer, and the listing goes live {LIVE}. Until then you can cancel it, but not change its price. An item from Platform Inventory goes live straight away; when it sells, you send it to the buyer yourself within 3 days.',
+    bot: ' Our bot collects the item by Steam trade offer, which you accept{WITHIN}, and the listing goes live {LIVE}. Until then you can cancel it, but not change its price. An item from Platform Inventory goes live straight away; when it sells, you send it to the buyer yourself within 3 days.',
     p2p: ' The listing goes live straight away. When it sells, you send the item to the buyer by Steam trade offer within 3 days.'
   },
   {
@@ -263,7 +263,7 @@ const SELL_STEPS = [
   { icon: 'mail',         title: 'Verify your email', body: 'Add and verify an email address in Profile → Personal Info. You need it to withdraw what you earn.' },
   { icon: 'inventory_2',  title: 'Pick an item in Sell', body: 'Open Sell Items from the user menu. The Steam Inventory tab lists your s&box items; your Steam inventory must be public.' },
   { icon: 'sell',         title: 'Set your price', body: 'Choose Buy Now or Auction, set the price, and press List for Sale. The 2% fee is taken only when it sells.' },
-  { mode: 'bot', icon: 'verified',     title: 'Send the item to our bot', body: "Our bot sends you a Steam trade offer that asks for that one item and gives nothing back. Accept it only if its message ends with the offer code shown in My Stall and it comes from our bot's Steam profile linked there. Your listing goes live {LIVE}, in case the trade is reversed in Steam." },
+  { mode: 'bot', icon: 'verified',     title: 'Send the item to our bot', body: "Our bot sends you a Steam trade offer that asks for that one item and gives nothing back. Accept it only if its message ends with the offer code shown in My Stall and it comes from our bot's Steam profile linked there. Accept it{WITHIN}, or the listing is cancelled. Your listing goes live {LIVE}, in case the trade is reversed in Steam." },
   { mode: 'p2p', icon: 'verified',     title: 'Send the item when it sells', body: 'You are told as soon as it sells. Accept the sale and send the buyer a Steam trade offer within 3 days, then mark it sent. Miss that and the sale cancels and the buyer is refunded.' },
   { mode: 'p2p', icon: 'payments',     title: 'Get paid', body: 'Your price minus the 2% fee goes to your SkinBox wallet when the buyer confirms the item arrived, or 8 days after you mark it sent.' },
   { mode: 'bot', icon: 'payments',     title: 'Wait for a sale', body: 'When it sells, our bot sends the item to the buyer. Your price minus the 2% fee goes to your SkinBox wallet once delivery is confirmed.' },
@@ -401,7 +401,7 @@ export function HelpModal({ onClose }) {
   // comes, only what is true either way is shown.
   const custody = useCustodyCopy();
   const mode = !custody.known ? null : custody.shortLabel === 'escrow-protected' ? 'bot' : 'p2p';
-  const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) + ((mode && item[mode]) || '').replace('{LIVE}', goesLive()) }));
+  const faq = FAQ.map(item => ({ ...item, a: testModeCopy(item.a) + ((mode && item[mode]) || '').replace('{LIVE}', goesLive()).replace('{WITHIN}', acceptWithin()) }));
   const filteredFaq = q.length === 0
     ? faq.map((item, origIdx) => ({ ...item, origIdx }))
     : faq.map((item, origIdx) => ({ ...item, origIdx }))
@@ -458,7 +458,7 @@ export function HelpModal({ onClose }) {
         h('div', { className: 'help-step-num' }, i + 1),
         h('div', null,
           h('div', { className: 'help-step-title', role: 'heading', 'aria-level': 3 }, s.title),
-          h('div', { className: 'help-step-body' }, withLinks(testModeCopy(s.body.replace('{LIVE}', goesLive())))))
+          h('div', { className: 'help-step-body' }, withLinks(testModeCopy(s.body.replace('{LIVE}', goesLive()).replace('{WITHIN}', acceptWithin())))))
       ))
     )),
 

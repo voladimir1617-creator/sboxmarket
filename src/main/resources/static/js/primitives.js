@@ -1,6 +1,8 @@
 // Low-level visual primitives used by cards, rows, and modals.
-import { h, useState, useEffect, useRef, fmt, timeAgo } from './utils.js';
+import { h, useState, useEffect, useRef, fmt, timeAgo, cardPriceText, missingFor, depositsClosedText } from './utils.js';
+import { fetchDeliveryPolicy } from './api.js';
 import { useBackToClose } from './dialog-a11y.js';
+import { BRAND } from './brand.js';
 
 /**
  * Inline-SVG fallbacks for glyphs the SELF-HOSTED Material Symbols subset
@@ -51,6 +53,9 @@ const LINE_ICON_PATHS = {
   check:  ['m5 12 4 4 10-10'],
   clock:  ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
   shield: ['M12 3 5 6v5c0 4.6 3.1 7.7 7 9 3.9-1.3 7-4.4 7-9V6l-7-3Z'],
+  // Out to Steam, and at home on the site (Destination).
+  out:    ['M5 12h14', 'm13 6 6 6-6 6'],
+  home:   ['M4 9.5 5.5 4h13L20 9.5', 'M5.5 12v8h13v-8', 'M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0'],
   external: ['M14 4h6v6', 'M20 4 10 14', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
   star:   ['m12 3 2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 18l-5.9 3.1 1.2-6.6L2.5 9.9l6.6-.9L12 3Z'],
   heart:  ['M12 20.5S3.5 15.6 3.5 9.4A4.6 4.6 0 0 1 12 6.9a4.6 4.6 0 0 1 8.5 2.5c0 6.2-8.5 11.1-8.5 11.1Z'],
@@ -100,6 +105,21 @@ export function LineIcon({ name, size, title, fill }) {
     'aria-label': title || undefined,
     style: { display: 'inline-block', verticalAlign: '-0.15em', flexShrink: 0 }
   }, d.map((p, i) => h('path', { key: i, d: p })));
+}
+
+/** Where a copy goes once it is bought, in the words every page uses. A player's
+ *  copy is sent as a Steam trade offer; one SkinBox sells itself (`sellerUserId`
+ *  null) can only be sold again here. '' while the seller is not known. */
+export const destinationWord = (sellerUserId) => sellerUserId === undefined ? ''
+  : sellerUserId === null ? `Stays on ${BRAND.name}` : 'Goes to Steam';
+export function Destination({ sellerUserId }) {
+  const word = destinationWord(sellerUserId);
+  if (!word) return null;
+  const stays = sellerUserId === null;
+  return h('span', { className: 'gc-online-row', 'data-goes': stays ? 'stays' : 'steam',
+    title: stays ? `Sold by ${BRAND.name}. Yours as soon as you pay, but it can't be moved to your Steam inventory.`
+      : 'Sent to your Steam account as a trade offer.' },
+    h(LineIcon, { name: stays ? 'home' : 'out', size: 14 }), word);
 }
 
 /**
@@ -279,6 +299,41 @@ export function TradeUrlField({ id = 'buy-confirm-tradeurl', label = 'Where shou
       onChange: (e) => onChange(e.target.value)
     }),
     error && h('div', { ref: errRef, id: id + '-err', className: 'wallet-error', role: 'alert' }, error));
+}
+/** What `price` costs by card: for a visitor from an empty wallet, for a
+ *  member what the wallet lacks. Nothing where card payments are off. */
+export function CardPrice({ me, meCheck, wallet, price, className }) {
+  const guest = !me && meCheck === 'done';
+  const [terms, setTerms] = useState(null);
+  useEffect(() => {
+    if (!guest) return;
+    let alive = true;
+    fetchDeliveryPolicy().then(p => { if (alive && p && p.cardTerms) setTerms(p.cardTerms); }).catch(() => { /* nothing is said */ });
+    return () => { alive = false; };
+  }, [guest]);
+  const text = guest ? cardPriceText(terms, price)
+    : me && wallet && !depositsClosedText(wallet) ? cardPriceText(wallet.feeSchedule, missingFor(wallet, price)) : null;
+  return text ? h('div', { className, 'data-testid': 'card-price' }, text) : null;
+}
+/** What a buyer of a person's listing agrees to, in two short lines, and the
+ *  rest behind "How this works". A figure that is not known is left out. */
+export function DeliveryBrief({ days, confirmDays, offerFrom }) {
+  const span = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  return h('div', null,
+    h('div', null, h('strong', null, days == null ? 'Sent to you, or your money back. ' : `Sent within ${span(days)}, or your money back. `),
+      'It comes as a Steam trade offer.'),
+    h('div', null, confirmDays == null ? 'A problem? Open a dispute before the seller is paid.'
+      : `A problem? You have ${span(confirmDays)} from when it is marked sent to open a dispute.`),
+    h('details', null,
+      h('summary', { className: 'is-quiet-link' }, 'How this works'),
+      `Your wallet is charged when you confirm, and the item comes to you as a Steam trade offer${offerFrom}. `,
+      'Your money stays in escrow until the item is yours. ',
+      days == null ? 'If it is never sent, ' : `If it has not been sent within ${span(days)}, `,
+      'the purchase cancels itself and you are refunded in full to your SkinBox wallet.',
+      h('span', { 'data-testid': 'steam-hold-advice' },
+        " If Steam holds the trade and the item still hasn't reached you, open a dispute ",
+        confirmDays == null ? 'before the seller is paid automatically.'
+          : `within ${span(confirmDays)} of it being marked sent. After that the seller is paid automatically.`)));
 }
 export function Money({ value, className }) {
   const s = fmt(value);

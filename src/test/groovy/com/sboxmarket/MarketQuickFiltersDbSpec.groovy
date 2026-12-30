@@ -199,6 +199,29 @@ class MarketQuickFiltersDbSpec extends Specification {
         get([hideMine: 1]).total == 4
     }
 
+    def "Goes to Steam leaves out the copies SkinBox sells itself, one row per item too"() {
+        given:
+        def seller = viewerWith(null)
+        def both = item('both')
+        def house = item('house')
+        def ownCopy = list(both, 1G)
+        def players = list(both, 2G, [sellerUserId: seller])
+        def auction = list(both, 3G, [sellerUserId: seller, listingType: 'AUCTION'])
+        def stays = list(house, 1.5G)
+
+        expect: "in order, on every page and in the total"
+        ids(get([sort: 'price_asc', steam: 1])) == [players.id, auction.id]
+        (0..2).collect { n -> get([limit: 1, offset: n, steam: 1]).total } == [2, 2, 2]
+
+        and: "an item's card shows its cheapest copy that goes to Steam; an item with none has no card"
+        ids(get([sort: 'price_desc', group: 'item', steam: 1])) == [players.id]
+
+        and: "without the filter all of them, as for a value that means nothing"
+        [[:], [steam: 0], [steam: 'x']].every {
+            ids(get([sort: 'price_asc'] + it)) == [ownCopy.id, stays.id, players.id, auction.id]
+        }
+    }
+
     def "a full page of the viewer's own listings doesn't hide the others behind it"() {
         given:
         def me = viewerWith(null)

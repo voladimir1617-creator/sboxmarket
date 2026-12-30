@@ -73,7 +73,7 @@ test('a copy SkinBox holds is not said to be in escrow', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await item(page, [{ sellerUserId: null, sellerName: null }]);
   await page.goto('/item/5');
-  await expect(page.locator(ESCROW).first()).toContainText('Held by SkinBox, yours as soon as you pay', { timeout: 15_000 });
+  await expect(page.locator(ESCROW).first()).toContainText("Stays on SkinBox · Can't be moved to Steam", { timeout: 15_000 });
 });
 
 test('a seller page has the escrow line under the name, and no empty Delivery time', async ({ page }) => {

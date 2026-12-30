@@ -6,7 +6,7 @@ import {
   h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote,
   signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite,
   linkifyText, highlightMatch, useTestMode, testModeCopy, currencySymbol, approxNote, platformFee,
-  sellerPayout, sellerPayoutTotal, useCustodyCopy, goesLive, parseMoneyInput, moneyInputError, serverNow, freeAtText,
+  sellerPayout, sellerPayoutTotal, useCustodyCopy, goesLive, acceptWithin, parseMoneyInput, moneyInputError, serverNow, freeAtText,
   missingFor, TEXT_LINK, TopUpLink, orderMoneyNote, spendable, promised, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
   unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent,
   asStored, useMoneySettled, REVIEW_NEEDS_STARS
@@ -15,7 +15,7 @@ import {
   ItemImage, RarityBadge, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange,
   PriceFreshnessChip, LoadFailed, LoadFailedNote, TradeUrlField, csvLabel, MoreMenu
 } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=48';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=49';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, profilePath, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep, goBack } from './router.js';
@@ -692,13 +692,13 @@ export function AffiliateModal({ onClose }) {
 }
 
 // What we charge, as figures. Rates are the ones the code charges:
-// TradeService.FEE_RATE (2%, seller, on release); nothing added at checkout;
+// TradeService.FEE_RATE (2%, seller, on release); buyers pay the listed price;
 // card deposits and bank payouts carry the payment processor's own fee,
 // passed on and quoted before confirming.
 const FeeFigures = () => h('div', { 'aria-label': 'Fees', role: 'group', 'data-testid': 'faq-fee-tiles', className: 'info-fees' },
   [
     { num: '2%', label: 'Selling fee', sub: 'Paid by the seller, taken from the sale once delivery is confirmed.' },
-    { num: '0%', label: 'Buying fee', sub: 'Buyers pay the listed price, nothing added at checkout.' },
+    { num: '0%', label: 'Buying fee', sub: "Buyers pay the listed price. Topping up by card carries Stripe's fee." },
     { num: 'At cost', label: 'Wallet deposits & withdrawals', sub: "Stripe's processing fee, passed on and shown before you confirm." }
   ].map(f => h('div', { key: f.label, className: 'info-fee' },
     h('div', { className: 'info-fee-num' }, f.num),
@@ -9823,7 +9823,7 @@ export function SellerObligations({ policy, custody, fromSteam, isAuction, net }
     bot && h(React.Fragment, null,
       h('div', { className: 'sell-obligations-title' }, 'Before it goes on sale'),
       h('ul', { className: 'sell-obligations-list' },
-        h('li', null, 'Accept the Steam trade offer our bot sends you for it.'),
+        h('li', null, `Accept the Steam trade offer our bot sends you for it${acceptWithin()}, or the listing is cancelled.`),
         h('li', { 'data-line': 'live' }, 'It goes on sale ', h('strong', null, goesLive()), '. Until then you can cancel it, but not change its price.'))),
     h('div', { className: 'sell-obligations-title' }, 'After it sells'),
     bot
@@ -9933,7 +9933,7 @@ function SellDoor({ onClose, custody, tradePolicy }) {
       h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
         step(1, 'Pick a skin', 'Choose it from your Steam inventory and set your price.'),
         custody.shortLabel === 'escrow-protected'
-          ? step(2, 'Hand it over', `Accept the Steam trade offer from the ${BRAND.name} bot. It goes on sale ${goesLive()}, and stays with the bot until it sells.`)
+          ? step(2, 'Hand it over', `Accept the Steam trade offer from the ${BRAND.name} bot${acceptWithin()}. It goes on sale ${goesLive()}, and stays with the bot until it sells.`)
           : step(2, 'Send it when it sells', 'The buyer’s payment is held and you send the skin by Steam trade offer.'),
         step(3, 'Get paid', `You are paid the price minus the 2% fee after the buyer has the skin: ${fmtUsd(sellerPayout(10))} for a ${fmtUsd(10)} sale.`)),
       tradePolicy?.saleHoldDays && h('p', { className: 'info-note' },
@@ -10588,8 +10588,8 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         'warn'
       );
       else if (held) toast(
-        `${itemName ? `"${itemName}"` : 'Your item'} is reserved at ${fmt(price)} — accept the Steam trade offer from our bot. It goes on sale ${goesLive()}.`,
-        'warn'
+        `${itemName ? `"${itemName}"` : 'Your item'} is reserved at ${fmt(price)} — accept the Steam trade offer from our bot${acceptWithin()}. It goes on sale ${goesLive()}.`,
+        'ok'
       );
       // Away mode hides the new listing, and buy orders skip hidden ones.
       else if (res.hidden === true) toast(
@@ -10782,15 +10782,11 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         // offer that does not exist sent him hunting through Steam for it.
         toast(`${label} is reserved at ${fmt(p)}, but our bot couldn't send you a trade offer for it yet. My Stall shows why.`, 'warn');
       } else if (held) {
-        // 'warn', not 'ok' and not a bare default. utils.toast only knows
-        // ok / warn / err — an unknown kind silently renders as ok, i.e.
-        // pixel-identical to the success toast, which would leave this
-        // whole branch cosmetic. 'warn' also buys 7000ms of dwell instead
-        // of 4500ms, and this toast asks the seller to go do something in
-        // another application, so it needs to be readable that long.
+        // Nothing went wrong, so no warning sign. A text this long stays up
+        // as long as a warning does (utils.toast).
         toast(
-          `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot. It goes on sale ${goesLive()}.`,
-          'warn'
+          `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot${acceptWithin()}. It goes on sale ${goesLive()}.`,
+          'ok'
         );
       } else if (res?.hidden === true) {
         toast(`${label} is ready at ${fmt(p)}, but you're in Away Mode, so buyers can't see it until you turn that off in My Stall.`, 'warn');
@@ -11302,8 +11298,8 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
       }),
       body: (left > 0 ? `${left} without a ${bulkSteam ? 'Steam ' : ''}price ${left === 1 ? 'is' : 'are'} left out.\n\n` : '')
         + (low.length ? `Check the decimal point. Far below the going price:\n${low.map(x => `${x.si.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')}\n\n` : '')
-        + (custody.shortLabel === 'escrow-protected' ? ids.length === 1 ? `Our bot sends you a Steam trade offer for it. Accept it: the item goes on sale ${goesLive()}.\n\n`
-          : `Our bot sends you ${ids.length} Steam trade offers, one for each item. Accept them all: the items go on sale ${goesLive('them')}.\n\n` : '')
+        + (custody.shortLabel === 'escrow-protected' ? ids.length === 1 ? `Our bot sends you a Steam trade offer for it. Accept it${acceptWithin()}, or the listing is cancelled. The item goes on sale ${goesLive()}.\n\n`
+          : `Our bot sends you ${ids.length} Steam trade offers, one for each item. Accept them all${acceptWithin()}: a listing whose offer you don't accept is cancelled. The items go on sale ${goesLive('them')}.\n\n` : '')
         + 'You can cancel each listing in My Stall, and change its price once it is on sale.',
       amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
       confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing', danger: low.length > 0
@@ -11345,7 +11341,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         setJustListed({ n: live.length, net: sellerPayoutTotal(live.map(r => askOf.get(String(r.assetId)) || 0)) });
       }
       if (heldCount > 0) {
-        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} ${atToast}${failed ? ` · ${failed} failed` : ''} — ${heldCount === 1 ? 'accept the Steam trade offer from our bot. It goes' : 'accept every Steam trade offer from our bot, one for each item. They go'} on sale ${goesLive(heldCount === 1 ? 'it' : 'them')}.`, 'warn');
+        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} ${atToast}${failed ? ` · ${failed} failed` : ''} — ${heldCount === 1 ? `accept the Steam trade offer from our bot${acceptWithin()}. It goes` : `accept every Steam trade offer from our bot${acceptWithin()}, one for each item. They go`} on sale ${goesLive(heldCount === 1 ? 'it' : 'them')}.`, failed ? 'warn' : 'ok');
       } else if (ok > 0 && failed === 0 && res.ok.every(r => r && r.hidden === true)) {
         toast(`${ok} item${ok === 1 ? ' is' : 's are'} ready ${atToast}, but you're in Away Mode, so buyers can't see ${ok === 1 ? 'it' : 'them'} until you turn that off in My Stall.`, 'warn');
       } else if (failed === 0) {
@@ -11423,7 +11419,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
       h('div', { className: 'sell-obligations-title' }, 'How a deposit works'),
       h('ol', { className: 'sell-obligations-list is-steps' },
         h('li', null, 'Pick a skin below and set your price.'),
-        h('li', null, `Accept the Steam trade offer from the ${BRAND.name} bot. It asks for that one skin and gives nothing in return.`),
+        h('li', null, `Accept the Steam trade offer from the ${BRAND.name} bot${acceptWithin()}, or the listing is cancelled. It asks for that one skin and gives nothing in return.`),
         h('li', null, 'Your listing goes live ', h('strong', null, goesLive()), ', in case the trade is reversed in Steam. You can change its price from then on. An unsold skin can be withdrawn from My Stall; if you cancel sooner, it comes back when that wait ends.'))
     ),
 
@@ -12197,6 +12193,30 @@ function BotOfferSteps({ labels, active }) {
       h('span', { className: 'bot-step-label' }, label))));
 }
 
+// Rows that need nothing from the seller, as one line with the first picture.
+function BotOfferFold({ item, text, rows }) {
+  const [open, setOpen] = useState(false);
+  return h(React.Fragment, null,
+    h('div', { className: 'bot-offer-row', 'data-testid': 'bot-offer-fold' },
+      h('div', { className: 'item-thumb plate bot-offer-thumb' }, item ? h(ItemImage, { item, variant: 'mini' }) : null),
+      h('div', { className: 'bot-offer-name' }, text),
+      h('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'aria-expanded': open, 'aria-label': (open ? 'Hide items: ' : 'Show items: ') + text,
+        onClick: () => setOpen(v => !v) }, open ? 'Hide items' : 'Show items')),
+    open && rows);
+}
+// More than this many of one kind are folded into a line.
+const FOLD_OVER = 3;
+// Rows whose line would read the same go together, the soonest first.
+const foldBy = (rows, textOf, atOf) => {
+  const groups = new Map();
+  [...rows].sort((a, b) => (atOf(a) || Infinity) - (atOf(b) || Infinity) || 0)
+    .forEach(r => { const k = textOf([r]); groups.set(k, [...(groups.get(k) || []), r]); });
+  return [...groups.values()].map(g => [textOf(g), g, textOf([g[0]])]);
+};
+// The server names a day in UTC, for bells and mail; here it is the seller's own.
+const ownDay = (ms) => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const inOwnDay = (text, on, ms) => (text && on && ms ? text.replace(on, ownDay(ms)) : text);
+
 // Panel icons drawn inline: the bundled icon font is a fixed subset.
 function BotPanelIcon({ kind }) {
   const paths = {
@@ -12573,7 +12593,8 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
   const heldLive = held.some(r => r?.escrow?.custodyState !== 'FAILED');
   const heldIn = held.filter(r => r?.escrow?.itemLeftSeller && r.escrow.custodyState !== 'FAILED').length;
   const heldAllIn = heldIn > 0 && heldIn === held.length;
-  const heldOfferToAccept = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller && r?.escrow?.offerSent !== false);
+  const heldNow = held.filter(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller && r?.escrow?.offerSent !== false);
+  const heldOfferToAccept = heldNow.length > 0;
   // While a bot trade is in flight (he accepts in Steam, then the bot
   // receives it), re-read the stall so the steps and the new live listing
   // show up without a manual reload.
@@ -12744,14 +12765,17 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     // Trade Protection) has left their Steam too, and comes back the same way.
     const wait = held.find(r => r?.listing?.id === id && r?.escrow?.itemLeftSeller)?.escrow;
     const inBot = botCustody.heldListingIds.includes(id) || !!wait;
-    const freeOn = wait && (wait.protectedUntilOn || wait.holdReleasesOn);
+    const freeOn = wait && (wait.protectedUntilOn ? inOwnDay(wait.protectedUntilOn, wait.protectedUntilOn, wait.protectedUntil)
+      : inOwnDay(wait.holdReleasesOn, wait.holdReleasesOn, wait.holdReleasesAt));
+    const offerOut = heldNow.some(r => r.listing?.id === id);
     const label = itemName ? `"${itemName}"` : 'this item';
     if (cancellingRef.current.has(id)) return;
     const ignored = await ignoredOffersLine([id]);
     if (!await askConfirm({
       title: inBot ? `Withdraw ${label}?` : itemName ? `Remove the listing for "${itemName}"?` : 'Remove this listing?',
       body: [wait ? `The item is still in its safety hold. Our bot sends it back to your Steam with a trade offer when the hold ends${freeOn ? `, on ${freeOn}` : ''}.`
-        : inBot && 'Our bot takes it off sale and sends it back to your Steam with a trade offer.', ignored].filter(Boolean).join('\n\n'),
+        : inBot ? 'Our bot takes it off sale and sends it back to your Steam with a trade offer.'
+        : offerOut && 'Our bot withdraws its Steam trade offer, so there is nothing to accept. The item stays in your Steam.', ignored].filter(Boolean).join('\n\n'),
       confirmLabel: inBot ? 'Withdraw item' : 'Remove listing', cancelLabel: 'Keep listing', danger: true
     })) return;
     if (cancellingRef.current.has(id)) return;
@@ -12917,6 +12941,14 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     const prevUntil = awayUntil;
     const res = await setAwayMode(next);
     // Say what did not happen, not just the server's reason ("Internal error · ref …").
+    // Nothing listed to hide: the switch can't stay on without a date.
+    if (res && res.code === 'AWAY_NEEDS_DATE') {
+      setAway(false);
+      setAwayDraftDate(localYmd(new Date(Date.now() + 7 * 86400_000)));
+      setPickingAwayUntil(true);
+      toast('Nothing of yours is on sale to hide yet. Pick a return date, and what you list until then stays hidden.', 'warn');
+      return;
+    }
     if (res && res.error) { setAway(!next); setAwayUntil(prevUntil); toast(failedWrite(`turn ${next ? 'on' : 'off'} away mode`, res), 'err'); return; }
     load();
     // Batch 919 — away mode toggle surfaces the right downstream
@@ -12924,7 +12956,7 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     // stalls + grids until Off; the seller's stall shows an "away"
     // banner instead of the usual grid. Off → listings re-surface.
     toast(next
-      ? 'Away mode ON — your listings are hidden from public stalls + grids until you flip it off.' + awayKeptNote
+      ? 'Away mode ON — your listings are hidden from public stalls + grids until you flip it off.' + (held.length ? ' Listings still waiting with our bot stay hidden too.' : '') + awayKeptNote
       : 'Away mode OFF — your listings are public again.',
       'ok');
   };
@@ -12982,7 +13014,9 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
   // summed gross. sellerPayoutTotal does exactly that, with the server's
   // round-the-fee-then-subtract order. Showing both makes the "fee already
   // deducted" hint line concrete instead of vague.
-  const soldNet = sellerPayoutTotal(soldShown.map(l => l.price));
+  // A sale in dispute may still be refunded, so its money is named on its own.
+  const soldNet = sellerPayoutTotal(soldShown.filter(l => !l.inDispute).map(l => l.price));
+  const soldDisputed = sellerPayoutTotal(soldShown.filter(l => l.inDispute).map(l => l.price));
 
   // 30-day rolling rollup per CSFloat Visual §23 — sellers want a
   // concrete "last month" figure for tax / cash-flow without filtering
@@ -13007,7 +13041,8 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     return {
       count:   recent.length,
       gross,
-      net:     sellerPayoutTotal(recent.map(l => l.price)),
+      net:     sellerPayoutTotal(recent.filter(l => !l.inDispute).map(l => l.price)),
+      disputed: sellerPayoutTotal(recent.filter(l => l.inDispute).map(l => l.price)),
       topItem: topItemName,
       topItemGross: byItem[topItemName] || 0
     };
@@ -13307,7 +13342,7 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     })(),
     // One money line: what is waiting and until when. Its details
     // button opens available, pending, paid out and the payout history.
-    h(SellerPayoutsCard, { emailVerified: !!me?.emailVerified, bidsInAvailable: wallet ? bidsInWithdrawable(wallet) / 100 : 0, refreshKey: (sold ? sold.length : 0) + ':' + stall.length, mask: maskEarn }),
+    h(SellerPayoutsCard, { emailVerified: !!me?.emailVerified, minWithdrawal: parseFloat(wallet?.minWithdrawalNow) || 0, bidsInAvailable: wallet ? bidsInWithdrawable(wallet) / 100 : 0, refreshKey: (sold ? sold.length : 0) + ':' + stall.length, mask: maskEarn }),
     // A sold skin left unsent cancels the sale, and nothing here said one waits.
     toSend > 0 && h('div', { className: 'dk-note is-warn', 'data-testid': 'stall-to-send' },
       h('span', { className: 'dk-grow' }, `${toSend} sale${toSend === 1 ? '' : 's'} waiting for you to send the item. Each one cancels if you miss its deadline.`),
@@ -13401,7 +13436,7 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
           'Away Mode — ', awayErr
             ? "couldn't load whether it is on. Reload the page to try again."
             : (away
-              ? 'all listings hidden' + (awayKept ? ` except ${awayKept} auction${awayKept === 1 ? '' : 's'} with bids` : '')
+              ? (stall.length || held.length ? 'all listings hidden' : 'what you list stays hidden') + (awayKept ? ` except ${awayKept} auction${awayKept === 1 ? '' : 's'} with bids` : '')
               : 'listings visible')
         ),
         // Vacation-return chip + inline date picker. When a return time is
@@ -13507,30 +13542,16 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
     tab !== 'active' && held.length > 0 && h('div', { className: 'dk-note is-warn', 'data-testid': 'stall-held-note' },
       h('span', { className: 'dk-grow' }, heldAllIn ? `${held.length} listing${held.length === 1 ? '' : 's'} not on sale yet: our bot has the item${held.length === 1 ? '' : 's'}.` : `${held.length} listing${held.length === 1 ? ' is' : 's are'} waiting for your item.`),
       h('a', { className: 'btn btn-ghost btn-sm', href: '/me/stall/active', onClick: (e) => focusPastOnUnmount(e.currentTarget, '#mystall-tab-active') }, 'Show')),
-    tab === 'active' && held.length > 0 && h('div', {
-      className: 'stall-held bot-offer-panel',
-      role: 'region', 'aria-label': heldAllIn ? 'Listings in their safety hold' : 'Listings waiting for your item'
-    },
-      h('div', { className: 'bot-offer-head' },
-        h(BotPanelIcon, { kind: 'lock' }),
-        h('div', { className: 'bot-offer-title' }, heldAllIn ? 'With our bot, not on sale yet' : heldIn > 0 ? 'Not on sale yet' : 'Waiting for your item', h('span', { className: 'bot-offer-count' }, held.length)),
-        // Once every skin here has left his Steam there is no offer left
-        // for him to accept, so don't send him to his trade offers.
-        heldOfferToAccept && h('a', {
-          className: 'btn btn-ghost bot-offer-link',
-          href: 'https://steamcommunity.com/my/tradeoffers/',
-          target: '_blank', rel: 'noopener noreferrer'
-        }, 'Open Steam trade offers ↗')
-      ),
-      heldOfferToAccept && h('div', { className: 'bot-offer-tip' },
-        'Our deposit offer asks for this one item and gives nothing back. Accept it only if its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
-      heldLive && h('div', { className: 'bot-offer-tip' },
-        'You can change a price once its listing is on sale. Until then you can only cancel it.'),
-      held.map(row => {
+    tab === 'active' && held.length > 0 && (() => {
+      const isIn = r => r.escrow?.itemLeftSeller && r.escrow.custodyState !== 'FAILED';
+      // What still needs him comes first; what the bot has needs nothing.
+      const toDo = [...heldNow, ...held.filter(r => !isIn(r) && !heldNow.includes(r))], inBot = held.filter(isIn);
+      const heldRow = (row) => {
         const l = row.listing || {};
         const e = row.escrow || {};
         const failed = e.custodyState === 'FAILED';
         const step = (e.custodyState === 'IN_ESCROW_HOLD' || e.custodyState === 'IN_TRADE_PROTECTION') ? 2 : (e.offerSent ? 1 : 0);
+        const said = inOwnDay(inOwnDay(e.message, e.protectedUntilOn, e.protectedUntil), e.holdReleasesOn, e.holdReleasesAt);
         return h('div', { key: l.id, 'data-listing-id': l.id, tabIndex: -1, className: 'stall-held-row bot-offer-row' },
           h('div', { className: 'item-thumb plate bot-offer-thumb' }, l.item ? h(ItemImage, { item: l.item, variant: 'mini' }) : null),
           h('div', { className: 'bot-offer-main' },
@@ -13539,7 +13560,10 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
               ? null
               : h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'Safety hold' : 'Live on market')], active: step }),
             h('div', { className: 'bot-offer-msg' },
-              e.message || `Waiting for our bot to receive your item. Your listing goes live ${goesLive()}.`,
+              e.acceptBy > Date.now() && h('strong', { key: 'by' }, `Accept by ${new Date(e.acceptBy).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, or the listing is cancelled. `),
+              l.hidden && e.inTradeProtection && e.protectedUntil && e.protectedUntilOn ? `We have your item. Our safety hold ends on ${ownDay(e.protectedUntil)}.`
+                : said || `Waiting for our bot to receive your item. Your listing goes live ${goesLive()}.`,
+              l.hidden && " You're in Away Mode, so the listing then stays hidden until you turn that off.",
               e.tradeUrlRefused && [' ', h('a', { key: 'url', style: TEXT_LINK, href: '/profile?set=new-trade-url' }, 'Change your trade URL')])
           ),
           h('div', { className: 'bot-offer-side' },
@@ -13547,10 +13571,62 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
             h('button', { className: 'btn btn-ghost bot-offer-cancel', disabled: cancellingIds.includes(l.id), onClick: () => doCancel(l) }, 'Cancel')
           )
         );
-      })
-    ),
+      };
+      const holdText = (rows) => {
+        const { escrow: e, listing: l } = rows[0], n = rows.length + (rows.length === 1 ? ' item' : ' items');
+        const steam = e.inSteamHold, at = steam ? e.holdReleasesAt : e.protectedUntilOn && e.protectedUntil;
+        return steam ? `${n} in a Steam trade hold${at ? ` until ${ownDay(at)}` : ''}`
+          : !at ? `${n} waiting until Steam lets ${rows.length === 1 ? 'it' : 'them'} move`
+          : l?.hidden ? `${n} on hold until ${ownDay(at)}, then hidden by Away Mode`
+          : `${n} ${rows.length === 1 ? 'goes' : 'go'} on sale ${ownDay(at)}`;
+      };
+      return h('div', {
+        className: 'stall-held bot-offer-panel',
+        role: 'region', 'aria-label': heldAllIn ? 'Listings in their safety hold' : 'Listings waiting for your item'
+      },
+        h('div', { className: 'bot-offer-head' },
+          h(BotPanelIcon, { kind: 'lock' }),
+          h('div', { className: 'bot-offer-title' }, heldAllIn ? 'With our bot, not on sale yet' : heldIn > 0 ? 'Not on sale yet' : 'Waiting for your item',
+            h('span', { className: 'bot-offer-count' }, heldIn > 0 && heldOfferToAccept ? `${heldNow.length} to accept, ${heldIn} on hold` : held.length)),
+          // Once every skin here has left his Steam there is no offer left
+          // for him to accept, so don't send him to his trade offers.
+          heldOfferToAccept && h('a', {
+            className: 'btn btn-ghost bot-offer-link',
+            href: 'https://steamcommunity.com/my/tradeoffers/',
+            target: '_blank', rel: 'noopener noreferrer'
+          }, 'Open Steam trade offers ↗')
+        ),
+        heldOfferToAccept && h('div', { className: 'bot-offer-tip' },
+          'Our deposit offer asks for this one item and gives nothing back. Accept it only if its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
+        heldLive && h('div', { className: 'bot-offer-tip' },
+          'You can change a price once its listing is on sale. Until then you can only cancel it.'),
+        toDo.map(heldRow),
+        inBot.length > FOLD_OVER
+          ? foldBy(inBot, holdText, r => r.escrow.protectedUntil || r.escrow.holdReleasesAt).map(([text, rows, key]) => h(BotOfferFold, { key, item: rows[0].listing?.item, text, rows: rows.map(heldRow) }))
+          : inBot.map(heldRow)
+      );
+    })(),
     tab === 'active' && botCustody.returning.length > 0 && (() => {
-      const allBack = botCustody.returning.every(r => r.state === 'BACK');
+      const back = botCustody.returning.filter(r => r.state === 'BACK'), coming = botCustody.returning.filter(r => r.state !== 'BACK');
+      const toAccept = coming.filter(r => r.state === 'OFFER_SENT'), later = coming.filter(r => r.state !== 'OFFER_SENT');
+      const allBack = coming.length === 0;
+      const backRow = (r) => {
+        const step = r.state === 'BACK' ? 3 : r.state === 'OFFER_SENT' ? 1 : 0;
+        return h('div', { key: r.listingId, className: 'stall-returning-row bot-offer-row' },
+          h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
+          h('div', { className: 'bot-offer-main' },
+            h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
+            h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', 'Back in Steam'], active: step }),
+            h('div', { className: 'bot-offer-msg' }, inOwnDay(r.message, r.freeOn, r.freeAt))
+          ),
+          h('div', { className: 'bot-offer-side' },
+            r.state !== 'BACK' && r.securityCode && h(BotSecurityCode, { code: r.securityCode, botSteamId: r.botSteamId, botName: r.botName }))
+        );
+      };
+      const laterText = (rows) => {
+        const n = rows.length + (rows.length === 1 ? ' item' : ' items'), r = rows[0];
+        return r.freeOn ? `${n} ${rows.length === 1 ? 'comes' : 'come'} back when the hold ends on ${inOwnDay(r.freeOn, r.freeOn, r.freeAt)}` : `${n} waiting to be sent back`;
+      };
       return h('div', {
         className: 'stall-returning bot-offer-panel' + (allBack ? ' is-done' : ''),
         role: 'region', 'aria-label': 'Items coming back to your Steam'
@@ -13559,7 +13635,8 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
           h(BotPanelIcon, { kind: allBack ? 'check' : 'return' }),
           h('div', { className: 'bot-offer-title' },
             allBack ? 'Back in your Steam' : 'Coming back to your Steam',
-            h('span', { className: 'bot-offer-count' }, botCustody.returning.length)),
+            h('span', { className: 'bot-offer-count' }, allBack ? back.length
+              : toAccept.length && later.length ? `${toAccept.length} to accept, ${later.length} waiting` : toAccept.length ? `${toAccept.length} to accept` : later.length)),
           !allBack && h('a', {
             className: 'btn btn-ghost bot-offer-link',
             href: 'https://steamcommunity.com/my/tradeoffers/',
@@ -13568,19 +13645,13 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
         ),
         !allBack && h('div', { className: 'bot-offer-tip' },
           'A withdrawal offer only gives you your item and asks for nothing. Check its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
-        botCustody.returning.map(r => {
-          const step = r.state === 'BACK' ? 3 : r.state === 'OFFER_SENT' ? 1 : 0;
-          return h('div', { key: r.listingId, className: 'stall-returning-row bot-offer-row' },
-            h('div', { className: 'item-thumb plate bot-offer-thumb' }, r.item ? h(ItemImage, { item: r.item, variant: 'mini' }) : null),
-            h('div', { className: 'bot-offer-main' },
-              h('div', { className: 'bot-offer-name' }, r.name || r.item?.name || 'Item'),
-              h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', 'Back in Steam'], active: step }),
-              h('div', { className: 'bot-offer-msg' }, r.message)
-            ),
-            h('div', { className: 'bot-offer-side' },
-              r.state !== 'BACK' && r.securityCode && h(BotSecurityCode, { code: r.securityCode, botSteamId: r.botSteamId, botName: r.botName }))
-          );
-        })
+        toAccept.map(backRow),
+        later.length > FOLD_OVER
+          ? foldBy(later, laterText, r => r.freeAt).map(([text, rows, key]) => h(BotOfferFold, { key, item: rows[0].item, text, rows: rows.map(backRow) }))
+          : later.map(backRow),
+        back.length > FOLD_OVER
+          ? h(BotOfferFold, { key: 'back', item: back[0].item, text: `${back.length} items are back in your Steam`, rows: back.map(backRow) })
+          : back.map(backRow)
       );
     })(),
     // Self response-stats strip (batch 393). Renders the exact metrics
@@ -13837,7 +13908,8 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
                 ),
                 h('div', { className: 'admin-stat' },
                   h('div', { className: 'admin-stat-label' }, '30d net'),
-                  h('div', { className: 'admin-stat-val green' }, maskEarn(rollup30d.net))
+                  h('div', { className: 'admin-stat-val green' }, maskEarn(rollup30d.net)),
+                  rollup30d.disputed > 0 && h('div', { className: 'dk-sub' }, maskEarn(rollup30d.disputed), ' more in dispute')
                 ),
                 rollup30d.topItem && h('div', { className: 'admin-stat', title: `${rollup30d.topItem}: best-selling item over the last 30d by total revenue (${maskEarn(rollup30d.topItemGross)})` },
                   h('div', { className: 'admin-stat-label' }, 'Top seller'),
@@ -13852,7 +13924,8 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
                 !soldSaid && h('span', { className: 'mystall-sold-total' }, maskEarn(soldTotal)),
                 !soldSaid && h('span', { className: 'mystall-sold-hint' },
                   h('span', { className: 'mystall-dot' }, '· '), 'Net after 2% fee ',
-                  h('span', null, maskEarn(soldNet))
+                  h('span', null, maskEarn(soldNet)),
+                  soldDisputed > 0 && h('span', null, ', ', maskEarn(soldDisputed), ' more in dispute')
                 ),
                 fold.button(soldDateFrom != null || soldDateTo != null ? 1 : 0),
                 h('span', { className: 'dk-right fold-more' },
@@ -13874,7 +13947,9 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
                     h('span', { title: l.item?.name || 'Item', className: 'sold-name' }, l.item?.name || 'Item')
                   ),
                   h('span', { className: 'recent-sales-price' }, maskEarn(l.price),
-                    h('div', { className: 'dk-sub', title: 'After the 2% fee' }, 'You get ', maskEarn(sellerPayout(l.price)))),
+                    l.inDispute
+                      ? h('div', { className: 'dk-sub dk-warn', title: 'Staff decide: you are paid, or the buyer is refunded' }, 'In dispute: ', maskEarn(sellerPayout(l.price)), ' or a refund')
+                      : h('div', { className: 'dk-sub', title: 'After the 2% fee' }, 'You get ', maskEarn(sellerPayout(l.price)))),
                   h('span', { className: 'recent-sales-time' }, timeAgo(l.soldAt || l.updatedAt || l.listedAt))
                 ))
               )
@@ -14008,7 +14083,7 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
           h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
             held.length > 0 ? 'Nothing on sale yet' : 'Your stall is empty'),
           h('div', { className: 'empty-state-sub' },
-            held.length > 0 ? (heldAllIn ? `${held.length === 1 ? 'The listing' : `The ${held.length} listings`} above go${held.length === 1 ? 'es' : ''} live by ${held.length === 1 ? 'itself' : 'themselves'}. You can list more meanwhile.` : 'The listings above are not on sale yet. You can list more meanwhile.')
+            held.length > 0 ? (away ? 'Away Mode keeps the listings above hidden, also once they are ready to go on sale.' : heldAllIn ? `${held.length === 1 ? 'The listing' : `The ${held.length} listings`} above go${held.length === 1 ? 'es' : ''} live by ${held.length === 1 ? 'itself' : 'themselves'}. You can list more meanwhile.` : 'The listings above are not on sale yet. You can list more meanwhile.')
               : `List an item to start selling — pick from your Steam inventory or anything you bought on ${BRAND.name}. Bulk-list at one price is available too.`),
           // Batch 914 — concrete CTA on an empty stall. Matches the
           // pattern from the empty-cart (batch 427), empty-watchlist
@@ -14352,7 +14427,7 @@ function MyStallModalInner({ onClose, me, wallet, onRefresh, initialTab }) {
                     ? h('button', {
                         className: 'btn btn-ghost stall-withdraw btn-danger btn-sm',
                         title: 'Take it off sale and send it back to your Steam',
-                        'aria-label': 'Withdraw to Steam',
+                        'aria-label': `Withdraw ${l.item?.name || 'listing #' + l.id} to Steam`,
                         disabled: cancellingIds.includes(l.id),
                         onClick: () => doCancel(l)
                       }, 'Withdraw')
@@ -15866,13 +15941,12 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
             h('div', { className: 'empty-state-title' }, 'Nothing on your watchlist'),
             h('div', { className: 'empty-state-sub' },
               !me
-                ? 'Sign in with Steam, then tap the ♡ on any item, on the market or in the database, to track price drops here.'
+                ? 'Tap the ♡ on any item, on the market or in the database, and it is kept here in this browser. Sign in with Steam to keep your list in your account and set price alerts.'
                 : 'Click the ♡ on any item, on the market or in the database, and it will show up here so you can watch its price. Use its Set price alert button to get notified when it drops.'),
             !me
-              ? h('button', {
-                  className: 'btn btn-accent',
-                  onClick: () => signInWithSteam()
-                }, 'Sign in with Steam')
+              ? h('div', { className: 'empty-state-actions' },
+                  h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market'),
+                  h('button', { className: 'btn btn-ghost', onClick: () => signInWithSteam() }, 'Sign in with Steam'))
               : h('div', { className: 'empty-state-actions' },
                   h('a', { className: 'btn btn-accent', href: '/market' }, 'Browse the market'),
                   // Holds every known skin, also while nothing is for sale.
@@ -16863,13 +16937,13 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
           : `You now have enough for ${buyReturn.label}. ${backWords.now}`),
         h('a', {
           ref: buyReturnRef, className: 'btn ' + (missing > 0 ? 'btn-ghost' : 'btn-accent'), href: buyReturn.href,
-          onClick: (e) => { followInternalLink(e); if (e.defaultPrevented) { onBuyReturn(); onRefresh(); } }
+          onClick: (e) => { followInternalLink(e); if (e.defaultPrevented) { onBuyReturn(!(missing > 0)); onRefresh(); } }
         }, missing > 0 ? `Back to ${buyReturn.label}` : backWords.go)),
       me && tab === 'deposit' && !depositsClosedText(wallet) && h(WaitingOrders, { wallet, buyReturn, onBuyReturn, onRefresh }),
       me && activity === null && parseFloat(wallet?.balance || 0) > 0 && h('div', { className: 'wallet-activity is-loading', 'aria-hidden': 'true' }),
       me && activity && (() => {
         const all = activity.windows && activity.windows.all;
-        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection', 'reversals']
+        const hasAny = all && ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'depositRefunds', 'protection', 'reversals']
           .some(k => all[k] && Number(all[k].count) > 0);
         if (!hasAny) return null;
         const win = (activity.windows && activity.windows[activityWindow]) || all;
@@ -16881,8 +16955,9 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
         const reversals = win.reversals;
         const tiles = [
           { key: 'deposits', label: 'Deposited', dir: 'in', b: win.deposits,
-            sub: plural(n(win.deposits), 'deposit', 'deposits'),
-            tip: 'Completed deposits into this wallet.' },
+            sub: plural(n(win.deposits), 'deposit', 'deposits')
+              + (n(win.depositRefunds) > 0 ? ' · ' + maskMoney(amt(win.depositRefunds)) + ' sent back to your card' : ''),
+            tip: 'What your deposits put into this wallet. Money sent back to your card later is not taken off this figure; it is named here when there is any.' },
           { key: 'sales', label: 'Sales received', dir: 'in', b: win.sales,
             sub: n(win.sales) > 0 ? plural(n(win.sales), 'sale', 'sales') + ' · after fee' : 'none',
             tip: 'What your sales credited to this wallet: the sale price minus the 2% platform fee.' },
@@ -17546,6 +17621,11 @@ export function WalletModal({ wallet, failed, transactions, me, onClose, onRefre
                     h('div', { className: 'wallet-step-title' },
                       tab === 'deposit' ? 'Checkout' : 'Review'),
                     error && h('div', { className: 'wallet-error', id: 'wallet-error-msg', role: 'alert' }, error),
+                    // Before the card is charged, not on the Withdraw tab after it.
+                    tab === 'deposit' && feesActive && h('div', { className: 'wallet-inline-hint', 'data-testid': 'deposit-way-out' },
+                      "You can spend it at once. What you don't spend can be withdrawn"
+                      + (wallet.cardHoldDays > 0 ? ` after ${wallet.cardHoldDays} day${wallet.cardHoldDays === 1 ? '' : 's'}` : '')
+                      + ", less Stripe's payout fee, with a verified email and an identity check."),
                     h('button', {
                       className: 'btn btn-accent wallet-submit',
                       // Unreadable text ("1,700") keeps the button live so a

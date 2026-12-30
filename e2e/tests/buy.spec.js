@@ -12,20 +12,15 @@ test('buy-now opens a confirm dialog with fee math + total, cancel is clean', as
   // Confirm dialog (scope to the title — the confirm BUTTON also says
   // "Confirm purchase · $…", so a loose text match is ambiguous)
   await expect(page.locator('.cart-confirm-title')).toHaveText(/Confirm purchase/i);
-  // A player's listing quotes what Trade Protection would cost: 2%, or the
-  // $0.25 minimum when 2% is less. A listing SkinBox holds itself is delivered
-  // in-platform and says so instead. Which one the cheapest copy of item 4 is
-  // depends on what earlier specs bought.
+  // A player's listing says when it is sent and that the money comes back if it
+  // is not. A listing SkinBox holds itself is delivered in-platform and says so
+  // instead. Which one the cheapest copy of item 4 is depends on earlier specs.
   const confirmBox = page.getByRole('dialog').filter({ has: page.locator('.cart-confirm-title') }).last();
   // Total charged row shows a real dollar amount
   const total = page.locator('.cart-confirm-total-amt');
   await expect(total).toBeVisible();
   await expect(total).toHaveText(/^\$\d+\.\d{2}$/);
-  const cents = Math.round(Number((await total.innerText()).slice(1)) * 100);
-  const protection = Math.round(cents * 0.02) <= 25
-    ? /Trade Protection \(\$0\.25 minimum\)|Delivered in-platform\./i
-    : /Trade Protection \(2%\)|Delivered in-platform\./i;
-  await expect(confirmBox.getByText(protection).first()).toBeVisible();
+  await expect(confirmBox.getByText(/or your money back\.|Stays on SkinBox\./i).first()).toBeVisible();
 
   // Cancel — dialog closes, no purchase
   await page.getByRole('button', { name: /^Cancel$/i }).click();

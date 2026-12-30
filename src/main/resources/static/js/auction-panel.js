@@ -5,7 +5,7 @@ import {
   h, useState, useEffect, useCallback, useRef, fmt, timeAgo, guestGate, promised, walletChanged, toast, currencySymbol,
   approxNote, parseMoneyInput, moneyInputError, noteServerClock, serverNow, bidTag, biddingShown, depositsClosedText, TopUpLink, ReactDOM
 } from './utils.js';
-import { Sparkline, MaterialIcon, TradeUrlField } from './primitives.js';
+import { Sparkline, MaterialIcon, LineIcon, TradeUrlField, destinationWord } from './primitives.js';
 import {
   fetchListingsForItem, fetchBidHistory, placeBid, changeCap, fetchActiveBids, fetchMyBotCustody, setTradeUrl
 } from './api.js';
@@ -32,13 +32,14 @@ export async function buyableNow(itemId, meId, max) {
 export const maxOverFloor = (max, floor) => (Number.isFinite(floor) && floor > 0 && max >= floor
   ? `Your max (${fmtUsd(max)}) is at or above the cheapest copy (${fmtUsd(floor)}) — just buy now instead.` : null);
 
-/** The one line of buyer cover that stands with the price and the button. A
- *  copy SkinBox holds is handed over on payment, so nothing waits in escrow. */
+/** Where the copy goes and what covers the buyer, in one line with the price and
+ *  the button. A copy SkinBox holds is handed over on payment, so nothing waits
+ *  in escrow; that it can't be moved to Steam is what its buyer must know. */
 export function EscrowLine({ sellerUserId }) {
   if (sellerUserId === undefined) return null;
   return h('a', { className: 'trust-badge item-escrow', 'data-testid': 'escrow-line', href: '/faq' },
-    h(MaterialIcon, { name: 'lock', size: 14 }),
-    sellerUserId === null ? 'Held by SkinBox, yours as soon as you pay' : 'Payment held in escrow');
+    h(LineIcon, { name: sellerUserId === null ? 'home' : 'out', size: 14 }),
+    destinationWord(sellerUserId), ' · ', sellerUserId === null ? "Can't be moved to Steam" : 'Payment held in escrow');
 }
 
 export function dayLabel(d) {
@@ -107,6 +108,7 @@ export function AuctionCopies({ auctions, shownId, me, onPick }) {
         h('span', { className: 'price-suggest-chip-label' }, `#${l.id}`),
         h('span', { className: 'price-suggest-chip-amt' }, bidTag(l), fmt(l.currentBid || l.price)),
         h('span', { className: 'price-suggest-chip-label' }, fmtTime((l.expiresAt || 0) - now)),
+        h('span', { className: 'price-suggest-chip-label' }, destinationWord(l.sellerUserId)),
         bid && h('span', { className: 'price-suggest-chip-amt' }, bid.status === 'WINNING' ? "You're winning" : 'Outbid'));
     })),
     shown.length < rows.length && h('p', { className: 'item-sub' },
@@ -680,7 +682,8 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
     if (!me) return null;
     let best = 0;
     history.forEach(b => {
-      if (b.bidderUserId === me.id && b.maxAmount != null) {
+      // A cap stops when its bidder is outbid, and stays stopped when they lead again.
+      if (b.bidderUserId === me.id && b.maxAmount != null && !(viewerIsTop && b.status === 'OUTBID')) {
         const v = parseFloat(b.maxAmount);
         if (Number.isFinite(v) && v > best) best = v;
       }
@@ -1027,7 +1030,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
                 title: `Buy Now at ${fmt(view.buyNowPrice)}?`, body: view.sellerUserId != null
                   // Not a hand-over: a seller's item still has to be sent.
                   ? 'Ends the auction now and opens an escrow trade. Your money is held until the item reaches you.'
-                  : 'Ends the auction now and adds the item to your Platform Inventory.',
+                  : "Ends the auction now and adds the item to your Platform Inventory. It stays on SkinBox and can't be moved to Steam.",
                 amount: { label: 'Charged to your wallet', value: fmt(view.buyNowPrice), note: approxNote(view.buyNowPrice) },
                 confirmLabel: `Buy for ${fmt(view.buyNowPrice)}`, cancelLabel: 'Not now'
               })) return;

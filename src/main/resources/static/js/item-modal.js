@@ -9,9 +9,9 @@ import {
   keptUnsent, dropUnsent, sendKept, useMoneySettled, serverNow
 } from './utils.js';
 import {
-  ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote, TradeUrlField
+  ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote, TradeUrlField, CardPrice, DeliveryBrief, Destination, destinationWord
 } from './primitives.js';
-import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=48';
+import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=49';
 import { followInternalLink } from './router.js';
 import { AuctionBidPanel, AuctionCopies, EscrowLine } from './auction-panel.js';
 import { useDialogA11y, closeX, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
@@ -83,11 +83,13 @@ export function DeliveryExpectation({ sellerUserId, days, confirmDays, compact, 
     'data-delivery-deadline': fromSeller ? (days == null ? 'unknown' : String(days)) : 'n/a'
   },
     h(MaterialIcon, { name: fromSeller ? 'schedule' : 'bolt', size: 20 }),
-    fromSeller
+    // The dialog that takes the money says it short.
+    fromSeller && compact ? h(DeliveryBrief, { days, confirmDays, offerFrom: custody.offerFrom })
+    : fromSeller
       ? h('span', null,
-          h('strong', null, 'Delivery is not instant. '),
+          h('strong', null, destinationWord(sellerUserId), '. '),
           // A bid takes nothing from the wallet: only the winner pays, at the close.
-          `${auction ? 'If you win, your wallet is charged when the auction ends' : 'Your wallet is charged straight away'} and the item comes to you as a Steam trade offer${custody.offerFrom}. `,
+          `Delivery is not instant: ${auction ? 'if you win, your wallet is charged when the auction ends' : 'your wallet is charged straight away'} and the item comes to you as a Steam trade offer${custody.offerFrom}. `,
           'Your money stays in escrow until the item is yours',
           days == null
             // We could not read the policy. Say what always holds and stop —
@@ -96,16 +98,10 @@ export function DeliveryExpectation({ sellerUserId, days, confirmDays, compact, 
             ? h('span', null, ', and if it is never sent the purchase cancels itself and you are refunded in full.')
             : h('span', null, ', and if it has not been sent within ',
                 h('strong', null, days, days === 1 ? ' day' : ' days'),
-                ' the purchase cancels itself and you are refunded in full.'),
-          // Only in the dialog that takes the money: what to do about a Steam
-          // hold, against our own clock. Steam's hold length is not ours to state.
-          compact && h('span', { 'data-testid': 'steam-hold-advice' },
-            " If Steam holds the trade and the item still hasn't reached you, open a dispute ",
-            confirmDays == null ? 'before the seller is paid automatically.'
-              : `within ${confirmDays} ${confirmDays === 1 ? 'day' : 'days'} of it being marked sent. After that the seller is paid automatically.`)
+                ' the purchase cancels itself and you are refunded in full.')
         )
       : h('span', null,
-          h('strong', null, 'Delivered in-platform. '),
+          h('strong', null, destinationWord(null), '. '),
           `${BRAND.name} holds this item itself, so there is no seller to wait on and no Steam trade offer to accept. You can sell it again here, but it can't be moved to your Steam inventory.`)
   );
 }
@@ -194,7 +190,7 @@ function chartRangeUsable(rows, range) {
  * House listings (no seller) render nothing: DeliveryExpectation above already
  * says the platform delivers them.
  */
-export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
+export function SellerTrustCard({ listing, trust, avatarUrl, verified, days }) {
   if (!listing || listing.sellerUserId == null) return null;
   // Anonymous shop (sellerUserId 0, sellerAnonymous): no public record to show.
   if (listing.sellerAnonymous) return null;
@@ -256,7 +252,8 @@ export function SellerTrustCard({ listing, trust, avatarUrl, verified }) {
         h('span', { className: 'seller-trust-val' }, c.icon && h(LineIcon, { name: c.icon, size: 12 }), c.val),
         h('span', { className: 'seller-trust-label' }, c.label))),
       decided === 0 && h('div', { className: 'seller-trust-note is-new', 'data-state': 'new' },
-        h('strong', null, 'New seller.'), ' Your payment stays in escrow until you confirm the item arrived, or 8 days after it is marked sent.'));
+        h('strong', null, 'New seller.'), ' Paid once you confirm it arrived, or 8 days after it is marked sent.',
+        days != null && ` Not sent in ${days} ${days === 1 ? 'day' : 'days'}: money back.`));
     body = stats;
   }
 
@@ -338,7 +335,7 @@ const linkedCopy = () => {
 };
 const IN_CATALOGUE_MS = 10 * 60_000;
 
-export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, meCheck = 'done', onRetryMe, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
+export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, meCheck = 'done', onRetryMe, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp, confirmAgain, onConfirmAgain, bought }) {
   // CSFloat-1:1 — the buy / offer surfaces must target the cheapest
   // BUY_NOW listing, not listings[0]. Listings come back sorted
   // price-ascending, so an auction sitting on a low current bid can
@@ -465,6 +462,18 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // it in place, saves it to the profile, and completes the purchase.
   const [confirmTradeUrl, setConfirmTradeUrl] = useState('');
   const [confirmTradeUrlErr, setConfirmTradeUrlErr] = useState('');
+  const [urlBusy, setUrlBusy] = useState(false);
+  const urlBusyRef = useRef(false);
+  /** True once the server took it; its reason stands in the dialog otherwise. */
+  const saveConfirmUrl = async () => {
+    const res = await setTradeUrl(confirmTradeUrl.trim());
+    if (!res || res.error || res.code) {
+      setConfirmTradeUrlErr((res && (res.message || res.error)) || 'That trade URL was not accepted. Check it and try again.');
+      return false;
+    }
+    try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the purchase does not depend on it */ }
+    return true;
+  };
   // The seller-response deadline, fetched once and shared by the rail's
   // delivery line and the Buy Now confirm — one number, so the page and the
   // dialog it opens cannot quote different deadlines. Null until it lands,
@@ -479,6 +488,15 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     if (!listingId) return;
     setBuyConfirm({ listingId, price, item: listingItem || item });
   };
+  // Back from the top-up made for this copy: the confirm opens again, at
+  // today's price, and still asks.
+  useEffect(() => {
+    if (!confirmAgain || !me || !wallet || Date.now() - confirmAgain.at > 60_000) return;
+    const l = listings.find(x => x && x.id === confirmAgain.listingId && x.listingType === 'BUY_NOW');
+    if (!l) return;
+    onConfirmAgain();
+    requestBuy(l.id, l.price, l.item);
+  }, [confirmAgain, !!me, !!wallet, listings]);
   const [thread, setThread] = useState(null);
   const [chartRange, setChartRange] = useState('30D');
   // Auto-clamp the active range to what the data can actually support.
@@ -1598,6 +1616,12 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           }, rarityLabel),
           // Focusable by script only: focus lands here after a purchase.
           h('h1', { className: 'modal-name', tabIndex: -1 }, item.name),
+          // The page moves on to the next copy, so what was just bought is said
+          // here for as long as the tab lives.
+          bought && h('div', { className: 'item-note is-ok', 'data-testid': 'bought-note' },
+            h('span', null, h('strong', null, 'You bought this', bought.price > 0 ? ` for ${fmt(bought.price)}` : '', '.'),
+              listings.length > 0 && ' What you see below is another copy.'),
+            h('a', { href: bought.house ? '/sell?source=internal' : '/profile/trades', className: 'btn btn-sm' }, bought.house ? 'Open your items' : 'Open the trade')),
           h('div', { className: 'modal-stats' },
             // An auction's own panel below carries the bid as its big number.
             leadPending ? h('div', { className: 'item-skel item-skel-price' })
@@ -1612,7 +1636,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               floorPrice > 0
                 ? h('div', { className: 'modal-stat-val accent' }, h(Money, { value: floorPrice }))
                 : h('div', { className: 'modal-stat-val' }, 'Not listed'),
-              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice)))),
+              floorPrice > 0 && approxNote(floorPrice) && h('div', { className: 'modal-stat-label', 'data-testid': 'item-price-approx' }, approxNote(floorPrice)),
+              floorPrice > 0 && !me && h(CardPrice, { meCheck, price: floorPrice, className: 'modal-stat-label' }))),
             h('div', { className: 'modal-stat-box item-steam' },
               h('div', { className: 'visually-hidden' }, 'Steam reference'),
               h('div', { className: 'modal-stat-val' }, steamPriceNote(item)),
@@ -1623,7 +1648,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           // The cheaper copy beside the one in front (any Buy Now copy beside an auction).
           !leadPending && otherBuy && (auctionOnly || (!mine(leadBuy) && parseFloat(otherBuy.price) < floorPrice)) &&
             h('div', { className: 'item-note', 'data-testid': 'cheaper-copy-note' },
-              h('span', null, auctionOnly ? 'Another copy is for sale at ' : 'Another copy is cheaper: ', h('strong', null, fmt(otherBuy.price)), '.'),
+              h('span', null, auctionOnly ? 'Another copy is for sale at ' : 'Another copy is cheaper: ', h('strong', null, fmt(otherBuy.price)), '. ', destinationWord(otherBuy.sellerUserId), '.'),
               h('button', {
                 type: 'button', className: 'btn btn-sm', 'aria-disabled': me ? undefined : guest.wait, title: guest.title,
                 onClick: () => { if (!me) guest.press(); else requestBuy(otherBuy.id, otherBuy.price, otherBuy.item); }
@@ -1742,10 +1767,12 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                     el.querySelector('input')?.focus({ preventScroll: true });
                   }
                 }, 'See auction')),
-              gap > 0 && h('div', { className: 'item-note is-bad' },
+              // Right after a purchase nobody is short of anything.
+              gap > 0 && !bought && h('div', { className: 'item-note is-bad' },
                 h('span', null, 'Balance ', h('strong', null, fmt(wallet.balance)),
                   held > 0 ? ` (${fmt(held)} held for auctions you're winning), ` : ', ',
-                  h('strong', null, fmt(gap)), ' short of this price.'),
+                  h('strong', null, fmt(gap)), ' short of this price.',
+                  h(CardPrice, { me, wallet, price: cheap.price })),
                 h('a', { href: '/wallet', className: 'btn btn-sm' }, 'Deposit'))
             );
           })(),
@@ -1774,6 +1801,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           panelListing && !mine(panelListing) && h(DeliveryExpectation, { sellerUserId: panelListing.sellerUserId, days: deliveryDays, auction: panelListing === liveAuction }),
           panelListing && !mine(panelListing) && h(SellerTrustCard, {
             listing: panelListing,
+            days: deliveryDays,
             trust: sellerTrust,
             avatarUrl: panelListing.sellerUserId != null ? sellerAvatars[panelListing.sellerUserId] : null,
             verified: panelListing.sellerUserId != null && !!sellerVerified[panelListing.sellerUserId]
@@ -1967,6 +1995,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       )
                     ),
                     h('div', { className: 'listing-meta' },
+                      h(Destination, { sellerUserId: l.sellerUserId }),
                       // Trade record chip — every row, not only sellers with
                       // reviews: "12 trades" or "New seller". A row with no chip
                       // used to look the same for a seller with 200 completed
@@ -2470,13 +2499,14 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               href: '/item/' + (l.item?.id || '') + '?listing=' + l.id,
               title: l.item?.name,
               // The image alt repeated the name; say name and price once.
-              'aria-label': `${l.item?.name || 'Item'}, ${bidWord(l) ? bidWord(l).toLowerCase() + ' ' : ''}${fmt(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price)}`,
+              'aria-label': `${l.item?.name || 'Item'}, ${bidWord(l) ? bidWord(l).toLowerCase() + ' ' : ''}${fmt(l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price)}, ${destinationWord(l.sellerUserId)}`,
               onClick: (e) => { if (!l.item?.id) e.preventDefault(); }
             },
               h('div', { className: 'similar-thumb' },
                 h(ItemImage, { item: l.item, variant: 'thumb' })),
               h('div', { className: 'similar-name' }, l.item?.name || 'Item'),
-              h('div', { className: 'similar-price' }, bidTag(l), h(Money, { value: l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price }))
+              h('div', { className: 'similar-price' }, bidTag(l), h(Money, { value: l.listingType === 'AUCTION' && l.currentBid != null ? l.currentBid : l.price })),
+              h('div', { className: 'item-sub' }, h(Destination, { sellerUserId: l.sellerUserId }))
             ))
           )
         ),
@@ -2863,23 +2893,6 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     buyConfirm && (() => {
       const bc = buyConfirm;
       const price = parseFloat(bc.price) || 0;
-      // Trade Protection display line. Reuses the exact 2%-of-price
-      // expression already used by the trade confirm modal (`(price) *
-      // 0.02`) — no new fee math is introduced. Trade Protection is an
-      // optional opt-in add-on enabled AFTER purchase on the trade row,
-      // so it is shown here as an informational estimate and is NOT
-      // added to the charged total — matching this app's frozen model
-      // where the buyer is debited exactly the listing price (see the
-      // cart confirm dialog: "Total charged to wallet" == subtotal).
-      // Match the REAL protection fee the trade row will charge: 2% of
-      // price floored at $0.25 (TradeProtectionService.MIN_FEE /
-      // trade-protection.js computeFee). A bare price*0.02 under-quoted
-      // cheap items by up to 25x — a $0.60 item showed "$0.01" here but
-      // costs $0.25 to actually protect, so the estimate set a false
-      // expectation. Round the 2% to cents half-up before the floor,
-      // mirroring computeFee exactly.
-      const tradeProtection = Math.max(0.25, Math.round(price * 2) / 100);
-      const tpFloored = tradeProtection <= 0.25;
       const confirmItem = bc.item || item;
       const buyConfirmRow = (listings || []).find(l => l && l.id === bc.listingId) || cheapestBuyNow;
       const buyConfirmIsHouse = !!buyConfirmRow && buyConfirmRow.sellerUserId === null;
@@ -2906,13 +2919,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           'aria-labelledby': 'buy-confirm-title'
         },
           h('div', { className: 'cart-confirm-title', id: 'buy-confirm-title' }, 'Confirm purchase'),
-          h('div', { className: 'cart-confirm-sub' },
-            // A house listing (sellerUserId === null) has no seller and opens
-            // no trade -- the item lands in Platform Inventory -- so the
-            // escrow sentence contradicted the delivery line right under it.
-            buyConfirmIsHouse
-              ? 'Review your purchase. Your wallet is charged the listing price and the item is added to your Platform Inventory.'
-              : 'Review your purchase. Your wallet is charged the listing price and an escrow trade opens with the seller.'),
+          // A person's listing says it all under the item (DeliveryBrief).
+          buyConfirmIsHouse && h('div', { className: 'cart-confirm-sub' },
+            'Review your purchase. Your wallet is charged the listing price and the item is added to your Platform Inventory.'),
           // Item row — image + name, mirroring csfloat's confirm dialog
           // which shows what you're about to buy at the top.
           h('div', { className: 'buy-confirm-item' },
@@ -2949,14 +2958,11 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               `You have ${fmt(wallet.balance)}. ${held > 0 ? `${fmt(held)} is held for auctions you're winning. ` : ''}`,
               closed || `${fmt(missing)} is missing. ${depositWhy(wallet, missing) ? depositWhy(wallet, missing) + ' ' : ''}Add it, then come back here to finish. Nothing is bought until you confirm.`)),
           paused && h('div', { className: 'item-note is-bad', 'data-testid': 'buy-confirm-paused' }, paused),
-          !(missing > 0) && !paused && needsTradeUrl && h(TradeUrlField, { value: confirmTradeUrl, error: confirmTradeUrlErr,
+          // Asked before the money is paid in, not after.
+          !(missing > 0 && closed) && !paused && needsTradeUrl && h(TradeUrlField, { value: confirmTradeUrl, error: confirmTradeUrlErr,
             onChange: (v) => { setConfirmTradeUrl(v); setConfirmTradeUrlErr(''); } }),
-          // Price breakdown — only what this click charges. The optional Trade
-          // Protection used to sit IN the breakdown as a priced line ($0.25)
-          // between the item price and a total that did not include it, so
-          // the rows did not add up to the total; it is not charged here at
-          // all (it can be added to the trade afterwards). It is described
-          // under the total instead, with what it does and does not cover.
+          // Only what this click charges. Trade Protection is offered on the trade
+          // afterwards, with its terms (trade-protection.js): it can't be chosen here.
           h('div', { className: 'cart-confirm-row' },
             h('div', null, 'Item price'),
             h('div', { className: 'cart-confirm-amt' }, fmt(price))),
@@ -2972,12 +2978,6 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             h('div', { className: 'cart-confirm-total-amt' }, fmt(price))
           ),
           approxNote(price) && h('div', { className: 'cart-confirm-total-hint', 'data-testid': 'buy-confirm-approx' }, approxNote(price)),
-          // A $0.25 add-on on a $0.15 item costs more than it could ever refund.
-          !(missing > 0) && !buyConfirmIsHouse && tradeProtection < parseFloat(price) && h('div', { className: 'buy-confirm-protection-note', 'data-testid': 'buy-confirm-protection-note' },
-            'Optional, after purchase and until the item is sent: Trade Protection (',
-            tpFloored ? fmt(tradeProtection) + ' minimum' : '2%',
-            '). If you then open a dispute, you\u2019re refunded at once instead of waiting for staff review, unless Steam shows the trade offer was accepted or our bot\u2019s offer is still open. That refund pauses all your purchases and withdrawals until staff decide, and it is taken back if they decide for the seller. The fee is not refunded, and it covers only this trade. Cancelled and timed-out trades are refunded either way.'
-          ),
           h('div', { className: 'cart-confirm-actions' },
             h('button', {
               className: 'btn btn-ghost',
@@ -2988,12 +2988,20 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             }, buyConfirmBusy || paused || (missing > 0 && closed) ? 'Close' : 'Cancel'),
             paused ? null : missing > 0 ? !closed && h('button', {
               className: 'btn btn-accent',
-              onClick: () => {
+              disabled: urlBusy || (needsTradeUrl && !confirmTradeUrl.trim()),
+              title: needsTradeUrl && !confirmTradeUrl.trim() ? 'Paste your Steam trade URL first' : undefined,
+              onClick: async () => {
+                if (urlBusyRef.current) return;
+                urlBusyRef.current = true; setUrlBusy(true);
+                try {
+                  // Refused, or the dialog closed meanwhile: stay here.
+                  if (needsTradeUrl && (!await saveConfirmUrl() || !buyConfirmRef.current)) return;
+                } finally { urlBusyRef.current = false; setUrlBusy(false); }
                 setBuyConfirm(null);
                 const row = bc.listingId === cheapestBuyNow?.id ? '' : `?listing=${bc.listingId}`;
                 onTopUp({ href: `/item/${confirmItem?.id}${row}`, label: confirmItem?.name || 'the item', listingId: bc.listingId, price });
               }
-            }, `Add ${fmt(depositFor(wallet, missing))}`) : h('button', {
+            }, `${needsTradeUrl ? 'Save trade URL & add' : 'Add'} ${fmt(depositFor(wallet, missing))}`) : h('button', {
               className: 'btn btn-accent',
               disabled: buyConfirmBusy || (needsTradeUrl && !confirmTradeUrl.trim()),
               title: needsTradeUrl && !confirmTradeUrl.trim() ? 'Paste your Steam trade URL first' : undefined,
@@ -3013,15 +3021,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   // Save the trade URL first. If the server refuses it (not a
                   // trade URL, or not this Steam account's), stay in the
                   // dialog with its reason: nothing has been charged yet.
-                  if (needsTradeUrl) {
-                    const res = await setTradeUrl(confirmTradeUrl.trim());
-                    if (!res || res.error || res.code) {
-                      setConfirmTradeUrlErr((res && (res.message || res.error)) || 'That trade URL was not accepted. Check it and try again.');
-                      keepOpen = true;
-                      return;
-                    }
-                    try { if (onMeChanged) await onMeChanged(); } catch (_) { /* the purchase does not depend on it */ }
-                  }
+                  if (needsTradeUrl && !await saveConfirmUrl()) { keepOpen = true; return; }
                   // Fire the EXISTING purchase function the direct buy
                   // buttons used. We only inserted a confirm step in
                   // front — nothing about what executes is changed.

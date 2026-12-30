@@ -10,6 +10,7 @@ import com.sboxmarket.repository.SteamUserRepository
 import com.sboxmarket.repository.TradeRepository
 import com.sboxmarket.repository.TransactionRepository
 import com.sboxmarket.repository.WalletRepository
+import com.sboxmarket.service.EmailService
 import com.sboxmarket.service.AuditService
 import com.sboxmarket.service.NotificationService
 import com.sboxmarket.service.SteamBotResult
@@ -247,6 +248,27 @@ class DeliveryReleasesOnReceiptSpec extends Specification {
         // Every state Steam can report that is not "the buyer took it".
         offerState << ['sent', 'active', 'needs_confirmation', 'declined', 'expired',
                        'canceled', 'in_escrow', null]
+    }
+
+    def "the seller is emailed that his sale is on hold, with the sum at stake"() {
+        given:
+        def svc = sweeper()
+        def emails = Mock(EmailService)
+        def seller = new SteamUser(id: 20L, email: 's@example.com', displayName: 'Sam')
+        svc.emailService = emails
+        svc.steamUserRepository = Stub(SteamUserRepository) { findById(20L) >> Optional.of(seller) }
+        def sale = staleConfirm()
+        tradeRepository.findPendingConfirmOlderThan(_) >> [sale]
+        sweepAttemptRepo.findLatestWithOffer(7L, _ as Pageable) >> offerIn('declined')
+
+        when:
+        svc.sweepPendingConfirm()
+
+        then:
+        1 * emails.canSendTo(seller, 'TRADES') >> true
+        1 * emails.sendSaleOnHold('s@example.com', 'Sam', 'AK-47 | Redline', { it.contains('never accepted') },
+            sale.price - (sale.feeAmount ?: 0), 7L)
+        0 * emails._
     }
 
     def "it DOES release once Steam has reported the buyer accepted"() {

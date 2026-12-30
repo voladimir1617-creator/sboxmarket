@@ -195,7 +195,7 @@ class SteamEscrowHoldSpec extends Specification {
 
         and: "the seller is told what is happening, with the real release date"
         1 * notificationService.safePushBatched(1L, _, _, { String body ->
-            body.contains('Steam is holding your item') && body.contains('2027')
+            body.contains('Steam is holding your item') && body.contains('Fri, Jan 15 (UTC)')
         }, _, _, _, _)
     }
 
@@ -302,7 +302,7 @@ class SteamEscrowHoldSpec extends Specification {
         1 * escrowRepository.claimTimeoutPendingDeposit(9L, _, _ as Long) >> 1
         1 * listingRepository.findById(11L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
-        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
+        1 * notificationService.safePush(1L, 'TRADE_DEPOSIT', _, _, _, '/sell')
     }
 
     // ── 5. Overdue holds escalate; they never give up ──────────────────────
@@ -410,7 +410,7 @@ class SteamEscrowHoldSpec extends Specification {
         view[10L].custodyState == EscrowedItem.IN_ESCROW_HOLD
         // a machine-readable instant for a countdown AND a human date
         view[10L].holdReleasesAt == release
-        view[10L].holdReleasesOn.contains('2027')
+        view[10L].holdReleasesOn.contains('Fri, Jan 15 (UTC)')
         view[10L].itemLeftSeller
         // the sentence names Steam as the cause, so the seller does not read
         // "not live" as "your listing is broken"

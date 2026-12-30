@@ -179,6 +179,25 @@ class MoneyWatchDbSpec extends Specification {
         auctionFundsService.free(wallet(low), low.id) == 10G
     }
 
+    def "a cap skipped while the wallet was frozen stays stopped on later plain bids"() {
+        given: 'a 90 cap that could not answer a rival'
+        def (seller, b, rival) = [user(0G), user(200G), user(200G)]
+        def a = auction(seller, 10G)
+        bidService.placeBid(b.id, 'b', a.id, 10G, 90G)
+        def w = wallet(b); w.frozen = true; walletRepo.save(w)
+        bidService.placeBid(rival.id, 'r', a.id, 12G)
+        w = wallet(b); w.frozen = false; walletRepo.save(w)
+
+        when: 'two plain bids of his own, the second over himself, then the rival again'
+        bidService.placeBid(b.id, 'b', a.id, 14G)
+        bidService.placeBid(b.id, 'b', a.id, 16G)
+        bidService.placeBid(rival.id, 'r', a.id, 40G)
+
+        then:
+        fresh(a).currentBidderId == rival.id
+        fresh(a).currentBid == 40G
+    }
+
     // ── cancelling an auto-bid while a rival bids ───────────────────────
 
     def "an auto-bid cancelled while a rival's bid is landing doesn't come back"() {

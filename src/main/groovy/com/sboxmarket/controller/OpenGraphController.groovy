@@ -266,7 +266,7 @@ class OpenGraphController {
         out = out.replace('</head>',
             "${ogProductTags}  <script type=\"application/ld+json\">${jsonLd}</script>\n" +
             "  <script type=\"application/ld+json\">${breadcrumbJsonLd(item, base)}</script>\n</head>")
-        out = injectPageCode(injectItemOpening(injectPicturePreload(out, itemId, item.imageUrl), item.imageUrl))
+        out = injectPageCode(injectItemOpening(injectPicturePreload(out, itemId, item.imageUrl), item.imageUrl, name, cardPrice, cardAuction))
         // What the page opens on, so it is there when the code is: asked for
         // only once the app ran, price and Buy came a round trip later.
         ['/api/listings/item/' + itemId, '/api/items/' + itemId + '/history'].each { out = injectHeadLink(out, preloadFetch(it)) }
@@ -378,13 +378,20 @@ class OpenGraphController {
     /**
      * Put the item page's own frame, with its picture, where the grey lines
      * were: the picture used to wait for all of the app's code to run. The same
-     * markup as itemPageSkeleton in app.js, which then takes over in place. No
-     * name and no price: the app draws its frame without them.
+     * markup as itemPageSkeleton in app.js, which then takes over in place. The
+     * name and the price are the ones the link preview gives, read for this
+     * visit; the page is never stored. {@code name} is already escaped.
      */
-    static String injectItemOpening(String html, String imageUrl) {
+    static String injectItemOpening(String html, String imageUrl, String name = null, BigDecimal price = null, boolean auction = false) {
         String hero = heroImageUrl(imageUrl)
         if (html == null || hero == null) return html
-        def skel = { String k -> "<div class=\"item-skel item-skel-${k}\"></div>" }
+        def skel = { String k ->
+            k == 'name' && name ? "<div class=\"modal-name\">${name}</div>"
+                : k == 'price' && price != null && price > BigDecimal.ZERO ? '<div class="item-price"><div class="modal-stat-label">' +
+                    (auction ? 'Auction, bidding at' : 'Listing price') + '</div><div class="modal-stat-val accent">$' +
+                    String.format(Locale.US, '%,.2f', price) + '</div></div>'
+                : "<div class=\"item-skel item-skel-${k}\"></div>"
+        }
         String img = "<img class=\"item-img\" alt=\"\" decoding=\"async\" referrerpolicy=\"no-referrer\" src=\"${escape(hero)}\">"
         replaceBootLines(html, '<div class="full-page-mode"><div class="modal-backdrop page-mode"><div class="modal item-page">' +
             skel('crumb') + "<div class=\"item-layout\"><div class=\"plate modal-preview\">${img}</div>" +
@@ -465,7 +472,7 @@ class OpenGraphController {
      *  of those has its own names, so the page is told by these and not by them. */
     static final List<String> PAGE_PARAMS = [
         'q', 'search', 'query', 'category', 'rarity', 'min', 'max', 'minPrice', 'maxPrice', 'type', 'listingType',
-        'deals', 'new', 'aff', 'discount', 'sort', 'view',           // market
+        'deals', 'new', 'aff', 'steam', 'discount', 'sort', 'view',           // market
         'filter', 'order', 'name', 'stars', 'leaveReview',           // stall
         'listing',                                                   // item
         'login', 'deposit', 'session_id'].asImmutable()              // back from Steam or Stripe
@@ -474,11 +481,9 @@ class OpenGraphController {
     static boolean plainVisit(HttpServletRequest req) { addressFilters(req).isEmpty() }
 
 
-    /** The front page's headline, as app.js writes it before /api/custody has
-     *  answered (custodyCopy's neutral wording in utils.js). */
+    /** The front page's headline and opening line, as app.js writes them (FRONT_SUB in utils.js). */
     static final String FRONT_TITLE = 'Buy & Sell s&box Skins'
-    static final String FRONT_SUB = 'The s&box marketplace built on protected trades: your payment is held until the item is yours. ' +
-        'The seller is paid when delivery is confirmed, or 8 days after the item is marked sent. Sellers pay a flat 2% fee when an item sells.'
+    static final String FRONT_SUB = 'Skins for your character in s&box, the game from the makers of Garry\'s Mod. Your payment is held until the item is yours. Not sent within 3 days? You get your money back in your SkinBox wallet.'
     /** Same as HERO_SIZES in app.js, or the browser fetches each picture twice. */
     static final List<String> HERO_SIZES = ['(max-width: 860px) 100vw, 50vw', '(max-width: 860px) 34vw, 25vw', '(max-width: 860px) 34vw, 25vw'].asImmutable()
 
@@ -504,6 +509,9 @@ class OpenGraphController {
             '<div class="csfloat-home-hero-copy">' +
             "<h1 class=\"csfloat-home-hero-title\">${escape(FRONT_TITLE)}</h1>" +
             "<p class=\"csfloat-home-hero-sub\">${escape(FRONT_SUB)}</p>" +
+            // A plain form: it searches before the app is there. HeroSearch in app.js takes it over.
+            '<form class="search-wrap hero-search" role="search" action="/market"><input class="search-input" type="search" name="q" ' +
+            'maxlength="120" enterkeyhint="search" autocomplete="off" placeholder="Search hats, jackets, shoes…" aria-label="Search the market"></form>' +
             '<div class="csfloat-home-hero-actions">' +
             "<a class=\"csfloat-home-hero-cta primary\" href=\"/market\">${icon}Marketplace</a>" +
             "<a class=\"csfloat-home-hero-cta secondary\" href=\"/sell\">${icon}Sell skins</a>" +

@@ -196,7 +196,7 @@ Backend (`application.yml` / env), all optional with safe defaults:
 | `steam.delivery.poll-interval-ms` | — | `30000` | Poll cadence. |
 | `steam.delivery.initial-delay-ms` | — | `20000` | Initial delay before first poll. |
 | `steam.delivery.batch-size` | — | `50` | Max trades processed per tick per queue. |
-| `steam.delivery.offer-message` | — | `sboxmarket delivery` | Message on outgoing offers. |
+| `steam.delivery.offer-message` | — | `SkinBox delivery` | Message on outgoing offers. |
 | `steam.delivery.test-asset-id` | — | *(empty)* | Staging asset-id override (see GAP 1). |
 
 The DEPOSIT leg has its own keys, all read by `SteamEscrowService` and all
@@ -205,7 +205,7 @@ inert while `steam.bot.base-url` is empty:
 | Property | Default | Meaning |
 |---|---|---|
 | `steam.escrow.enabled` | `true` | Master switch for the escrow sweeps (independent of the bot's own flag). |
-| `steam.escrow.offer-message` | `sboxmarket escrow` | Message on deposit-request + return offers. |
+| `steam.escrow.offer-message` | `SkinBox deposit` | Message on deposit-request + return offers. |
 | `steam.escrow.batch-size` | `50` | Deposit-confirm candidates per tick. |
 | `steam.escrow.initial-delay-ms` / `poll-interval-ms` | `25000` / `30000` | Deposit-confirm poller cadence. |
 | `steam.escrow.deposit-timeout-hours` | `24` | Hours a deposit may sit `PENDING_DEPOSIT` before custody → `FAILED` and the held listing `PENDING_ESCROW` → `CANCELLED`. |

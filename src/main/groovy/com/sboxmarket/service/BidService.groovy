@@ -1223,11 +1223,13 @@ class BidService {
     /** The cap a new bid carries. A leader raising their own bid without
      *  naming one keeps the cap they already set: a $100 cap silently shrank
      *  to the raised amount and the next bidder won just above it. A cap that
-     *  is named counts as typed, also when it is lower than the old one. */
+     *  is named counts as typed, also when it is lower than the old one. Only
+     *  the leading row's cap is live: one that stopped when they were outbid (a
+     *  frozen or empty wallet skips it) must not come back with a plain raise. */
     private BigDecimal capForNewBid(Listing listing, Long userId, BigDecimal amount, BigDecimal cap) {
         if (listing.currentBidderId == null || listing.currentBidderId != userId) return cap
         def standing = (bidRepository.findByListing(listing.id) ?: [])
-            .findAll { it.bidderUserId == userId && it.status in ['WINNING', 'OUTBID'] &&
+            .findAll { it.bidderUserId == userId && it.status == 'WINNING' &&
                        it.kind == 'AUTO' && it.maxAmount != null }
             .collect { it.maxAmount }
             .max()
