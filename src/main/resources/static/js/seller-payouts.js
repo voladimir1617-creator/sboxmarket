@@ -1,9 +1,9 @@
 // Seller payouts — the money line on top of My Stall.
 //
-// One line says what is on hold and when it is released. "Payout details"
+// One line says what is waiting and until when. "Payout details"
 // opens the rest: what can be cashed out now, what is on its way from sales,
 // what has been paid, and the history. Figures come from
-// GET /api/wallet/payouts; the only sum made here is the on-hold total.
+// GET /api/wallet/payouts; no sums are made here.
 //
 // "Request payout" opens the existing Wallet → Withdraw form rather than
 // duplicating it, so 2FA, the daily cap, fee preview, dispute holds and the
@@ -60,16 +60,29 @@ export function nextPayoutLine(p, now = Date.now(), emailVerified = true) {
   return { date: null, text: 'Request one once a sale is delivered and confirmed.' };
 }
 
-// When the money on hold is released, in one sentence.
-function releaseLine(p) {
-  if (p.frozen || p.paused) return nextPayoutLine(p).text;
-  // A sale the buyer confirms only moves into the held money, so its date is
-  // not one on which anything here can be withdrawn.
-  if (num(p.held) > 0 && p.heldNextFreeAt) return 'The next part is released by ' + day(Math.max(p.heldNextFreeAt, Date.now())) + '.';
-  if (p.nextReleaseAt) return 'Your next sale is paid into your wallet by ' + day(Math.max(p.nextReleaseAt, Date.now())) + '.';
-  if (num(p.pending && p.pending.amount) > 0) return `Released when the buyer confirms delivery, or ${p.autoReleaseDays || 8} days after you mark it sent.`;
-  if (num(p.onHold && p.onHold.amount) > 0) return 'Held until support settles the dispute.';
-  return num(p.held) > 0 ? '' : 'Money from your next sale waits here until it is released.';
+// The money line: [figure, what happens to it]. Three kinds of money, each
+// under its own name: paid but not yet withdrawable, from sales still open,
+// and in dispute. The first of them leads; the others follow in short.
+function moneyLine(p, money) {
+  const pending = p.pending || {}, now = Date.now();
+  const parts = [];
+  if (num(p.held) > 0) {
+    const inParts = p.heldAllFreeAt && p.heldNextFreeAt && day(p.heldAllFreeAt) !== day(p.heldNextFreeAt);
+    parts.push([money(p.held) + ' in your wallet', p.heldNextFreeAt
+      ? `Withdraw it${inParts ? ' in parts' : ''} from ${day(Math.max(p.heldNextFreeAt, now))}.` : 'You can withdraw it later.']);
+  }
+  if (num(pending.amount) > 0) {
+    parts.push([money(pending.amount) + ' from open sales', p.nextReleaseAt
+      ? `Your next sale is paid into your wallet by ${day(Math.max(p.nextReleaseAt, now))}.`
+      // On a sale our bot delivers the seller marks nothing sent.
+      : pending.byBot > 0 ? 'Paid into your wallet once the buyer has the item.'
+      : `Paid when the buyer confirms, or ${p.autoReleaseDays || 8} days after you mark it sent.`]);
+  }
+  if (num(p.onHold && p.onHold.amount) > 0) parts.push([money(p.onHold.amount) + ' in dispute', 'Held until support settles it.']);
+  if (!parts.length) parts.push(['Nothing waiting', 'Money from your next sale shows here.']);
+  const [[figure, words], ...rest] = parts;
+  return [figure, (p.frozen || p.paused ? nextPayoutLine(p).text : words)
+    + (rest.length ? ' Also ' + rest.map(x => x[0]).join(', ') + '.' : '')];
 }
 
 export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
@@ -102,7 +115,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
   const next = nextPayoutLine(p, Date.now(), emailVerified);
   const history = p.history || [];
   const shown = showAll ? history : history.slice(0, 3);
-  const onHoldCents = [p.held, pending.amount, onHold.amount].reduce((n, v) => n + Math.round(num(v) * 100), 0);
+  const [figure, words] = loading ? ['\u2014', ''] : moneyLine(p, money);
 
   const action = loading
     ? { label: 'Request payout', disabled: true, tip: 'Loading your payouts.' }
@@ -134,7 +147,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
           + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' on bids' : '') },
     { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',
       sub: (pending.count > 0 ? plural(pending.count, 'sale', 'sales') + ' in escrow' : 'No sales in escrow')
-        + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' on hold' : '') },
+        + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' in dispute' : '') },
     { key: 'paid', label: 'Paid out', amt: num(paidOut.amount), dir: '',
       sub: (paidOut.count > 0 ? plural(paidOut.count, 'payout', 'payouts') : 'No payouts yet')
         + (num(inFlight.amount) > 0 ? ' · ' + money(inFlight.amount) + ' on its way' : '') }
@@ -158,8 +171,7 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
   },
     h('div', { className: 'seller-payouts-line' },
       h('p', null,
-        h('strong', null, loading ? '\u2014' : onHoldCents > 0 ? money(onHoldCents / 100) : 'Nothing', ' on hold'),
-        ' ', !loading && releaseLine(p)),
+        h('strong', null, figure), ' ', words),
       h('button', {
         type: 'button', className: 'btn btn-ghost btn-sm',
         'aria-expanded': open, 'aria-controls': 'seller-payouts-details',

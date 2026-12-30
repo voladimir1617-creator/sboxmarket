@@ -9,10 +9,10 @@ import {
   adminCheck, csrCheck, checkoutCart, fetchListingById, fetchPlatformRecentSales, fetchPublicStall, fetchPublicStallSold, fetchReviewsForUser,
   fetchEligibleReviews, leaveReview, fetchAuctionsEndingSoon, fetchOfferCounts, fetchBidHistory,
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
-  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setTradeUrl, setMoneyUser, ACCOUNT_SWITCHED_KEY
+  checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setTradeUrl, setMoneyUser, ACCOUNT_SWITCHED_KEY, sharedRead
 } from './api.js';
 import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, TradeUrlField, bootPictures } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=47';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=48';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=547'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=548'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -105,9 +105,15 @@ function preloadRouteMods() {
     document.removeEventListener('pointerover', overLink);
     loadItemMods().catch(() => {});
     loadRouteMods().catch(() => {});
-    helpMods.load().catch(() => {});
   }
   document.addEventListener('pointerover', overLink);
+  // The help centre's own file, for the few who go there.
+  const toHelp = e => {
+    if (!e.target.closest?.('a[href^="/help"]')) return;
+    ['pointerover', 'pointerdown', 'focusin'].forEach(t => document.removeEventListener(t, toHelp));
+    helpMods.load().catch(() => {});
+  };
+  ['pointerover', 'pointerdown', 'focusin'].forEach(t => document.addEventListener(t, toHelp));
 }
 if (/^\/item\/\d+\/?$/.test(location.pathname)) loadItemMods().catch(() => {});
 preloadRouteMods();
@@ -142,6 +148,10 @@ function lazyRouteModal(name, fallback = pageSkeleton, mods = routeMods) {
   LazyRouteModal.displayName = 'Lazy(' + name + ')';
   return LazyRouteModal;
 }
+// Pages with nothing from the market list on them: opening one does not read it.
+// The cart, the watchlist and pages that lead nowhere show some of it.
+const NO_MARKET_PAGES = new Set(['fees', 'faq', 'help', 'affiliate', 'sell', 'mystall', 'offers', 'wallet', 'profile',
+  'support', 'settings', 'notifications', 'buyorders', 'database', 'loadouts', 'loadout', 'admin', 'csr']);
 // Any other page's loading frame: without it a slow connection showed the
 // footer straight under the header, which read as an empty page.
 function pageSkeleton() {
@@ -324,6 +334,9 @@ function PriceBound({ side, value, onChange }) {
     'aria-label': `${side === 'min' ? 'Minimum' : 'Maximum'} price filter (${code})`, inputMode: 'decimal'
   });
 }
+// A grey run of text on the stall page while it loads: as tall as the words to come.
+const stallBlank = (width) => h('span', { key: 'b' + width },
+  h('span', { className: 'skeleton', style: { display: 'inline-block', width, lineHeight: .75, verticalAlign: 'middle' } }, '\u00a0'));
 // Quick price ranges, in round numbers of the currency shown.
 function priceSteps() {
   const code = currencyCode();
@@ -332,13 +345,13 @@ function priceSteps() {
   const unit = code === 'JPY' ? 1 : 0.01;
   const show = (n) => sym + n.toLocaleString('en-US');
   const usd = (n, side) => localBoundToUsd(String(+n.toFixed(2)), side);
-  // The server filter is inclusive (>= min, <= max), so the strict "<" and
-  // ">" chips stop one step short: max=2 put a $2.00 item under "<$2" too.
+  // The server filter is inclusive (>= min, <= max), so the "Below" and
+  // "Above" chips stop one step short: max=2 put a $2.00 item under "Below $2" too.
   return [
-    { min: '',                   max: usd(a - unit, 'max'), label: `<${show(a)}` },
+    { min: '',                   max: usd(a - unit, 'max'), label: `Below ${show(a)}` },
     { min: usd(a, 'min'),        max: usd(b - unit, 'max'), label: `${show(a)}–${show(b)}` },
     { min: usd(b, 'min'),        max: usd(c, 'max'),        label: `${show(b)}–${show(c)}` },
-    { min: usd(c + unit, 'min'), max: '',                   label: `>${show(c)}` }
+    { min: usd(c + unit, 'min'), max: '',                   label: `Above ${show(c)}` }
   ];
 }
 
@@ -398,7 +411,7 @@ function PendingTradeReminder({ me }) {
       // rest of the visibility-aware polling pattern (batch 806).
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const r = await fetch('/api/trades', { credentials: 'same-origin' });
+        const r = await sharedRead('/api/trades');
         if (!r.ok) return;
         const rows = await r.json();
         const now = Date.now();
@@ -1369,7 +1382,7 @@ function NavPicker({ label, note, ariaLabel, options, onSelect }) {
       'aria-controls': panelId
     },
       h('span', { className: 'nav-picker-label' }, label, note && h('span', { className: 'nav-picker-name' }, ' ' + note)),
-      h('span', { className: 'nav-picker-caret', 'aria-hidden': true }, '▾')
+      h('span', { className: 'nav-picker-caret', 'aria-hidden': true }, h(MaterialIcon, { name: 'expand_more', size: 16 }))
     ),
     open && h('div', { className: 'nav-picker-panel', id: panelId, role: 'listbox' },
       options.map(opt => h('button', {
@@ -1553,7 +1566,7 @@ function SortPicker({ value, options, onChange }) {
     },
       active && h(MaterialIcon, { name: active.icon || 'sort', size: 14 }),
       h('span', { className: 'sort-picker-label', id: panelId + '-current' }, active ? active.label : 'Sort'),
-      h('span', { className: 'sort-picker-caret', 'aria-hidden': true }, '▾')
+      h('span', { className: 'sort-picker-caret', 'aria-hidden': true }, h(MaterialIcon, { name: 'expand_more', size: 16 }))
     ),
     open && h('div', { className: 'sort-picker-panel', id: panelId, role: 'listbox',
       // A short window (200% zoom) ran the list past the screen bottom and
@@ -6374,7 +6387,7 @@ export function App() {
   // and put the pre-purchase balance back in the header.
   const walletSeqRef = React.useRef(0);
   const walletOwnerRef = React.useRef(null);
-  const loadWallet = useCallback(async () => {
+  const loadWallet = useCallback(async (opening) => {
     const seq = ++walletSeqRef.current;
     // Anon users have no wallet — the endpoints return 401, which
     // fetchWallet answers with null. Skip the guaranteed-401
@@ -6389,7 +6402,7 @@ export function App() {
       setWalletFailed(true);
     };
     try {
-      const [w, tx] = await Promise.all([fetchWallet(), fetchTransactions()]);
+      const [w, tx] = await Promise.all([fetchWallet({ opening: opening === true }), fetchTransactions()]);
       if (seq !== walletSeqRef.current) return;
       if (w) { walletOwnerRef.current = me.id; setWallet(w); setWalletFailed(false); } else failed();
       // A failed refresh keeps the rows already read; the first read that
@@ -6402,7 +6415,7 @@ export function App() {
       setTransactions(prev => prev || []);
     }
   }, [me]);
-  useEffect(() => { loadWallet(); }, [loadWallet]);
+  useEffect(() => { loadWallet(true); }, [loadWallet]);
   // The way back goes once it leads nowhere: the money was there when the
   // wallet page was left, the listing is off sale, or the cart is empty.
   useEffect(() => {
@@ -7186,13 +7199,22 @@ export function App() {
       if (seqAtStart === loadSeqRef.current) requestAnimationFrame(go);
     }
   }, [loadingMore, hasMore, marketQuery, listings.length]);
-  useEffect(() => { load(); }, [load]);
+  // Read once a page that shows some of it opens; the others left it unseen.
+  const marketShown = !NO_MARKET_PAGES.has(routeName);
+  const marketReadRef = useRef(null);   // the load that read it last
+  useEffect(() => {
+    if (!marketShown || marketReadRef.current === load) return;
+    marketReadRef.current = load;
+    load();
+  }, [load, marketShown]);
+  // Something changed what is for sale: read it again now, or when it is next shown.
+  const marketMoved = () => { if (marketShown) load(); else marketReadRef.current = null; };
   // Affordable follows the money free to spend: ask again when a known sum changes.
   const balanceRef = useRef(null);
   useEffect(() => {
     const before = balanceRef.current;
     balanceRef.current = wallet ? spendable(wallet) : null;
-    if (affordableOnly && before != null && before !== balanceRef.current) load();
+    if (affordableOnly && before != null && before !== balanceRef.current) marketMoved();
   }, [wallet && spendable(wallet)]);
 
   // Soft poll the marketplace grid every 30s while the user is on a
@@ -7209,10 +7231,10 @@ export function App() {
   // A block or unblock changes which sellers the grid may show; reload it
   // now rather than let the next silent poll call the hidden rows "sold".
   useEffect(() => {
-    const onBlocks = () => load();
+    const onBlocks = () => marketMoved();
     window.addEventListener('sb:blocks-changed', onBlocks);
     return () => window.removeEventListener('sb:blocks-changed', onBlocks);
-  }, [load]);
+  }, [load, marketShown]);
 
   // open item detail. We push `/item/{id}` onto the URL so the detail view
   // is shareable and back/forward navigation works. The actual fetch happens
@@ -7512,7 +7534,7 @@ export function App() {
     }
     if (res && !res.error && (res.successful > 0 || res.tradeOpened != null || (res.status === 'ACCEPTED' && res.author === 'SELLER'))) keepBuyReturn(null);
     if (routeName === 'item') setItemRetry(n => n + 1);
-    load(true);
+    if (marketShown) load(true); else marketMoved();
     loadWallet();
   };
   useEffect(() => {
@@ -9970,14 +9992,23 @@ export function App() {
       onClose: () => closeToPrevious(paths.market())
     },
       stallData === null
-        // The shape of the page to come: seller, figures, cards.
-        ? h('div', { role: 'status', 'aria-label': 'Loading stall' },
+        // The page to come, in its own classes and line heights, so nothing
+        // moves when the seller lands: name, facts, figures, filters, cards.
+        // Keyed: the "not found" page must not be drawn by moving these shapes.
+        ? h('div', { key: 'loading', role: 'status', 'aria-label': 'Loading stall' },
             h('div', { className: 'stall-hero' },
               h('div', { className: 'stall-avatar skeleton' }),
-              h('div', { className: 'stall-stat-grid' },
-                Array.from({ length: 4 }).map((_, i) => h('div', { key: i },
-                  h('div', { className: 'skeleton-line med' }),
-                  h('div', { className: 'skeleton-line short' }))))),
+              h('div', { className: 'stall-id' },
+                h('div', { className: 'stall-name' }, stallBlank(200)),
+                h('div', { className: 'stall-facts' }, stallBlank(156), stallBlank(89), stallBlank(97)),
+                h('div', { className: 'stall-stat-grid' }, [0, 1].map(i => h('div', { key: i },
+                  h('div', { className: 'stall-stat-label' }, stallBlank(84)),
+                  h('div', { className: 'stall-stat-val' }, stallBlank(30)))))),
+              h('div', { className: 'stall-actions' }, h('span', { className: 'stall-share-btn' }, stallBlank(90)))),
+            h('div', { className: 'stall-filter-row' },
+              h('div', { className: 'stall-filter-chips' },
+                [40, 62, 60].map(w => h('span', { key: w, className: 'wallet-tx-filter-chip', style: { display: 'grid', alignItems: 'center' } }, stallBlank(w)))),
+              h('span', { className: 'sort-select', style: { display: 'grid', alignItems: 'center' } }, stallBlank(110))),
             h('div', { className: 'listing-grid' },
               Array.from({ length: 6 }).map((_, i) => h('div', { key: i, className: 'skeleton-card' },
                 h('div', { className: 'skeleton-thumb' }),
@@ -10421,8 +10452,8 @@ export function App() {
                         onChange: e => setStallSort(e.target.value),
                         'aria-label': 'Sort stall listings'
                       },
-                        h('option', { value: 'price_asc' },  'Price: Low → High'),
-                        h('option', { value: 'price_desc' }, 'Price: High → Low'),
+                        h('option', { value: 'price_asc' },  'Price: Low to High'),
+                        h('option', { value: 'price_desc' }, 'Price: High to Low'),
                         h('option', { value: 'newest' },     'Newest first'),
                         h('option', { value: 'rarity' },     'Fewest listings')
                       ),
@@ -10786,7 +10817,7 @@ export function App() {
               // copy + key trust stats from the seller record.
               h('div', { className: 'stall-trust-card' },
                 h('div', { className: 'stall-trust-card-head', role: 'heading', 'aria-level': 2 },
-                  'Trust signals'),
+                  'About this seller'),
                 h('ul', { className: 'stall-trust-list' },
                   h('li', null,
                     h('span', { className: 'stall-trust-icon', 'aria-hidden': 'true' },
@@ -10855,13 +10886,13 @@ export function App() {
                   'Keep browsing'),
                 h('div', { className: 'stall-links' },
                   h('a', {
-                    className: 'btn btn-accent',
+                    className: 'btn btn-ghost',
                     href: paths.market()
                   }, 'Browse all listings', h('span', { 'aria-hidden': 'true' }, ' →')),
                   h('a', {
                     className: 'btn btn-ghost',
                     href: paths.database()
-                  }, 'Open the catalogue'),
+                  }, 'Open the database'),
                   h('a', {
                     className: 'btn btn-ghost',
                     href: paths.help() + '#trust'
@@ -11507,9 +11538,9 @@ export function App() {
         } catch { return undefined; }
       })()
     }),
-    routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: load, onMeChanged: loadMe }),
-    routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: load, initialTab: route.params?.tab }),
-    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, wallet, onRefresh: () => { load(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
+    routeName === 'sell'          && h(SellItemsModal,  { onClose: () => navigate(paths.market()), me, onRefresh: marketMoved, onMeChanged: loadMe }),
+    routeName === 'mystall'       && h(MyStallModal,    { onClose: () => navigate(paths.market()), me, onRefresh: marketMoved, initialTab: route.params?.tab }),
+    routeName === 'offers'        && h(OffersModal,     { onClose: () => navigate(paths.market()), me, wallet, onRefresh: () => { marketMoved(); loadWallet(); }, onTopUp: startTopUp, initialTab: route.params?.tab }),
     routeName === 'watchlist'     && h(WatchlistModal,  {
       onClose: () => navigate(paths.market()),
       me,

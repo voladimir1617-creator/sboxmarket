@@ -429,6 +429,12 @@ interface TransactionRepository extends JpaRepository<Transaction, Long> {
     """)
     int claimCompletePendingDeposit(@Param('id') Long id, @Param('now') long now)
 
+    /** Card payments that may still be paid, or are clearing, for one wallet. */
+    @Query("SELECT COUNT(t) FROM Transaction t WHERE t.walletId = :walletId AND t.type = 'DEPOSIT' AND t.status = 'PENDING'")
+    long countPendingDeposits(@Param('walletId') Long walletId)
+
+    boolean existsByIdAndStatus(Long id, String status)
+
     /** Row lock on one transaction, bounded like TradeRepository.findByIdForUpdate. */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.QueryHints([@jakarta.persistence.QueryHint(

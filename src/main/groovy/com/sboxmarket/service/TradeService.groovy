@@ -506,7 +506,7 @@ class TradeService {
                 unreadCounts[t.id] ?: 0L, lastMessages[t.id], itemDecor, userId)
             if (t.listingId != null && botListings.contains(t.listingId)) {
                 row.botManaged = true
-                row.botDeliveryState = t.state in ['PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM']
+                row.botDeliveryState = t.state in ['PENDING_SELLER_SEND', 'PENDING_BUYER_CONFIRM', 'DISPUTED']
                     ? latestBotOfferState(t) : null
             }
             if (t.state == 'DISPUTED') {
@@ -1153,10 +1153,10 @@ class TradeService {
                     if (emailService.canSendTo(seller, 'TRADES')) {
                         if (botVerified) {
                             emailService.sendSaleCompleted(seller.email, seller.displayName,
-                                t.itemName, (t.price - t.feeAmount), '/wallet', null, false, true)
+                                t.itemName, (t.price - t.feeAmount), '/wallet/withdraw', null, false, true)
                         } else {
                             emailService.sendSaleCompleted(seller.email, seller.displayName,
-                                t.itemName, (t.price - t.feeAmount), '/wallet',
+                                t.itemName, (t.price - t.feeAmount), '/wallet/withdraw',
                                 autoRelease ? autoReleaseDays : null, !forced)
                         }
                     }

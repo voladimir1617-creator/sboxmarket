@@ -194,9 +194,9 @@ class SteamEscrowHoldSpec extends Specification {
         0 * listingRepository.save(_)
 
         and: "the seller is told what is happening, with the real release date"
-        1 * notificationService.safePush(1L, _, _, { String body ->
+        1 * notificationService.safePushBatched(1L, _, _, { String body ->
             body.contains('Steam is holding your item') && body.contains('2027')
-        }, _, _)
+        }, _, _, _, _)
     }
 
     def "confirm: a held deposit that finally lands flips IN_ESCROW_HOLD to IN_CUSTODY and activates the listing"() {
@@ -263,7 +263,7 @@ class SteamEscrowHoldSpec extends Specification {
         and: "no claim, no FAILED, no cancelled listing, no 'we never received it' notification"
         0 * escrowRepository.claimTimeoutPendingDeposit(_, _, _)
         0 * listingRepository.save(_)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     def "sweep: a deposit the seller ACCEPTED is never failed, even with no hold recorded"() {
@@ -302,7 +302,7 @@ class SteamEscrowHoldSpec extends Specification {
         1 * escrowRepository.claimTimeoutPendingDeposit(9L, _, _ as Long) >> 1
         1 * listingRepository.findById(11L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
     }
 
     // ── 5. Overdue holds escalate; they never give up ──────────────────────
@@ -345,7 +345,7 @@ class SteamEscrowHoldSpec extends Specification {
         then:
         1 * escrowRepository.findOverdueEscrowHolds(_ as Long, _ as Long, _) >> [stuck]
         1 * escrowRepository.claimOverdueHoldEscalation(9L, _, _, _ as Long) >> 0
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     def "overdue-hold sweep: inert when the bot is unconfigured"() {
@@ -357,7 +357,7 @@ class SteamEscrowHoldSpec extends Specification {
 
         then:
         0 * escrowRepository.findOverdueEscrowHolds(_, _, _)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     // ── 6. Cancelling during a hold does not strand the item ───────────────
@@ -389,7 +389,7 @@ class SteamEscrowHoldSpec extends Specification {
         saved.custodyState == EscrowedItem.IN_ESCROW_HOLD
 
         and: "the seller is told they need do nothing"
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('as soon as the hold ends') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('as soon as the hold ends') }, _, _, _, _)
     }
 
     // ── 7. What the seller actually SEES ───────────────────────────────────

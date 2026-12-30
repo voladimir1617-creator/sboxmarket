@@ -110,6 +110,24 @@ interface NotificationRepository extends JpaRepository<Notification, Long> {
     List<Notification> findUnansweredTicketNotices(@Param("uid") Long uid, @Param("ticketId") Long ticketId,
                                                    @Param("autoName") String autoName, @Param("since") Long since, Pageable page)
 
+    /** Which of these users had a notice of this kind since then. */
+    @Query("SELECT DISTINCT n.userId FROM Notification n WHERE n.userId IN (:uids) AND n.kind = :kind AND n.createdAt >= :since")
+    List<Long> usersToldSince(@Param("uids") Collection<Long> uids, @Param("kind") String kind, @Param("since") Long since)
+
+    /** The unread notice that already speaks of the same step of a batch. */
+    @Query("""SELECT n FROM Notification n WHERE n.userId = :uid AND n.kind = :kind AND n.read = false
+              AND n.body IN (:bodies) AND n.createdAt >= :since ORDER BY n.createdAt DESC, n.id DESC""")
+    List<Notification> findUnreadSaying(@Param("uid") Long uid, @Param("kind") String kind, @Param("bodies") Collection<String> bodies,
+                                        @Param("since") Long since, Pageable page)
+
+    /** Those of `ids` that ask for money back or say something is wrong with
+     *  the account. The site files "contact this seller" and "report this
+     *  review" under ACCOUNT too; those are neither. */
+    @Query("""SELECT t.id FROM SupportTicket t WHERE t.id IN (:ids)
+              AND (t.category = 'REFUND' OR (t.category = 'PAYMENT' AND t.subject LIKE 'Refund request%')
+                   OR (t.category = 'ACCOUNT' AND t.subject NOT LIKE 'Contact seller %' AND t.subject NOT LIKE 'Report review %'))""")
+    List<Long> urgentTickets(@Param("ids") Collection<Long> ids)
+
     /** The newest words in a notice that is already there. Sets only these, so
      *  the owner marking it read at the same moment is not undone. */
     @org.springframework.data.jpa.repository.Modifying

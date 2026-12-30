@@ -60,7 +60,7 @@ class SteamEscrowDeclineRecheckSpec extends Specification {
 
     def "a declined deposit is stamped with its decline time; the seller notice adds the API-key advice"() {
         given:
-        def e = new EscrowedItem(id: 5L, listingId: 10L, sellerUserId: 1L, assetId: '555',
+        def e = new EscrowedItem(id: 5L, listingId: 10L, sellerUserId: 1L, assetId: '555', marketHashName: 'Wizard Hat',
                 depositOfferId: '444', custodyState: EscrowedItem.PENDING_DEPOSIT)
         long before = System.currentTimeMillis()
 
@@ -70,10 +70,11 @@ class SteamEscrowDeclineRecheckSpec extends Specification {
         then:
         1 * escrowRepository.findById(5L) >> Optional.of(e)
         1 * bot.getOfferStatus('444') >> SteamBotResult.success([ok: true, status: 'declined'])
-        1 * notificationService.safePush(1L, 'TRADE_SENT', 'Steam escrow',
+        1 * notificationService.safePushBatched(1L, 'TRADE_DEPOSIT', 'Steam offer declined · Wizard Hat',
                 "Your deposit trade offer was declined, so your listing didn't go live. Re-list to try again. " +
                 "If you didn't decline an offer yourself, revoke any Steam Web API key you didn't create at " +
-                "steamcommunity.com/dev/apikey and change your Steam password.", 10L, '/me/stall')
+                "steamcommunity.com/dev/apikey and change your Steam password.",
+                'Steam offer declined · %d items', { it.contains('these listings') && it.contains('apikey') }, 10L, '/me/stall')
         e.custodyState == EscrowedItem.FAILED
         e.depositDeclinedAt != null && e.depositDeclinedAt >= before
         e.declineCheck == null

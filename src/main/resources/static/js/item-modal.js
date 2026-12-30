@@ -11,7 +11,7 @@ import {
 import {
   ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote, TradeUrlField
 } from './primitives.js';
-import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=47';
+import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=48';
 import { followInternalLink } from './router.js';
 import { AuctionBidPanel, AuctionCopies, EscrowLine } from './auction-panel.js';
 import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
@@ -331,6 +331,11 @@ function SteamHistory({ item, chartRange, narrow }) {
 
 // Item ids the catalogue answered for on this page load, and when.
 const inCatalogueAt = new Map();
+// The copy the address names (?listing=), or null.
+const linkedCopy = () => {
+  const id = Number(new URLSearchParams(window.location.search).get('listing'));
+  return Number.isFinite(id) && id > 0 ? id : null;
+};
 const IN_CATALOGUE_MS = 10 * 60_000;
 
 export function ItemModal({ item, listings, history, historyFailed, bids, onClose, onBuy, onMakeOffer, me, meCheck = 'done', onRetryMe, wallet, onRefresh, onMeChanged, onCreateBuyOrder, onAddToCart, cartHas, watchlist, onToggleStar, isPageMode, onTopUp }) {
@@ -348,20 +353,24 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // With no live listing at all (the last copy just sold or was
   // cancelled) lowestPrice still holds that copy's price until the floor
   // sweep runs, so it counts as no price, as the Listing price box does.
-  const floorPrice = cheapestBuyNow ? parseFloat(cheapestBuyNow.price)
+  // A link to one copy opens with that copy in front, not the cheapest one.
+  const [leadId, setLeadId] = useState(linkedCopy);
+  const leadRow = leadId == null ? null : listings.find(l => l && l.id === leadId) || null;
+  const leadBuy = leadRow?.listingType === 'BUY_NOW' ? leadRow : cheapestBuyNow;
+  const floorPrice = leadBuy ? parseFloat(leadBuy.price)
     : (listings.length > 0 ? parseFloat(item?.lowestPrice) : 0);
   // What the price can be judged by: a running bid is not a price yet, and
   // "below its 30-day low" would be true of nearly every young auction.
-  const askPrice = cheapestBuyNow ? floorPrice : 0;
+  const askPrice = leadBuy && leadRow?.listingType !== 'AUCTION' ? floorPrice : 0;
   const [offerOpen, setOfferOpen] = useState(false);
   useReturnFocus(offerOpen);
-  // The listing the offer drawer bargains on. null = the cheapest buy-now
-  // listing (the rail Bargain and action-bar Make Offer); an Active
+  // The listing the offer drawer bargains on. null = the buy-now listing in
+  // front (the rail Bargain and action-bar Make Offer); an Active
   // Listings row's Make offer sets its own id so a buyer can bargain with
   // any seller, not only the cheapest one.
   const [offerListingId, setOfferListingId] = useState(null);
   const offerTarget = (offerListingId != null
-    && listings.find(l => l && l.id === offerListingId && l.listingType === 'BUY_NOW')) || cheapestBuyNow;
+    && listings.find(l => l && l.id === offerListingId && l.listingType === 'BUY_NOW')) || leadBuy;
   // Which auction the bid panel bids on. An item can have several
   // auctions from different sellers. The visitor picks one by its button, by
   // a link, or by using the panel; until then it is the first one shown. The
@@ -369,12 +378,16 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // so a winning bid used to put a different copy, and its "You were outbid",
   // under the bidder's eyes. The choice is kept in the address, for reload,
   // Back and the return from signing in.
-  const [selectedAuctionId, setSelectedAuctionId] = useState(null);
+  const [selectedAuctionId, setSelectedAuctionId] = useState(linkedCopy);
   const firstAuctionRef = useRef({});   // { item, id } the copy shown before any choice
   const ownPickRef = useRef(null);      // chosen here, not by a link: don't jump to its row
+  const lastSeenRef = useRef(new Map());   // auctions this page has listed, by id
   const pinAuction = (id) => {
     if (!id) return;
     setSelectedAuctionId(id);
+    // Another auction takes the place of the one in front; it never pushes a
+    // fixed-price copy from its place.
+    if (leadAuction) setLeadId(id);
     try {
       const url = new URL(window.location.href);
       if (url.searchParams.get('listing') === String(id)) return;
@@ -397,15 +410,17 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
       status: bid.status || l.status, expiresAt: Math.max(bid.expiresAt || 0, l.expiresAt || 0) || null };
   };
   // The listing a stall, profile or bid link pointed at; its Active
-  // Listings row is outlined and scrolled to. The Buy row is unchanged.
-  const [deepLinkListingId, setDeepLinkListingId] = useState(null);
+  // Listings row is outlined.
+  const [deepLinkListingId, setDeepLinkListingId] = useState(linkedCopy);
   // `/item/<id>?listing=<auctionId>` from an outbid or ending-soon bell
   // entry: show that auction, not the first one on the item.
   useEffect(() => {
     try {
-      const lid = Number(new URLSearchParams(window.location.search).get('listing'));
-      if (Number.isFinite(lid) && lid > 0) { setSelectedAuctionId(lid); setDeepLinkListingId(lid === ownPickRef.current ? null : lid); }
-      else setDeepLinkListingId(null);
+      const lid = linkedCopy();
+      const own = lid != null && lid === ownPickRef.current;
+      if (lid != null) setSelectedAuctionId(lid);
+      setDeepLinkListingId(own ? null : lid);
+      if (!own) setLeadId(lid);   // a copy picked on the page: see pinAuction
     } catch (_) { /* no listing in the URL */ }
   }, [item?.id, window.location.search]);
   // Phone item pages: while the Buy button is not wholly on screen (under
@@ -443,6 +458,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // only inserting a review step in front of it.
   const [buyConfirm, setBuyConfirm] = useState(null);
   const [buyConfirmBusy, setBuyConfirmBusy] = useState(false);
+  const triedRef = useRef(null);   // the copy just paid for here: the message about that says how it went
   // A buyer with no Steam trade URL used to confirm the purchase and only then
   // get "Set your Steam trade URL in Profile before buying": sent to another
   // page mid-purchase, to come back and start over. The confirm now asks for
@@ -605,11 +621,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     // Coming Back to the page keeps the reader's own place instead.
     if (restoreTop != null) return;
     const t = setTimeout(() => {
-      // An auction's own place is its bid panel; the row below only points there.
+      // The copy is at the top of the page; on a phone a bid panel can start below the screen.
       const panel = listings[idx].listingType === 'AUCTION' && document.querySelector('[data-auction-panel]');
-      if (panel) panel.scrollIntoView({ block: 'nearest' });
-      else document.querySelector('.modal-listing-row[data-listing-id="' + deepLinkListingId + '"]')
-        ?.scrollIntoView({ block: 'center' });
+      if (panel && panel.getBoundingClientRect().top > window.innerHeight / 2) panel.scrollIntoView({ block: 'nearest' });
     }, 50);
     return () => clearTimeout(t);
   }, [deepLinkListingId, listings]);
@@ -617,7 +631,6 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // stays, now with the result; the page used to put the item's next auction
   // in its place. `row` is null when the server does not show it at all.
   const [goneAuction, setGoneAuction] = useState(null);
-  const lastSeenRef = useRef(new Map());   // auctions this page has listed, by id
   const shownAuctionId = selectedAuctionId ?? (firstAuctionRef.current.item === item?.id ? firstAuctionRef.current.id : null);
   useEffect(() => {
     if (shownAuctionId == null || listings.some(l => l && l.id === shownAuctionId)) { setGoneAuction(null); return; }
@@ -668,13 +681,13 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   useEffect(() => {
     // Offer threads live on the buy-now listing offers are made against,
     // not listings[0] — which may be a cheaper auction with no offers.
-    if (!cheapestBuyNow) return;
+    if (!leadBuy) return;
     let alive = true;
-    fetchOfferThread(cheapestBuyNow.id)
+    fetchOfferThread(leadBuy.id)
       .then(t => { if (alive) setThread(t); })
       .catch(() => { if (alive) setThread(null); });
     return () => { alive = false; };
-  }, [cheapestBuyNow?.id]);
+  }, [leadBuy?.id]);
   useEffect(() => {
     if (!item) return;
     let alive = true;
@@ -1440,13 +1453,20 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const liveAuction = auctions.find(l => l.id === panelAuctionId);
   const auctionListing = liveAuction ||
     (gone ? gone.row?.listingType === 'AUCTION' ? gone.row : null : lastSeenRef.current.get(panelAuctionId)) || null;
-  const auctionOnly = !cheapestBuyNow && !!(auctionListing || auctions[0]);
+  // The auction a link named leads, also once it is over; the Buy Now copies are named under it.
+  const leadAuction = leadId != null && shownAuctionId === leadId && auctionListing?.id === leadId;
+  const auctionOnly = (leadAuction || !cheapestBuyNow) && !!(auctionListing || auctions[0]);
+  // The linked copy is not in the list and nobody has said why yet: no other
+  // copy's price and Buy button in its place meanwhile.
+  const leadPending = leadId != null && !leadRow && !leadAuction && shownAuctionId === leadId && !gone && listings.length > 0;
+  // The cheapest copy of somebody else that is not the one in front.
+  const otherBuy = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id && !mine(l) && (auctionOnly || l !== leadBuy));
   // None left, and one did sell here: an item nobody ever sold is only not listed.
   const soldOut = listings.length === 0 && (velocity.lastSoldPrice != null || Number(item.totalSold) > 0);
   const otherAuctions = auctions.some(l => l.id !== panelAuctionId);
   // With a Buy Now copy in the side panel too, the two panels quote prices of
   // two different copies. Each one says so and names the other.
-  const twoCopies = !!(auctionListing && cheapestBuyNow);
+  const twoCopies = !!(auctionListing && cheapestBuyNow) && !auctionOnly;
   const auctionBid = auctionListing && (auctionListing.currentBid || auctionListing.price);
   const copyName = auctionListing && otherAuctions ? `#${auctionListing.id}` : null;
   // The cheapest other copy this viewer could buy outright, fixed price or an
@@ -1461,11 +1481,11 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   // A link to an auction that ended still shows it: nothing to bid on there.
   const auctionOver = !!auctionListing && gone?.row?.id === auctionListing.id && !!gone.row.status && gone.row.status !== 'ACTIVE';
   const bidPanel = (auctionListing || otherAuctions) && h('div', { 'data-auction-panel': 'true', onFocusCapture: keepCopy, onClickCapture: keepCopy },
-    twoCopies && h('div', { className: 'auction-copy-head' },
+    (twoCopies || (auctionOver && cheapestBuyNow)) && h('div', { className: 'auction-copy-head' },
       h('h2', { className: 'modal-section-title' }, auctionOver ? 'The auction you opened' : 'Another copy, up for auction'),
       h('p', { className: 'item-sub' }, auctionOver
-        ? `Bidding on this copy is over. The ${fmt(cheapestBuyNow.price)} copy above is still for sale.`
-        : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(cheapestBuyNow.price)} copy you can buy now.`)),
+        ? 'Bidding on this copy is over.' + (auctionOnly ? '' : ` The ${fmt(leadBuy.price)} copy above is still for sale.`)
+        : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(leadBuy.price)} copy you can buy now.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
     auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet, onTopUp,
       onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
@@ -1479,6 +1499,17 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
       h('span', null, h('strong', null, 'You won this auction! '), `You paid ${fmt(gone.paid)}. The listings here are other copies.`),
       h('a', { className: 'btn btn-sm', href: endedRow.sellerUserId == null ? '/sell?source=internal' : '/profile/trades' },
         endedRow.sellerUserId == null ? 'See your item' : 'Follow the trade'));
+  // A copy a link named that is hidden or waiting (only its seller and staff
+  // can read that), or a fixed-price one that is not on sale any more.
+  const offMarket = !!endedRow && (endedRow.status === 'PENDING_ESCROW' || (endedRow.hidden && endedRow.status === 'ACTIVE'));
+  const goneFixed = gone && !wonNote && triedRef.current !== gone.id && (pickedFixed || offMarket) && h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
+    h('span', null, h('strong', null, endedRow.status === 'PENDING_ESCROW' ? 'The copy you opened is not on sale yet'
+      : offMarket ? 'The copy you opened is hidden from buyers'
+      : endedRow.status === 'ACTIVE' ? 'The listing you opened is not available'
+      : endedRow.status === 'SOLD' && !endedRow.unsold ? 'The copy you opened has been sold'
+      : 'The copy you opened is no longer for sale'), '. ',
+      listings.length > 0 && 'The listings here are other copies.'),
+    offMarket && mine(endedRow) && h('a', { className: 'btn btn-sm', href: '/me/stall' }, 'My Stall'));
   // With no other copy to tell apart, the panel's own result says it once.
   const endedNote = !wonNote && gone && !pickedFixed && !(auctionOver && listings.length === 0) && (!endedRow || (endedRow.status && endedRow.status !== 'ACTIVE')) &&
     h('div', { className: 'item-note', role: 'status', 'data-testid': 'ended-link-note' },
@@ -1489,7 +1520,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         listings.length > 0 && 'The listings here are other copies.'));
   // The listing the buy panel is about: the one its button buys, or the
   // auction on show when nothing can be bought outright.
-  const panelListing = cheapestBuyNow || liveAuction;
+  const panelListing = leadPending ? null : auctionOnly ? liveAuction : leadBuy;
   const needsUrlNote = !!me && !auctionOnly && !(me.tradeUrl && String(me.tradeUrl).trim()) &&
     // A copy SkinBox holds needs no trade URL; the other copies ask for it on their own buttons.
     !(panelListing && panelListing.sellerUserId == null) &&
@@ -1498,7 +1529,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const guest = guestGate(me ? 'done' : meCheck, onRetryMe);
   const rarityLabel = item.rarity === 'Off-Market' ? 'Scarce' : (item.rarity || 'Standard');
   // Only against a price someone can buy at: an auction's bid is not one.
-  const saving = discountPct(askPrice, item.steamPrice);
+  const saving = auctionOnly || leadPending ? 0 : discountPct(askPrice, item.steamPrice);
   const hasVolume = !!slicedHistory && slicedHistory.some(p => (parseInt(p && p.volume, 10) || 0) > 0);
   const narrow = typeof window !== 'undefined' && window.innerWidth < 760;
 
@@ -1555,6 +1586,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         // ── Buy panel: name, price, the one action, who and when ──
         h('div', { className: 'item-panel', ref: setPanelEl },
           wonNote,
+          goneFixed || endedNote,
           h('a', {
             className: 'modal-name-rarity rarity-' + (item.rarity || 'Standard').replace(/\s+/g, '-'),
             href: '/market?rarity=' + encodeURIComponent(item.rarity || 'Standard'),
@@ -1566,7 +1598,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           h('h1', { className: 'modal-name', tabIndex: -1 }, item.name),
           h('div', { className: 'modal-stats' },
             // An auction's own panel below carries the bid as its big number.
-            !auctionOnly && (soldOut ? h('div', { className: 'modal-stat-box item-price item-sold' },
+            leadPending ? h('div', { className: 'item-skel item-skel-price' })
+            : !auctionOnly && (soldOut ? h('div', { className: 'modal-stat-box item-price item-sold' },
               h('div', { className: 'modal-stat-val' }, 'Sold out'),
               velocity.lastSoldPrice != null && velocity.lastSoldAt != null && h('div', { className: 'modal-stat-label' },
                 'Last sold ', h('strong', null, fmt(velocity.lastSoldPrice)), ' · ', timeAgo(velocity.lastSoldAt)))
@@ -1584,13 +1617,20 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               saving > 0 && h('span', { className: 'grid-discount' }, `Save ${saving}%`),
               item.steamStatus !== 'NOT_LISTED' && h(SteamMarketLink, { item, compact: true }))
           ),
-          endedNote,
           auctionOnly && bidPanel,
+          // The cheaper copy beside the one in front (any Buy Now copy beside an auction).
+          !leadPending && otherBuy && (auctionOnly || (!mine(leadBuy) && parseFloat(otherBuy.price) < floorPrice)) &&
+            h('div', { className: 'item-note', 'data-testid': 'cheaper-copy-note' },
+              h('span', null, auctionOnly ? 'Another copy is for sale at ' : 'Another copy is cheaper: ', h('strong', null, fmt(otherBuy.price)), '.'),
+              h('button', {
+                type: 'button', className: 'btn btn-sm', 'aria-disabled': me ? undefined : guest.wait, title: guest.title,
+                onClick: () => { if (!me) guest.press(); else requestBuy(otherBuy.id, otherBuy.price, otherBuy.item); }
+              }, me ? 'Buy that one' : guest.say('Sign in to buy', true))),
           (() => {
-            const cheap = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id);
-            if (!cheap) return null;
+            const cheap = leadBuy;
+            if (!cheap || auctionOnly || leadPending) return null;
             const youOwn = me && cheap.sellerUserId === me.id;
-            const other = youOwn && listings.find(l => l && l.listingType === 'BUY_NOW' && l.id && !mine(l));
+            const other = youOwn && otherBuy;
             // Low-balance pre-check (batch 391): the shortfall is said here,
             // before the click, instead of bouncing off a 402.
             // Money held for auctions the viewer is winning can't be spent.
@@ -1641,7 +1681,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 other && h('button', {
                   className: 'btn btn-ghost',
                   onClick: () => requestBuy(other.id, other.price, other.item)
-                }, 'Buy the next copy · ', fmt(other.price)))
+                }, parseFloat(other.price) < floorPrice ? 'Buy the cheaper copy · ' : 'Buy the next copy · ', fmt(other.price)))
               : h('div', { className: 'item-rail-actions', ref: setBuyRailEl },
                 h('button', {
                   className: 'item-rail-actions-buy',
@@ -1749,8 +1789,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 // The price on this page. item.lowestPrice also counts an
                 // auction's bid, which nobody can buy at.
                 const auction = liveAuction || auctions[0];
-                const text = askPrice > 0
-                  ? `${item.name} — listed from ${fmt(askPrice)} on ${BRAND.name}`
+                // This address is the item's, not one copy's: the lowest price.
+                const text = cheapestBuyNow
+                  ? `${item.name} — listed from ${fmt(cheapestBuyNow.price)} on ${BRAND.name}`
                   : auction
                   ? `${item.name} — up for auction on ${BRAND.name}, ${bidWord(auction).toLowerCase()} ${fmt(auction.currentBid || auction.price)}`
                   : `${item.name} on ${BRAND.name}`;
@@ -1842,7 +1883,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
               ' sold'
             )
           ),
-          !auctionOnly && bidPanel,
+          !auctionOnly && !leadPending && bidPanel,
 
           h('section', { className: 'item-section' },
           h('h2', { className: 'modal-section-title active-listings-anchor', id: 'active-listings', tabIndex: -1 }, `Active listings (${listings.length})`),
@@ -2982,6 +3023,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   // Fire the EXISTING purchase function the direct buy
                   // buttons used. We only inserted a confirm step in
                   // front — nothing about what executes is changed.
+                  triedRef.current = bc.listingId;
                   await onBuy(bc.listingId, bc.price);
                 } finally {
                   buyConfirmBusyRef.current = false;

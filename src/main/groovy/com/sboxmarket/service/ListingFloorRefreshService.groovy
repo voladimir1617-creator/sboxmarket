@@ -29,10 +29,9 @@ import org.springframework.transaction.annotation.Transactional
  *    listed". A 60s reconciliation sweep guarantees the worst-case
  *    drift window is one minute, regardless of the bug class.
  *
- * Cost: one MIN(price) aggregate per catalogue row per minute. The
- * existing `idx_listing_item_status` covers it; an 80-item catalogue
- * is ~80 cheap index seeks per minute. Negligible against the rest of
- * the workload.
+ * Cost: the items and one grouped read of the live listings per minute,
+ * however large the catalogue. Only an item whose stored figures differ
+ * from that read is read again by itself, right before it is written.
  *
  * Gated by `app.price-refresh.enabled` (default true) so ops can flip
  * it off via env var without a redeploy if it ever misbehaves.
@@ -103,10 +102,14 @@ class ListingFloorRefreshService {
             // finishedAt always advances, and the NEXT @Scheduled tick
             // gets a clean slate.
             def items = itemRepository.findAll()
+            Map<Long, Object[]> live = liveFloors()
 
             for (Item item : items) {
                 checked++
+                if (live != null && agrees(item, live[item.id])) continue
                 try {
+                    // Read again: a sale since the grouped read has already
+                    // written newer figures than it holds.
                     BigDecimal floor = listingRepository.minPriceForItem(item.id)
                     BigDecimal newPrice = floor ?: BigDecimal.ZERO
                     boolean newIsListed = (floor != null && floor > BigDecimal.ZERO)
@@ -152,6 +155,26 @@ class ListingFloorRefreshService {
             long elapsed = lastRunFinishedAt - started
             log.info("Listing-floor refresh — checked=${checked} changed=${changed} in ${elapsed}ms")
         }
+    }
+
+    /** Floor and copies of every item with something for sale. Null when the
+     *  read failed: every item is then looked at by itself. */
+    private Map<Long, Object[]> liveFloors() {
+        try {
+            return listingRepository.floorsOfAllItems()?.collectEntries { [it[0] as Long, it] }
+        } catch (Exception e) {
+            log.debug("Grouped floor read failed: ${e.message}")
+            return null
+        }
+    }
+
+    /** True when the item already holds the figures of its row, or of none. */
+    private static boolean agrees(Item item, Object[] row) {
+        BigDecimal floor = (row == null ? null : row[1] as BigDecimal) ?: BigDecimal.ZERO
+        int copies = row == null ? 0 : (row[2] as Number).intValue()
+        floor.compareTo(item.lowestPrice ?: BigDecimal.ZERO) == 0 &&
+            (floor > BigDecimal.ZERO) == (item.isListed ?: false) &&
+            copies == ((item.supply ?: 0) as int)
     }
 
     /**

@@ -101,6 +101,51 @@ class ListingFloorRefreshServiceSpec extends Specification {
         1 * itemRepository.updateFloor(4L, BigDecimal.ZERO, false, _)
     }
 
+    def "an item whose figures match the one read for all is not asked about again"() {
+        given:
+        def right = new Item(id: 5L, lowestPrice: new BigDecimal('3.00'), isListed: true, supply: 2)
+        def empty = new Item(id: 6L, lowestPrice: BigDecimal.ZERO, isListed: false, supply: 0)
+
+        when:
+        service.refreshAllFloors()
+
+        then:
+        1 * itemRepository.findAll() >> [right, empty]
+        1 * listingRepository.floorsOfAllItems() >> [[5L, new BigDecimal('3.0'), 2L] as Object[]]
+        0 * listingRepository._
+        0 * itemRepository.updateFloor(*_)
+        service.lastRunSummary.checked == 2
+    }
+
+    def "a sale since the read for all is not written over with the older figures"() {
+        given:
+        def item = new Item(id: 5L, lowestPrice: new BigDecimal('4.00'), isListed: true, supply: 2)
+
+        when:
+        service.refreshAllFloors()
+
+        then:
+        1 * itemRepository.findAll() >> [item]
+        1 * listingRepository.floorsOfAllItems() >> [[5L, new BigDecimal('3.00'), 2L] as Object[]]
+        1 * listingRepository.minPriceForItem(5L) >> new BigDecimal('9.00')
+        1 * listingRepository.countActiveForItem(5L) >> 1L
+        1 * itemRepository.updateFloor(5L, new BigDecimal('9.00'), true, 1)
+    }
+
+    def "when the read for all fails, every item is looked at by itself"() {
+        given:
+        def item = new Item(id: 5L, lowestPrice: new BigDecimal('3.00'), isListed: true, supply: 1)
+
+        when:
+        service.refreshAllFloors()
+
+        then:
+        1 * itemRepository.findAll() >> [item]
+        1 * listingRepository.floorsOfAllItems() >> { throw new RuntimeException('timeout') }
+        1 * listingRepository.minPriceForItem(5L) >> new BigDecimal('2.00')
+        1 * itemRepository.updateFloor(5L, new BigDecimal('2.00'), true, _)
+    }
+
     def "one item throwing does NOT abort the sweep (per-item isolation)"() {
         given: 'three items — the middle one blows up on the MIN query'
         def a = new Item(id: 10L, name: 'A', lowestPrice: new BigDecimal('1.00'), isListed: true)

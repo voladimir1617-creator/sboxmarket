@@ -155,7 +155,7 @@ test('two buyers click Buy on the same listing at once: one gets it, the other p
   expect(t).toBeTruthy();
   const row = await H.tradeRow(atlas, t.id);
   await row.getByRole('button', { name: 'Cancel', exact: true }).click();
-  expect(await answer(atlas.page, 'Cancel trade')).toMatch(/^Cancel this trade\? The buyer will be refunded\./);
+  expect(await answer(atlas.page, 'Cancel trade')).toMatch(/^Cancel the sale of ".+"\? The buyer will be refunded\. This counts against your public completion rate\./);
   await expect.poll(async () => (await H.trade(atlas, t.id)).state).toBe('CANCELLED');
   expect(await H.balanceCents(winner)).toBe(rp.ok ? p0 : g0);
   expect(await H.balanceCents(atlas)).toBe(a0);

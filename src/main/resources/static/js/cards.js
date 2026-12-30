@@ -2,7 +2,7 @@
 import { h, useState, useEffect, fmt, timeAgo, listingSaving, signInWithSteam, highlightMatch, steamPriceNote, serverNow, bidTag, itemBidTag } from './utils.js';
 // (2026-05-20) Dropped `FloatBar` from this import — its only call site
 // in GridCard was removed (s&box has no float/wear; FloatBar is a no-op).
-import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon } from './primitives.js';
+import { ItemImage, RarityBadge, SteamMarketLink, Avatar, Money, MaterialIcon, LineIcon } from './primitives.js';
 import { navigate } from './router.js';
 
 // The ✓ rule the server applies (SellerVerifiedRule; the Help Center says the
@@ -91,7 +91,7 @@ function useWinningIds(meId, wanted) {
   return winning.meId === meId ? winning.ids : null;
 }
 
-export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride, first }) {
+export function GridCard({ listing, onClick, starred, onToggleStar, listingCount, onAddToCart, cartHas, meId, watcherCount, salesVelocity, searchQuery, href: hrefOverride, first, picture = 'card' }) {
   // Before the early return below: hooks must run on every render.
   const winningIds = useWinningIds(meId,
     !!(listing && listing.listingType === 'AUCTION' && listing.bidCount > 0));
@@ -212,7 +212,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         'aria-hidden': 'true'
       }),
       // Decorative: the name link below already names the item.
-      h(ItemImage, { item, alt: '', variant: 'card', first }),
+      h(ItemImage, { item, alt: '', variant: picture, first }),
       h('div', { className: 'grid-rarity' }, h(RarityBadge, { rarity: item.rarity })),
       // CSFloat-1:1 — decorative magnifier-zoom cue at the bottom-right
       // of the thumbnail. Pure visual signal that the image is clickable
@@ -262,7 +262,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
         title: starred ? 'Remove from watchlist' : 'Add to watchlist',
         'aria-label': starred ? `Remove ${item?.name || 'item'} from watchlist` : `Add ${item?.name || 'item'} to watchlist`,
         'aria-pressed': !!starred
-      }, starred ? '♥' : '♡'),
+      }, h(LineIcon, { name: 'heart', size: 19, fill: starred })),
       // CSFloat-1:1 — functional magnifier overlay, bottom-right of the
       // image (zoom cue). Unlike the decorative `grid-zoom` glyph above,
       // this is a real button: clicking it navigates to the item page via
@@ -313,7 +313,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
       // Batch 950 — name the item in the aria-label so a SR user
       // skimming 30 cart buttons on the grid hears "Add Wizard Hat
       // to cart" instead of 30 identical "Add to cart" reads.
-      // Matches the batch-931 watchlist ♥ pattern.
+      // Matches the batch-931 watchlist pattern.
       'aria-label': inCart
         ? `${item?.name || 'Item'} already in cart`
         : `Add ${item?.name || 'item'} to cart`,
@@ -322,7 +322,7 @@ export function GridCard({ listing, onClick, starred, onToggleStar, listingCount
       // place in the grid. The click handler already ignores in-cart clicks.
       'aria-disabled': inCart || undefined
     },
-      h('span', { className: 'grid-cart-glyph', 'aria-hidden': 'true' }, inCart ? '✓' : '+'),
+      h('span', { className: 'grid-cart-glyph', 'aria-hidden': 'true' }, h(LineIcon, { name: inCart ? 'check' : 'plus', size: 18 })),
       // Shown only on phones, where the button is a full-width bar.
       h('span', { className: 'grid-cart-label', 'aria-hidden': 'true' }, inCart ? 'In cart' : 'Add to cart')
     ),

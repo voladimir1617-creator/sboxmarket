@@ -21,7 +21,8 @@ const CASES = {
   'money waiting and on bids': { held: 1234.56, onBids: 250.5 },
   'the same money waiting and on bids': { available: 0, held: 1234.56, onBids: 1250.5, balance: 1250.5 },
   'all of it waiting': { available: 0, held: 1234.56, heldNextFreeAt: Date.now() + 8 * DAY },
-  'sales pending and on hold': { available: 0, pending: { amount: 1234.56, count: 12 }, onHold: { amount: 99.99, count: 1 }, nextReleaseAt: Date.now() + 3 * DAY },
+  'all three kinds': { available: 0, held: 1234.56, heldNextFreeAt: Date.now() + DAY, heldAllFreeAt: Date.now() + 3 * DAY, pending: { amount: 1234.56, count: 12 }, onHold: { amount: 99.99, count: 1 } },
+  'sales pending and in dispute': { available: 0, pending: { amount: 1234.56, count: 12 }, onHold: { amount: 99.99, count: 1 }, nextReleaseAt: Date.now() + 3 * DAY },
 };
 
 for (const [name, figures] of Object.entries(CASES)) {
@@ -73,11 +74,13 @@ test('My Stall keeps the payout history behind Payout details, and it moves noth
 });
 
 for (const [name, figures, line] of [
-  ['a sale the buyer has not confirmed', { pending: { amount: 0.66, count: 1 }, autoReleaseDays: 8 }, '$0.66 on hold Released when the buyer confirms delivery, or 8 days after you mark it sent.'],
-  ['every kind of held money adds up to the cent', { held: 0.1, pending: { amount: 0.2, count: 1 }, onHold: { amount: 1, count: 1 }, heldNextFreeAt: Date.now() + DAY }, /^\$1\.30 on hold The next part is released by /],
-  ['nothing', {}, 'Nothing on hold Money from your next sale waits here until it is released.'],
+  ['a sale the buyer has not confirmed', { pending: { amount: 0.66, count: 1 }, autoReleaseDays: 8 }, '$0.66 from open sales Paid when the buyer confirms, or 8 days after you mark it sent.'],
+  ['every kind of money under its own name', { held: 0.1, pending: { amount: 0.2, count: 1 }, onHold: { amount: 1, count: 1 }, heldNextFreeAt: Date.now() + DAY }, /^\$0\.10 in your wallet Withdraw it from .+\. Also \$0\.20 from open sales, \$1\.00 in dispute\.$/],
+  ['a wait that ends in parts', { held: 5, heldNextFreeAt: Date.now() + DAY, heldAllFreeAt: Date.now() + 3 * DAY }, /^\$5\.00 in your wallet Withdraw it in parts from /],
+  ['a sale our bot delivers', { pending: { amount: 1.96, count: 1, byBot: 1 }, autoReleaseDays: 8 }, '$1.96 from open sales Paid into your wallet once the buyer has the item.'],
+  ['nothing', {}, 'Nothing waiting Money from your next sale shows here.'],
 ]) {
-  test(`My Stall's money line says what is on hold and when it is released: ${name}`, async ({ page }) => {
+  test(`My Stall's money line says what is waiting and until when: ${name}`, async ({ page }) => {
     await page.route(/\/api\/wallet\/payouts/, (route) => route.fulfill({ json: { ...PAYOUTS, ...figures } }));
     await page.goto('/me/stall');
     await expect(page.getByTestId('seller-payouts').locator('p')).toHaveText(line, { timeout: 15_000 });

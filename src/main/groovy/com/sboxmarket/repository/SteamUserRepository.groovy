@@ -331,4 +331,10 @@ interface SteamUserRepository extends JpaRepository<SteamUser, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM SteamUser u WHERE u.id = :id")
     SteamUser findByIdForUpdate(@Param('id') Long id)
+
+    /** The owner of this wallet if the account was closed for `reason`, else
+     *  null. Reads the database, not what the session already holds. */
+    @Query("""SELECT u.id FROM SteamUser u, Wallet w WHERE w.id = :walletId
+              AND w.username = CONCAT('steam_', u.steamId64) AND u.banned = true AND u.banReason = :reason""")
+    Long findClosedOwner(@Param('walletId') Long walletId, @Param('reason') String reason)
 }

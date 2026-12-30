@@ -236,6 +236,7 @@ export const fmtCompact = (n) => {
 // false — not even for the first paint.
 
 let _custody = null;              // null = not yet known
+let _holdHours = null;            // how long our bot holds a deposit before it goes on sale
 let _custodyPromise = null;
 const _custodyListeners = new Set();
 
@@ -249,6 +250,7 @@ export function loadCustody() {
     .then(r => (r.ok ? r.json() : null))
     .then(j => {
       if (j && typeof j.custodial === 'boolean') {
+        if (Number.isInteger(j.holdHours)) _holdHours = j.holdHours;
         _custody = j.custodial ? 'BOT_CUSTODY' : 'NON_CUSTODIAL';
         _custodyListeners.forEach(fn => { try { fn(_custody); } catch { /* a bad listener must not break the rest */ } });
       }
@@ -256,6 +258,15 @@ export function loadCustody() {
     })
     .catch(() => null);           // stay on the mode-neutral copy
   return _custodyPromise;
+}
+
+/** When a skin handed to our bot goes on sale: "8 days after our bot receives
+ *  it", from the server's setting. No length is guessed when it named none. */
+export function goesLive(it = 'it') {
+  const n = _holdHours % 24 ? _holdHours : _holdHours / 24;
+  return _holdHours == null ? `after a safety hold, once our bot has ${it}`
+    : _holdHours === 0 ? `as soon as our bot has ${it} and Steam lets ${it} move`
+    : `${n} ${_holdHours % 24 ? 'hour' : 'day'}${n === 1 ? '' : 's'} after our bot receives ${it}`;
 }
 
 /**
@@ -266,7 +277,7 @@ export const custodyCopy = (mode = _custody) => {
   if (mode === 'BOT_CUSTODY') return {
     known:    true,
     tileTitle: 'Escrow Protected',
-    tileBlurb: 'Listed skins sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
+    tileBlurb: 'Skins listed from Steam sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
     heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrow-protected',
     offerFrom: ' from the seller or from our escrow bot',

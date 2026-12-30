@@ -6,7 +6,7 @@ import {
   h, stored, store, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote,
   signInWithSteam, toast, focusPastOnUnmount, walletChanged, afterLostReply, LOST_TEXT, failedWrite,
   linkifyText, highlightMatch, useTestMode, testModeCopy, currencySymbol, approxNote, platformFee,
-  sellerPayout, sellerPayoutTotal, useCustodyCopy, parseMoneyInput, moneyInputError, serverNow, freeAtText,
+  sellerPayout, sellerPayoutTotal, useCustodyCopy, goesLive, parseMoneyInput, moneyInputError, serverNow, freeAtText,
   missingFor, TEXT_LINK, TopUpLink, orderMoneyNote, spendable, promised, depositFor, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, heldOnBids,
   unsentText, keptUnsent, dropUnsent, sendKept, ratingBarsNote, useLiveRead, useLiveThread, dropSent,
   asStored, useMoneySettled, REVIEW_NEEDS_STARS
@@ -15,7 +15,7 @@ import {
   ItemImage, RarityBadge, MaterialIcon, LineIcon, Avatar, DateRangeFilter, appendDateRange,
   PriceFreshnessChip, LoadFailed, LoadFailedNote, TradeUrlField, csvLabel, MoreMenu
 } from './primitives.js';
-import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=47';
+import { GridCard, VERIFIED_SELLER_RULE } from './cards.js?v=48';
 import { InfoModal, SignInNeededEmptyState, isAuthKnown } from './info-modal.js';
 import { AccountNav, AccountPage, PROFILE_SECTIONS, profilePath, useAccountBadges, accountBadge, waitsOnMe } from './account-nav.js';
 import { navigate, followInternalLink, pushPageStep, goBack } from './router.js';
@@ -40,7 +40,7 @@ import {
   writeMark, setEmail, verifyEmail, resendEmailVerification, setTradeUrl, enroll2fa, confirm2fa, cancel2fa,
   disable2fa, regenerate2faBackupCodes, fetch2faRecoveryStatus, fetchListings, fetchItemsByIds,
   leaveReview, fetchReviewSummary, fetchMyAuthoredReviews, fetchPendingReviews, deleteReview,
-  replyToReview, fetchWalletActivity, fetchWallet, fetchListingsForItem
+  replyToReview, fetchWalletActivity, fetchWallet, fetchListingsForItem, sharedRead
 } from './api.js';
 import {
   closedOfferWhy, offerStatus, offerBucket, shownName, pausedLink, bulkInFlight, fmtUsd, useTradePolicy
@@ -803,7 +803,7 @@ export function FaqModal({ onClose, fees }) {
       "No. That's a Counter-Strike thing. s&box cosmetics are single items without Factory-New / Field-Tested / Battle-Scarred variants — closer to how Rust skins work. The item you pick is the exact item you receive."],
     ['Can I sell the items I own?',
       bot
-        ? "Yes. Pick an item under Sell Items, set a price, and our bot sends you a Steam trade offer for it. Your listing goes live after the bot has the item, and the bot sends it to the buyer when it sells. The payment (minus the 2% platform fee) reaches your wallet once delivery is confirmed."
+        ? `Yes. Pick an item under Sell Items, set a price, and our bot sends you a Steam trade offer for it. Your listing goes live ${goesLive()}, and the bot sends it to the buyer when it sells. An item from your Platform Inventory goes live at once; you send that one to the buyer yourself, within 3 days of the sale. The payment (minus the 2% platform fee) reaches your wallet once delivery is confirmed.`
         : "Yes. Pick an item under Sell Items, set a price, and it goes live in your stall under My Stall. When it sells you are notified; accept the sale and send the buyer a Steam trade offer within 3 days. The payment (minus the 2% platform fee) reaches your wallet when the buyer confirms, or automatically 8 days after you mark it sent. A sale you do not send in time is cancelled, the buyer is refunded, and it counts against your completion rate."],
     ['What is a Stall?',
       "Your Stall is your personal storefront — the list of items you currently have up for sale. Other users can browse it via your profile. You can cancel any listing from My Stall and the item returns to your inventory."],
@@ -2824,7 +2824,7 @@ function ProfilePersonalTab({ me, profile, syncing, onSync, refreshProfile, onMe
       // receives `profile` as a prop so we can't mutate it in place;
       // the parent refetches on the next tab switch.
       toast(raw && raw.length > 0
-        ? 'Steam trade URL saved — sellers can now send your items.'
+        ? 'Steam trade URL saved. Trade offers for what you buy and sell here can now reach you.'
         : 'Steam trade URL removed — checkout will be blocked until you set a new one.',
         'ok');
     } finally { setTradeUrlBusy(false); }
@@ -5606,7 +5606,7 @@ function ProfileTradesTab({ me, privacy }) {
   // the user accepted / marked sent answered after the post-action reload
   // and put the old step (and its Accept button) back on the row.
   const loadSeqRef = useRef(0);
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false, opening = false) => {
     const seq = ++loadSeqRef.current;
     // quiet: a background re-read. If it fails the rows stay as they are.
     if (!quiet) setErr(false);
@@ -5616,7 +5616,8 @@ function ProfileTradesTab({ me, privacy }) {
       // false "no trades". Same X-Total-Count → items.length total logic.
       // Refresh-in-place (no setTrades(null)) so the tab-focus refresh and
       // post-action reloads don't flash a spinner over the rows.
-      const res = await fetch('/api/trades', { credentials: 'same-origin' });
+      // Opening, the header has often just asked for the same; later, never an old one.
+      const res = await sharedRead('/api/trades', !opening);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const items = await res.json();
       if (!aliveRef.current || seq !== loadSeqRef.current) return;
@@ -5630,7 +5631,7 @@ function ProfileTradesTab({ me, privacy }) {
   }, []);
   useEffect(() => {
     aliveRef.current = true;
-    load();
+    load(false, true);
     return () => { aliveRef.current = false; };
   }, [load]);
   // Batch 665 — tab-focus refresh. A seller watching the Trades tab
@@ -5949,7 +5950,8 @@ function ProfileTradesTab({ me, privacy }) {
       ? `You will be refunded the item price${t?.price != null ? ` (${fmt(t.price)})` : ''}. The ${fmt(tpFee)} Trade Protection fee is not refunded.`
       : 'You will be refunded.';
     if (!await askConfirm({
-      title: 'Cancel this trade?', body: iAmBuyer ? buyerLine : 'The buyer will be refunded.',
+      title: !t?.itemName ? 'Cancel this trade?' : iAmBuyer ? `Cancel your purchase of "${t.itemName}"?` : `Cancel the sale of "${t.itemName}"?`,
+      body: iAmBuyer ? buyerLine : 'The buyer will be refunded. This counts against your public completion rate.',
       amount: t?.price != null ? { label: iAmBuyer ? 'Back to your wallet' : 'Back to the buyer', value: fmt(t.price) } : null,
       confirmLabel: 'Cancel trade', cancelLabel: 'Keep trade', danger: true
     })) return;
@@ -6049,6 +6051,10 @@ function ProfileTradesTab({ me, privacy }) {
   // A dispute: where the money is, who reads the chat, what to bring. Facts from
   // TradeService (cancel, release, listMessages) and TradeProtectionService.
   const disputeFacts = (t, isSeller) => {
+    // The bot sent it, so the seller has no offer link to show. Its offer's
+    // last state says whether the item is still with the bot.
+    const botSale = isSeller && t.botManaged === true;
+    const stillHeld = botSale && !!t.botDeliveryState && String(t.botDeliveryState).toLowerCase() !== 'accepted';
     const paid = privacy ? 'payment' : fmt(t.price);
     const net = privacy ? 'your payment' : fmt(Number(t.price) - Number(t.feeAmount || 0)) + ' after the fee';
     const mine = t.disputedBy === (isSeller ? 'SELLER' : 'BUYER');
@@ -6062,8 +6068,10 @@ function ProfileTradesTab({ me, privacy }) {
         : `Your ${paid} stays in escrow until support decides: it either comes back to your wallet or goes to the seller.`);
     return {
       // Never sent: the refund that would have come by itself waits too.
-      mine, money: `${who} ${money}` + (t.disputedBy && !t.sentAt && !covered ? ' The item was not marked as sent, but the automatic refund is stopped until then.' : ''),
-      how: `Support can read this trade's chat, so ${mine ? 'put your proof there' : 'answer there'}: ` + (isSeller
+      mine, money: `${who} ${money}` + (t.disputedBy && !t.sentAt && !covered ? ' The item was not marked as sent, but the automatic refund is stopped until then.' : '')
+        + (stillHeld ? ' The buyer never accepted our bot\'s Steam offer, so the item has not gone to them.' : ''),
+      how: botSale ? `Our bot sent the Steam offer, so there is nothing for you to prove: support can see what became of it.${mine ? '' : ' Write in this trade\'s chat only if you have something to add; the other side sees it too.'} You get a notification when it is decided.`
+        : `Support can read this trade's chat, so ${mine ? 'put your proof there' : 'answer there'}: ` + (isSeller
         ? 'say what you sent and when, and paste a link to the Steam trade offer or a screenshot of it.'
         : 'say what arrived or did not, and paste a link to a screenshot of the Steam offer or your inventory.')
         + ' The other side sees it too. Support does not write in the chat; you get a notification when it is decided.'
@@ -6317,6 +6325,11 @@ function ProfileTradesTab({ me, privacy }) {
             const botOfferState = String(t.botDeliveryState || '').toLowerCase();
             const botOfferFailed = t.state === 'PENDING_BUYER_CONFIRM'
               && ['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'].includes(botOfferState);
+            // Who decides, and when: the sweep pays nobody for an offer the
+            // buyer never accepted, it hands the trade to staff on that date.
+            const staffOn = t.expiresAt && t.expiresAt > Math.max(nowTick, serverNow())
+              ? ' on ' + new Date(t.expiresAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : ' soon';
+            const botUnpaid = automated && t.state === 'PENDING_BUYER_CONFIRM' && botOfferState !== 'accepted';
             const botOfferFailedText = botOfferState === 'declined'
               ? 'Steam offer declined — item not delivered'
               : 'Steam offer not completed — item not delivered';
@@ -6470,7 +6483,8 @@ function ProfileTradesTab({ me, privacy }) {
                     // generic "Auto-resolves" while the timer is actually
                     // about to release their escrow to the seller.
                     const when = new Date(t.expiresAt).toLocaleString();
-                    const tip = t.state === 'PENDING_BUYER_CONFIRM'
+                    const tip = botUnpaid ? `Goes to our staff at ${when} if the offer is not accepted`
+                      : t.state === 'PENDING_BUYER_CONFIRM'
                       ? (isSeller ? `Funds auto-release to you at ${when}`
                                   : `Funds auto-release to the seller at ${when}`)
                       : (isSeller ? `Auto-cancels (item returns to you) at ${when}`
@@ -6644,7 +6658,8 @@ function ProfileTradesTab({ me, privacy }) {
                   h('div', { className: 'trade-auto-banner' },
                     h('span', { className: 'trade-auto-banner-icon' }, h(MaterialIcon, { name: 'lock', size: 18 })),
                     h('span', null,
-                      botOfferFailed ? botOfferFailedText + '.'
+                      botOfferFailed ? (!isSeller ? botOfferFailedText + '.'
+                        : `${botOfferState === 'declined' ? 'The buyer declined the offer.' : 'The buyer did not get the item.'}${botOfferState === 'invalid_items' ? '' : ' Your item is safe with our bot.'} Nothing for you to do: if it stays so, our staff decide${staffOn}. You have not been paid for it.`)
                       : t.state === 'PENDING_SELLER_SEND'
                         ? (isSeller
                             ? 'Your item is in escrow. Our secure bot is delivering it to the buyer automatically — no action needed.'
@@ -6754,7 +6769,7 @@ function ProfileTradesTab({ me, privacy }) {
                 t.state === 'DISPUTED' && (isSeller || isBuyer) && openChat !== t.id && h('button', {
                   className: 'buy-btn',
                   onClick: async () => { await toggleChat(t.id); requestAnimationFrame(() => chatInputRef.current?.focus()); }
-                }, disputeFacts(t, isSeller).mine ? 'Add proof in the chat' : 'Answer the dispute',
+                }, isSeller && t.botManaged === true ? 'Open the chat' : disputeFacts(t, isSeller).mine ? 'Add proof in the chat' : 'Answer the dispute',
                   t.unreadCount > 0 && ` (${t.unreadCount} new)`),
                 isSeller && !late && t.state === 'PENDING_SELLER_ACCEPT' &&
                   h('button', { className: 'buy-btn', disabled: busy, onClick: () => onAccept(t.id), 'aria-label': `Accept trade for ${rowName}` }, 'Accept'),
@@ -9795,14 +9810,15 @@ function ProfileDevelopersTab() {
  * what happens if they do not (auto-cancel, buyer refunded, a failed trade on
  * their public completion rate), and when the payout lands. `policy` is the
  * server's /delivery-policy (null while loading or if it failed: the numbers
- * are then left out, never guessed); `custody` is useCustodyCopy(), and on a
- * bot-custody deployment there is no offer for the seller to send at all.
+ * are then left out, never guessed); `custody` is useCustodyCopy(). Only a
+ * skin the bot collects from Steam (`fromSteam`) is sent for the seller: he
+ * sends a Platform Inventory item himself, with the bot on or off.
  */
-export function SellerObligations({ policy, custody, isAuction, net }) {
+export function SellerObligations({ policy, custody, fromSteam, isAuction, net }) {
   const respond = policy && Number(policy.sellerResponseDays) > 0 ? Number(policy.sellerResponseDays) : null;
   const release = policy && Number(policy.buyerConfirmDays) > 0 ? Number(policy.buyerConfirmDays) : null;
   const hold = policy && Number(policy.saleHoldDays) > 0 ? Number(policy.saleHoldDays) : null;
-  const bot = !!(custody && custody.known && custody.shortLabel === 'escrow-protected');
+  const bot = !!(fromSteam && custody && custody.known && custody.shortLabel === 'escrow-protected');
   // The price field is USD, so the payout is literal USD (same as the fee
   // breakdown above), not fmt()'s display currency.
   const pay = isAuction
@@ -9810,6 +9826,11 @@ export function SellerObligations({ policy, custody, isAuction, net }) {
     : (net > 0 ? fmtUsd(net) : 'the price minus the 2% fee');
   const days = (n) => n + ' day' + (n === 1 ? '' : 's');
   return h('div', { className: 'sell-obligations', 'data-testid': 'sell-obligations' },
+    bot && h(React.Fragment, null,
+      h('div', { className: 'sell-obligations-title' }, 'Before it goes on sale'),
+      h('ul', { className: 'sell-obligations-list' },
+        h('li', null, 'Accept the Steam trade offer our bot sends you for it.'),
+        h('li', { 'data-line': 'live' }, 'It goes on sale ', h('strong', null, goesLive()), '. Until then you can cancel it, but not change its price.'))),
     h('div', { className: 'sell-obligations-title' }, 'After it sells'),
     bot
       ? h('ul', { className: 'sell-obligations-list' },
@@ -9881,15 +9902,21 @@ async function shareOwnStall(me, btn) {
 /** Sell before signing in: the deal, what it pays, how it goes, what is on sale. */
 function SellDoor({ onClose, custody, tradePolicy }) {
   const [live, setLive] = useState(null);
+  const liveRef = useRef(null);
   useEffect(() => {
+    if (live !== null) return;
     let alive = true;
-    fetchListings({ sort: 'newest' }).catch(() => []).then(rows => {
-      if (!alive) return;
-      const seen = new Set();
-      setLive((Array.isArray(rows) ? rows : []).filter(l => l?.item?.imageUrl && l.listingType !== 'AUCTION' && !seen.has(l.item.id) && seen.add(l.item.id)).slice(0, 6));
+    // Below a phone's first screen: read on the way down to it, one copy per item.
+    const read = () => fetchListings({ sort: 'newest', listingType: 'BUY_NOW', group: 'item', limit: 8 }).catch(() => []).then(rows => {
+      if (alive) setLive((Array.isArray(rows) ? rows : []).filter(l => l?.item?.imageUrl).slice(0, 6));
     });
-    return () => { alive = false; };
-  }, []);
+    const el = liveRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { read(); return () => { alive = false; }; }
+    const io = new IntersectionObserver(seen => { if (seen.some(s => s.isIntersecting)) { io.disconnect(); read(); } }, { rootMargin: '100px' });
+    // The steps above come with the custody answer; before it this part stands higher.
+    const wait = setTimeout(() => io.observe(el), custody.known ? 100 : 2500);
+    return () => { alive = false; clearTimeout(wait); io.disconnect(); };
+  }, [custody.known]);
   const row = (k, v, cls) => h('div', { className: 'sell-sum-row' + (cls ? ' ' + cls : '') }, h('dt', null, k), h('dd', null, v));
   const step = (n, title, sub) => h('li', { className: 'csfloat-home-journey-step' },
     h('span', { className: 'csfloat-home-journey-step-icon', 'aria-hidden': 'true' }, n),
@@ -9912,7 +9939,7 @@ function SellDoor({ onClose, custody, tradePolicy }) {
       h('ol', { className: 'csfloat-home-journey-steps', role: 'list' },
         step(1, 'Pick a skin', 'Choose it from your Steam inventory and set your price.'),
         custody.shortLabel === 'escrow-protected'
-          ? step(2, 'Hand it over', `Accept the Steam trade offer from the ${BRAND.name} bot. It holds the skin while it is for sale.`)
+          ? step(2, 'Hand it over', `Accept the Steam trade offer from the ${BRAND.name} bot. It goes on sale ${goesLive()}, and stays with the bot until it sells.`)
           : step(2, 'Send it when it sells', 'The buyer’s payment is held and you send the skin by Steam trade offer.'),
         step(3, 'Get paid', `You are paid the price minus the 2% fee after the buyer has the skin: ${fmtUsd(sellerPayout(10))} for a ${fmtUsd(10)} sale.`)),
       tradePolicy?.saleHoldDays && h('p', { className: 'info-note' },
@@ -9920,7 +9947,7 @@ function SellDoor({ onClose, custody, tradePolicy }) {
         h('strong', null, `${tradePolicy.saleHoldDays} day${tradePolicy.saleHoldDays === 1 ? '' : 's'}`),
         ' after the sale completes, because Steam can still reverse a trade. Withdrawing needs a verified email.')),
     // Real copies at their real prices; left out when they can't be read.
-    (live === null || live.length > 0) && h('section', { className: 'sell-door-steps', 'aria-labelledby': 'sell-door-live' },
+    (live === null || live.length > 0) && h('section', { ref: liveRef, className: 'sell-door-steps', 'aria-labelledby': 'sell-door-live' },
       h('div', { className: 'csfloat-empty-cart-rail-head' },
         h('h2', { className: 'help-section-title', id: 'sell-door-live' }, 'On the market now'),
         h('a', { className: 'csfloat-empty-cart-rail-link', href: '/market' }, 'Visit Marketplace', h('span', { 'aria-hidden': 'true' }, ' →'))),
@@ -9928,7 +9955,7 @@ function SellDoor({ onClose, custody, tradePolicy }) {
         ? Array.from({ length: 6 }, (_, i) => h('div', { key: i, className: 'skeleton-card' },
             h('div', { className: 'skeleton-thumb' }),
             h('div', { className: 'skeleton-body' }, h('div', { className: 'skeleton-line med' }), h('div', { className: 'skeleton-line short' }))))
-        : live.map(l => h(GridCard, { key: l.id, listing: l, onClick: () => navigate('/item/' + l.item.id) })))));
+        : live.map(l => h(GridCard, { key: l.id, listing: l, picture: 'thumb', onClick: () => navigate('/item/' + l.item.id) })))));
 }
 
 export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
@@ -9968,12 +9995,15 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
     // Arrived on a form step whose form is gone (a reload, or Back from
     // another page): step over it, or the first Back would do nothing.
     if (window.history.state?.sellForm) goBack();
+    const here = window.location.pathname;
     const onPop = () => {
       const pick = window.history.state?.sellForm ? pickedStepRef.current : null;
       setPicking(pick);
       // After the router's own same-URL scroll restore, which knows nothing
       // of the two steps.
       requestAnimationFrame(() => {
+        // Listed and off to My Stall: that page opened at this grid's place, down in its footer.
+        if (window.location.pathname !== here) return;
         if (gridScrollRef.current == null || !document.querySelector('.site-root.full-page-mode')) return;
         window.scrollTo({ top: pick ? 0 : gridScrollRef.current, behavior: 'instant' });
       });
@@ -10127,6 +10157,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
   // semantics on a batch are ambiguous (do all 8 auctions share one
   // expiry?) so we keep that flow single-item.
   const [bulkSelected, setBulkSelected] = useState(() => new Set());
+  const [bulkRound, setBulkRound] = useState(false);   // one lot is listed, the rest follow
   // One price typed for all of them; null until he types one.
   const [bulkPrice, setBulkPrice] = useState(null);
   // {assetId: text} typed for one skin. Untyped ones follow the price for
@@ -10185,7 +10216,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
     const has = (si) => priceAnchorFor(si, true).value > 0;
     const room = 20 - (steamData?.items || []).filter(si => bulkSelected.has(si.assetId) && !steamRowBlock(si))
       .reduce((n, si) => n + (bulkCounts[si.assetId] || 1), 0);
-    if (room <= 0) { toast('You can list up to 20 items at once.', 'warn'); return; }
+    if (room <= 0) { toast('20 are selected, the most at once. List them, then select the next.', 'warn'); return; }
     const free = rows.filter(si => !bulkSelected.has(si.assetId));
     const add = [...free.filter(has), ...free.filter(si => !has(si))].slice(0, room);
     setBulkSelected(prev => new Set([...prev, ...add.map(si => si.assetId)]));
@@ -10563,7 +10594,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         'warn'
       );
       else if (held) toast(
-        `${itemName ? `"${itemName}"` : 'Your item'} is reserved at ${fmt(price)} — accept the Steam trade offer from our bot to send us the item, and it goes live automatically after a safety hold once we receive it.`,
+        `${itemName ? `"${itemName}"` : 'Your item'} is reserved at ${fmt(price)} — accept the Steam trade offer from our bot. It goes on sale ${goesLive()}.`,
         'warn'
       );
       // Away mode hides the new listing, and buy orders skip hidden ones.
@@ -10764,7 +10795,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         // of 4500ms, and this toast asks the seller to go do something in
         // another application, so it needs to be readable that long.
         toast(
-          `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot to send us the item, and it goes live automatically after a safety hold once we receive it.`,
+          `${label} is reserved at ${fmt(p)} — accept the Steam trade offer from our bot. It goes on sale ${goesLive()}.`,
           'warn'
         );
       } else if (res?.hidden === true) {
@@ -11165,6 +11196,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
       h(SellerObligations, {
         policy: tradePolicy,
         custody,
+        fromSteam: isSteam,
         isAuction: sellType === 'AUCTION',
         net: sellerPayout(parseMoneyInput(price) || 0)
       }),
@@ -11239,7 +11271,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
     const ids = units.map(u => u.assetId);
     const left = bulkRows.length - rows.length;
     if (bulkBusy || ids.length === 0) return;
-    if (ids.length > 20) { toast('You can list up to 20 items at once.', 'warn'); return; }
+    if (ids.length > 20) { toast(`${ids.length} are selected and 20 is the most at once. Take ${ids.length - 20} out, list the rest, then list those.`, 'warn'); return; }
     if (!bulkSteam) for (const si of rows) {
       const p = bulkCents(si);
       const wrong = moneyInputError(bulkText(si))
@@ -11276,7 +11308,9 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
       }),
       body: (left > 0 ? `${left} without a ${bulkSteam ? 'Steam ' : ''}price ${left === 1 ? 'is' : 'are'} left out.\n\n` : '')
         + (low.length ? `Check the decimal point. Far below the going price:\n${low.map(x => `${x.si.name} at ${fmtUsd(x.price)} is ${farBelowWords(x.price, x.going, fmtUsd)}`).join('\n')}\n\n` : '')
-        + 'You can change or cancel each listing in My Stall.',
+        + (custody.shortLabel === 'escrow-protected' ? ids.length === 1 ? `Our bot sends you a Steam trade offer for it. Accept it: the item goes on sale ${goesLive()}.\n\n`
+          : `Our bot sends you ${ids.length} Steam trade offers, one for each item. Accept them all: the items go on sale ${goesLive('them')}.\n\n` : '')
+        + 'You can cancel each listing in My Stall, and change its price once it is on sale.',
       amount: { label: 'You receive if all sell, after the 2% fee', value: fmtUsd(sellerPayoutTotal(asks)) },
       confirmLabel: `List ${ids.length} item${ids.length === 1 ? '' : 's'}`, cancelLabel: 'Keep editing', danger: low.length > 0
     })) return;
@@ -11300,6 +11334,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         setBulkSelected(prev => new Set([...prev].filter(id => !done.has(String(id)))));
         setBulkCounts({});
         setBulkAtSteam(false);
+        setBulkRound(true);
         // What he typed for one that failed stays with it: falling back to the
         // suggestion put a cheaper price on his next press of List. A price he
         // cleared stays cleared.
@@ -11316,7 +11351,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         setJustListed({ n: live.length, net: sellerPayoutTotal(live.map(r => askOf.get(String(r.assetId)) || 0)) });
       }
       if (heldCount > 0) {
-        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} ${atToast}${failed ? ` · ${failed} failed` : ''} — accept the Steam trade offer from our bot and they go live automatically after a safety hold once we receive them.`, 'warn');
+        toast(`Reserved ${heldCount} item${heldCount === 1 ? '' : 's'} ${atToast}${failed ? ` · ${failed} failed` : ''} — ${heldCount === 1 ? 'accept the Steam trade offer from our bot. It goes' : 'accept every Steam trade offer from our bot, one for each item. They go'} on sale ${goesLive(heldCount === 1 ? 'it' : 'them')}.`, 'warn');
       } else if (ok > 0 && failed === 0 && res.ok.every(r => r && r.hidden === true)) {
         toast(`${ok} item${ok === 1 ? ' is' : 's are'} ready ${atToast}, but you're in Away Mode, so buyers can't see ${ok === 1 ? 'it' : 'them'} until you turn that off in My Stall.`, 'warn');
       } else if (failed === 0) {
@@ -11395,7 +11430,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
       h('ol', { className: 'sell-obligations-list is-steps' },
         h('li', null, 'Pick a skin below and set your price.'),
         h('li', null, `Accept the Steam trade offer from the ${BRAND.name} bot. It asks for that one skin and gives nothing in return.`),
-        h('li', null, 'Your listing goes live automatically after a safety hold once the bot has it. Unsold skins can be withdrawn back to your Steam from My Stall at any time.'))
+        h('li', null, 'Your listing goes live ', h('strong', null, goesLive()), ', in case the trade is reversed in Steam. You can change its price from then on. An unsold skin can be withdrawn from My Stall; if you cancel sooner, it comes back when that wait ends.'))
     ),
 
     source === 'steam' && steamData === null && h('div', { className: 'spinner' }),
@@ -11732,7 +11767,7 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
         // inventory has <=6 items because the chips add noise for free.
         // Also while a filter is on (a /sell?q= deep link, or a chip picked on
         // the other tab), or its Clear button is gone and the items stay hidden.
-        (steamList.length > 6 || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar' },
+        (steamList.length > 6 || bulkRound || sellRarityFilter !== 'All' || sellSearch) && h('div', { className: 'sell-filter-bar' },
           h('div', { role: 'group', 'aria-label': 'Rarity', className: 'dk-chips' },
           h('button', {
             className: `wallet-tx-filter-chip ${sellRarityFilter === 'All' ? 'active' : ''}`,
@@ -11747,11 +11782,14 @@ export function SellItemsModal({ onClose, me, onRefresh, onMeChanged }) {
           }, `${r === 'Off-Market' ? 'Scarce' : r} · ${steamList.filter(s => (s.rarity || 'Standard') === r).length}`))),
           (() => {
             const rows = filtered.filter(si => !steamRowBlock(si));
-            return rows.length > 1 && h('button', {
-              type: 'button', className: 'btn btn-ghost btn-sm', 'data-testid': 'bulk-select-more',
-              title: 'Select items to list together, up to 20 at a time',
-              onClick: () => selectMore(rows)
-            }, `Select ${Math.min(20, rows.length)} to list`);
+            const rounds = Math.ceil(rows.length / 20);
+            return rows.length > 1 && h(React.Fragment, null,
+              h('button', {
+                type: 'button', className: 'btn btn-ghost btn-sm', 'data-testid': 'bulk-select-more',
+                title: 'Select items to list together, up to 20 at a time',
+                onClick: () => selectMore(rows)
+              }, rounds > 1 ? `Select the ${bulkRound ? 'next' : 'first'} 20 of ${rows.length}` : bulkRound ? `Select the last ${rows.length}` : `Select ${rows.length} to list`),
+              rounds > 1 && h('span', { className: 'dk-sub', 'data-testid': 'bulk-rounds' }, `20 at a time: ${rounds} rounds`));
           })(),
           h('input', {
             className: 'sell-filter-search',
@@ -12536,6 +12574,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
   // A deposit offer the seller still has to accept in Steam.
   const heldAwaitingSeller = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller);
   // An offer he can actually go and accept: not one the bot never sent.
+  // How many of them the bot already has, and whether that is all of them.
+  const heldLive = held.some(r => r?.escrow?.custodyState !== 'FAILED');
+  const heldIn = held.filter(r => r?.escrow?.itemLeftSeller && r.escrow.custodyState !== 'FAILED').length;
+  const heldAllIn = heldIn > 0 && heldIn === held.length;
   const heldOfferToAccept = held.some(r => r?.escrow?.custodyState !== 'FAILED' && !r?.escrow?.itemLeftSeller && r?.escrow?.offerSent !== false);
   // While a bot trade is in flight (he accepts in Steam, then the bot
   // receives it), re-read the stall so the steps and the new live listing
@@ -12705,14 +12747,16 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // is cancelled, so say that instead of a bare "remove".
     // A held listing whose deposit the seller already accepted (Steam hold,
     // Trade Protection) has left their Steam too, and comes back the same way.
-    const inBot = botCustody.heldListingIds.includes(id)
-      || held.some(r => r?.listing?.id === id && r?.escrow?.itemLeftSeller);
+    const wait = held.find(r => r?.listing?.id === id && r?.escrow?.itemLeftSeller)?.escrow;
+    const inBot = botCustody.heldListingIds.includes(id) || !!wait;
+    const freeOn = wait && (wait.protectedUntilOn || wait.holdReleasesOn);
     const label = itemName ? `"${itemName}"` : 'this item';
     if (cancellingRef.current.has(id)) return;
     const ignored = await ignoredOffersLine([id]);
     if (!await askConfirm({
       title: inBot ? `Withdraw ${label}?` : itemName ? `Remove the listing for "${itemName}"?` : 'Remove this listing?',
-      body: [inBot && 'Our bot takes it off sale and sends it back to your Steam with a trade offer.', ignored].filter(Boolean).join('\n\n'),
+      body: [wait ? `The item is still in its safety hold. Our bot sends it back to your Steam with a trade offer when the hold ends${freeOn ? `, on ${freeOn}` : ''}.`
+        : inBot && 'Our bot takes it off sale and sends it back to your Steam with a trade offer.', ignored].filter(Boolean).join('\n\n'),
       confirmLabel: inBot ? 'Withdraw item' : 'Remove listing', cancelLabel: 'Keep listing', danger: true
     })) return;
     if (cancellingRef.current.has(id)) return;
@@ -12723,7 +12767,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       if (res && res.error) { toast(res.error, 'err'); load(); return; }
       load();
       onRefresh && onRefresh();
-      toast(inBot
+      toast(wait ? `Listing cancelled. ${itemName ? `"${itemName}"` : 'Your item'} comes back to your Steam when its hold ends${freeOn ? `, on ${freeOn}` : ''}.`
+        : inBot
         ? `${itemName ? `"${itemName}"` : 'Your item'} is on its way back. Accept our bot's trade offer in Steam to get it.`
         : itemName ? `Listing for "${itemName}" removed.` : 'Listing removed.', 'ok');
     } finally {
@@ -13127,15 +13172,19 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     if (!next.delete(id)) next.add(id);
     return next;
   });
+  // One Steam offer for each skin the bot sends back, and each must be accepted.
+  const backLine = (back, n) => back > 0 && `Our bot sends ${back === n ? (n === 1 ? 'it' : 'them') : `${back} of them`} back to your Steam in ${back === 1 ? 'a trade offer. Accept it to get the item.' : `${back} trade offers, one for each item. Accept every one.`}`;
+  const inBotCount = (ids) => ids.filter(id => botCustody.heldListingIds.includes(id)).length;
+  const backToast = (back) => back > 0 ? ` Accept our bot's ${back === 1 ? 'Steam trade offer to get the item' : `${back} Steam trade offers to get the items`} back.` : '';
   const takeDownPicked = async () => {
     const rows = pickedRows, n = rows.length;
     if (!n || bulkInFlight.has('stall-cancel-picked')) return;
-    const back = rows.filter(l => botCustody.heldListingIds.includes(l.id)).length;
+    const back = inBotCount(rows.map(l => l.id));
     const ignored = await ignoredOffersLine(rows.map(l => l.id));
     if (!await askConfirm({
       title: `Take down ${n} listing${n === 1 ? '' : 's'}?`,
       body: [rows.slice(0, 5).map(l => l.item.name).join(', ') + (n > 5 ? ` and ${n - 5} more` : '') + '.',
-        back > 0 && `Our bot sends ${back === n ? (n === 1 ? 'it' : 'them') : back} back to your Steam by trade offer.`,
+        backLine(back, n),
         'Open offers on them are cancelled.', ignored].filter(Boolean).join('\n\n'),
       confirmLabel: `Take down ${n}`, cancelLabel: 'Keep listings', danger: true
     })) return;
@@ -13153,7 +13202,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       setPicked(new Set(rows.map(l => l.id).filter(id => !done.has(id))));
       const failed = res.failed || [];
       const nameOf = (f) => rows.find(l => l.id === f.listingId)?.item?.name || 'One listing';
-      toast(`Took down ${done.size} listing${done.size === 1 ? '' : 's'}.` + (failed.length
+      toast(`Took down ${done.size} listing${done.size === 1 ? '' : 's'}.` + backToast(inBotCount(res.cancelled)) + (failed.length
         ? ` ${failed.length} stayed up. ${failed.slice(0, 3).map(f => `${nameOf(f)}: ${f.message || 'could not be taken down'}`).join(' ')}` : ''),
         failed.length ? 'warn' : 'ok');
       load();
@@ -13256,7 +13305,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
         )
       );
     })(),
-    // One money line: what is on hold and when it is released. Its details
+    // One money line: what is waiting and until when. Its details
     // button opens available, pending, paid out and the payout history.
     h(SellerPayoutsCard, { emailVerified: !!me?.emailVerified, refreshKey: (sold ? sold.length : 0) + ':' + stall.length, mask: maskEarn }),
     // A sold skin left unsent cancels the sale, and nothing here said one waits.
@@ -13456,15 +13505,15 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
     // Under the tabs, in full on Active alone: above them it filled a phone's
     // screen, so opening Sold looked as if nothing had happened.
     tab !== 'active' && held.length > 0 && h('div', { className: 'dk-note is-warn', 'data-testid': 'stall-held-note' },
-      h('span', { className: 'dk-grow' }, `${held.length} listing${held.length === 1 ? ' is' : 's are'} waiting for your item.`),
+      h('span', { className: 'dk-grow' }, heldAllIn ? `${held.length} listing${held.length === 1 ? '' : 's'} not on sale yet: our bot has the item${held.length === 1 ? '' : 's'}.` : `${held.length} listing${held.length === 1 ? ' is' : 's are'} waiting for your item.`),
       h('a', { className: 'btn btn-ghost btn-sm', href: '/me/stall/active', onClick: (e) => focusPastOnUnmount(e.currentTarget, '#mystall-tab-active') }, 'Show')),
     tab === 'active' && held.length > 0 && h('div', {
       className: 'stall-held bot-offer-panel',
-      role: 'region', 'aria-label': 'Listings waiting for your item'
+      role: 'region', 'aria-label': heldAllIn ? 'Listings in their safety hold' : 'Listings waiting for your item'
     },
       h('div', { className: 'bot-offer-head' },
         h(BotPanelIcon, { kind: 'lock' }),
-        h('div', { className: 'bot-offer-title' }, 'Waiting for your item', h('span', { className: 'bot-offer-count' }, held.length)),
+        h('div', { className: 'bot-offer-title' }, heldAllIn ? 'With our bot, not on sale yet' : heldIn > 0 ? 'Not on sale yet' : 'Waiting for your item', h('span', { className: 'bot-offer-count' }, held.length)),
         // Once every skin here has left his Steam there is no offer left
         // for him to accept, so don't send him to his trade offers.
         heldOfferToAccept && h('a', {
@@ -13475,6 +13524,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       ),
       heldOfferToAccept && h('div', { className: 'bot-offer-tip' },
         'Our deposit offer asks for this one item and gives nothing back. Accept it only if its message shows the code next to the item here and it comes from our bot\'s Steam profile.'),
+      heldLive && h('div', { className: 'bot-offer-tip' },
+        'You can change a price once its listing is on sale. Until then you can only cancel it.'),
       held.map(row => {
         const l = row.listing || {};
         const e = row.escrow || {};
@@ -13486,9 +13537,9 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             h('div', { className: 'bot-offer-name' }, l.item?.name || 'Item', h('span', { className: 'bot-offer-price' }, fmt(l.price))),
             failed
               ? null
-              : h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'On hold' : 'Live on market')], active: step }),
+              : h(BotOfferSteps, { labels: [step > 0 ? 'Offer sent' : 'Sending offer', 'Accept in Steam', e.inSteamHold ? 'Steam hold' : (e.inTradeProtection ? 'Safety hold' : 'Live on market')], active: step }),
             h('div', { className: 'bot-offer-msg' },
-              e.message || 'Waiting for our bot to receive your item. Your listing goes live automatically after a safety hold once it arrives.',
+              e.message || `Waiting for our bot to receive your item. Your listing goes live ${goesLive()}.`,
               e.tradeUrlRefused && [' ', h('a', { key: 'url', style: TEXT_LINK, href: '/profile?set=new-trade-url' }, 'Change your trade URL')])
           ),
           h('div', { className: 'bot-offer-side' },
@@ -13910,9 +13961,10 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
       ? h('div', { className: 'empty-inline empty-state' },
           h('div', { className: 'empty-icon empty-state-icon' }, h(MaterialIcon, { name: 'inbox', size: 38 })),
           h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' },
-            'Your stall is empty'),
+            held.length > 0 ? 'Nothing on sale yet' : 'Your stall is empty'),
           h('div', { className: 'empty-state-sub' },
-            `List an item to start selling — pick from your Steam inventory or anything you bought on ${BRAND.name}. Bulk-list at one price is available too.`),
+            held.length > 0 ? (heldAllIn ? `${held.length === 1 ? 'The listing' : `The ${held.length} listings`} above go${held.length === 1 ? 'es' : ''} live by ${held.length === 1 ? 'itself' : 'themselves'}. You can list more meanwhile.` : 'The listings above are not on sale yet. You can list more meanwhile.')
+              : `List an item to start selling — pick from your Steam inventory or anything you bought on ${BRAND.name}. Bulk-list at one price is available too.`),
           // Batch 914 — concrete CTA on an empty stall. Matches the
           // pattern from the empty-cart (batch 427), empty-watchlist
           // (batch 428), empty-buy-orders (batch 901), empty-public-
@@ -13922,7 +13974,7 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           h('div', { className: 'empty-state-actions' },
             h('a', {
               className: 'btn btn-accent',
-              href: '/sell'}, 'Sell an item'),
+              href: '/sell'}, held.length > 0 ? 'Sell another item' : 'Sell an item'),
             h('a', {
               className: 'btn btn-ghost',
               href: '/db',
@@ -14316,10 +14368,13 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
           const kept = stall.filter(l => l && l.listingType === 'AUCTION' && (l.bidCount || 0) > 0).length;
           const n = stall.length - kept;
           if (n === 0) { toast(`Nothing to cancel: ${kept === 1 ? 'your listing is an auction' : `all ${kept} listings are auctions`} with live bids, which settle when they end.`, 'err'); return; }
-          const ignored = await ignoredOffersLine(stall.filter(l => l && !(l.listingType === 'AUCTION' && (l.bidCount || 0) > 0)).map(l => l.id));
+          const ids = stall.filter(l => l && !(l.listingType === 'AUCTION' && (l.bidCount || 0) > 0)).map(l => l.id);
+          const back = inBotCount(ids);
+          const ignored = await ignoredOffersLine(ids);
           if (!await askConfirm({
             title: kept > 0 ? `Cancel ${n} of your ${stall.length} active listings?` : `Cancel all ${stall.length} active listings?`,
             body: (kept > 0 ? `The ${kept} auction${kept === 1 ? '' : 's'} with live bids stay${kept === 1 ? 's' : ''} up until ${kept === 1 ? 'it ends' : 'they end'}. ` : '')
+              + (back > 0 ? backLine(back, n) + ' ' : '')
               + 'Pending offers on the affected listings will be rejected with a courtesy notification.'
               + (ignored && '\n\n' + ignored),
             confirmLabel: `Cancel ${n} listing${n === 1 ? '' : 's'}`, cancelLabel: 'Keep listings', danger: true
@@ -14335,7 +14390,8 @@ function MyStallModalInner({ onClose, me, onRefresh, initialTab }) {
             const parts = [`Cancelled ${data?.cancelled || 0}`];
             if (data?.skippedAuctions) parts.push(`${data.skippedAuctions} auction${data.skippedAuctions === 1 ? '' : 's'} with live bids skipped`);
             if (data?.failed)          parts.push(`${data.failed} failed`);
-            toast(parts.join(' · ') + '.', 'ok');
+            // Any that failed, or were not on this page, make the number unknown.
+            toast(parts.join(' · ') + '.' + (data?.cancelled === n ? backToast(back) : back > 0 ? " Accept our bot's Steam trade offers to get the items back." : ''), 'ok');
             // This button goes once one listing or none is left; land on the selected tab.
             focusPastOnUnmount(btn, '.mystall-tabs [role="tab"][aria-selected="true"]');
             // Reload the stall itself, not just the market grid, or every
@@ -14450,7 +14506,7 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
   const listsRef = useRef(null); listsRef.current = incoming && [incoming, outgoing];
   // The badges lead to a bare /offers. With nothing to answer under Incoming and
   // something open under Outgoing (a seller's counter), that is the tab they mean.
-  const load = useCallback(async () => {
+  const load = useCallback(async (opening = false) => {
     const seq = ++loadSeqRef.current;
     setLoadErr(false);
     try {
@@ -14466,12 +14522,12 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
       setOut(o);
       // Every accept/reject/counter/cancel reloads through here; tell the
       // nav Offers badge so it does not show the old count until its poll.
-      window.dispatchEvent(new Event('sb:offers-changed'));
+      window.dispatchEvent(new CustomEvent('sb:offers-changed', { detail: opening ? 'opening' : null }));
     } catch (_) {
       if (seq === loadSeqRef.current) setLoadErr(true);
     }
   }, []);
-  useEffect(() => { if (me) load(); }, [me, load]);
+  useEffect(() => { if (me) load(true); }, [me, load]);
   // An offer answered in another tab, or while the phone slept, kept its
   // Accept button here. If the re-read fails the rows stay as they are.
   useLiveRead(async () => {
@@ -15054,6 +15110,9 @@ export function OffersModal({ onClose, me, wallet, onRefresh, onTopUp, initialTa
       })
     ),
     h('div', {
+      // Not the box the stand-ins were in: with no offers the search line above
+      // goes, and that box slid up with its new words in it.
+      key: rawList == null ? 'wait' : 'in',
       role: 'tabpanel',
       id: tab === 'outgoing' ? 'offers-modal-panel-outgoing' : 'offers-modal-panel-incoming',
       'aria-labelledby': tab === 'outgoing' ? 'offers-modal-tab-outgoing' : 'offers-modal-tab-incoming'
@@ -15996,8 +16055,8 @@ export function WatchlistModal({ onClose, me, watchlist, allListings, onOpen, on
               onChange: e => setSort(e.target.value),
               'aria-label': 'Sort watchlist'},
               h('option', { value: 'added' },        'Newest added'),
-              h('option', { value: 'price_asc' },    'Price: Low → High'),
-              h('option', { value: 'price_desc' },   'Price: High → Low'),
+              h('option', { value: 'price_asc' },    'Price: Low to High'),
+              h('option', { value: 'price_desc' },   'Price: High to Low'),
               h('option', { value: 'biggest_drop' }, 'Biggest drop'),
               h('option', { value: 'alert_gap' },    'Closest to alert')
             ),

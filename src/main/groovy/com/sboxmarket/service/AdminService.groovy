@@ -1804,6 +1804,7 @@ class AdminService {
                 banned:               u.banned ?: false,
                 walletBalance:        wallet?.balance ?: BigDecimal.ZERO,
                 pendingWithdrawals:   pendingWithdrawals,
+                pendingDeposits:      wallet == null ? 0L : transactionRepository.countPendingDeposits(walletId),
                 openTrades:           openTrades
             ]
         }
@@ -1870,13 +1871,13 @@ class AdminService {
      * the user can't sign back in. Does NOT delete rows — listings,
      * trades, transactions stay intact for audit/chargeback defence.
      *
-     * Refuses if there's money in the wallet, a PENDING withdrawal or an open
+     * Refuses if there's money in the wallet, a PENDING withdrawal or card payment, or an open
      * (not VERIFIED / CANCELLED) trade the admin should resolve first.
      */
     @Transactional
     Map finalizeDeletion(Long adminUserId, Long targetUserId) {
         requireAdmin(adminUserId)
-        def user = steamUserRepository.findById(targetUserId)
+        def user = steamUserRepository.findByIdForUpdate(targetUserId) ?: steamUserRepository.findById(targetUserId)
             .orElseThrow { new NotFoundException('SteamUser', targetUserId) }
         if (user.deletionRequestedAt == null) {
             throw new BadRequestException('NO_REQUEST', 'User has no pending deletion request')
@@ -1884,13 +1885,22 @@ class AdminService {
         // Outstanding-obligation checks — don't want to finalise an
         // account whose payout hasn't cleared or who still has a trade
         // in escrow. Admin has to resolve those first.
-        def wallet = walletRepository.findByUsername("steam_${user.steamId64}")
+        // Locked until this commits, as in createDepositSession: a card payment
+        // is either there to be seen below, or is refused as the account is closed.
+        String walletName = "steam_${user.steamId64}"
+        def wallet = walletRepository.findByUsernameForUpdate(walletName) ?: walletRepository.findByUsername(walletName)
         if (wallet != null) {
             def walletId = wallet.id
             long pendingWithdrawals = transactionRepository.countPendingWithdrawals(walletId)
             if (pendingWithdrawals > 0L) {
                 throw new BadRequestException('PENDING_WITHDRAWAL',
                     "User has ${pendingWithdrawals} pending withdrawal(s) — approve or reject first")
+            }
+            long pendingDeposits = transactionRepository.countPendingDeposits(walletId)
+            if (pendingDeposits > 0L) {
+                throw new BadRequestException('PENDING_DEPOSIT',
+                    "User has ${pendingDeposits} card payment(s) still open, and the money would land on a closed account. " +
+                    "Each is credited or expires by itself, usually within 2 days. Finalise after that")
             }
         }
         if (tradeRepository != null) {

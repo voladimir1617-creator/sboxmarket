@@ -1231,7 +1231,7 @@ been released from escrow. Your wallet was credited ${usd(netCredit)}
 (sale price minus the 2% platform fee).
 
 You can spend it on SkinBox now. Money from a sale can be withdrawn once
-its waiting time ends; your wallet shows the date${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
+its waiting time ends; the date is in your wallet under Withdraw${walletUrl ? ': ' + absUrl(walletUrl) : '.'}
 
 — The SkinBox team
 """.stripIndent()

@@ -80,6 +80,7 @@ class SkinDepositLoopSpec extends Specification {
     @Autowired SteamDeliveryService deliveryService
     @Autowired com.sboxmarket.repository.ItemRepository itemRepository
     @Autowired com.sboxmarket.service.TradeService tradeService
+    @Autowired com.sboxmarket.repository.NotificationRepository notificationRepository
 
     SteamUser seller, buyer
     Wallet sellerWallet, buyerWallet
@@ -181,6 +182,30 @@ class SkinDepositLoopSpec extends Specification {
 
         and: "and only now is the listing live"
         listingRepository.findById(listing.id).get().status == 'ACTIVE'
+    }
+
+    private List<String> sellerBells() {
+        notificationRepository.findForUser(seller.id, org.springframework.data.domain.PageRequest.of(0, 100))*.title
+    }
+
+    def "one deposit names the item, several are one bell a step"() {
+        given: "all there from the start, as his inventory is read once and kept"
+        def assets = (1..4).collect { steam.give(sellerSteamId, "Bulk $it $skin") }
+
+        when:
+        listAndDeposit()
+
+        then:
+        sellerBells().toSorted() == ["Accept our Steam offer · $skin", "Now live · $skin"]*.toString()
+
+        when: "he has read them, and lists four more"
+        notificationRepository.deleteAll(notificationRepository.findForUser(seller.id, org.springframework.data.domain.PageRequest.of(0, 100)))
+        assets.each { assert post('/api/steam/list', sellerSession, """{"assetId":"$it","price":"40.00"}""").status == 200 }
+        steam.acceptAll()
+        escrowService.pollDeposits()
+
+        then:
+        sellerBells().toSorted() == ['Accept our Steam offer · 4 items', 'Now live · 4 items']
     }
 
     def "a buyer pays, the bot delivers the skin, and the seller is paid only after the buyer accepts"() {

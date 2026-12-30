@@ -98,7 +98,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         1 * escrowRepository.claimTimeoutPendingDeposit(9L, _, _ as Long) >> 1
         1 * listingRepository.findById(11L) >> Optional.of(held())
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('withdrawn') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('withdrawn') }, _, _, _, _)
     }
 
     def "timeout: an offer that is already dead (declined / expired) is failed the same way"() {
@@ -149,7 +149,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         1 * bot.cancelOffer('444') >> SteamBotResult.error('TRANSPORT_ERROR', 'connection refused')
         0 * escrowRepository.claimTimeoutPendingDeposit(_, _, _)
         0 * listingRepository.save(_)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
         stale.custodyState == EscrowedItem.PENDING_DEPOSIT
         stale.lastError.contains('not cancelled')
     }
@@ -195,7 +195,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         1 * bot.cancelOffer('444') >> alreadyAccepted()
         e.custodyState == EscrowedItem.PENDING_DEPOSIT
         e.returnRequestedAt != null
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('straight back') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('straight back') }, _, _, _, _)
     }
 
     def "listing cancel then a late accept: the skin lands IN_CUSTODY for return and the listing is NOT made live"() {
@@ -214,7 +214,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
 
         and: "no activation, and the seller is not told his listing is live"
         0 * listingRepository.save(_)
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('sending it back') && !b.contains('now live') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('sending it back') && !b.contains('now live') }, _, _, _, _)
     }
 
     def "listing cancel then a late accept into Trade Protection: the notice does not promise a live listing"() {
@@ -229,7 +229,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         1 * escrowRepository.findById(9L) >> Optional.of(e)
         1 * bot.getOfferStatus('444') >> SteamBotResult.success([ok: true, offerId: '444', status: 'accepted'])
         e.custodyState == EscrowedItem.IN_TRADE_PROTECTION
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('after you cancelled') && !b.contains('goes live') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('after you cancelled') && !b.contains('goes live') }, _, _, _, _)
     }
 
     def "listing cancel: a cancel that fails keeps the row PENDING_DEPOSIT with the return recorded"() {
@@ -293,7 +293,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
 
         and: "the FAILED row is not resurrected and the seller is not asked to accept anything"
         0 * escrowRepository.save(_)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     // ── H1: a declined / expired deposit frees the listing ─────────────────
@@ -312,7 +312,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         e.custodyState == EscrowedItem.FAILED
         1 * listingRepository.findById(11L) >> Optional.of(listing)
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
-        1 * notificationService.safePush(1L, _, _, { String b -> b.contains('Re-list') }, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('Re-list') }, _, _, _, _)
 
         where:
         status << ['declined', 'expired']

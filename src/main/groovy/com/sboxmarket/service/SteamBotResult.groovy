@@ -112,6 +112,17 @@ class SteamBotResult {
     /** Steam offer states that end an offer without delivery. */
     static final Set<String> TERMINAL_FAILURE_STATES = ['declined', 'expired', 'canceled', 'canceled_2fa', 'invalid_items'] as Set
 
+    /** What a seller is told when the bot's delivery offer ended this way: the
+     *  bot sent it, so there is nothing for the seller to do. */
+    static String sellerNoticeFor(String status, String itemName) {
+        String item = itemName ? "\"${itemName}\"" : 'your item'
+        String what = status == 'declined' ? "The buyer declined our bot's Steam offer for ${item}."
+            : "Our bot's Steam offer for ${item} ended without delivery."
+        // invalid_items: Steam no longer finds the skin where the offer took it from.
+        String where = status == 'invalid_items' ? '' : ' Your item is safe with our bot.'
+        "${what}${where} There is nothing for you to do; if it stays so, our staff decide. Your trade shows the date.".toString()
+    }
+
     boolean isTerminalFailure() { return ok && TERMINAL_FAILURE_STATES.contains(status) }
     boolean isInEscrow() { return ok && status == 'in_escrow' }
 

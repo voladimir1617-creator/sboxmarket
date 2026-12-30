@@ -1901,7 +1901,7 @@ class TradeServiceSpec extends Specification {
 
         then:
         1 * emailService.sendSaleCompleted('bob@example.com', 'Bob', 'Wizard Hat',
-            new BigDecimal("49.00"), '/wallet', 8L, true)
+            new BigDecimal("49.00"), '/wallet/withdraw', 8L, true)
     }
 
     def "the seller's sale email on an admin force-release does not claim a buyer confirmation"() {
@@ -1923,7 +1923,7 @@ class TradeServiceSpec extends Specification {
 
         then:
         1 * emailService.sendSaleCompleted('bob@example.com', 'Bob', 'Wizard Hat',
-            new BigDecimal("49.00"), '/wallet', null, false)
+            new BigDecimal("49.00"), '/wallet/withdraw', null, false)
     }
 
     def "the seller's sale email on a buyer confirm carries no auto-release window"() {
@@ -1944,7 +1944,7 @@ class TradeServiceSpec extends Specification {
 
         then:
         1 * emailService.sendSaleCompleted('bob@example.com', 'Bob', 'Wizard Hat',
-            new BigDecimal("49.00"), '/wallet', null, true)
+            new BigDecimal("49.00"), '/wallet/withdraw', null, true)
     }
 
     def "sweepPendingConfirm keeps going even if one release throws"() {

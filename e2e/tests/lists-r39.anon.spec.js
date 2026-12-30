@@ -104,7 +104,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
     expect(new Set(edges.map((e) => e.right)).size).toBe(1);
     expect(edges.every((e) => e.gap >= 8 && e.lines < 30)).toBe(true);
     await expect(question(page).getByRole('button', { name: 'List 20 items' })).toBeInViewport({ ratio: 1 });
-    await expect(question(page)).toContainText('You can change or cancel each listing in My Stall.');
+    await expect(question(page)).toContainText('You can cancel each listing in My Stall, and change its price once it is on sale.');
   });
 }
 

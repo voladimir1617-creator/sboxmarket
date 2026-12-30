@@ -67,6 +67,10 @@ class SteamAuthController {
      *  door is OPEN. */
     static final String DEV_LOGIN_NO_SEED_USERS = 'no seed users'
 
+    /** How long a sign-in may take: time for a password, a code from the phone
+     *  and a pause on Steam's page. Counted from the last request. */
+    static final int UNFINISHED_SIGN_IN_SECONDS = 60 * 60
+
     @Autowired(required = false) com.sboxmarket.config.ClientIpResolver clientIpResolver
     @Autowired SteamAuthService steamAuthService
     @Autowired SteamUserRepository steamUserRepository
@@ -185,7 +189,14 @@ class SteamAuthController {
         // Bind this sign-in to this browser session. No session, no sign-in:
         // /return refuses a callback without a matching state.
         String state = newLoginState()
-        try { req.getSession(true).setAttribute(SESSION_LOGIN_STATE, state) }
+        try {
+            def session = req.getSession(true)
+            session.setAttribute(SESSION_LOGIN_STATE, state)
+            // Most sign-ins started are never finished, and each kept its
+            // session for the 30 days a signed-in one lasts. /return makes a
+            // new one, with the full length; someone signed in keeps theirs.
+            if (session.getAttribute(SESSION_USER_ID) == null) session.maxInactiveInterval = UNFINISHED_SIGN_IN_SECONDS
+        }
         catch (Exception e) { log.warn("Steam login: could not store sign-in state: ${e.message}") }
         resp.sendRedirect(steamAuthService.buildLoginUrl(state))
     }

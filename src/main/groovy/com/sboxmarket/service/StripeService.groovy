@@ -916,6 +916,7 @@ class StripeService {
         // correct fraud cap.
         def wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow { new NoSuchElementException("Wallet $walletId not found") }
+        refuseIfAccountClosed(walletId)
 
         // Rolling 24-hour deposit cap (batch 497). Sums every DEPOSIT row that
         // already credited the wallet (COMPLETED), is in-flight (PENDING), or
@@ -2391,6 +2392,14 @@ class StripeService {
                 def refund = (Refund) webhookDataObject(event)
                 if (refund != null) handleRefundCreated(refund)
                 break
+            // The bank would not take a refund back, sometimes weeks later.
+            // Stripe tells it under up to three names, by API version.
+            case "refund.failed":
+            case "refund.updated":
+            case "charge.refund.updated":
+                def failedRefund = (Refund) webhookDataObject(event)
+                if (failedRefund != null) handleRefundFailed(failedRefund)
+                break
             case "charge.refunded":
                 // Mirror — `charge.refunded` is also fired by Stripe on the same
                 // refund event (ordering is not guaranteed). Idempotent
@@ -2965,6 +2974,60 @@ class StripeService {
             }
         }
         log.info("Reconciled dashboard refund ${refundId} for deposit ${depositTx.id}: debited \$${debit} (amount=\$${amount})")
+    }
+
+    /**
+     * A card refund that did not reach the card. The wallet was debited when the
+     * refund was made, so the customer now has neither; what they are owed is for
+     * staff to decide, and no balance or row changes here. Said once per refund,
+     * whatever number of events Stripe sends about it.
+     */
+    @Transactional(noRollbackFor = [org.springframework.dao.DataIntegrityViolationException])
+    void handleRefundFailed(Refund refund) {
+        if (!refund?.id || !((refund.status ?: '').toLowerCase() in ['failed', 'canceled'])) return
+        def refundTx = transactionRepository.findByStripeReference(refund.id)
+        lockDeposit(refundTx)   // one event at a time, so the second sees the first one's claim
+        if (!claimStripeEvent("refund_failed:${refund.id}".toString(), 'refund.failed')) return
+        BigDecimal amount = refund.amount != null ? new BigDecimal(refund.amount).movePointLeft(2) : (refundTx?.amount ?: BigDecimal.ZERO)
+        String why = refund.failureReason ? " (${refund.failureReason})" : ''
+        Long owner = refundTx == null ? null : resolveSteamOwnerId(walletRepository.findById(refundTx.walletId).orElse(null))
+        log.error("Card refund ${refund.id} of \$${amount} ${refund.status} at Stripe${why}, refund tx=${refundTx?.id}")
+        tellStaffOfMoney('REFUND_FAILED', "Card refund failed · ${MoneyText.usd(amount)}",
+            "Stripe could not return this money to the card${why}. " +
+            (refundTx != null ? "It is still booked as refunded (#${refundTx.id}${owner != null ? ", user #${owner}" : ''}) and no balance was changed. "
+                              : 'No refund with this id is booked here yet. ') +
+            "Decide how the customer gets it. Stripe refund ${refund.id}.", refundTx?.id, owner)
+    }
+
+    private void refuseIfAccountClosed(Long walletId) {
+        if (steamUserRepository?.findClosedOwner(walletId, AdminService.DELETED_BAN_REASON) != null) {
+            throw new ForbiddenException('This account is closed.')
+        }
+    }
+
+    /** Nobody can sign in to a closed account to take money out of it. */
+    private void tellStaffClosedAccountGotMoney(Transaction tx, BigDecimal amount, String what) {
+        Long owner = steamUserRepository?.findClosedOwner(tx.walletId, AdminService.DELETED_BAN_REASON)
+        if (owner == null) return
+        tellStaffOfMoney('CLOSED_ACCOUNT_MONEY', "Money on a closed account · ${MoneyText.usd(amount)}",
+            "${what} for user #${owner}, whose account was deleted, so they can't take it out (transaction #${tx.id}). " +
+            "Decide how they get it back.", tx.id, owner)
+    }
+
+    /** A bell for every admin, and a row staff can filter the audit log by. */
+    private void tellStaffOfMoney(String kind, String title, String body, Long txId, Long ownerId) {
+        try {
+            auditService?.log(AuditService.MANUAL_PAYOUT_REQUIRED, null, ownerId, txId, "${title}. ${body}".toString())
+        } catch (Exception e) {
+            log.warn("${kind} audit row failed for tx=${txId}: ${e.message}")
+        }
+        try {
+            steamUserRepository?.findByRole('ADMIN')?.each { admin ->
+                notificationService?.safePush(admin.id, kind, title, body, txId, '/admin?tab=audit')
+            }
+        } catch (Exception e) {
+            log.warn("${kind} staff bells failed for tx=${txId}: ${e.message}")
+        }
     }
 
     /**
@@ -3974,6 +4037,7 @@ class StripeService {
                 log.warn("Deposit-complete push failed for tx=${tx.id}: ${e.message}")
             }
         }
+        tellStaffClosedAccountGotMoney(tx, credited, 'A card payment was credited')
         log.info("Deposit \$${tx.amount} credited to wallet ${tx.walletId} (session ${redactSession(sessionId)})")
     }
 
@@ -4008,6 +4072,8 @@ class StripeService {
     void failTransaction(String sessionId, String reason) {
         def tx = transactionRepository.findByStripeReference(sessionId)
         if (tx == null) return
+        // "Paid" may be crediting this row right now: wait, then look at what it saved.
+        lockDeposit(tx)
         // Idempotency — session.expired can arrive after a race where
         // we already flipped the tx via some other path. Don't overwrite
         // non-PENDING rows with FAILED.
@@ -4091,6 +4157,7 @@ class StripeService {
         // the cap check below, exactly like the live path's PESSIMISTIC_WRITE.
         def wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow { new NoSuchElementException("Wallet $walletId not found") }
+        refuseIfAccountClosed(walletId)
         // Rolling 24-hour deposit cap — MUST be enforced on the dev path too.
         // Without this, a deployment with no Stripe keys (isLive()==false)
         // silently accepted unlimited deposits: the cap was computed for the

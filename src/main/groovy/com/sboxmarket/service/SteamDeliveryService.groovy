@@ -418,8 +418,7 @@ class SteamDeliveryService {
             // or the seller/staff can act; the existing seller-timeout / dispute
             // paths remain the money authority.
             log.warn("SteamDelivery: offer ${offer.steamOfferId} for trade ${trade.id} is terminal (${status}); leaving money state to TradeService")
-            safeNotifySeller(trade,
-                "The Steam trade offer for trade #${trade.id} was ${status}. Delivery needs attention.")
+            safeNotifySeller(trade, SteamBotResult.sellerNoticeFor(status, trade.itemName))
             String buyerNotice = "Your Steam trade offer for trade #${trade.id} was ${status}."
             if (status == 'declined') buyerNotice += ' ' + SteamEscrowService.DECLINE_API_KEY_ADVICE
             safeNotifyBuyer(trade, buyerNotice)

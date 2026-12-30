@@ -45,6 +45,8 @@
 .db-row .skeleton-line { width:64px; height:11px; margin:5px 0 5px auto; border-radius:var(--r-xs) }
 .db-row .is-s { width:80px; margin-left:0 }
 .db-row .is-l { width:170px; margin-left:0 }
+.db-row-star-cell .skeleton-line { width:20px }
+.db-row .rarity-badge { font:inherit; vertical-align:middle }
 
 /* ── Sell: inventory ── */
 .sell-source-tabs .btn, .wl-bar .sort-select, .wl-bar .btn, .loadout-tabs .btn { margin-bottom:6px }
@@ -259,6 +261,7 @@
 .stall-bio-add { margin-bottom:28px }
 .stall-filter-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0 24px; padding-top:24px; border-top:1px solid var(--line) }
 .stall-filter-chips { display:flex; flex-wrap:wrap; gap:8px; margin-right:auto }
+.stall-filter-chips .wallet-tx-filter-chip { min-height:40px }
 .stall-filter-row .stall-search { flex:1 1 120px; max-width:180px; min-height:40px }
 .stall-filter-row .sort-select, .stall-reviews-filter .sort-select, .wl-bar .sort-select, .db-controls .sort-select { min-height:40px }
 .stall-recent-sales, .stall-reviews, .stall-review-cta { margin-top:64px }

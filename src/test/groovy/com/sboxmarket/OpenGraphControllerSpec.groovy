@@ -858,6 +858,23 @@ class OpenGraphControllerSpec extends Specification {
         html.contains('<link rel="preload" as="fetch" crossorigin="anonymous" href="/api/items/7/history">')
     }
 
+    def "fees, sell and the signed-in pages ask for the code they are drawn from in the head"() {
+        given:
+        def low = '<link rel="modulepreload" fetchpriority="low" href="/js/'
+        def shell = { String path -> def r = req(); r.requestURI = path; controller.privateShell(r).body as String }
+        def app = new File('src/main/resources/static/js/app.js').getText('UTF-8')
+        def address = (app =~ /pagePart\('\.\/(modals\.js\?v=\w+)'\)/).with { it.find(); it.group(1) }
+
+        expect: 'each file once, at the very address the app asks for'
+        [controller.feesPage(req()).body as String] .plus(['/sell', '/wallet', '/wallet/history', '/offers', '/profile/trades', '/me/stall/'].collect(shell)).every {
+            it.count(low) == OpenGraphController.ACCOUNT_CODE.size() && it.contains(low + address + '">')
+        }
+
+        and: 'pages drawn by app.js or by the staff file do not'
+        ['/cart', '/admin', '/csr/'].collect(shell).every { it.count(low) == 0 }
+        (controller.faqPage(req()).body as String).count(low) == 0
+    }
+
     def "the help page alone asks for the help centre's file from the head"() {
         given:
         def link = '<link rel="modulepreload" href="/js/help-modal.js">'

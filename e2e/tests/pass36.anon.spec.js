@@ -88,7 +88,7 @@ test.describe('defect pass 36', () => {
     await expect(first).toHaveClass(/is-auction/);
   });
 
-  test('the "<$2" and ">$10" price chips do not overlap their neighbours', async ({ page }) => {
+  test('the "Below $2" and "Above $10" price chips do not overlap their neighbours', async ({ page }) => {
     await page.goto('/market');
     const chip = page.locator('.price-chip').first();
     await expect(chip).toBeVisible({ timeout: 20_000 });
