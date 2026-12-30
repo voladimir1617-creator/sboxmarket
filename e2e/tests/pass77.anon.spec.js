@@ -144,6 +144,7 @@ test('trade chat opens on the newest message and keeps a sent reply in view', as
     return r.fulfill(json(msgs));
   });
   await page.goto('/profile/trades');
+  await page.locator('#trade-41').getByRole('button', { name: /^Details of/ }).click();
   await page.locator('#trade-41').getByRole('button', { name: /Chat/ }).click();
   const box = page.getByRole('textbox', { name: 'Message to your trade partner' });
   // The chat opens below the fold on a desktop window; bring it on screen.

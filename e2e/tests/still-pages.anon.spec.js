@@ -84,17 +84,17 @@ for (const vp of SIZES) {
       expect(new Set(await chips.evaluateAll((c) => c.map((e) => Math.round(e.getBoundingClientRect().top)))).size).toBe(1);
     });
 
-    test(`the account page stays put when its spinner gives way at ${vp.width}px`, async ({ page }) => {
+    test(`the account page stays put when its grey rows give way at ${vp.width}px`, async ({ page }) => {
       await signedIn(page);
       const answer = await hold(page, '**/api/trades', []);
       await page.goto('/profile/trades');
       const main = page.locator('.acct-main');
-      await expect(main.locator('.spinner')).toBeVisible({ timeout: 20_000 });
-      // The spinner's own box starts where the content will.
+      await expect(main.getByTestId('rows-loading')).toBeVisible({ timeout: 20_000 });
+      // The grey rows' box starts where the content will.
       const before = await top(main);
-      const inner = await top(main.locator('.spinner').locator('xpath=..'));
+      const inner = await top(main.getByTestId('rows-loading').locator('xpath=..'));
       answer();
-      await expect(main.locator('.spinner')).toHaveCount(0);
+      await expect(main.getByTestId('rows-loading')).toHaveCount(0);
       expect(Math.abs(await top(main) - before)).toBeLessThanOrEqual(1);
       expect(Math.abs(inner - before)).toBeLessThanOrEqual(1);
     });
@@ -204,7 +204,7 @@ test.describe('768px', () => {
     const bar = page.locator('.mystall-bar');
     const sell = page.locator('.stall-toolbar').getByRole('link', { name: 'Sell an item' });
     await expect(sell).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('.stall-toolbar')).toContainText('3 listings with offers');
+    await expect(page.getByRole('button', { name: 'With offers 3' })).toBeVisible();
     await expect(payouts).toHaveAttribute('aria-busy', 'true');
     const before = await top(bar);
     answer();
@@ -222,7 +222,7 @@ test.describe('768px', () => {
       description: 'Card deposit', createdAt: Date.now() - 60_000 }]);
     await page.goto('/profile/transactions');
     const panel = page.locator('#profile-panel-transactions');
-    await expect(panel.locator('.spinner')).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByTestId('rows-loading')).toBeVisible({ timeout: 20_000 });
     await expect(panel).not.toContainText('No transactions yet');
     const before = await top(panel);
     answer();

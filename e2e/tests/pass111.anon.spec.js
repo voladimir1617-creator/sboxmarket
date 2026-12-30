@@ -156,6 +156,7 @@ test.describe('pass111 trades tab (stubbed)', () => {
 
   test('Leave Review moves keyboard focus into the review dialog and Escape returns it', async ({ page }) => {
     await page.goto('/profile/trades');
+    await page.locator('#trade-42').getByRole('button', { name: /^Details of/ }).click({ timeout: 20_000 });
     const open = page.getByRole('button', { name: /Leave Review for Blue Hat \(trade #42\)/ });
     await open.focus();
     await page.keyboard.press('Enter');
@@ -169,6 +170,7 @@ test.describe('pass111 trades tab (stubbed)', () => {
 
   test('each trade row names its copy buttons after that trade', async ({ page }) => {
     await page.goto('/profile/trades');
+    for (const id of [41, 42]) await page.locator('#trade-' + id).getByRole('button', { name: /^Details of/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Copy trade #41', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy trade #42', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy trade ID', exact: true })).toHaveCount(0);

@@ -134,23 +134,27 @@ function restoreScrollFor(key) {
   };
   // Next frame so the route's component has rendered.
   requestAnimationFrame(() => {
-    if (put() || typeof ResizeObserver !== 'function') return;
-    // A list still loading is too short to reach the place, and when its rows
-    // arrive the browser keeps the footer in view: Back landed at the end of a
-    // long Trades or Notifications list. Try again as the page grows, until it
-    // is reached or the person scrolls, presses or leaves.
+    const there = put();
+    if (!saved || typeof ResizeObserver !== 'function') return;
+    // A list still loading is too short to reach the place, or leaves only the
+    // footer there, and the browser keeps the footer in view as the rows come:
+    // Back landed at the end of a long Trades list. So it holds on to nothing
+    // for now, and a place out of reach is tried again as the page grows, until
+    // the person scrolls, presses or leaves.
+    const anchors = [document.documentElement, document.querySelector('.layout')].filter(Boolean);
+    anchors.forEach(el => { el.style.overflowAnchor = 'none'; });
     const grown = new ResizeObserver(() => {
       if (window.location.pathname + window.location.search !== key || put()) stopRestore();
     });
     const quits = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'popstate'];
     const late = setTimeout(() => stopRestore(), 10_000);
     stopRestore = () => {
-      grown.disconnect(); clearTimeout(late); stopRestore = () => {};
+      grown.disconnect(); clearTimeout(late); anchors.forEach(el => { el.style.overflowAnchor = ''; }); stopRestore = () => {};
       quits.forEach(q => window.removeEventListener(q, stop, true));
     };
     const stop = () => stopRestore();
     quits.forEach(q => window.addEventListener(q, stop, { capture: true, passive: true }));
-    grown.observe(document.body);
+    if (!there) grown.observe(document.body);
   });
 }
 if (typeof window !== 'undefined') {

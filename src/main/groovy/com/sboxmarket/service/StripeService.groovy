@@ -4051,6 +4051,15 @@ class StripeService {
                 log.warn("Deposit-complete push failed for tx=${tx.id}: ${e.message}")
             }
         }
+        try {
+            def owner = ownerUserId == null ? null : steamUserRepository.findById(ownerUserId)?.orElse(null)
+            if (emailService?.canSendSecurityTo(owner)) {
+                emailService.sendDepositComplete(owner.email, owner.displayName, tx.amount, depositFeeCharged,
+                    credited, wallet.balance, tx.id)
+            }
+        } catch (Exception e) {
+            log.warn("Deposit-complete email failed for tx=${tx.id}: ${e.message}")
+        }
         tellStaffClosedAccountGotMoney(tx, credited, 'A card payment was credited')
         log.info("Deposit \$${tx.amount} credited to wallet ${tx.walletId} (session ${redactSession(sessionId)})")
     }

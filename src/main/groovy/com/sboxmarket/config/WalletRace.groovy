@@ -19,6 +19,9 @@ class WalletRace {
     static final String BUSY =
         'Another payment from your wallet was going through at the same moment. You were not charged for this one. Try again.'
 
+    static final String BUYER_BUSY =
+        "Another payment from the buyer's wallet was going through at the same moment. Nobody was charged and the offer is still open. Try again."
+
     static boolean lostWallet(Throwable e) {
         e instanceof ObjectOptimisticLockingFailureException && e.persistentClassName == Wallet.name
     }

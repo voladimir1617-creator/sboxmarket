@@ -475,6 +475,38 @@ class SimultaneousRequestsDbSpec extends Specification {
         wallet(buyer).balance == 5G
     }
 
+    private int post(SteamUser u, String path, Map body = [:]) {
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web).build()
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+            .sessionAttr(com.sboxmarket.controller.SteamAuthController.SESSION_USER_ID, u.id)
+            .contentType('application/json').content(groovy.json.JsonOutput.toJson(body)))
+            .andReturn().response.status
+    }
+    private Listing auctionWithBuyNow(SteamUser seller, BigDecimal price) {
+        def l = listing(seller, 2G)
+        l.listingType = 'AUCTION'; l.buyNowPrice = price; l.expiresAt = System.currentTimeMillis() + 3_600_000L
+        listingRepo.save(l)
+    }
+
+    def "auction Buy Now, an accepted offer and a purchase at one moment are all made, each paid once"() {
+        given:
+        def buyer = user()
+        def seller = user()
+        def rows = [auctionWithBuyNow(seller, 10G), listing(seller, 12G), listing(seller, 10G)]
+        def offer = offerService.makeOffer(buyer.id, buyer.displayName, rows[1].id, 10G)
+
+        when:
+        def answers = together([
+            { -> post(buyer, "/api/bids/listing/${rows[0].id}/buy-now", [expectedPrice: '10.00']) },
+            { -> post(seller, "/api/offers/${offer.id}/accept") },
+            { -> buyNow(buyer, rows[2]) }])
+
+        then:
+        answers == [200, 200, 200]
+        wallet(buyer).balance == 70G
+        rows.every { tradeRepo.findAllByListingId(it.id).size() == 1 }
+    }
+
     @Unroll
     def "losing a race on #uri says the listing changed, not that it was sold"() {
         when:
@@ -494,5 +526,10 @@ class SimultaneousRequestsDbSpec extends Specification {
         '/api/listings/my-stall/bulk-adjust' | 'PRICES_CHANGED'
         '/api/admin/users/5/wallet/freeze' | 'TRY_AGAIN'
         '/api/loadouts/7'            | 'TRY_AGAIN'
+        '/api/listings/1/stall'      | 'TRY_AGAIN'
+        '/api/listings/1'            | 'TRY_AGAIN'
+        '/api/listings/sell'         | 'TRY_AGAIN'
+        '/api/admin/listings/1/remove' | 'TRY_AGAIN'
+        '/api/cart/checkout'         | 'LISTING_NOT_AVAILABLE'
     }
 }

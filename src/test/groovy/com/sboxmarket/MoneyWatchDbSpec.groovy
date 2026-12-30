@@ -314,6 +314,26 @@ class MoneyWatchDbSpec extends Specification {
         offerRepo.findById(offer.id).get().status == 'CLOSED'
     }
 
+    def "a seller whose buyer is frozen isn't told about a freeze, and the offer stays open"() {
+        given:
+        def (seller, buyer) = [user(0G), user(100G)]
+        def l = row(seller, 60G)
+        def offer = offerService.makeOffer(buyer.id, 'b', l.id, 50G)
+        def w = wallet(buyer); w.frozen = true; w.frozenReason = 'stolen card'; walletRepo.save(w)
+
+        when:
+        offerService.acceptOffer(seller.id, offer.id)
+
+        then:
+        def e = thrown(com.sboxmarket.exception.BadRequestException)
+        e.code == 'BUYER_CANT_PAY'
+        !e.message.contains('frozen')
+        !e.message.contains('stolen card')
+        offerRepo.findById(offer.id).get().status == 'PENDING'
+        fresh(l).price == 60G
+        fresh(l).status == 'ACTIVE'
+    }
+
     def "an offer above a since-lowered price closes when the buyer can pay the lower price"() {
         given:
         def (seller, buyer) = [user(0G), user(100G)]

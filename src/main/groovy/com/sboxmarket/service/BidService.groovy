@@ -510,7 +510,7 @@ class BidService {
             //                      auto-raises to A_amount + INC (no-op,
             //                      already landed above the floor)
             //   A MANUAL, B MANUAL — no bot fires, B wins at amount
-            def aMax = (previousTopBid?.kind == 'AUTO' && previousTopBid?.maxAmount != null)
+            def aMax = (previousTopBid?.kind == 'AUTO' && previousTopBid?.kind == 'AUTO')
                 ? previousTopBid.maxAmount
                 : (previousAmount ?: BigDecimal.ZERO)
             def bMax = (maxAmount != null && maxAmount > amount) ? maxAmount : amount
@@ -576,7 +576,7 @@ class BidService {
                         } catch (Exception e) {
                             log.warn("Auto-bid hold notification failed for ${previousTopId}: ${e.message}")
                         }
-                        emailOutbid(previousTopId, listing)
+                        emailOutbid(previousTopId, listing, previousTopBid?.kind == 'AUTO')
                         markOthersOutbid(listingId, bid)
                         publishBidEvent(listing, 'bid')
                         return bid
@@ -592,7 +592,7 @@ class BidService {
                         } catch (Exception e) {
                             log.warn("Auto-bid skip notification failed for ${previousTopId}: ${e.message}")
                         }
-                        emailOutbid(previousTopId, listing)
+                        emailOutbid(previousTopId, listing, previousTopBid?.kind == 'AUTO')
                         // Bot re-raise skipped — B's manual bid stands as
                         // the winner. Demote the prior leader (and any
                         // other still-live rows) to OUTBID so only B's
@@ -686,7 +686,7 @@ class BidService {
                 // ?listing= picks this auction when the item has several.
                 listing.item?.id != null ? "/item/${listing.item.id}?listing=${listingId}" : null
             )
-            emailOutbid(previousTopId, listing)
+            emailOutbid(previousTopId, listing, previousTopBid?.kind == 'AUTO')
         }
 
         // Demote every other still-live bid on the listing to OUTBID so
@@ -712,7 +712,7 @@ class BidService {
         winningRow
     }
 
-    private void emailOutbid(Long prevId, Listing listing) {
+    private void emailOutbid(Long prevId, Listing listing, boolean hadAutoBid) {
         // Email the displaced bidder — the notification bell may go
         // unchecked for hours; by the time they see it the auction
         // might be over. Gated on emailVerified, silent-fail.
@@ -731,7 +731,7 @@ class BidService {
                 def prev = steamUserRepository.findById(prevId).orElse(null)
                 if (emailService != null && emailService.canSendTo(prev, 'AUCTIONS')) {
                     emailService.sendAuctionOutbid(prev.email, prev.displayName,
-                        itemNameOb, newTop, itemUrlOb)
+                        itemNameOb, newTop, itemUrlOb, hadAutoBid)
                 }
             } catch (Exception e) {
                 log.warn("Outbid email failed for user ${prevId}: ${e.message}")
@@ -1779,6 +1779,9 @@ class BidService {
         listingRepository.flush()
         wallet.balance = wallet.balance - listing.currentBid
         walletRepository.save(wallet)
+        // A busy wallet must show here, not inside a best-effort write below
+        // that swallows it (see PurchaseService.buy).
+        walletRepository.flush()
 
         // Record the winning bid as the day's closing price so the item's
         // sparkline picks up real auction outcomes — otherwise only BUY_NOW
@@ -1914,7 +1917,11 @@ class BidService {
                 def itemUrl = listing.item?.id != null
                     ? "/item/${listing.item.id}?listing=${listing.id}".toString()
                     : null
-                if (steamEscrowService?.botDelivers(listing.id)) {
+                if (winnerBell?.lead) {   // a runner-up: say why a lower bid won
+                    emailService.sendAuctionWon(winner.email, winner.displayName,
+                        listing.item?.name, listing.currentBid, itemUrl, listing.sellerUserId != null,
+                        steamEscrowService?.botDelivers(listing.id) ? true : false, winnerBell.lead as String)
+                } else if (steamEscrowService?.botDelivers(listing.id)) {
                     emailService.sendAuctionWon(winner.email, winner.displayName,
                         listing.item?.name, listing.currentBid, itemUrl, true, true)
                 } else {
@@ -2153,6 +2160,10 @@ class BidService {
             if (changed.isEmpty()) return
             changed.each { it.status = 'OUTBID' }
             bidRepository.saveAll(changed)
+        } catch (org.springframework.dao.ConcurrencyFailureException lost) {
+            // The bid itself lost to another one: swallowed here, the commit
+            // failed with a 500 instead of "another bid landed".
+            throw lost
         } catch (Exception e) {
             log.warn("markOthersOutbid failed for listing ${listingId}: ${e.message}")
         }

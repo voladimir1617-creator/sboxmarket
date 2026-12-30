@@ -62,16 +62,16 @@ test.describe('pass237b · skip link and the signed-out bell (real jar, writes s
     expect(await page.evaluate(() => location.pathname + location.search + location.hash)).toBe('/market?q=hat');
   });
 
-  test('signed out, the arrow keys from the open bell reach Sign in with Steam, and Escape returns to the bell', async ({ page }) => {
+  test('signed out, the arrow keys from the open bell reach Sign in through Steam, and Escape returns to the bell', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/help`);
     const bell = page.getByRole('button', { name: /^Notifications/ });
     await bell.focus({ timeout: 20_000 });
     await bell.press('Enter');
     const menu = page.getByRole('menu', { name: 'Notifications' });
-    await expect(menu).toContainText('Sign in with Steam to see your notifications.');
+    await expect(menu).toContainText('Sign in through Steam to see your notifications.');
     await page.keyboard.press('ArrowDown');
-    await expect(menu.getByRole('menuitem', { name: 'Sign in with Steam' })).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Sign in through Steam' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(bell).toBeFocused();

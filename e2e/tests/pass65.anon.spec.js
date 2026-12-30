@@ -48,10 +48,10 @@ test.describe('defect pass 65', () => {
     await expect(page.locator('main').getByRole('link', { name: 'Open Profile' })).toHaveCount(0);
   });
 
-  test('the staff-only page\'s "Back to marketplace" opens the market without reloading', async ({ page }) => {
+  test('the staff-only page\'s "Back to the market" opens the market without reloading', async ({ page }) => {
     await signedIn(page);
     await page.goto('/admin');
-    await clickStaysInApp(page, page.getByRole('link', { name: /Back to marketplace/ }), '**/market');
+    await clickStaysInApp(page, page.getByRole('link', { name: /Back to the market/ }), '**/market');
   });
 
   test('the offer drawer\'s "View offer" link opens Offers without reloading', async ({ page }) => {

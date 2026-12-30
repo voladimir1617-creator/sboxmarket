@@ -418,7 +418,7 @@ class BuyOrderServiceSpec extends Specification {
         service.tryMatch(listingFor(id: 100L, price: 50.00G))
 
         then:
-        1 * service.emailService.sendBuyOrderFilled('alice@example.com', _, _, _, 60.00G, _, true, true)
+        1 * service.emailService.sendBuyOrderFilled('alice@example.com', _, _, _, 60.00G, _, true, true, 'copy #100')
     }
 
     def "tryMatch emails the buyer a BUY_ORDER_FILLED receipt when their email is verified (batch 574)"() {
@@ -448,7 +448,7 @@ class BuyOrderServiceSpec extends Specification {
         then:
         1 * purchaseService.buy(500L, 10L, 100L, _)
         1 * emailSvc.sendBuyOrderFilled('alice@example.com', _,
-            listing.item.name, new BigDecimal("50"), new BigDecimal("60"), _)
+            listing.item.name, new BigDecimal("50"), new BigDecimal("60"), _, true, false, 'copy #100')
     }
 
     def "tryMatch expires the order and skips the fill when the buyer is banned (batch 331)"() {

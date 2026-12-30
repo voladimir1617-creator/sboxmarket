@@ -71,8 +71,8 @@ class BotAutoVerifyAttributionSpec extends Specification {
         then:
         1 * auditService.log(AuditService.TRADE_VERIFIED, _, 2L, 1L, _) >> { args -> actor = args[1]; summary = args[4]; null }
         1 * emailService.sendSaleCompleted('seller@example.com', 'AtlasTrades', 'Scientist Respirator',
-                new BigDecimal('10.16'), '/wallet/withdraw', null, false, true)
-        0 * emailService.sendSaleCompleted(_, _, _, _, _, _, _)
+                new BigDecimal('10.16'), '/wallet/withdraw', null, false, true, 1L)
+        0 * emailService.sendSaleCompleted(*_)
         t.state == 'VERIFIED'
         t.deliveredAt != null
 

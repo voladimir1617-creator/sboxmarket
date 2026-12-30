@@ -28,7 +28,7 @@ const many = () => Array.from({ length: 25 }, (_, i) => row(i + 1, {
   ...(i === 0 ? { name: LONG, price: 15600 } : {}), ...(i === 4 ? { listingType: 'AUCTION', expiresAt: Date.now() + DAY } : {}),
   ...(i === 5 ? { hidden: true } : {}), ...(i > 20 ? { listedAt: Date.now() - 20 * DAY } : {}) }));
 
-for (const [width, height, most] of [[320, 640, 560], [390, 844, 520], [768, 1024, 480], [1440, 900, 400]]) {
+for (const [width, height, most] of [[320, 640, 440], [390, 844, 430], [768, 1024, 480], [1440, 900, 380]]) {
   test(`the first listing is near the top, with every tool in its row, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await stall(page, many());
@@ -118,3 +118,72 @@ for (const [width, height, seen] of [[390, 844, 8], [320, 640, 4]]) {
     await expect(bar).toContainText('You receive $52.92 if all sell');
   });
 }
+
+test('with a mouse the tick box comes with the pointer, and all stay once one is ticked', async ({ page }) => {
+  await stall(page, [row(1), row(2), row(3)]);
+  const seen = () => page.locator('.stall-list .sell-bulk-check').evaluateAll((all) => all.map((e) => getComputedStyle(e).opacity).join(''));
+  await page.mouse.move(2, 2);
+  await expect.poll(seen).toBe('000');
+  await page.locator('.stall-row').nth(1).hover();
+  await expect.poll(seen).toBe('010');
+  await page.locator('.stall-row .sell-bulk-check').nth(1).click();
+  await page.mouse.move(2, 2);
+  await expect.poll(seen).toBe('111');
+});
+
+test('listings with an offer have a chip, and buyer demand is said on the rows alone', async ({ page }) => {
+  await signedIn(page);
+  await page.route('**/api/offers/best-per-listing', (r) => r.fulfill(json({ 2: { count: 1, bestAmount: 8 } })));
+  await page.route('**/api/buy-orders/count/bulk*', (r) => r.fulfill(json({ 1001: { count: 1, bestBid: 5 } })));
+  await page.route('**/api/listings/my-stall', (r) => r.fulfill(json([row(1), row(2), row(3)])));
+  await page.goto('/me/stall');
+  await expect(page.locator('.stall-row').first()).toContainText('1 buy order');
+  await expect(page.locator('.dk-note')).toHaveCount(0);
+  await page.getByRole('button', { name: 'With offers 1' }).click();
+  await expect(page.locator('.stall-row')).toHaveCount(1);
+  await expect(page.locator('.stall-row')).toContainText('Best offer $8.00');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('tick boxes come with Select and go with Clear', async ({ page }) => {
+    await stall(page, [row(1), row(2), row(3)]);
+    const boxes = page.locator('.stall-list .sell-bulk-check'), bar = page.getByTestId('stall-bulk-bar');
+    await expect(boxes).toHaveCount(0);
+    await page.getByRole('button', { name: 'Select', exact: true }).tap();
+    await expect(boxes).toHaveCount(3);
+    await expect(bar).toContainText('Tick the listings to change');
+    await expect(page.getByTestId('stall-select-all')).toBeFocused();
+    await boxes.first().tap();
+    await expect(bar).toContainText('1 selected');
+    await bar.getByRole('button', { name: 'Clear', exact: true }).tap();
+    await expect(boxes).toHaveCount(0);
+    await expect(bar).toHaveCount(0);
+  });
+
+  test('Away Mode is under More while off, and in sight while on', async ({ page }) => {
+    await stall(page, [row(1), row(2)]);
+    let sent = null;
+    await page.route('**/api/listings/away', (r) => { if (r.request().method() !== 'GET') sent = r.request().method(); return r.fulfill(json({ hidden: true, until: null })); });
+    const more = page.locator('.stall-filters summary');
+    await expect(page.getByRole('switch', { name: /Away mode/ })).toBeHidden();
+    await more.tap();
+    await expect(page.getByRole('button', { name: 'Share stall' })).toBeVisible();
+    await page.getByRole('button', { name: 'Turn on Away Mode' }).tap();
+    await expect(page.getByRole('switch', { name: /Away mode/ })).toBeChecked();
+    await expect(page.getByText('Away Mode — all listings hidden')).toBeVisible();
+    expect(sent).not.toBeNull();
+    await more.tap();
+    await expect(page.getByRole('button', { name: 'Turn on Away Mode' })).toHaveCount(0);
+  });
+
+  test('sales waiting to be sent stand first, above the money', async ({ page }) => {
+    await signedIn(page);
+    await page.route('**/api/profile/pending-actions', (r) => r.fulfill(json({ sellerTrades: 1 })));
+    await page.route('**/api/listings/my-stall', (r) => r.fulfill(json([row(1)])));
+    await page.goto('/me/stall');
+    const note = await page.getByTestId('stall-to-send').boundingBox(), money = await page.getByTestId('seller-payouts').boundingBox();
+    expect(note.y).toBeLessThan(money.y);
+  });
+});

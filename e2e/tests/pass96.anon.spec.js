@@ -42,6 +42,7 @@ test.describe('pass 96: trade rows', () => {
     await expect(page.getByRole('button', { name: /^Accept.*Police Hat/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Mark sent.*Chef Hat/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Confirm receipt.*Denim Jeans/ })).toBeVisible();
+    for (const more of await page.getByRole('button', { name: /^Details of/ }).all()) await more.click();
     await expect(page.getByRole('button', { name: /^Leave Review.*Bag/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Chat.*Police Hat/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Report.*Chef Hat/ })).toBeVisible();

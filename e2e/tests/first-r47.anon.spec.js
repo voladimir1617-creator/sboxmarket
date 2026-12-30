@@ -86,6 +86,6 @@ test('an empty watchlist does not ask for a sign-in the heart does not need', as
   await page.goto('/watchlist');
   const empty = page.locator('.empty-state');
   await expect(empty).toContainText('Tap the ♡ on any item', { timeout: 15_000 });
-  await expect(empty).not.toContainText('Sign in with Steam, then');
+  await expect(empty).not.toContainText('Sign in through Steam, then');
   await expect(empty.getByRole('link', { name: 'Browse the market' })).toHaveAttribute('href', '/market');
 });

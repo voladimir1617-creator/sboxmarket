@@ -64,6 +64,7 @@ const LINE_ICON_PATHS = {
   pause:  ['M8.5 5v14', 'M15.5 5v14'],
   play:   ['M7.5 4.5v15l12-7.5-12-7.5Z'],
   close:  ['M6 6l12 12', 'M18 6 6 18'],
+  gavel:  ['m8 7.5 5-5 5 5-5 5-5-5Z', 'M10.5 10 3 17.5', 'M12 21h9'],
   up:     ['M12 20V5', 'm6 11 6-6 6 6'],
   down:   ['M12 4v15', 'm6 13 6 6 6-6'],
   download: ['M12 4v11', 'm7 10.5 5 5 5-5', 'M5 20h14'],
@@ -71,8 +72,9 @@ const LINE_ICON_PATHS = {
 /** What every CSV download button reads. */
 export const csvLabel = () => [h(LineIcon, { key: 'i', name: 'download', size: 15 }), 'CSV'];
 
-/** What a list needs now and then (download it, end all of it), behind one quiet button. */
-export function MoreMenu({ children }) {
+/** What a list needs now and then (its dates, download it, end all of it), behind one quiet button.
+ *  `on`: how many of its own filters are in use. */
+export function MoreMenu({ on, children }) {
   const ref = useRef(null);
   const shut = (focus) => {
     const d = ref.current;
@@ -90,7 +92,7 @@ export function MoreMenu({ children }) {
     onKeyDown: (e) => { if (e.key === 'Escape' && ref.current.open) { e.stopPropagation(); shut(true); } },
     onBlur: (e) => { if (e.relatedTarget && !ref.current.contains(e.relatedTarget)) shut(); }
   },
-    h('summary', { className: 'btn btn-ghost btn-sm' }, 'More'),
+    h('summary', { className: 'btn btn-ghost btn-sm' }, 'More', on > 0 && h('span', { className: 'filter-count', title: on + ' on' }, on)),
     // Shut before the choice acts, so a question it opens hands focus back to More.
     h('div', { className: 'sort-picker-panel', onClickCapture: (e) => { if (e.target.closest('a, button')) shut(true); } }, children));
 }
@@ -254,15 +256,39 @@ export function SteamMarketLink({ item, compact }) {
  * tests see the same string as before; only the cents get a styling hook.
  */
 /** A whole page or tab failed to load. The one look for it: what is missing,
- *  what that means for the user, and a blue Retry. `btn`: more button props. */
-export function LoadFailed({ title, text, onRetry, btn, children }) {
+ *  what that means for the user, and a blue Retry. `btn`: more button props,
+ *  `head`: more props of the title. */
+export function LoadFailed({ title, text, onRetry, btn, head, children }) {
   return h('div', { className: 'empty-inline acct-empty', role: 'alert' },
     h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline', size: 26 })),
-    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title' }, title),
+    h('div', { role: 'heading', 'aria-level': 2, className: 'empty-state-title', ...head }, title),
     h('div', { className: 'empty-state-sub' }, text),
     h('div', { className: children ? 'empty-state-actions' : undefined },
       h('button', { className: 'btn btn-accent', onClick: onRetry, ...btn }, btn?.children || 'Retry'), children));
 }
+
+/** A list on its way: three rows in grey (picture, name, price), where the real ones will be. */
+export function RowsLoading({ label = 'Loading', testId = 'rows-loading' }) {
+  return h('div', { className: 'offer-list', role: 'status', 'aria-label': label, 'data-testid': testId },
+    [0, 1, 2].map(i => h('div', { key: i, className: 'offer-row' },
+      h('div', { className: 'skeleton-thumb', style: { width: 56, height: 56, flexShrink: 0 } }),
+      // Column heights match a loaded offer (name, sub, counterparty chips; offer, asking, % off).
+      h('div', { style: { flex: 1, minWidth: 0, minHeight: 75 } },
+        h('div', { className: 'skeleton-line skeleton-line-md', style: { maxWidth: 260 } }),
+        h('div', { className: 'skeleton-line', style: { maxWidth: 180 } })),
+      h('div', { style: { width: 78, minHeight: 57, marginRight: 14 } },
+        h('div', { className: 'skeleton-line skeleton-line-md' }),
+        h('div', { className: 'skeleton-line' })),
+      h('div', { className: 'skeleton-thumb', style: { width: 70, height: 22, aspectRatio: 'auto' } }))));
+}
+
+/** Item cards on their way. */
+export const CardsLoading = ({ count, ...box }) => h('div', { className: 'listing-grid', ...box },
+  Array.from({ length: count }, (_, i) => h('div', { key: i, className: 'skeleton-card', 'aria-hidden': true },
+    h('div', { className: 'skeleton-thumb' }),
+    h('div', { className: 'skeleton-body' },
+      h('div', { className: 'skeleton-line med' }),
+      h('div', { className: 'skeleton-line short' })))));
 
 /** One section of a page failed to load: say so where it would have been,
  *  with Retry, instead of leaving the section out as if it had nothing. */

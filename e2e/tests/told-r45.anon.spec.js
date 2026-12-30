@@ -132,6 +132,7 @@ test('a disputed bot sale does not ask the seller for a Steam link he never had'
 
 test('cancelling a sale names the item and says what it costs', async ({ page }) => {
   await trades(page, [trade({ state: 'PENDING_SELLER_ACCEPT', itemName: 'Hand Hat', sentAt: null, expiresAt: Date.now() + DAY })]);
+  await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 20_000 });
   await expect(question(page)).toHaveAccessibleName('Cancel the sale of "Hand Hat"?');
   expect(await questionText(page)).toContain('This counts against your public completion rate.');

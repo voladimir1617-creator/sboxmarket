@@ -1031,3 +1031,5 @@ export function depositsClosedText(wallet) {
     ? 'This is a demo copy of the site. Payments are switched off here, so money can\'t be added.'
     : 'Money can\'t be added right now. Please try again later.';
 }
+/** A day wherever only the day matters: "Dec 17, 2026". */
+export const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });

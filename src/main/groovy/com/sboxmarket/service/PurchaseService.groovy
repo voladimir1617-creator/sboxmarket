@@ -334,6 +334,7 @@ class PurchaseService {
         //
         // For system listings (sellerUserId == null), there's no
         // counterparty to trade with, so no escrow is needed.
+        Long openedTradeId = null
         if (listing.sellerUserId != null) {
             // P2P escrow is CRITICAL — without the Trade row, the buyer
             // has no way to confirm receipt, dispute, or get a refund.
@@ -342,7 +343,7 @@ class PurchaseService {
             // Wallet resolution was already done in the pre-debit gate above
             // (SELLER_WALLET_MISSING) so we know _resolvedSellerWallet is
             // non-null here — reuse it instead of re-querying.
-            tradeService?.open(
+            openedTradeId = tradeService?.open(
                 listing.id,
                 listing.item?.id,
                 listing.item?.name,
@@ -351,7 +352,7 @@ class PurchaseService {
                 listing.sellerUserId,
                 _resolvedSellerWallet?.id,
                 listing.price
-            )
+            )?.id
         }
 
         // Append-only audit trail — fires after the transaction is persisted
@@ -412,10 +413,10 @@ class PurchaseService {
                                 listing.item?.name, null, listing.price, listing.id, false)
                         } else if (steamEscrowService?.botDelivers(listing.id)) {
                             emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
-                                listing.item?.name, sellerName, listing.price, listing.id, true, true)
+                                listing.item?.name, sellerName, listing.price, listing.id, true, true, openedTradeId)
                         } else {
                             emailService.sendPurchaseReceipt(buyer.email, buyer.displayName,
-                                listing.item?.name, sellerName, listing.price, listing.id)
+                                listing.item?.name, sellerName, listing.price, listing.id, true, false, openedTradeId)
                         }
                     }
                 }

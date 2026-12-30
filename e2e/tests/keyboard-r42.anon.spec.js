@@ -79,6 +79,7 @@ test('adding Trade Protection keeps focus on that trade', async ({ page }) => {
     ? { id: 1, status: 'ACTIVE', coverageAmount: 30 } : { protected: false, protection: null })));
   await page.goto('/profile/trades');
   const mine = page.locator('#trade-7');
+  await mine.getByRole('button', { name: /^Details of/ }).click();
   await press(mine.getByRole('button', { name: /^Enable Protection/ }));
   await expect(mine.getByText('Trade Protected')).toBeVisible();
   await expect(mine.getByRole('link', { name: 'Hat 7' }).first()).toBeFocused();

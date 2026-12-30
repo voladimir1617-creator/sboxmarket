@@ -102,6 +102,7 @@ test.describe('defect pass 47', () => {
     ])));
     await page.route('**/api/reviews/mine*', (r) => r.fulfill(json([])));
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Leave Review' }).click({ timeout: 20_000 });
     const stars = page.getByRole('radiogroup', { name: 'Star rating (1 to 5)' });
     await stars.getByRole('radio', { name: '5 stars' }).focus();

@@ -43,6 +43,7 @@ class BuyOrderService {
     @Autowired BanGuard banGuard
     @Autowired(required = false) com.sboxmarket.repository.TransactionRepository transactionRepository
     @Autowired(required = false) com.sboxmarket.repository.ListingRepository listingRepository
+    @Autowired(required = false) com.sboxmarket.repository.TradeRepository tradeRepository
     @Autowired(required = false) EmailService emailService
 
     // Lazy to break the circular dependency: PurchaseService has no inbound
@@ -1225,15 +1226,19 @@ class BuyOrderService {
             def buyer = steamUserRepository.findById(order.buyerUserId).orElse(null)
             if (emailService.canSendTo(buyer, 'TRADES')) {
                 def itemUrl = listing?.item?.id != null ? "/item/${listing.item.id}".toString() : null
+                // Two fills of one order can read the same: name the trade, or
+                // the copy when SkinBox sold it and no trade opened.
+                Long tradeId = listing?.sellerUserId == null ? null : tradeRepository?.findByListingId(listing.id)?.id
+                String ref = tradeId ? "trade #${tradeId}" : listing?.id ? "copy #${listing.id}" : null
                 if (listing?.sellerUserId == null) {
                     emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
-                        listing?.item?.name, paid, order.maxPrice, itemUrl, false)
+                        listing?.item?.name, paid, order.maxPrice, itemUrl, false, false, ref)
                 } else if (steamEscrowService?.botDelivers(listing.id)) {
                     emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
-                        listing.item?.name, paid, order.maxPrice, itemUrl, true, true)
+                        listing.item?.name, paid, order.maxPrice, itemUrl, true, true, ref)
                 } else {
                     emailService.sendBuyOrderFilled(buyer.email, buyer.displayName,
-                        listing.item?.name, paid, order.maxPrice, itemUrl)
+                        listing.item?.name, paid, order.maxPrice, itemUrl, true, false, ref)
                 }
             }
         } catch (Exception e) {

@@ -1237,7 +1237,8 @@ class AdminService {
                             return
                         }
                         tradeService.cancel(adminUserId, trade.id,
-                            "Counterparty was banned by staff: ${user.banReason ?: 'no reason given'}")
+                            // Both sides read this: say which of them it was, never why.
+                            trade.sellerUserId == targetUserId ? EmailService.SELLER_SUSPENDED : EmailService.BUYER_SUSPENDED)
                     } catch (Exception e) {
                         log.warn("Ban-cascade trade cancel failed for trade ${trade.id} (banned uid=${targetUserId}): ${e.message}")
                     }
@@ -1882,6 +1883,10 @@ class AdminService {
         if (user.deletionRequestedAt == null) {
             throw new BadRequestException('NO_REQUEST', 'User has no pending deletion request')
         }
+        // The only admin could lock everyone out of the staff pages.
+        if (user.role == 'ADMIN') {
+            throw new BadRequestException('CANT_DELETE_ADMIN', 'This is an admin account. Take the admin role away first, then finalise the deletion')
+        }
         // Outstanding-obligation checks — don't want to finalise an
         // account whose payout hasn't cleared or who still has a trade
         // in escrow. Admin has to resolve those first.
@@ -2391,6 +2396,13 @@ class AdminService {
             amount > BigDecimal.ZERO ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
             "Wallet adjusted by staff · ${amount > 0 ? '+' : '-'}${MoneyText.usd(amount.abs())}",
             "${StaffNotes.ADJUSTED}. ${StaffNotes.CONTACT}".toString(), null, '/wallet')
+        try {
+            if (emailService?.canSendSecurityTo(user)) {
+                emailService.sendWalletAdjusted(user.email, user.displayName, amount, wallet.balance, paidId)
+            }
+        } catch (Exception e) {
+            log.warn("Wallet-adjusted email failed for user ${targetUserId}: ${e.message}")
+        }
 
         auditService?.log(AuditService.ADMIN_CREDIT, adminUserId, targetUserId, wallet.id,
             "Adjusted wallet ${wallet.username} by \$${amount}: ${cleanNote}")
@@ -2599,6 +2611,15 @@ class AdminService {
                 "${listing.item?.name}: ${cleanReason}" + (itemIsWhere ? " · ${itemIsWhere}" : ''), listing.id,
                 // Not the item page: the listing is gone from it.
                 itemIsWhere ? '/sell' : '/me/stall')
+            try {
+                def seller = steamUserRepository.findById(listing.sellerUserId)?.orElse(null)
+                if (emailService?.canSendTo(seller, 'TRADES')) {
+                    emailService.sendListingRemoved(seller.email, seller.displayName, listing.item?.name,
+                        listing.price, cleanReason, itemIsWhere, listing.id)
+                }
+            } catch (Exception e) {
+                log.warn("Listing-removed email failed for seller ${listing.sellerUserId}: ${e.message}")
+            }
         }
         // Live-offer cleanup — same pattern as SellService.cancelListing.
         // Offer rows whose listing got force-cancelled should flip to

@@ -119,6 +119,7 @@ test.describe('defect pass 83 · mark-sent', () => {
     await page.route(/\/api\/reviews$/, (r) => r.request().method() === 'POST'
       ? r.fulfill(json({ error: 'Review service is down' }, 500)) : r.fulfill(json([])));
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Leave Review for / }).click();
     const dlg = page.getByRole('dialog', { name: 'Leave a review' });
     await dlg.getByRole('radio', { name: '5 stars' }).click();

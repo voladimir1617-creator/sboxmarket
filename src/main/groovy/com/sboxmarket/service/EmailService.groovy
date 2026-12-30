@@ -43,6 +43,15 @@ class EmailService {
         "You'll get a bell when it's out. Accept it in Steam and the trade completes on its own."
 
 
+    /** Why a ban cancelled a trade, true for whoever reads it. Staff's own
+     *  reason for the ban goes to the banned person only. */
+    static final String SELLER_SUSPENDED = "The seller's account was suspended by SkinBox staff."
+    static final String BUYER_SUSPENDED = "The buyer's account was suspended by SkinBox staff."
+
+    /** Two copies of one item at one price make two emails that read the same,
+     *  and {@link #firstSeen} drops the second: each names its own trade. */
+    private static String tradeRef(Long tradeId) { tradeId ? " (trade #${tradeId})" : '' }
+
     @Autowired(required = false)
     JavaMailSender mailSender
 
@@ -424,8 +433,8 @@ is exactly the one we need to reach if your account is being taken over.
         def body = """\
 Hi ${displayName ?: 'there'},
 
-A ${usd(amount)} deposit on your SkinBox wallet has been refunded
-back to your original payment method. Your new SkinBox balance is
+${usd(amount)} of your SkinBox deposit has been refunded to your
+original payment method. Your new SkinBox balance is
 ${usd(newBalance)}.
 
 Stripe typically settles the refund to your card in 5-10 business days.
@@ -710,7 +719,8 @@ seller's stall page or turn off email notifications in Profile → Personal Info
     /** Auction outbid. Fires from BidService.placeBid when a higher bid
      *  displaces an existing top bid. Gives the previous top bidder a
      *  chance to respond before the timer closes. */
-    void sendAuctionOutbid(String toEmail, String displayName, String itemName, BigDecimal newTopBid, String itemUrl) {
+    void sendAuctionOutbid(String toEmail, String displayName, String itemName, BigDecimal newTopBid, String itemUrl,
+                           boolean hadAutoBid = true) {
         if (!toEmail) return
         def subject = "Outbid on ${itemName ?: 'auction'}"
         def body = """\
@@ -726,9 +736,10 @@ page${itemUrl ? ': ' + absUrl(itemUrl) : '.'}
 Your last bid still counts: if the leader can't pay when the auction
 ends, the next highest bidder who can pay wins at their own bid.
 
-An auto-bid you set earlier on this auction has stopped. To have us raise
+${hadAutoBid ? """An auto-bid you set earlier on this auction has stopped. To have us raise
 for you again, place a new bid with an auto-bid cap.
 
+""" : ''}\
 — The SkinBox team
 """.stripIndent()
         send(toEmail, subject, body, 'AUCTIONS')
@@ -883,13 +894,13 @@ This alert cannot be disabled — security-critical events always fire.
      *  the cap they'd set so they can verify the engine didn't overpay. */
     void sendBuyOrderFilled(String toEmail, String displayName, String itemName,
                             BigDecimal fillPrice, BigDecimal maxCap, String itemUrl, boolean hasSeller = true,
-                            boolean botHeld = false) {
+                            boolean botHeld = false, String ref = null) {
         if (!toEmail) return
         def subject = "Buy order filled · ${itemName ?: 'item'}"
         def body = """\
 Hi ${displayName ?: 'there'},
 
-Your standing buy order for ${itemName ?: 'an item'} just auto-filled.
+Your standing buy order for ${itemName ?: 'an item'} just auto-filled${ref ? " (${ref})" : ''}.
 
 Paid:         ${usd(fillPrice)}
 Your cap was: ${usd(maxCap)}
@@ -1057,7 +1068,7 @@ This alert cannot be disabled — security-critical events always fire.
         def body = """\
 Hi ${displayName ?: 'there'},
 
-Your trade for ${itemName ?: 'this item'} waited ${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} for you to confirm
+Your trade for ${itemName ?: 'this item'}${tradeRef(tradeId)} waited ${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'} for you to confirm
 receipt or open a dispute, so we completed it automatically and released
 the escrow.
 
@@ -1153,22 +1164,29 @@ You're getting this because buy-order results are part of your trade pipeline. M
         if (!toEmail) return
         def isBuyer = (role ?: '').toLowerCase() == 'buyer'
         def subject = "Trade cancelled · ${itemName ?: 'trade #' + tradeId}"
-        def cleanReason = (reason ?: '').trim()
+        // Staff's cancel is stored as "Admin: why"; the reader knows no "Admin".
+        def cleanReason = (reason ?: '').trim().replaceFirst(/^Admin: /, 'SkinBox staff: ')
+        // The suspended side reads this too: say "your", and don't send them to
+        // relist, which their account can't do.
+        boolean suspended = cleanReason == (isBuyer ? BUYER_SUSPENDED : SELLER_SUSPENDED)
+        if (suspended) cleanReason = 'Your account was suspended by SkinBox staff.'
         def body = """\
 Hi ${displayName ?: 'there'},
 
-Your trade for ${itemName ?: 'the item'} was cancelled.
+Your trade for ${itemName ?: 'the item'}${tradeRef(tradeId)} was cancelled.
 
 ${cleanReason ? 'Reason: ' + cleanReason + '\n\n' : ''}\
 ${isBuyer
     ? (protectionFeeKept != null && protectionFeeKept > 0
         ? "Your wallet has been refunded the item price — check your Wallet to confirm. The Trade Protection fee of ${usd(protectionFeeKept)} is not refunded. No further action needed on your end."
         : 'Your wallet has been refunded the full amount — check your Wallet to confirm. No further action needed on your end.')
+    : suspended
+    ? "The buyer was refunded. The item is still yours${relistFromSteam ? ' and goes back to your Steam inventory' : ': it is in your Platform Inventory'}."
     : (relistFromSteam
         ? 'The item goes back to your Steam inventory. To sell it again, list it from the Steam tab on the Sell page.'
-        : 'The item is back in your stall inventory. Relist it from Sell → Platform Inventory if you still want to sell.')}
+        : 'The item is back in your Platform Inventory. Relist it from Sell → Platform Inventory if you still want to sell.')}
 
-Any questions? Reply to this email (it threads into support) or open a ticket in-app: ${publicUrl}/support
+Any questions? Reply to this email or open a ticket: ${publicUrl}/support
 
 — The SkinBox team
 """.stripIndent()
@@ -1212,13 +1230,13 @@ Anti-snipe rules: a bid in the final 30 seconds moves the close to 30 seconds af
      *  (listing.sellerUserId == null): no trade opens and the item is in the
      *  winner's Platform Inventory at once. */
     void sendAuctionWon(String toEmail, String displayName, String itemName, BigDecimal finalPrice, String itemUrl,
-                        boolean hasSeller, boolean botHeld = false) {
+                        boolean hasSeller, boolean botHeld = false, String note = null) {
         if (!toEmail) return
         def subject = "You won · ${itemName ?: 'auction'}"
         def body = """\
 Hi ${displayName ?: 'there'},
 
-You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.
+You won the auction for ${itemName ?: 'an item'} at ${usd(finalPrice)}.${note ? ' ' + note : ''}
 
 ${botHeld ? BOT_DELIVERY : hasSeller
     ? "The seller has been notified and has ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} to send the Steam\ntrade offer. If they don't, the trade cancels and you're refunded in full."
@@ -1243,10 +1261,10 @@ ${botHeld || hasSeller ? "You can track the trade from Profile → Trades${itemU
      *  states only that the sale is complete. */
     void sendSaleCompleted(String toEmail, String displayName, String itemName,
                            BigDecimal netCredit, String walletUrl, Long autoReleaseDays = null,
-                           boolean buyerConfirmed = true, boolean botVerified = false) {
+                           boolean buyerConfirmed = true, boolean botVerified = false, Long tradeId = null) {
         if (!toEmail) return
         def subject = "Sale completed · ${itemName ?: 'your listing'}"
-        def item = itemName ?: 'your item'
+        def item = "${itemName ?: 'your item'}${tradeRef(tradeId)}"
         // botVerified: the buyer accepted our Steam bot's trade offer and the
         // bot verified the delivery; the buyer pressed no Confirm button.
         def opening = botVerified
@@ -1286,7 +1304,7 @@ its waiting time ends; the date is in your wallet under Withdraw${walletUrl ? ':
         def body = """\
 Hi ${displayName ?: 'there'},
 
-The ${(filerRole ?: 'counterparty').toLowerCase()} on ${itemName ?: 'your trade'} just filed a dispute. The escrow is frozen pending staff review.${unsent ? ' The item was not marked as sent; the automatic refund is stopped until staff decide.' : ''}
+The ${(filerRole ?: 'counterparty').toLowerCase()} on ${itemName ?: 'your trade'}${tradeRef(tradeId)} just filed a dispute. The escrow is frozen pending staff review.${unsent ? ' The item was not marked as sent; the automatic refund is stopped until staff decide.' : ''}
 
 ${snippet ? 'Reason given:\n\n> ' + snippet.readLines().join('\n> ') + '\n' : ''}
 Answer in the trade chat, with a link to the Steam trade offer or a screenshot. Staff can read it there:
@@ -1306,7 +1324,7 @@ If you believe the dispute is fraudulent or retaliatory, flag that directly in t
         def body = """\
 Hi ${displayName ?: 'there'},
 
-Your sale of ${itemName ?: 'an item'} is on hold. ${why}
+Your sale of ${itemName ?: 'an item'}${tradeRef(tradeId)} is on hold. ${why}
 
 The buyer's payment stays in escrow while our staff decide: either you get ${usd(payout)}, or the buyer is refunded. See it under Trades:
 ${publicUrl}/profile?tab=trades
@@ -1314,6 +1332,164 @@ ${publicUrl}/profile?tab=trades
 — The SkinBox team
 """.stripIndent()
         send(toEmail, "Sale on hold · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** The buyer's side of a sale on hold because the bot's offer was never
+     *  accepted. Twin of their "Action needed" bell. */
+    void sendPurchaseOnHold(String toEmail, String displayName, String itemName, BigDecimal price, Long tradeId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+You never accepted our bot's Steam trade offer for ${itemName ?: 'your purchase'}${tradeRef(tradeId)}, so the trade is on hold. The seller has not been paid.
+
+Your ${usd(price)} is still in escrow. Contact support to complete the trade or have it refunded:
+${publicUrl}/support
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Action needed · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** Our bot sent the buyer its Steam offer. Twin of the "Accept our Steam offer" bell. */
+    void sendBotOfferSent(String toEmail, String displayName, String itemName, Long tradeId, String offerUrl) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+Our bot has sent you a Steam trade offer for ${itemName ?: 'your purchase'}${tradeRef(tradeId)}. Accept it in Steam and the trade completes on its own${offerUrl ? ':\n' + offerUrl : '.'}
+
+If you don't accept it within ${autoReleaseDays} day${autoReleaseDays == 1 ? '' : 's'}, the trade goes on hold until our staff decide. Your trades:
+${publicUrl}/profile?tab=trades
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Accept our Steam offer · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** The bot's offer ended without delivery. {@code what} is the bell's text. */
+    void sendBotOfferEnded(String toEmail, String displayName, String itemName, Long tradeId, String what) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+${what}
+
+This is about ${itemName ?: 'your purchase'}${tradeRef(tradeId)}. The seller has not been paid and your payment is still in escrow. If you still want the item, or want your money back, contact support:
+${publicUrl}/support
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Item not delivered · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** A day has passed and the seller has not sent. Twin of the "Buyer is waiting" bell. */
+    void sendSellerNudge(String toEmail, String displayName, String itemName, BigDecimal price, boolean accepted, Long tradeId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+The buyer of ${itemName ?: 'your item'}${tradeRef(tradeId)} is still waiting. ${accepted ? 'Send the Steam trade offer' : 'Accept the trade and send the Steam trade offer'} now:
+${publicUrl}/profile?tab=trades${tradeId ? '&openChat=' + tradeId : ''}
+
+If it isn't sent within ${sellerResponseDays} day${sellerResponseDays == 1 ? '' : 's'} of the sale, the trade cancels and the buyer gets the ${usd(price)} back.
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Buyer is waiting · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** The seller is paid within a day unless the buyer speaks up. */
+    void sendConfirmSoon(String toEmail, String displayName, String itemName, BigDecimal price, Long tradeId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+Have you received ${itemName ?: 'your purchase'}${tradeRef(tradeId)}? In less than a day the ${usd(price)} you paid is released to the seller automatically.
+
+If you have the item, there is nothing to do. If it is missing or wrong, open a dispute before then:
+${publicUrl}/profile?tab=trades
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Did it arrive? · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** The seller said yes, but the buyer's free balance was below the offer. */
+    void sendOfferNotPaid(String toEmail, String displayName, String itemName, BigDecimal amount, Long offerId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+The seller accepted your ${usd(amount)} offer on ${itemName ?: 'their listing'} (offer #${offerId}), but your free wallet balance was below that amount, so the sale did not go through. No money was taken.
+
+The item is still for sale to others. To try again, top up and make a new offer:
+${publicUrl}/wallet
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Offer couldn't close · ${itemName ?: 'your offer'}", body, 'TRADES')
+    }
+
+    /** Receipt for a card payment that reached the wallet. Money, so it goes
+     *  out under the same gate as the refund email. */
+    void sendDepositComplete(String toEmail, String displayName, BigDecimal paid, BigDecimal fee,
+                             BigDecimal credited, BigDecimal newBalance, Long txId) {
+        if (!toEmail || credited == null) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+Your payment arrived and ${usd(credited)} was added to your SkinBox wallet.
+
+  · You paid:     ${usd(paid)}
+${fee ? "  · Payment fee:  ${usd(fee)}\n" : ''}\
+  · New balance:  ${usd(newBalance)}
+  · Deposit:      #${txId}
+
+See it any time in your wallet history:
+${publicUrl}/wallet/history
+
+If you didn't make this payment, reply to this email.
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Deposit complete · ${MoneyText.usd(credited)}", body)
+    }
+
+    /** Staff added or took money by hand. Twin of the "Wallet adjusted" bell;
+     *  the note staff wrote for each other is not passed on. */
+    void sendWalletAdjusted(String toEmail, String displayName, BigDecimal amount, BigDecimal newBalance, Long txId) {
+        if (!toEmail || amount == null) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+SkinBox staff ${amount < 0 ? 'took' : 'added'} ${usd(amount.abs())} ${amount < 0 ? 'from' : 'to'} your wallet${txId ? " (reference #${txId})" : ''}. Your new balance is ${usd(newBalance)}.
+
+If you have a question about it, open a ticket:
+${publicUrl}/support
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Wallet adjusted by staff · ${amount < 0 ? '-' : '+'}${MoneyText.usd(amount.abs())}", body)
+    }
+
+    /** Staff took a listing down. Twin of the LISTING_REMOVED bell. */
+    void sendListingRemoved(String toEmail, String displayName, String itemName, BigDecimal price,
+                            String reason, String itemIsWhere, Long listingId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+SkinBox staff removed your listing of ${itemName ?: 'an item'} at ${usd(price)} (listing #${listingId}).
+
+Reason: ${reason}
+${itemIsWhere ? '\n' + itemIsWhere + '\n' : ''}
+If you think this is wrong, open a ticket:
+${publicUrl}/support
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Listing removed by staff · ${itemName ?: 'your listing'}", body, 'TRADES')
     }
 
     /** Listings cancelled because the seller did not accept the bot's deposit
@@ -1380,14 +1556,14 @@ If the item doesn't match the listing or something feels off, open a dispute fro
      *  receipt. */
     void sendPurchaseReceipt(String toEmail, String displayName, String itemName,
                              String sellerName, BigDecimal price, Long listingId, boolean hasSeller = true,
-                             boolean botHeld = false) {
+                             boolean botHeld = false, Long tradeId = null) {
         if (!toEmail) return
         def subject = "Purchase confirmed · ${itemName ?: 'your item'}"
         def sellerLine = sellerName ? " from ${sellerName}" : ''
         def body = """\
 Hi ${displayName ?: 'there'},
 
-You purchased ${itemName ?: 'an item'}${sellerLine} for ${usd(price)}.
+You purchased ${itemName ?: 'an item'}${sellerLine} for ${usd(price)}${tradeRef(tradeId) ?: !hasSeller && listingId ? " (copy #${listingId})" : ''}.
 
 ${botHeld ? """Your payment is held in escrow until you have the item. ${BOT_DELIVERY}
 
@@ -1560,7 +1736,7 @@ stop these.
      *  `itemId` links the item page, where the buyer can re-offer or
      *  Buy Now; without it the link falls back to the Offers page. */
     void sendOfferRejected(String toEmail, String displayName, String itemName,
-                           BigDecimal amount, String sellerReply, Long itemId = null) {
+                           BigDecimal amount, String sellerReply, Long itemId = null, Long listingId = null) {
         if (!toEmail || amount == null) return
         def subject = "Offer declined · ${itemName ?: 'listing'}"
         def cleanReply = sellerReply?.trim() ?: null
@@ -1573,7 +1749,7 @@ Hi ${displayName ?: 'there'},
 The seller declined your ${usd(amount)} offer on ${itemName ?: 'their listing'}.
 ${replyBlock}
 ${itemId != null
-    ? "If you still want the item, head back to the listing and try a higher\noffer or use Buy Now:\n${absUrl('/item/' + itemId)}"
+    ? "If you still want the item, head back to the listing and try a higher\noffer or use Buy Now:\n${absUrl('/item/' + itemId + (listingId ? '?listing=' + listingId : ''))}"
     : "If you still want the item, your Offers page links back to the listing:\n${publicUrl}/offers/outgoing"}
 
 You're getting this because offers are part of your trade pipeline.

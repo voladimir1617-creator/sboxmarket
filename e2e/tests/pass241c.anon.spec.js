@@ -128,13 +128,13 @@ test.describe('pass241c · Back focus on the item page (real jar, writes stubbed
     }
   });
 
-  test('Back from "Back to marketplace" on Item not found focuses that link', async ({ page }) => {
+  test('Back from "Back to the market" on Item not found focuses that link', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/item/99999`);
     await expect(page.getByTestId('item-not-found')).toBeVisible({ timeout: 20_000 });
-    const back = page.getByRole('link', { name: 'Back to marketplace' });
+    const back = page.getByRole('link', { name: 'Back to the market' });
     await followAndBack(page, back, () => expect(page.getByTestId('item-not-found')).toHaveCount(0, { timeout: 20_000 }));
     await expect(page.getByTestId('item-not-found')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole('link', { name: 'Back to marketplace' })).toBeFocused();
+    await expect(page.getByRole('link', { name: 'Back to the market' })).toBeFocused();
   });
 });

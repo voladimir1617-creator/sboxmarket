@@ -170,6 +170,7 @@ test('a chat message whose reply is lost is sent once and shown', async ({ page 
   const post = keyed((b) => { const m = { id: s.msgs.length + 1, tradeId: 91, senderUserId: ME, body: b.body, createdAt: Date.now() }; s.msgs.push(m); return m; }, net);
   await page.route('**/api/trades/91/messages', (r) => (r.request().method() === 'POST' ? post(r) : r.fulfill(json(s.msgs))));
   await page.goto('/profile/trades');
+  await page.locator('#trade-91').getByRole('button', { name: /^Details of/ }).click({ timeout: 20_000 });
   await page.locator('#trade-91').getByRole('button', { name: /Message|Chat/ }).first().click({ timeout: 20_000 });
   const box = page.getByLabel('Message to your trade partner');
   await box.fill('is it on its way?');

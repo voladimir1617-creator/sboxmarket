@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 // Defect pass 240d: Back focus from the not-found page.
-// - Not-found page: Back from its Back to Market / Help Center buttons or a
+// - Not-found page: Back from its Back to the market / Help Center buttons or a
 //   "Try one of these instead" item put focus on <body>.
 
 const JAR = process.env.JAR || process.env.E2E_BASE_URL || 'http://localhost:8082';
@@ -32,10 +32,10 @@ async function useJar(page, { viewed = null } = {}) {
 const notFound = (page) => page.locator('#main');
 
 test.describe('pass240d · Back focus from the not-found page (real jar, writes stubbed)', () => {
-  test('Not-found page: Back from Back to Market and from Help Center lands on that button', async ({ page }) => {
+  test('Not-found page: Back from Back to the market and from Help Center lands on that button', async ({ page }) => {
     await useJar(page);
     await page.goto(`${JAR}/nope`);
-    const market = notFound(page).getByRole('link', { name: 'Back to Market', exact: true });
+    const market = notFound(page).getByRole('link', { name: 'Back to the market', exact: true });
     await market.click({ timeout: 20_000 });
     await expect(page.getByText(/\d+ items? found/)).toBeVisible({ timeout: 15_000 });
     await page.goBack();

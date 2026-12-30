@@ -299,6 +299,7 @@ test.describe('Report a user from Profile > Trades (stubbed)', () => {
     await page.route('**/api/support/report-user/9', (r) => r.fulfill(json({ error: 'Report desk unavailable' }, 500)));
     await page.route('**/api/trades', (r) => r.fulfill(json([TRADE])));
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Report bob on / }).click();
     const dlg = page.getByRole('dialog', { name: 'Report counterparty' });
     await dlg.getByRole('textbox').fill('Never sent the item');
@@ -338,6 +339,7 @@ test.describe('Reports on an expired session', () => {
     await page.route('**/api/support/report-user/9', (r) => r.fulfill(EXPIRED));
     await page.route('**/api/trades', (r) => r.fulfill(json([TRADE])));
     await page.goto('/profile/trades');
+    await page.getByRole('button', { name: /^Details of/ }).first().click({ timeout: 20_000 });
     await page.getByRole('button', { name: /^Report bob on / }).click();
     const dlg = page.getByRole('dialog', { name: 'Report counterparty' });
     await dlg.getByRole('textbox').fill('Asked me to pay outside the site');
@@ -369,19 +371,15 @@ test.describe('Reports on an expired session', () => {
 test.describe('Item price history with no sales (stubbed)', () => {
   const ITEM = { id: 1, name: 'Short Parted Hair', category: 'Hats', rarity: 'Standard', iconEmoji: 'H', accentColor: '#7a8b9c',
     supply: 3, totalSold: 0, lowestPrice: 0.54, steamPrice: null, trendPercent: 0, isListed: true };
-  test('an item with no sales offers no range that cannot draw, and ALL is the one shown', async ({ page }) => {
+  test('an item with no sales offers no range that cannot draw', async ({ page }) => {
     await prep(page);
     await signedIn(page);
     await page.route('**/api/items/1', (r) => r.fulfill(json(ITEM)));
     await page.route('**/api/items/1/history**', (r) => r.fulfill(json([])));
     await page.route('**/api/listings/item/1**', (r) => r.fulfill(json([])));
     await page.goto('/item/1');
-    const all = page.getByRole('button', { name: /ALL/ });
-    await all.scrollIntoViewIfNeeded();
-    await expect(page.getByText(/Not enough sales to chart yet/)).toBeVisible();
-    await expect(all).toHaveAttribute('aria-pressed', 'true');
-    for (const r of ['7D', '1M', '3M', '1Y']) {
-      await expect(page.getByRole('button', { name: `${r} (insufficient history)` })).toBeDisabled();
-    }
+    await page.getByText(/Not enough sales to chart yet/).scrollIntoViewIfNeeded();
+    await expect(page.locator('.chart-empty')).toBeVisible();
+    await expect(page.locator('.chart-range')).toHaveCount(0);
   });
 });

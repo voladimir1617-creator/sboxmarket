@@ -11,7 +11,7 @@ import {
 import {
   ItemImage, Sparkline, SteamMarketLink, MaterialIcon, LineIcon, Money, LoadFailedNote, TradeUrlField, CardPrice, DeliveryBrief, Destination, destinationWord
 } from './primitives.js';
-import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=49';
+import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=50';
 import { followInternalLink } from './router.js';
 import { AuctionBidPanel, AuctionCopies, EscrowLine } from './auction-panel.js';
 import { useDialogA11y, closeX, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
@@ -434,6 +434,17 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     io.observe(buyRailEl.firstElementChild || buyRailEl);
     return () => io.disconnect();
   }, [buyRailEl]);
+  // Not while a bid is being filled in: "Buy now" under it is for another copy.
+  const [bidFormEl, setBidFormEl] = useState(null);
+  const [bidding, setBidding] = useState(false);
+  useEffect(() => {
+    if (!bidFormEl || typeof IntersectionObserver === 'undefined') { setBidding(false); return; }
+    const io = new IntersectionObserver((seen) => setBidding(seen[seen.length - 1].isIntersecting),
+      // The header above; the tab bar and this bar below.
+      { rootMargin: '-58px 0px -154px 0px' });
+    io.observe(bidFormEl);
+    return () => io.disconnect();
+  }, [bidFormEl]);
   // Desktop: the buy panel sticks under the header. Taller than the window,
   // it sticks by its foot instead, so its last line can always be reached.
   const [panelEl, setPanelEl] = useState(null);
@@ -1508,7 +1519,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change ${!mine(leadBuy) ? `the ${fmt(leadBuy.price)} copy you can buy now` : otherBuy ? `the ${fmt(otherBuy.price)} copy you can buy now` : `your own ${fmt(leadBuy.price)} copy`}.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
     auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet, onTopUp,
-      onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
+      onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, onForm: setBidFormEl, bids }));
   const endedRow = gone?.row;
   // Taken down before its end; with no bids it reads SOLD back to the seller.
   const endedCancelled = !!endedRow && (endedRow.status === 'CANCELLED' ||
@@ -1669,7 +1680,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                  the usual confirm step and nothing about buying changes.
                  Portalled to <body> because this rail is a containing block
                  for fixed elements (will-change: transform). */
-              buyRailOut && !offerOpen && ReactDOM.createPortal(h('div', {
+              buyRailOut && !offerOpen && !bidding && ReactDOM.createPortal(h('div', {
                 className: 'item-buy-bar',
                 role: 'region',
                 'aria-label': youOwn ? 'Your listing' : 'Buy this item'
@@ -2073,9 +2084,9 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                       className: 'listing-offer-btn' + (offerOpen && offerTarget && offerTarget.id === l.id ? ' is-open' : ''),
                       type: 'button',
                       'data-testid': 'listing-offer-btn',
-                      'aria-label': me ? `Make an offer on listing #${l.id}` : `Sign in with Steam to make an offer on listing #${l.id}`,
+                      'aria-label': me ? `Make an offer on listing #${l.id}` : `Sign in through Steam to make an offer on listing #${l.id}`,
                       'aria-expanded': me ? !!(offerOpen && offerTarget && offerTarget.id === l.id) : undefined,
-                      title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : guest.title || 'Sign in with Steam to make an offer',
+                      title: me ? `Make an offer to ${l.sellerName || 'this seller'} below ${fmt(l.price)}` : guest.title || 'Sign in through Steam to make an offer',
                       'aria-disabled': guest.wait,
                       onClick: () => {
                         if (!me) { guest.press(); return; }
@@ -2119,7 +2130,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                             className: 'buy-btn',
                             onClick: guest.press,
                             'aria-disabled': guest.wait,
-                            title: guest.title || 'Sign in with Steam to buy'
+                            title: guest.title || 'Sign in through Steam to buy'
                           }, guest.say('Sign in to buy', true))
                         : me.id === l.sellerUserId
                           ? h('a', {
@@ -2156,7 +2167,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             // The range buttons sit inside the heading; name it by its text alone.
             h('h2', { className: 'modal-section-title', 'aria-label': 'Price history' },
               'Price history',
-              h('div', { className: 'chart-range' },
+              // Five buttons over no chart said nothing. While it loads, sales are what tells.
+              (history && !historyFailed ? history.length : Number(item.totalSold)) >= 2 && h('div', { className: 'chart-range' },
                 // Disable ranges that don't add information — if history has 11 rows,
                 // 1M/3M/1Y/ALL all return the same 11 points and clicking them
                 // produces no visible change. CSFloat parity: only enable ranges

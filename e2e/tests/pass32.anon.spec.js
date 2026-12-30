@@ -22,16 +22,16 @@ async function signedIn(page) {
 }
 
 test.describe('defect pass 32', () => {
-  test('the fee calculator takes the amount in the currency it is labelled in', async ({ page }) => {
+  test('the fee sum on /fees takes the amount in the currency it is labelled in', async ({ page }) => {
     // Labelled "Sale Amount (€)" but read as dollars: a typed €100 came back
     // as "You receive €90.16". At a flat 2% the answer is €98.00.
     await page.addInitScript(() => { try { localStorage.setItem('sb_currency', 'EUR'); } catch (_) {} });
-    await page.goto('/market');
-    const input = page.locator('.fee-calc-input');
+    await page.goto('/fees');
+    const input = page.getByLabel('Try your own price (€)');
     await expect(input).toBeVisible({ timeout: 15_000 });
     await input.fill('100');
     // About €98 (the fee is rounded to the cent in USD, so a cent either way).
-    await expect(page.locator('.fee-calc-line.total')).toContainText(/€(97\.99|98\.0[0-2])/);
+    await expect(page.getByTestId('faq-fee-example')).toHaveText(/get €(97\.99|98\.0[0-2])\.$/);
   });
 
   test('opening a ticket moves focus to it, and going back returns focus to its row', async ({ page }) => {

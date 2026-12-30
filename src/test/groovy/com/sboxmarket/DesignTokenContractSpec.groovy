@@ -251,16 +251,16 @@ class DesignTokenContractSpec extends Specification {
     // the block the failure message prints. Do not paste the hashes without
     // bumping the tokens — that records the breakage instead of fixing it.
     private static final Map<String, List<String>> RECORDED_TOKENISED_ASSETS = [
-            '/static/css/account.css': ['7cd59889f0b3', '24'],
-            '/static/css/design.css': ['320ba7101a26', '437'],
-            '/static/css/info.css': ['bf883deac1e1', '13'],
-            '/static/css/item.css': ['029fba5ec6a3', '25'],
-            '/static/css/sell.css': ['ece4cd53e995', '28'],
+            '/static/css/account.css': ['7f26da289c25', '25'],
+            '/static/css/design.css': ['266ce79e881f', '438'],
+            '/static/css/info.css': ['4b7163180910', '14'],
+            '/static/css/item.css': ['2363e1811172', '26'],
+            '/static/css/sell.css': ['8edd79616126', '29'],
             '/static/css/staff.css': ['723bfa198e99', '10'],
-            '/static/js/app.js': ['078cc8e9abe0', '603'],
-            '/static/js/cards.js': ['9f117fd1831c', '49'],
-            '/static/js/main.js': ['1015dad69293', '574'],
-            '/static/js/modals.js': ['a74ccfb1f02e', '550'],
+            '/static/js/app.js': ['971403f5befd', '604'],
+            '/static/js/cards.js': ['61c4fa6c6c4c', '50'],
+            '/static/js/main.js': ['87dffe31f4f9', '575'],
+            '/static/js/modals.js': ['1cb222f14e61', '551'],
     ].asImmutable()
 
     /**
@@ -397,33 +397,21 @@ class DesignTokenContractSpec extends Specification {
                         "  curl -s  'http://localhost:PORT/' | grep -o 'main.js?v=[0-9]*'") }()
     }
 
-    def "the could-not-load styling still keys on a testid the app actually emits"() {
-        given: "the selector design.css uses to make a fault look unlike an empty shelf"
-        def css = stripComments(read('/static/css/design.css'))
+    def "a list that could not be loaded is drawn by LoadFailed, never as an empty shelf"() {
+        given:
         def app = read('/static/js/app.js')
 
-        when: 'every [data-testid$="..."] suffix the stylesheet keys on is collected'
-        def suffixes = [] as Set
-        def m = (css =~ /\[data-testid\$=\s*["']([^"']+)["']\s*\]/)
-        while (m.find()) { suffixes << m.group(1) }
+        expect: 'the market, home and item faults use the one panel every page has, and keep their testids'
+        // An error drawn in the empty state's own markup reads as "nobody is
+        // selling" and sends the user away instead of retrying.
+        ['market-load-error', 'home-market-load-error', 'item-load-error'].every { id ->
+            def at = app.indexOf("'data-testid': '${id}'")
+            at > 0 && app.lastIndexOf('h(LoadFailed, {', at) > at - 200
+        }
 
-        then:
-        // This is a coupling across two files owned by two different streams.
-        // app.js decides whether a surface is empty or faulted and marks it
-        // ('market-load-error' vs 'market-empty'); design.css is the only thing
-        // that makes the two LOOK different — same neutral .empty-state markup
-        // otherwise. Rename the testid on the JS side and nothing fails, no
-        // console warning appears, and a backend 500 silently goes back to
-        // being pixel-identical to "there is nothing here" — which reads as
-        // "nobody is selling" and sends the user away instead of retrying.
-        !suffixes.isEmpty()
-        def orphaned = suffixes.findAll { suffix -> !(app =~ /["'][A-Za-z0-9_-]*\Q${suffix}\E["']/) }.sort()
-        orphaned.isEmpty() ||
-                { throw new AssertionError(
-                        "design.css styles the could-not-load state via a testid suffix that app.js no " +
-                        "longer emits: ${orphaned.join(', ')}.\n" +
-                        "The rule is now dead, so a failed fetch renders identically to an empty result.\n" +
-                        "Either restore the testid in app.js or update the selector in design.css.") }()
+        and: 'no empty state is marked as a fault behind its back'
+        !(app =~ /isError \?/)
+        read('/static/js/primitives.js').contains("role: 'alert' },\n    h('div', { className: 'empty-icon' }, h(MaterialIcon, { name: 'error_outline'")
     }
 
     def "the colour scheme is stated unconditionally, not only when the OS already agrees"() {

@@ -72,7 +72,7 @@ test.describe('defect pass 95 · a11y', () => {
       const dlg = page.getByRole('dialog', { name: 'Staff access only' });
       await expect(dlg).toBeVisible({ timeout: 20_000 });
       await expect(dlg).toHaveAttribute('aria-modal', 'true');
-      await expect(dlg.getByRole('link', { name: 'Back to marketplace' })).toBeVisible();
+      await expect(dlg.getByRole('link', { name: 'Back to the market' })).toBeVisible();
     });
 
     test('(8) /market: a focused card link is not left under the sticky category bar', async ({ page }) => {

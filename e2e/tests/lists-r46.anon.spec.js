@@ -48,14 +48,14 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('CSV is under More, and on a phone dates and search are under Filter', async ({ page }) => {
+test('CSV is under More, and on a phone search and the dates of bids are under Filter', async ({ page }) => {
   await account(page, {
-    trades: [{ id: 1, state: 'VERIFIED', itemName: 'Hat 1', itemId: 11, price: 5, buyerUserId: 1, sellerUserId: 9, counterpartyName: 'dave', createdAt: now, updatedAt: now }],
+    trades: [1, 2, 3, 4].map((id) => ({ id, state: 'VERIFIED', itemName: `Hat ${id}`, itemId: 11, price: 5, buyerUserId: 1, sellerUserId: 9, counterpartyName: 'dave', createdAt: now, updatedAt: now })),
     'offers/incoming*': [{ id: 1, listingId: 1, itemId: 11, itemName: 'Cap', amount: 4, askingPrice: 5, status: 'PENDING', author: 'BUYER', buyerUserId: 9, sellerUserId: 1, buyerName: 'dave', createdAt: now, updatedAt: now, expiresAt: now + 48 * HOUR }],
     'bids/my-active': [{ id: 71, itemId: 11, listingId: 71, itemName: 'Coat', amount: 10, maxAmount: 10, listingCurrentBid: 10, status: 'WINNING', kind: 'MANUAL', createdAt: now, listingExpiresAt: now + 5 * HOUR }],
     'wallet/transactions*': [{ id: 1, type: 'DEPOSIT', status: 'COMPLETED', amount: 50, currency: 'USD', description: 'Card deposit', createdAt: now }]
   });
-  for (const [path, tool] of [['/profile/trades', 'Date range start'], ['/offers', null], ['/profile/autobids', 'Date range start'], ['/profile/transactions', null]]) {
+  for (const [path, tool] of [['/profile/trades', 'Search trades'], ['/offers', null], ['/profile/autobids', 'Date range start'], ['/profile/transactions', null]]) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(path);
     const csv = page.getByRole('main').getByRole('link', { name: /CSV/ });

@@ -2056,7 +2056,7 @@ class OfferServiceSpec extends Specification {
 
         then:
         1 * emailService.sendOfferRejected('alice@example.com', 'Alice',
-            null, new BigDecimal('30'), 'Firm at asking price — thanks', 42L)
+            null, new BigDecimal('30'), 'Firm at asking price — thanks', 42L, _)
     }
 
     def "rejectOffer emails the buyer even when the seller supplied no reply"() {
@@ -2080,7 +2080,7 @@ class OfferServiceSpec extends Specification {
 
         then:
         1 * emailService.sendOfferRejected('alice@example.com', 'Alice',
-            null, new BigDecimal('30'), null, null)
+            null, new BigDecimal('30'), null, null, _)
     }
 
     // ── Batch 699 — PRICE_DROPPED fan-out to offer-holders ────────

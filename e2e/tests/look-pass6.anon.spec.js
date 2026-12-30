@@ -77,6 +77,7 @@ test('a purchase from SkinBox offers support, one from a person can be reported'
   await page.route('**/api/support/tickets', (r) => r.fulfill(json([])));
   await page.goto('/profile/trades');
   await expect(page.locator('#trade-3031, .trade-row').first()).toBeVisible({ timeout: 20_000 });
+  for (const more of await page.getByRole('button', { name: /^Details of/ }).all()) await more.click();
   await expect(page.getByRole('button', { name: /^Report / })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Report bob/ })).toBeVisible();
   await page.getByRole('link', { name: /^Contact support about/ }).click();

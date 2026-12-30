@@ -127,7 +127,7 @@ export const bidSteps = (p) =>
 // `bids` is this auction's bid list when the page has just read it: the
 // viewer's "top bidder" or "outbid" line is then there from the first paint
 // instead of pushing the bid form down a moment later.
-export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onTopUp, onMeChanged, onPlaced, onLive, copyName, buyNow, phoneBar, bids }) {
+export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wallet, onTopUp, onMeChanged, onPlaced, onLive, copyName, buyNow, phoneBar, onForm, bids }) {
   const known = bids && bids.id === listing?.id && Date.now() - bids.at < 5000 ? bids.rows : null;
   const [history, setHistory] = useState(known || []);
   // The first answer is in, good or bad: until then the bids' place is kept.
@@ -187,6 +187,7 @@ export function AuctionBidPanel({ listing, me, meCheck = 'done', onRetryMe, wall
   // bid, the clock and a way to the form in reach until the form shows.
   const [formEl, setFormEl] = useState(null);
   const [formOut, setFormOut] = useState(false);
+  useEffect(() => { onForm?.(formEl); }, [formEl]);
   useEffect(() => {
     if (!phoneBar || !formEl || typeof IntersectionObserver === 'undefined') { setFormOut(false); return; }
     const io = new IntersectionObserver((seen) => setFormOut(!seen[seen.length - 1].isIntersecting), // the latest of a batch

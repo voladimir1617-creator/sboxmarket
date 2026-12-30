@@ -3,7 +3,7 @@ import { h, React, useState, useEffect, useCallback, timeAgo, signInWithSteam, t
 import { fetchNotifications, fetchUnreadNotificationCount, markAllNotificationsRead, markNotificationRead, markNotificationsReadBatch } from './api.js';
 import { navigate, paths } from './router.js';
 import { useBackToClose } from './dialog-a11y.js';
-import { MaterialIcon } from './primitives.js';
+import { LineIcon, MaterialIcon } from './primitives.js';
 
 // Route a notification to the right page when the server didn't supply one.
 // Kept in sync with kindFallbackPath in csfloat-modals.js — any new event kind
@@ -132,7 +132,6 @@ const KIND_ICONS = {
   // Auctions
   AUCTION_WON:       '✓',
   AUCTION_SOLD:      '$',
-  AUCTION_LOST:      '✕',
   AUCTION_OUTBID:    '↑',
   AUCTION_LEADING:   '✓',
   AUCTION_ENDING:    '◐',
@@ -162,7 +161,8 @@ const KIND_ICONS = {
   NEW_LISTING_FROM_SELLER: '+',
   WATCHLIST_PRICE_DROP: '↓',
 };
-export const kindIcon = (kind) => KIND_ICONS[kind] || '•';
+// Lost: a hammer, not the cross that clears the row.
+export const kindIcon = (kind) => kind === 'AUCTION_LOST' ? h(LineIcon, { name: 'gavel', size: 16 }) : KIND_ICONS[kind] || '•';
 
 // Notices that come with a change of the reader's own balance or of the money
 // held on their bids.
@@ -853,14 +853,14 @@ export function NotificationBell({ me }) {
                 }, 'Retry')))
             : h('div', { className: 'notif-empty' },
                 h('div', null,
-                  'Sign in with Steam to see your notifications.'),
+                  'Sign in through Steam to see your notifications.'),
                 // The panel is a menu: as its one item, the arrow keys from the
                 // bell reach it (they did nothing while it was a plain button).
                 h('button', {
                   className: 'btn btn-accent',
                   role: 'menuitem',
                   onClick: () => { signInWithSteam(); }
-                }, 'Sign in with Steam')
+                }, 'Sign in through Steam')
               ))
         : [
             ...items.slice(0, 12).map(n => h('div', {

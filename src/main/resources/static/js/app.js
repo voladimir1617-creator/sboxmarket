@@ -2,7 +2,7 @@
 // Owns marketplace state, wires modals, handles Stripe/Steam redirect return.
 import { BRAND } from './brand.js';
 import { AskHost, askConfirm, askCopy } from './ask.js';
-import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, fxToUsd, platformFee, sellerPayout, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS, FRONT_SUB } from './utils.js';
+import { h, stored, store, React, useState, useEffect, useCallback, useMemo, useRef, fmt, timeAgo, steamPriceNote, signInWithSteam, focusPastOnUnmount, failedWrite, linkifyText, currencySymbol, currencyCode, approxNote, localBoundToUsd, usdBoundToLocal, custodyCopy, useCustodyCopy, useTestMode, fetchVersion, parseMoneyInput, serverNow, missingFor, depositFor, depositWhy, depositsClosedText, purchasesPausedText, bidTag, itemBidTag, unsentText, keepUnsent, keptUnsent, dropUnsent, sendKept, ratingBarsNote, asStored, useMoneySettled, spendable, promised, REVIEW_NEEDS_STARS, FRONT_SUB, shortDate } from './utils.js';
 import {
   fetchListings, fetchListingsPage, fetchListingsForItem, fetchHistory, fetchItem, fetchItemsByIds, buyListing,
   fetchWallet, fetchTransactions, fetchMe, logoutSteam, confirmDeposit, cancelDeposit, makeOffer,
@@ -11,8 +11,8 @@ import {
   fetchAnnouncement, replyToReview, fetchJustListed, fetchTopSellers, fetchTopDeals,
   checkListingsActive, fetchFollowingFeed, fetchMarketStats, searchSellers, fetchPublicBuyOrders, setTradeUrl, setMoneyUser, ACCOUNT_SWITCHED_KEY, sharedRead
 } from './api.js';
-import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, NearestNames, TradeUrlField, CardPrice, DeliveryBrief, bootPictures, Destination, destinationWord } from './primitives.js';
-import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=49';
+import { ItemImage, MaterialIcon, LineIcon, Avatar, ReasonDrawer, PriceFreshnessChip, RarityBadge, LoadFailed, LoadFailedNote, CardsLoading, NearestNames, TradeUrlField, CardPrice, DeliveryBrief, bootPictures, Destination, destinationWord } from './primitives.js';
+import { GridCard, ListingRow, AuctionCountdown, VERIFIED_SELLER_RULE } from './cards.js?v=50';
 // Chat removed — was a placeholder with fake messages
 import { NotificationBell, ThemePicker } from './nav-widgets.js';
 import { useDialogA11y, closeX, useBackToClose, fmtDelay } from './dialog-a11y.js';
@@ -52,7 +52,7 @@ function loadRouteMods() {
     // graph they were only discovered once all of modals.js had arrived, one
     // more round trip before the page could open.
     _routeModsPromise = Promise.all([
-      pagePart('./modals.js?v=550'), pagePart('./csfloat-modals.js'),
+      pagePart('./modals.js?v=551'), pagePart('./csfloat-modals.js'),
       ...['./account-nav.js', './trade-protection.js', './seller-payouts.js'].map(f => pagePart(f))
     ])
       .then(([m, c]) => (_routeMods = { ...m, ...c }))
@@ -546,7 +546,7 @@ function StaffAccessDeniedModal({ what, check, onRetry, onClose }) {
       h('a', {
         className: 'btn btn-accent',
         href: '/market'
-      }, 'Back to marketplace')
+      }, 'Back to the market')
     )
   );
 }
@@ -722,7 +722,7 @@ function StallReviewRow({ review, isOwner, isAuthor, me, onSaved, onVoted }) {
         title: `Every review on ${BRAND.name} is tied to a completed trade — this person actually bought from this seller.`
       }, 'Verified buyer'),
       h('span', { className: 'stall-review-time' },
-        new Date(review.createdAt).toLocaleDateString(),
+        shortDate(review.createdAt),
         // Batch 745 — "· edited" marker when the author updated the
         // rating or comment after first posting. Future buyers need
         // to know a review was rewritten (a 5★ that started as 1★
@@ -5088,7 +5088,6 @@ export function App() {
   const [signinOpen, setSigninOpen]     = useState(false);
 
   // layout
-  const [feeInput, setFeeInput]         = useState('100');
 
   // "Preselected" item the BuyOrdersModal uses when opened from ItemModal.
   // Not part of the URL — ephemeral state that lives only while the
@@ -6743,7 +6742,7 @@ export function App() {
     // fires a popstate, which React renders at a higher priority than this
     // update, so /market used to mount with the old user still set; its
     // cards then asked for that user's bids, got a 401, and replaced the
-    // sign-out toast with a red "Sign in with Steam to continue".
+    // sign-out toast with a red "Sign in through Steam to continue".
     // A slow sign-out lands after the user has moved on: only take focus
     // from the menu (or <body>), not from whatever they are typing in now.
     const act = document.activeElement;
@@ -7504,7 +7503,7 @@ export function App() {
       setIsCsrRole(false);
       showToast(wasSignedIn
         ? 'Your session expired — sign in again to continue.'
-        : 'Sign in with Steam to continue.', 'err');
+        : 'Sign in through Steam to continue.', 'err');
     };
     window.addEventListener('sb:session-expired', handler);
     return () => window.removeEventListener('sb:session-expired', handler);
@@ -8069,28 +8068,13 @@ export function App() {
        doesn't have to refresh. Distinct from ErrorBoundary (which
        handles render-time JS crashes) — this is a recoverable
        network-level condition. */
-    serviceUnavailable && h('div', {
-      role: 'alert',
-      style: {
-        background: 'linear-gradient(90deg, rgba(250,204,21,0.15), rgba(250,204,21,0.25))',
-        borderBottom: '1px solid rgba(250,204,21,0.45)',
-        color: '#fcd34d', padding: '10px 18px',
-        fontSize: 13, fontWeight: 600, lineHeight: 1.5,
-        display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'
-      }
-    },
-      h('span', { style: { fontSize: 16 }, 'aria-hidden': 'true' }, '⚠'),
-      h('span', { style: { flex: 1 } },
+    serviceUnavailable && h('div', { className: 'announce-banner sev-warn', role: 'alert' },
+      h('span', { className: 'announce-banner-icon', 'aria-hidden': 'true' }, '⚠'),
+      h('div', { className: 'announce-banner-text' },
         h('strong', null, serviceUnavailable === 'offline' ? "You're offline. " : `${BRAND.name} is temporarily unavailable. `),
         serviceUnavailable === 'offline' ? 'This device has no connection. The page catches up when it returns.'
-          : 'Your wallet, listings and trades are safe.'),
-      serviceUnavailable === 'site' && h('a', {
-        href: '/status.html',
-        style: { color: '#fcd34d', background: 'rgba(255,255,255,0.08)',
-                 border: '1px solid rgba(250,204,21,0.5)',
-                 padding: '5px 12px', borderRadius: 4, fontSize: 11, fontWeight: 800,
-                 textDecoration: 'none', whiteSpace: 'nowrap' }
-      }, 'View status')),
+          : 'Your wallet, listings and trades are safe. ',
+        serviceUnavailable === 'site' && h('a', { href: '/status.html' }, 'View status'))),
     /* Batch 663 — persistent "account suspended" banner for signed-in
        users whose `banned` flag is true. Can't be dismissed — a banned
        user navigating the site should never forget why Sell / Bid /
@@ -8131,7 +8115,8 @@ export function App() {
 
     /* Pending-trade reminder — nudges users whose escrow has been
        waiting on them > 2h. One line, one dismissal for all of them. */
-    h(PendingTradeReminder, { me }),
+    // One bar at a time: with the site out of reach there is nothing to act on.
+    !serviceUnavailable && h(PendingTradeReminder, { me }),
 
     /* NAV — full-width bar, aligned inner row clamped to content-max */
     h('nav', { className: 'nav', 'aria-label': 'Top' },
@@ -8699,18 +8684,10 @@ export function App() {
     routeName === 'home' && !loading && loadError && homeFeatured.length === 0 && listings.length === 0 &&
       h('section', { className: 'csfloat-home-preview', 'aria-label': 'Listings unavailable' },
         h('div', { className: 'csfloat-home-preview-inner' },
-          h('div', { className: 'empty-state', role: 'alert' },
-            h('div', { className: 'empty-state-icon' }, h(MaterialIcon, { name: 'cloud_off', size: 42 })),
-            h('div', { className: 'empty-state-title', role: 'heading', 'aria-level': 2, 'data-testid': 'home-market-load-error' }, "Couldn't load listings"),
-            h('div', { className: 'empty-state-sub' }, 'The listings request failed. Check your connection and try again.'),
-            h('div', { className: 'empty-state-actions' },
-              h('button', {
-                className: 'btn btn-accent',
-                // The panel gives way to the cards; land on the rail's first link, not <body>.
-                onClick: (e) => { focusPastOnUnmount(e.currentTarget, '.csfloat-home-rail-tab'); setLoadError(null); load(false); }
-              }, 'Retry')
-            )
-          )
+          h(LoadFailed, { title: "Couldn't load listings", head: { 'data-testid': 'home-market-load-error' },
+            text: 'The listings request failed. Check your connection and try again.',
+            // The panel gives way to the cards; land on the rail's first link, not <body>.
+            onRetry: (e) => { focusPastOnUnmount(e.currentTarget, '.csfloat-home-rail-tab'); setLoadError(null); load(false); } })
         )
       ),
     routeName === 'home' && !loading && !loadError && homeTotalListings === 0 && homeFeatured.length === 0 && listings.length === 0 &&
@@ -8827,7 +8804,10 @@ export function App() {
               .filter(l => l && l.item && l.listingType === 'AUCTION' && Number(l.expiresAt) > now)
               .sort((a, b) => a.expiresAt - b.expiresAt);
             const l = pool[0];
-            if (!l) return null;
+            // While the listings load, its place is kept: what is below stays put.
+            if (!l) return loading ? h('div', { className: 'home-auction', 'aria-hidden': 'true' },
+              h('div', { className: 'plate' }),
+              h('div', { className: 'home-auction-line' }, h('span', { className: 'home-auction-name' }, '\u00a0'), h('span', { className: 'home-auction-price' }, '\u00a0'))) : null;
             const bids = Number(l.bidCount) || 0;
             return h('a', { className: 'home-auction', href: '/item/' + l.item.id, onClick: followInternalLink, 'aria-label': `Open the auction for ${l.item.name}` },
               h('div', { className: 'plate' },
@@ -8861,10 +8841,10 @@ export function App() {
     ),
     /* Home marketing — 6-step trade journey. Mirrors csfloat’s seamless-
        trading-journey explainer but uses sboxmarket’s actual flow. */
-    routeName === 'home' && h('section', { className: 'csfloat-home-journey', 'aria-label': 'How a trade clears' },
+    routeName === 'home' && h('section', { className: 'csfloat-home-journey', 'aria-label': 'How a trade works' },
       h('div', { className: 'csfloat-home-journey-inner' },
         h('div', { className: 'csfloat-home-journey-left' },
-          h('h2', { className: 'csfloat-home-journey-title' }, 'A trade clears in six clean steps.'),
+          h('h2', { className: 'csfloat-home-journey-title' }, 'How a trade works'),
           h('p', { className: 'csfloat-home-journey-blurb' },
             `No Discord deals and no sending first. When you buy from another player, your payment is held in escrow, the item goes to Steam as a trade offer, and the seller is paid when delivery is confirmed. An item ${BRAND.name} sells itself stays on ${BRAND.name}: it is yours as soon as you pay, but can’t be moved to Steam.`)
         ),
@@ -9574,7 +9554,7 @@ export function App() {
         ),
           // An advert often lands here, so the two promises stand here too. A buyer
           // is charged the listed price (PurchaseService); the FAQ says both in full.
-          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.faq() }, "Payment held until it's yours · only a card fee"),
+          marketView !== 'buyorders' && h('a', { className: 'results-trust', href: paths.fees() }, "Payment held until it's yours · only a card fee"),
           // Saved searches — dropdown of named filter presets. "Save current"
           // prompts for a name and stashes the full filter state. Picking
           // an entry re-applies every field in one click. Deliberately in
@@ -9727,7 +9707,7 @@ export function App() {
           'data-testid': 'market-stale-warning',
           role: 'status'
         },
-          h(MaterialIcon, { name: 'cloud_off', size: 18 }),
+          h(MaterialIcon, { name: 'error_outline', size: 18 }),
           h('span', { className: 'notice-text' },
             "Couldn't refresh listings — these are the last results we loaded, so they may not match your current filters."),
           h('button', {
@@ -9737,18 +9717,8 @@ export function App() {
           }, 'Retry')
         ),
         loading
-          ? h('div', { className: 'listing-grid' },
-              // Skeleton grid — reserves layout while listings fetch. 12
-              // phantom cards match the average page size so the real grid
-              // doesn't snap when it arrives.
-              Array.from({ length: 12 }).map((_, i) => h('div', { key: 'sk-' + i, className: 'skeleton-card' },
-                h('div', { className: 'skeleton-thumb' }),
-                h('div', { className: 'skeleton-body' },
-                  h('div', { className: 'skeleton-line med' }),
-                  h('div', { className: 'skeleton-line short' })
-                )
-              ))
-            )
+          // As many cards as an average page, so the real grid doesn't snap when it arrives.
+          ? h(CardsLoading, { count: 12 })
           : (!hasMore && (listings.length === 0 || dedupedListings.length === 0))
             ? (() => {
                 // The terminal empty-state only renders when there's
@@ -9777,13 +9747,14 @@ export function App() {
                 const quickOn = dealsOnly || newOnly || affordableOnly || steamOnly || (hideMine && !!me?.id);
                 const onlyTypeFilter  = !hasQueryFilters && listingTypeFilter !== 'ALL' && !quickOn;
                 const hasQuickFilters = !hasQueryFilters && quickOn;
-                const isError = !!loadError;
                 let title, sub, nearQ = '';
-                if (isError) {
-                  title = "Couldn't load listings";
-                  // A dropped connection fails here too, so don't claim the server answered.
-                  sub   = 'The listings request failed. Check your connection and press Retry — your filters are kept.';
-                } else if (onlyTypeFilter) {
+                // A dropped connection fails here too, so don't claim the server answered.
+                // The testid says fault, not empty shelf, whatever the words become.
+                if (loadError) return h(LoadFailed, { title: "Couldn't load listings", head: { 'data-testid': 'market-load-error' },
+                  text: 'The listings request failed. Check your connection and press Retry. Your filters are kept.',
+                  // The skeleton replaces Retry; land on the category strip, as Clear Filters does.
+                  onRetry: () => { setLoadError(null); load(false); document.querySelector('.csfloat-subnav-tab')?.focus(); } });
+                if (onlyTypeFilter) {
                   title = listingTypeFilter === 'AUCTION' ? 'No live auctions right now' : 'No Buy-Now listings right now';
                   sub   = listingTypeFilter === 'AUCTION'
                     ? 'Nobody is running one at the moment. Have a skin to sell? Put it up as an auction: it costs nothing to list, and the 2% fee is taken only when it sells.'
@@ -9823,10 +9794,10 @@ export function App() {
                   title = FIRST_LISTING.title;
                   sub   = FIRST_LISTING.sub + (me ? FIRST_LISTING.buy : FIRST_LISTING.guestBuy);
                 }
-                const showClear = !isError && (hasQueryFilters || hasQuickFilters || onlyTypeFilter);
-                const emptyBox = h('div', { className: 'empty-state', role: isError ? 'alert' : undefined },
+                const showClear = (hasQueryFilters || hasQuickFilters || onlyTypeFilter);
+                const emptyBox = h('div', { className: 'empty-state' },
                   h('div', { className: 'empty-state-icon' },
-                    h(MaterialIcon, { name: isError ? 'cloud_off' : (listingTypeFilter === 'AUCTION' ? 'gavel' : 'inventory_2'), size: 42 })
+                    h(MaterialIcon, { name: listingTypeFilter === 'AUCTION' ? 'gavel' : 'inventory_2', size: 42 })
                   ),
                   h('div', {
                     className: 'empty-state-title',
@@ -9835,20 +9806,15 @@ export function App() {
                     // (fault vs genuinely-empty), not on copy that will be
                     // reworded. This is the distinction the whole fix is
                     // about, so it gets a stable name.
-                    'data-testid': isError ? 'market-load-error' : 'market-empty'
+                    'data-testid': 'market-empty'
                   }, title),
                   h('div', { className: 'empty-state-sub' }, sub),
                   nearQ && h(SearchAsFilters, { q: nearQ }),
                   nearQ && h(NearestNames, { q: nearQ }),
                   h('div', { className: 'empty-state-actions' },
-                    isError && h('button', {
-                      className: 'btn btn-accent',
-                      // The skeleton replaces Retry; land on the category strip, as Clear Filters does.
-                      onClick: () => { setLoadError(null); load(false); document.querySelector('.csfloat-subnav-tab')?.focus(); }
-                    }, 'Retry'),
                     // No auction running: clearing the filter may show an empty
                     // market, so starting one comes first, signed out too.
-                    !isError && onlyTypeFilter && h('a', { className: 'btn btn-accent', href: paths.sell() },
+                    onlyTypeFilter && h('a', { className: 'btn btn-accent', href: paths.sell() },
                       listingTypeFilter === 'AUCTION' ? 'Start an auction' : 'Sell Items'),
                     showClear && h('button', {
                       className: 'btn ' + (onlyTypeFilter ? 'btn-ghost' : 'btn-accent'),
@@ -9863,18 +9829,18 @@ export function App() {
                     }, 'Clear filters'),
                     // Same link the empty buy-orders tab uses. The buy-order
                     // page doesn't read a query from its URL, so no prefill.
-                    !isError && hasQueryFilters && String(search || '').trim() && h('a', {
+                    hasQueryFilters && String(search || '').trim() && h('a', {
                       className: 'btn btn-ghost',
                       href: paths.buyorders(),
                       'data-testid': 'market-empty-buy-order'
                     }, '+ Create buy order'),
                     // Nothing listed at all: the way in shows signed out too.
-                    !isError && !onlyTypeFilter && (me || !showClear) && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
+                    !onlyTypeFilter && (me || !showClear) && h('a', { className: 'btn ' + (showClear ? 'btn-ghost' : 'btn-accent'), href: paths.sell() }, 'Sell Items')
                   )
                 );
                 // A search or filter that found nothing gets a row of
                 // popular items under it, so the page isn't a dead end.
-                if (isError || !hasQueryFilters) return emptyBox;
+                if (!hasQueryFilters) return emptyBox;
                 return h('div', null,
                   emptyBox,
                   h(PopularNowRail, {
@@ -10112,7 +10078,7 @@ export function App() {
               h('div', { className: 'empty-state-title' }, 'Stall not found'),
               h('div', { className: 'empty-state-sub' },
                 "This seller doesn't exist or has deactivated their account."),
-              h('a', { className: 'btn btn-accent', href: '/market'}, 'Back to marketplace')
+              h('a', { className: 'btn btn-accent', href: '/market'}, 'Back to the market')
             ), marketNowRail())
         : stallData.__error
           // Distinct from __notFound: a genuine fetch error (500/network) must NOT
@@ -10124,7 +10090,7 @@ export function App() {
               // Only the second click of a double-click is dropped while a retry is out: a
               // separate press (Enter once the panel answered) must still ask again.
               btn: { 'aria-disabled': stallRetryBusy || undefined } },
-              h('a', { className: 'btn btn-ghost', href: '/market' }, 'Back to marketplace'))
+              h('a', { className: 'btn btn-ghost', href: '/market' }, 'Back to the market'))
         : h('div', null,
             // Suspended-account banner (batch 364) — when the seller is
             // banned, show a clear public notice so visitors don't
@@ -10711,7 +10677,7 @@ export function App() {
                     h('div', { className: 'stall-review-cta-item' }, t.itemName || 'Trade'),
                     h('div', { className: 'stall-review-cta-sub' },
                       fmt(t.price || 0),
-                      ' · ', new Date(t.settledAt || Date.now()).toLocaleDateString())
+                      ' · ', shortDate(t.settledAt || Date.now()))
                   ),
                   t.reviewed
                     ? h('span', { className: 'stall-review-done' }, 'Reviewed')
@@ -11028,7 +10994,7 @@ export function App() {
         h('p', { className: 'info-lead' },
           nfBody),
         h('div', { className: 'info-actions' },
-          h('a', { className: 'btn btn-accent', href: paths.market(), 'data-nf-return': 'market' }, 'Back to Market'),
+          h('a', { className: 'btn btn-accent', href: paths.market(), 'data-nf-return': 'market' }, 'Back to the market'),
           h('a', { className: 'btn btn-ghost', href: paths.help(), 'data-nf-return': 'help' }, 'Help Center')
         ),
         // Batch 1021 — recovery rail. A user who lands on /item/99999 (dead
@@ -11141,7 +11107,7 @@ export function App() {
                         it.sellerUserId
                           ? h('a', {
                               href: paths.stall(it.sellerUserId),
-                              onClick: (e) => e.stopPropagation(),
+                              onClick: (e) => { e.stopPropagation(); followInternalLink(e); },
                               title: `View ${it.sellerName}'s stall`
                             }, it.sellerName)
                           : h('span', null, it.sellerName),
@@ -11289,7 +11255,7 @@ export function App() {
                     ? h('button', {
                         className: 'btn btn-accent btn-lg cart-pay',
                         onClick: () => { signInWithSteam(); },
-                        title: 'Sign in with Steam before checking out'
+                        title: 'Sign in through Steam before checking out'
                       }, 'Sign in to checkout · ' + (privacy ? '$•••••' : fmt(grand)))
                     : h('button', {
                         className: 'btn btn-accent btn-lg cart-pay',
@@ -11670,26 +11636,17 @@ export function App() {
           // "removed or never existed" claim. Previously both rendered the
           // not-found copy, so an outage told every buyer their item was
           // gone — a claim the app had no evidence for, with no way back.
-          h('h1', {
-            id: 'item-not-found-title',
-            'data-testid': itemLoadError ? 'item-load-error' : 'item-not-found',
-            className: 'info-title'
-          }, itemLoadError ? "Couldn't load this item" : 'Item not found'),
-          h('div', { role: itemLoadError ? 'alert' : undefined, className: 'info-lead' },
-            itemLoadError
-              ? "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary — try again in a moment."
-              : 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
-          h('div', { className: 'info-actions' },
-            itemLoadError && h('button', {
-              className: 'btn btn-accent',
-              'data-item-retry': '',
-              onClick: (e) => { itemRetryFocusRef.current = e.isTrusted || e.currentTarget.contains(document.activeElement); setItemRetry(n => n + 1); }
-            }, 'Retry'),
-            h('a', {
-              className: itemLoadError ? 'btn btn-ghost' : 'btn btn-accent',
-              href: '/market',
-              'data-nf-return': 'market'
-            }, 'Back to marketplace')),
+          itemLoadError ? h(LoadFailed, { title: "Couldn't load this item",
+            head: { id: 'item-not-found-title', 'aria-level': 1, 'data-testid': 'item-load-error' },
+            text: "We couldn't reach the marketplace to look this item up, so we can't tell you whether it's still for sale. This is usually temporary. Try again in a moment.",
+            onRetry: (e) => { itemRetryFocusRef.current = e.isTrusted || e.currentTarget.contains(document.activeElement); setItemRetry(n => n + 1); },
+            btn: { 'data-item-retry': '' } },
+            h('a', { className: 'btn btn-ghost', href: '/market', 'data-nf-return': 'market' }, 'Back to the market'))
+          : [
+            h('h1', { key: 't', id: 'item-not-found-title', 'data-testid': 'item-not-found', className: 'info-title' }, 'Item not found'),
+            h('div', { key: 'x', className: 'info-lead' }, 'This item has been removed or the link is wrong. Search the market for it, or go back to the marketplace.'),
+            h('div', { key: 'a', className: 'info-actions' },
+              h('a', { className: 'btn btn-accent', href: '/market', 'data-nf-return': 'market' }, 'Back to the market'))],
           !itemLoadError && marketNowRail()
         )
       )
@@ -11800,68 +11757,6 @@ export function App() {
         )
       );
     })(),
-
-    /* FEE CALCULATOR — only on the bare /market grid for signed-out
-       visitors. Hidden on the home (`/`) marketing landing so the
-       hero+rail+preview reads clean (csfloat-1:1 home is minimal). */
-    !me && !isFullPage && routeName !== 'home' && h('section', { className: 'homepage-trust' },
-      h('div', { className: 'fee-calc' },
-        h('div', null,
-          h('h2', { className: 'fee-calc-title' },
-            'Fee Calculator'
-          ),
-          h('div', { className: 'fee-calc-sub' }, "See what you'll actually take home on a sale."),
-          h('div', { className: 'fee-calc-row' },
-            // The input is USD-anchored even when the operator's display
-            // currency is CAD/EUR/etc. — backend stores listings in USD
-            // and fees are computed against that. Label shows the active
-            // currencySymbol so it's not confusing.
-            h('label', { title: 'Type the sale amount in your selected currency.' }, `Sale Amount (${currencySymbol()})`),
-            h('input', {
-              className: 'price-input fee-calc-input',
-              type: 'text', min: '1', step: '0.01',
-              inputMode: 'decimal',
-              'aria-label': `Sale amount for fee calculator (${currencySymbol()})`,
-              value: feeInput,
-              onChange: e => setFeeInput(e.target.value),
-              onFocus: e => e.target.select()
-            })
-          )
-        ),
-        h('div', null,
-          (() => {
-            // Batch 720 — align marketing with backend reality. The
-            // only fee actually deducted on SkinBox is the 2% platform
-            // fee at sale time. Withdrawals carry no additional fee —
-            // SkinBox absorbs the Stripe Connect payout cost. Previous
-            // code also deducted a 1.5% "withdraw fee" that didn't
-            // exist server-side, so the calculator was quoting users
-            // a lower take-home than they actually receive.
-            // The box is labelled in the display currency, so read it in that
-            // currency: convert to USD (what fees are charged in) before the
-            // maths, and `fmt` converts the results back. Treating a typed
-            // €100 as $100 quoted a euro take-home of about €90 for €98.
-            const amt = Math.max(0, fxToUsd(parseMoneyInput(feeInput) || 0) || 0);
-            // Shared helper — the server rounds the FEE half-up and subtracts,
-            // so deriving the take-home as `amt * 0.98` quoted a cent more than
-            // the wallet actually receives on any split-cent price.
-            const fee = platformFee(amt);
-            const take = Math.max(0, sellerPayout(amt));
-            return h('div', { className: 'fee-calc-breakdown' },
-              h('div', { className: 'fee-calc-line' },
-                h('span', null, 'Platform fee (2%)'),
-                h('strong', null, '−' + fmt(fee))
-              ),
-              h('div', { className: 'fee-calc-line total' },
-                h('span', null, 'You receive'),
-                h('strong', null, fmt(take))
-              )
-            );
-          })(),
-          h('div', { className: 'fee-calc-note' }, `${BRAND.name} takes a flat 2% on each sale. Steam's Community Market adds a 5% Steam fee plus a fee set by the game. Card deposits and payouts carry only the payment processor's fee, shown before you confirm.`)
-        )
-      ),
-    ),
 
     /* FOOTER — pinned at the bottom of the site-root flex column so it
        sits below ALL content (marketplace, profile, wallet, etc.) instead

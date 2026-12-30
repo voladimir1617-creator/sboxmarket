@@ -183,7 +183,7 @@ export function InfoModal({ title, onClose, children, wide }) {
   );
 }
 
-// Shared "sign in required" empty state with a real "Sign in with Steam"
+// Shared "sign in required" empty state with a real "Sign in through Steam"
 // button, used by every modal that hides its content from anonymous
 // viewers (Profile, My Stall, Reviews, Trades, Offers, Buy Orders,
 // Notifications). Lives here so modals.js AND csfloat-modals.js can
@@ -221,7 +221,7 @@ export function SignInNeededEmptyState({ what, mailto }) {
     h('button', {
       className: 'btn btn-accent',
       onClick: () => { signInWithSteam(); }
-    }, 'Sign in with Steam'),
+    }, 'Sign in through Steam'),
     mailHref && h('div', { className: 'info-note' },
       h('span', null, 'No Steam account? '),
       h('a', {

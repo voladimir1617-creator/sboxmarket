@@ -29,7 +29,7 @@ async function setup(page, state) {
   return { me, rows };
 }
 
-test('the top-up page names the orders that would spend the money, with Pause beside them', async ({ page }) => {
+test('the top-up page says that orders would spend the money first, and leads to where they are paused', async ({ page }) => {
   await page.clock.install();
   const state = { balance: 0, orders: [order(1, 'Gold Earrings', 0.39, { currentFloor: 0.39, floorGap: 0 }), order(2, 'Old Boots', 9), order(3, 'Sold Cap', 4, { status: 'FILLED' })] };
   const { me } = await setup(page, state);
@@ -39,12 +39,17 @@ test('the top-up page names the orders that would spend the money, with Pause be
   }, me.id);
   await page.goto('/wallet');
   await expect(amount(page)).toHaveValue('1.31');
-  await expect(waiting(page)).toContainText('You have 2 buy orders that can use this money first.');
-  await expect(waiting(page)).toContainText('Gold Earrings, up to $0.39. A copy is on sale for $0.39 now.');
-  await expect(waiting(page)).not.toContainText('Sold Cap');
-  await waiting(page).getByRole('button', { name: 'Pause buy order for Old Boots' }).click();
-  await expect(waiting(page)).toContainText('You have 1 buy order that can use this money first.');
-  await expect(waiting(page)).not.toContainText('Old Boots');
+  await expect(waiting(page)).toHaveText('2 buy orders can use this money first. Gold Earrings is on sale for $0.39 now.Review');
+  // It stands with the pay button, under the amount: nothing above it moves when it comes.
+  const y = async (l) => (await l.boundingBox())?.y || 0;
+  expect(await y(waiting(page))).toBeGreaterThan(await y(amount(page)));
+  expect(await y(waiting(page))).toBeLessThan(await y(page.locator('.wallet-submit')));
+  await waiting(page).getByRole('link', { name: 'Review' }).click();
+  await expect(page).toHaveURL(/\/buy-orders$/);
+  await page.locator('.buyorder-row').filter({ hasText: 'Old Boots' }).getByRole('button', { name: /Pause/ }).click();
+  await expect.poll(() => state.orders[1].status).toBe('PAUSED');
+  await page.goto('/wallet');
+  await expect(waiting(page)).toContainText('1 buy order can use this money first.');
 
   // The money lands, and the order takes some of it while the page is open.
   state.balance = 1.31;

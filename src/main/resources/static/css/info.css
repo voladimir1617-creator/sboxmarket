@@ -62,8 +62,8 @@
 /* ── Nothing here, sign in first ── */
 .info-none { padding:var(--s-32) 0; color:var(--ink-3) }
 .info-none-title { margin-bottom:6px; color:var(--ink); font-size:var(--t-20); font-weight:650 }
-.info-page { width:100%; max-width:var(--container); min-height:100dvh; margin:0 auto; padding:var(--s-56) var(--gutter) var(--s-80) }
-.info-title { margin-bottom:var(--s-14); font-size:clamp(28px, 3.2vw, 40px); font-weight:720; font-stretch:112%; letter-spacing:-.028em }
+.info-page { width:100%; max-width:var(--container); min-height:100dvh; margin:0 auto; padding:44px var(--gutter) var(--s-80) }
+.info-title { margin-bottom:var(--s-14); font-size:clamp(28px, 3.2vw, 40px); font-weight:720; font-stretch:112%; line-height:1.06; letter-spacing:-.028em }
 .info-gone { min-height:36vh }
 .info-gone .info-note { margin-bottom:var(--s-8) }
 .info-lead + .btn { margin-top:var(--s-20) }
@@ -153,8 +153,10 @@
   .doc-rail a { flex:none; padding:10px var(--s-12) }
   .help-shortcuts { grid-template-columns:minmax(0, 1fr) }
 }
+.info-fee-try { display:grid; gap:8px; max-width:220px; margin-top:var(--s-24); color:var(--ink-3) }
 @media (min-width: 601px) { .info-fees-page > .info-fees { grid-template-columns:repeat(3, minmax(0, 1fr)) } }
 @media (max-width: 760px) {
+  .info-page { padding-top:24px }
   .info-section, .help-contact { margin-top:var(--s-40); padding-top:var(--s-24) }
   .info-section-first { margin-top:0; padding-top:0; border-top:0 }
   .legal-doc h2 { margin-top:var(--s-40) }
