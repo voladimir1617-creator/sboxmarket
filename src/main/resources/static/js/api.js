@@ -68,14 +68,15 @@ function retryRefusedRead(r, signal, again) {
 // three places within a second or two. Those now share one answer, at most a
 // few seconds old. It is let go the moment it could be out of date or someone
 // else's: a press or a key, a write (when sent and when answered), an account
-// change, and coming back to the tab or the connection.
+// change, and coming back to the tab, or the
+// connection going or returning.
 const SHARED_READ_MS = 5000;
 const sharedReads = new Map();
 const forgetSharedReads = () => sharedReads.clear();
 if (typeof window !== 'undefined') {
   // Asked for before anything on the page hears the same event.
   // (The window itself: a field taking focus says nothing.)
-  ['focus', 'online', 'sb:trades-changed'].forEach(t => window.addEventListener(t, e => { if (e.target === window) forgetSharedReads(); }, true));
+  ['focus', 'online', 'offline', 'sb:trades-changed'].forEach(t => window.addEventListener(t, e => { if (e.target === window) forgetSharedReads(); }, true));
   // Another tab. The page's own such events only tell of a display setting.
   window.addEventListener('storage', e => { if (e.isTrusted) forgetSharedReads(); }, true);
   ['click', 'keydown', 'visibilitychange'].forEach(t => document.addEventListener(t, forgetSharedReads, true));

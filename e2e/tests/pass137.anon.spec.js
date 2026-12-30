@@ -86,7 +86,7 @@ test.describe('pass137 · market filters on a phone (real jar)', () => {
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('button', { name: 'Close filters' })).toBeFocused();
     // Tab out past the last price chip.
-    await drawer.getByRole('button', { name: />\$10$/ }).focus();
+    await drawer.getByRole('button', { name: /^Above \$10$/ }).focus();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Open filters' })).toHaveAttribute('aria-expanded', 'false');
     // The control that took focus is not covered by the drawer's backdrop.
