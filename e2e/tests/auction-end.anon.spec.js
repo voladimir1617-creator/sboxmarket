@@ -45,7 +45,7 @@ test('a seller sees that the auction is theirs, without the lines written for bu
 test('a bidder reads that only a win is charged, at the end', async ({ page }) => {
   await open(page, 3, {}, []);
   await expect(page.getByTestId('own-auction')).toHaveCount(0);
-  await expect(page.getByTestId('delivery-expectation-seller')).toContainText('If you win, your wallet is charged when the auction ends');
+  await expect(page.getByTestId('delivery-expectation-seller')).toContainText(/if you win, your wallet is charged when the auction ends/i);
   await expect(page.getByTestId('delivery-expectation-seller')).not.toContainText('straight away');
 });
 

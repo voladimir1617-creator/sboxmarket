@@ -11144,10 +11144,11 @@ export function App() {
                               onClick: (e) => e.stopPropagation(),
                               title: `View ${it.sellerName}'s stall`
                             }, it.sellerName)
-                          : h('span', null, it.sellerName)
-                      )
+                          : h('span', null, it.sellerName),
+                        '  '
+                      ),
+                      h(Destination, { sellerUserId: it.sellerUserId })
                     ),
-                    h('div', { className: 'cart-id' }, h(Destination, { sellerUserId: it.sellerUserId })),
                     stale
                       ? h('div', { className: 'cart-flag is-down' }, 'No longer available')
                       : priceMoved

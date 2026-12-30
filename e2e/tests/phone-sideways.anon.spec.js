@@ -39,6 +39,7 @@ for (const [width, height] of [[667, 375], [844, 390], [932, 430]]) {
     await page.goto('/item/7');
     const name = page.locator('.modal-name');
     await expect(name).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.modal-breadcrumb').first()).toBeVisible({ timeout: 20_000 });   // the app has taken over the server's first lines
     const pic = await page.locator('.modal-preview').boundingBox();
     const words = await name.boundingBox();
     expect(pic && pic.height).toBeLessThanOrEqual(height);

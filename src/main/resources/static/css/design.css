@@ -626,7 +626,7 @@ body:has(.cart-confirm-backdrop) :is(.toast-stack, .sale-toast) { top: 8px; }
 .grid-auction-badge { left: 10px; bottom: 10px; background: var(--up-solid); color: #fff; }
 .grid-thumb:has(.grid-auction-badge) .grid-rarity { bottom: 42px; }
 .grid-footer .grid-bid-count { margin-top: 0; }
-.gc-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 20px; white-space: nowrap; }
+.gc-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; height: 20px; overflow: hidden; white-space: nowrap; }
 .gc-online-row { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
 .gc-online-row.is-online { color: var(--up); }
 .gc-presence-quiet:empty { display: none; }
