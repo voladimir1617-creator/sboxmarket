@@ -19,7 +19,7 @@ async function asAdmin(page) {
 
 // Pass 169: shortcuts list reachable by keyboard on a phone, bell rows wrap
 // long words, Save stays off on an unchanged stall bio / trade URL, and the
-// Notifications empty state names "Browse marketplace" without its arrow.
+// Notifications empty state names "Browse the market" without its arrow.
 
 const base = process.env.JAR || process.env.E2E_BASE_URL || 'http://localhost:8082';
 const consent = (page) => page.addInitScript(() => { try { localStorage.setItem('sb_cookie_consent', 'all'); } catch (_) {} });
@@ -97,14 +97,14 @@ test.describe('pass169 · Save with nothing changed', () => {
 });
 
 test.describe('pass169 · Notifications empty state (real jar)', () => {
-  test('"Browse marketplace" is named without its arrow', async ({ page }) => {
+  test('"Browse the market" has no arrow', async ({ page }) => {
     await consent(page);
     await noWrites(page);
     await devLogin(page, 3);
     await page.goto(`${base}/notifications`);
     await expect(page.getByRole('heading', { name: 'Quiet so far' })).toBeVisible({ timeout: 20_000 });
-    const link = page.getByRole('link', { name: 'Browse marketplace', exact: true });
+    const link = page.getByRole('link', { name: 'Browse the market', exact: true });
     await expect(link).toBeVisible();
-    await expect(link).toContainText('→');
+    await expect(link).toHaveText('Browse the market');
   });
 });

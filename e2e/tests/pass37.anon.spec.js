@@ -110,6 +110,6 @@ test.describe('defect pass 37', () => {
     await signedIn(page);
     await page.goto('/profile');
     await expect(page.getByText('Portfolio', { exact: true })).toHaveAttribute('title',
-      'Items you own at their current market floor, plus your active listings at your asking price.', { timeout: 20_000 });
+      'Items you own at the lowest price on sale now, plus your active listings at your asking price.', { timeout: 20_000 });
   });
 });

@@ -74,10 +74,12 @@ test('My Stall keeps the payout history behind Payout details, and it moves noth
 });
 
 for (const [name, figures, line] of [
-  ['a sale the buyer has not confirmed', { pending: { amount: 0.66, count: 1 }, autoReleaseDays: 8 }, '$0.66 from open sales Paid when the buyer confirms, or 8 days after you mark it sent.'],
-  ['every kind of money under its own name', { held: 0.1, pending: { amount: 0.2, count: 1 }, onHold: { amount: 1, count: 1 }, heldNextFreeAt: Date.now() + DAY }, /^\$0\.10 in your wallet Withdraw it from .+\. Also \$0\.20 from open sales, \$1\.00 in dispute\.$/],
+  ['a sale the buyer has not confirmed', { pending: { amount: 0.66, count: 1 }, autoReleaseDays: 8 }, '$0.66 in escrow Paid when the buyer confirms, or 8 days after you mark it sent.'],
+  ['every kind of money under its own name', { held: 0.1, pending: { amount: 0.2, count: 1 }, onHold: { amount: 1, count: 1 }, heldNextFreeAt: Date.now() + DAY }, /^\$0\.10 in your wallet Withdraw it from .+\. Also \$1\.20 in escrow, \$1\.00 of it in dispute\.$/],
+  ['open sales, one in dispute', { pending: { amount: 13647.76, count: 5 }, onHold: { amount: 32.44, count: 1 }, autoReleaseDays: 8 }, '$13,680.20 in escrow Paid when the buyer confirms, or 8 days after you mark it sent. $32.44 of the total is in dispute.'],
+  ['only a dispute', { onHold: { amount: 1, count: 1 } }, '$1.00 in escrow All of it is in dispute, held until support settles it.'],
   ['a wait that ends in parts', { held: 5, heldNextFreeAt: Date.now() + DAY, heldAllFreeAt: Date.now() + 3 * DAY }, /^\$5\.00 in your wallet Withdraw it in parts from /],
-  ['a sale our bot delivers', { pending: { amount: 1.96, count: 1, byBot: 1 }, autoReleaseDays: 8 }, '$1.96 from open sales Paid into your wallet once the buyer has the item.'],
+  ['a sale our bot delivers', { pending: { amount: 1.96, count: 1, byBot: 1 }, autoReleaseDays: 8 }, '$1.96 in escrow Paid into your wallet once the buyer has the item.'],
   ['nothing', {}, 'Nothing waiting Money from your next sale shows here.'],
 ]) {
   test(`My Stall's money line says what is waiting and until when: ${name}`, async ({ page }) => {
@@ -92,8 +94,12 @@ test('My Stall: listings come before the rare tools, and an edit has visible lab
   await page.goto('/me/stall');
   const first = page.locator('.stall-row').first();
   await expect(first).toBeInViewport({ timeout: 15_000 });
-  const cancelAll = page.getByRole('button', { name: '✕ Cancel all', exact: true });
-  expect(await top(cancelAll)).toBeGreaterThan(await top(page.locator('.stall-row').last()));
+  const more = page.locator('summary', { hasText: /^More$/ });
+  const cancelAll = page.getByRole('button', { name: 'Cancel all', exact: true });
+  await expect(cancelAll).toBeHidden();
+  await more.click();
+  await expect(cancelAll).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Edit price of/ }).first().click();
   const edit = page.locator('.stall-edit');
   for (const label of ['Price in US dollars', 'Listing description', 'Auto-accept offers']) await expect(edit.locator('label', { hasText: label })).toBeVisible();

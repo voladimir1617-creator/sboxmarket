@@ -2,6 +2,7 @@
 // Without a mouse: focus stays in the page after an action or a page change,
 // a refused bid is read out, and a field's edge can be seen.
 const { test, expect } = require('@playwright/test');
+const { answer } = require('./ask');
 
 const ME = { id: 1, steamId64: '76561202255232729', displayName: 'Me', signedIn: true, sessionEpoch: 0, emailVerified: true,
   email: 'me@example.com', tradeUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1&token=abc' };
@@ -59,10 +60,12 @@ for (const [name, path] of [['the Offers page', '/offers'], ['the profile Offers
 
     const accept = offer.getByRole('button', { name: /^Accept/ });
     await press(accept);
+    await answer(page, /^Sell for /);
     // Refused: the button that was pressed has it back.
     await expect(page.getByText('Not just now.').first()).toBeVisible();
     await expect(accept).toBeFocused();
     await accept.press('Enter');
+    await answer(page, /^Sell for /);
     await expect(accept).toHaveCount(0);
     await expect(page.locator('.offer-tabs [role="tab"][aria-selected="true"]')).toBeFocused();
   });

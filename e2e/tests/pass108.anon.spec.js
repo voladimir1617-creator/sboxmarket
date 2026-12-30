@@ -155,7 +155,8 @@ test.describe('My Stall cancel all', () => {
     const rows = await res.json();
     const kept = rows.filter((l) => l.listingType === 'AUCTION' && (l.bidCount || 0) > 0).length;
     const n = rows.length - kept;
-    await page.getByRole('button', { name: '✕ Cancel all', exact: true }).click();
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Cancel all', exact: true }).click();
     const said = await answer(page, 'Keep listings');
     expect(said).not.toMatch(/cancel those individually/);
     expect(said).toMatch(kept > 0 ? new RegExp(`^Cancel ${n} of your ${rows.length} active listings`) : new RegExp(`^Cancel all ${rows.length} active listings`));
@@ -170,7 +171,8 @@ test.describe('My Stall cancel all', () => {
       return r.fulfill(json([auction(1), auction(2)]));
     });
     await page.goto('/me/stall');
-    await page.getByRole('button', { name: '✕ Cancel all', exact: true }).click();
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Cancel all', exact: true }).click();
     await expect(page.locator('#sb-toast-host')).toContainText(/Nothing to cancel/);
     await expect(question(page)).toHaveCount(0);
     expect(deletes).toBe(0);

@@ -40,7 +40,7 @@ test.describe('pass 96: trade rows', () => {
   test('each trade row\'s buttons say which trade they act on', async ({ page }) => {
     await tradesTab(page, [SELLING, SENDING, BUYING, BOUGHT]);
     await expect(page.getByRole('button', { name: /^Accept.*Police Hat/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Mark Sent.*Chef Hat/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Mark sent.*Chef Hat/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Confirm receipt.*Denim Jeans/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Leave Review.*Bag/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Chat.*Police Hat/ })).toBeVisible();
@@ -55,12 +55,12 @@ test.describe('pass 96: trade rows', () => {
     await expect(page.locator('#trade-43 .trade-actions .buy-btn')).toHaveText(/^Confirm receipt$/i);
   });
 
-  test('Accept hands focus to the row\'s Mark Sent button', async ({ page }) => {
+  test('Accept hands focus to the row\'s Mark sent button', async ({ page }) => {
     let accepted = false;
     await tradesTab(page, () => [accepted ? { ...SELLING, state: 'PENDING_SELLER_SEND' } : SELLING]);
     await page.route('**/api/trades/41/accept', (r) => { accepted = true; return slow({ id: 41, state: 'PENDING_SELLER_SEND' }, 300)(r); });
     await page.locator('#trade-41 .trade-actions .buy-btn').click();
-    const markSent = page.locator('#trade-41 .trade-actions .buy-btn', { hasText: /^Mark Sent$/ });
+    const markSent = page.locator('#trade-41 .trade-actions .buy-btn', { hasText: /^Mark sent$/ });
     await expect(markSent).toBeVisible();
     await expect(markSent).toBeFocused();
   });

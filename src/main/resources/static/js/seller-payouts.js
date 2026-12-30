@@ -3,7 +3,8 @@
 // One line says what is waiting and until when. "Payout details"
 // opens the rest: what can be cashed out now, what is on its way from sales,
 // what has been paid, and the history. Figures come from
-// GET /api/wallet/payouts; no sums are made here.
+// GET /api/wallet/payouts; the one sum made here is all money in escrow, the
+// disputed part included, as Profile shows it.
 //
 // "Request payout" opens the existing Wallet → Withdraw form rather than
 // duplicating it, so 2FA, the daily cap, fee preview, dispute holds and the
@@ -60,9 +61,12 @@ export function nextPayoutLine(p, now = Date.now(), emailVerified = true) {
   return { date: null, text: 'Request one once a sale is delivered and confirmed.' };
 }
 
-// The money line: [figure, what happens to it]. Three kinds of money, each
-// under its own name: paid but not yet withdrawable, from sales still open,
-// and in dispute. The first of them leads; the others follow in short.
+const cents = (v) => Math.round(num(v) * 100);
+const escrowOf = (p) => (cents(p.pending?.amount) + cents(p.onHold?.amount)) / 100;
+
+// The money line: [figure, what happens to it]. Two kinds of money, each under
+// its own name: paid but not yet withdrawable, and in escrow, with the part of
+// it that is in dispute. The first of them leads; the other follows in short.
 function moneyLine(p, money) {
   const pending = p.pending || {}, now = Date.now();
   const parts = [];
@@ -71,21 +75,25 @@ function moneyLine(p, money) {
     parts.push([money(p.held) + ' in your wallet', p.heldNextFreeAt
       ? `Withdraw it${inParts ? ' in parts' : ''} from ${day(Math.max(p.heldNextFreeAt, now))}.` : 'You can withdraw it later.']);
   }
-  if (num(pending.amount) > 0) {
-    parts.push([money(pending.amount) + ' from open sales', p.nextReleaseAt
+  const escrow = escrowOf(p), disputed = num(p.onHold && p.onHold.amount);
+  if (escrow > 0) {
+    parts.push([money(escrow) + ' in escrow', num(pending.amount) <= 0 ? 'All of it is in dispute, held until support settles it.'
+      : p.nextReleaseAt
       ? `Your next sale is paid into your wallet by ${day(Math.max(p.nextReleaseAt, now))}.`
       // On a sale our bot delivers the seller marks nothing sent.
       : pending.byBot > 0 ? 'Paid into your wallet once the buyer has the item.'
-      : `Paid when the buyer confirms, or ${p.autoReleaseDays || 8} days after you mark it sent.`]);
+      : `Paid when the buyer confirms, or ${p.autoReleaseDays || 8} days after you mark it sent.`,
+    num(pending.amount) > 0 && disputed > 0 ? money(disputed) + ' of the total is in dispute' : '']);
   }
-  if (num(p.onHold && p.onHold.amount) > 0) parts.push([money(p.onHold.amount) + ' in dispute', 'Held until support settles it.']);
   if (!parts.length) parts.push(['Nothing waiting', 'Money from your next sale shows here.']);
-  const [[figure, words], ...rest] = parts;
+  const [[figure, words, note], ...rest] = parts;
   return [figure, (p.frozen || p.paused ? nextPayoutLine(p).text : words)
-    + (rest.length ? ' Also ' + rest.map(x => x[0]).join(', ') + '.' : '')];
+    + (note ? ' ' + note + '.' : '')
+    + rest.map(x => ' Also ' + x[0] + (disputed > 0 ? ', ' + money(disputed) + ' of it in dispute' : '') + '.').join('')];
 }
 
-export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
+// `bidsInAvailable`: money that can be withdrawn and also backs a leading bid.
+export function SellerPayoutsCard({ refreshKey, mask, emailVerified, bidsInAvailable }) {
   const [data, setP] = useState(undefined);     // undefined = loading, null = failed
   const [reload, setReload] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -138,16 +146,18 @@ export function SellerPayoutsCard({ refreshKey, mask, emailVerified }) {
   // The same money can wait out its days and back a bid.
   const both = p.balance == null ? 0 : (Math.round(num(p.held) * 100) + Math.round(num(p.onBids) * 100) - Math.round(num(p.balance) * 100)) / 100;
 
+  const openSales = num(pending.count) + num(onHold.count);
   const tiles = [
     { key: 'available', label: 'Available', amt: available, dir: 'in',
       sub: num(p.held) > 0 && num(p.onBids) > 0
         ? money(p.held) + ' waiting · ' + money(p.onBids) + ' on bids'
           + (both > 0 ? ' (' + money(both) + ' is in both)' : '')
         : 'Ready to cash out' + (num(p.held) > 0 ? ' · ' + money(p.held) + ' waiting' : '')
-          + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' on bids' : '') },
-    { key: 'pending', label: 'Pending', amt: num(pending.amount), dir: '',
-      sub: (pending.count > 0 ? plural(pending.count, 'sale', 'sales') + ' in escrow' : 'No sales in escrow')
-        + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' in dispute' : '') },
+          + (num(p.onBids) > 0 ? ' · ' + money(p.onBids) + ' on bids'
+            : available > 0 && bidsInAvailable > 0 ? ' · ' + money(bidsInAvailable) + ' of it backs your bids' : '') },
+    { key: 'pending', label: 'In escrow', amt: escrowOf(p), dir: '',
+      sub: (openSales > 0 ? plural(openSales, 'open sale', 'open sales') : 'No open sales')
+        + (num(onHold.amount) > 0 ? ' · ' + money(onHold.amount) + ' of it in dispute' : '') },
     { key: 'paid', label: 'Paid out', amt: num(paidOut.amount), dir: '',
       sub: (paidOut.count > 0 ? plural(paidOut.count, 'payout', 'payouts') : 'No payouts yet')
         + (num(inFlight.amount) > 0 ? ' · ' + money(inFlight.amount) + ' on its way' : '') }

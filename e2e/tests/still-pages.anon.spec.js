@@ -208,7 +208,7 @@ test.describe('768px', () => {
     await expect(payouts).toHaveAttribute('aria-busy', 'true');
     const before = await top(bar);
     answer();
-    await expect(payouts).toContainText('$12,842.64 from open sales');
+    await expect(payouts).toContainText('$12,842.64 in escrow');
     // The line under test is the one that needs two rows.
     expect(await payouts.locator('p').evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p);
       return new Set([...r.getClientRects()].map((x) => Math.round(x.bottom / 12))).size; })).toBeGreaterThan(1);

@@ -78,4 +78,10 @@ class Bid {
      *  high as this one and keeps the lead. Not persisted. */
     @Transient
     boolean tied = false
+
+    /** Set only on the bid list: UNPAID (the bid stood above the result and
+     *  could not be charged) or WITHDRAWN (its bidder left a running auction).
+     *  Null otherwise. Not persisted. */
+    @Transient
+    String mark
 }

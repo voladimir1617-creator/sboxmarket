@@ -1571,7 +1571,14 @@ class ListingController {
             // HTML-strip + cap at 500 chars — matches the column size
             // (V39), the SellService.relist cap, and the sell-form
             // textarea maxLength.
-            listing.description = textSanitizer.clean(body.description as String, 500)
+            String note = textSanitizer.clean(body.description as String, 500)
+            // Bidders read the note before they bid. Sent back unchanged it passes.
+            if (listing.listingType == 'AUCTION' && (listing.bidCount ?: 0) > 0 &&
+                    (note ?: '') != (listing.description ?: '')) {
+                throw new com.sboxmarket.exception.BadRequestException("AUCTION_HAS_BIDS",
+                    "Can't change the note on an auction that already has bids. Bidders relied on it.")
+            }
+            listing.description = note
         }
         if (body.containsKey('maxDiscount')) {
             def raw = body.maxDiscount

@@ -48,12 +48,13 @@ test.describe('defect pass 62', () => {
     expect(puts.n).toBe(1);
   });
 
-  test('double-clicking ✕ Cancel all on My Stall sends one bulk cancel', async ({ page }) => {
+  test('double-clicking Cancel all on My Stall sends one bulk cancel', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/listings/my-stall', (r) => (r.request().method() === 'GET' ? r.fulfill(json([listing(1), listing(2)])) : r.fallback()));
     const deletes = await countSlow(page, '**/api/listings/my-stall', 'DELETE', { cancelled: 2 });
     await page.goto('/me/stall');
-    const btn = page.getByRole('button', { name: '✕ Cancel all', exact: true });
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    const btn = page.getByRole('button', { name: 'Cancel all', exact: true });
     await btn.waitFor({ timeout: 20_000 });
     await doubleClick(btn);
     await page.waitForTimeout(800);

@@ -88,13 +88,13 @@ test.describe('pass152k · stall filters say how many listings show (real jar)',
     await consent(page);
     await noWrites(page);
     await page.goto(`${base}/stall/2`);
-    const all = page.getByRole('button', { name: /^All · 12$/ });
+    const all = page.getByRole('button', { name: /^All 12$/ });
     await expect(all).toBeVisible({ timeout: 20_000 });
     const status = page.getByRole('status').filter({ hasText: /listings? shown$/ });
     await expect(status).toHaveText('12 listings shown');
-    await page.getByRole('button', { name: /^Limited · 5$/ }).click();
+    await page.getByRole('button', { name: /^Limited 5$/ }).click();
     await expect(status).toHaveText('5 listings shown');
-    await page.getByRole('button', { name: /^All · 12$/ }).click();
+    await page.getByRole('button', { name: /^All 12$/ }).click();
     const box = page.getByRole('searchbox', { name: 'Filter stall by item name or category' });
     await box.fill('police');
     await expect(status).toHaveText('1 listing shown');

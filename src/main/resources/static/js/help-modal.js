@@ -49,7 +49,7 @@ const FAQ = [
   {
     s: 'trade',
     q: 'How do I run an auction (as a seller)?',
-    a: "In the Sell Items flow, toggle Listing type to Auction instead of Buy Now. Pick a duration (6h / 12h / 1d / 2d / 3d / 7d), set a starting bid, and hit List for Sale. Bidders push the price up from there until the timer runs out; the top bidder's wallet is charged automatically. Anti-snipe: a bid placed in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction. You can cancel or re-price an auction until the first bid lands; after that it's locked and settles when the timer runs out. When the auction ends with no bids, the item returns to your inventory automatically."
+    a: "In the Sell Items flow, toggle Listing type to Auction instead of Buy Now. Pick a duration (6h / 12h / 1d / 2d / 3d / 7d), set a starting bid, and hit List for Sale. Bidders push the price up from there until the timer runs out; the top bidder's wallet is charged automatically. Anti-snipe: a bid placed in the final 30 seconds moves the close to 30 seconds after that bid, up to 20 times per auction. You can cancel an auction, or change its price or note, until the first bid lands; after that it's locked and settles when the timer runs out. One exception: an API request that removes all your listings at once, with auctions included, also cancels auctions with bids. Every bidder is told and nobody is charged. When the auction ends with no bids, the item returns to your inventory automatically."
   },
   {
     s: 'money',
@@ -187,8 +187,8 @@ const FAQ = [
     s: 'trade',
     q: 'My item sold. What do I do now?',
     a: "Go to Profile → Trades.",
-    bot: " If our escrow bot holds the item, you have nothing to send: the bot sends it to the buyer. If the trade asks you to accept, you send it yourself: press Accept, send the item to the buyer with a Steam trade offer, then press Mark Sent, all within 3 days of the sale. You are paid the price minus 2% when delivery is confirmed, or 8 days after it was marked sent, and can withdraw that money 8 days later.",
-    p2p: " Press Accept, send the item to the buyer with a Steam trade offer, then come back and press Mark Sent. Do all of it within 3 days of the sale: accepting does not give you more time. You are paid the price minus 2% when the buyer confirms, or 8 days after you mark it sent if they do nothing, and can withdraw that money 8 days later. If you don't send it in time, the sale is cancelled, the buyer is refunded, and it counts against your completion rate."
+    bot: " If our escrow bot holds the item, you have nothing to send: the bot sends it to the buyer. If the trade asks you to accept, you send it yourself: press Accept, send the item to the buyer with a Steam trade offer, then press Mark sent, all within 3 days of the sale. You are paid the price minus 2% when delivery is confirmed, or 8 days after it was marked sent, and can withdraw that money 8 days later.",
+    p2p: " Press Accept, send the item to the buyer with a Steam trade offer, then come back and press Mark sent. Do all of it within 3 days of the sale: accepting does not give you more time. You are paid the price minus 2% when the buyer confirms, or 8 days after you mark it sent if they do nothing, and can withdraw that money 8 days later. If you don't send it in time, the sale is cancelled, the buyer is refunded, and it counts against your completion rate."
   },
   {
     s: 'problems',

@@ -99,7 +99,8 @@ test('Cancel all says how many Steam offers bring the items back', async ({ page
   await page.route('**/api/listings/my-stall/pending-escrow', (r) => r.fulfill(json([])));
   await page.route('**/api/listings/my-stall/bot-custody', (r) => r.fulfill(json({ heldListingIds: [1, 2], returning: [] })));
   await page.goto('/me/stall');
-  await page.getByRole('button', { name: '✕ Cancel all' }).click({ timeout: 20_000 });
+  await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Cancel all' }).click({ timeout: 20_000 });
   expect(await answer(page, 'Cancel 3 listings')).toContain('Our bot sends 2 of them back to your Steam in 2 trade offers, one for each item. Accept every one.');
   await expect(page.getByText("Cancelled 3. Accept our bot's 2 Steam trade offers to get the items back.").first()).toBeVisible();
 });

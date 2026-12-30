@@ -84,13 +84,13 @@ test.describe('pass196 · Notifications type filter after a delete', () => {
     });
     await page.goto('/notifications?kind=trades');
     const types = page.getByRole('group', { name: 'Notification type' });
-    await expect(types.getByRole('button', { name: 'Trades · 1' })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    await expect(types.getByRole('button', { name: 'Trades 1' })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
     await page.getByRole('button', { name: /^Delete this notification: Trade opened/ }).click();
     await expect(page.getByRole('heading', { name: /No trades notifications/ })).toBeVisible();
-    const trades = types.getByRole('button', { name: 'Trades · 0' });
+    const trades = types.getByRole('button', { name: 'Trades 0' });
     await expect(trades).toHaveAttribute('aria-pressed', 'true');
     await expect(trades).toBeEnabled();
     // Other empty types still grey out.
-    await expect(types.getByRole('button', { name: 'Auctions · 0' })).toBeDisabled();
+    await expect(types.getByRole('button', { name: 'Auctions 0' })).toBeDisabled();
   });
 });

@@ -342,10 +342,7 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     List<Object[]> latestActivityBySeller()
 
     /** Cheapest visible Buy Now price per item, as [itemId, price] rows.
-     *  Buy orders only ever fill against BUY_NOW listings, so Profile ->
-     *  Buy Orders measures its floor gap here rather than against the
-     *  item floor above, which also counts auctions. Items with no Buy
-     *  Now listing return no row. */
+     *  Items with no Buy Now listing return no row. */
     @Query("""
         SELECT l.item.id, MIN(l.price) FROM Listing l
         WHERE l.item.id IN :itemIds
@@ -355,6 +352,20 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
         GROUP BY l.item.id
     """)
     List<Object[]> buyNowFloorsForItems(@Param("itemIds") Collection<Long> itemIds)
+
+    /** The same without one user's own copies. Buy orders only ever fill
+     *  against other people's BUY_NOW listings, so Profile -> Buy Orders
+     *  measures its floor gap here. */
+    @Query("""
+        SELECT l.item.id, MIN(l.price) FROM Listing l
+        WHERE l.item.id IN :itemIds
+          AND l.status = 'ACTIVE'
+          AND l.listingType = 'BUY_NOW'
+          AND (l.hidden IS NULL OR l.hidden = false)
+          AND (l.sellerUserId IS NULL OR l.sellerUserId <> :userId)
+        GROUP BY l.item.id
+    """)
+    List<Object[]> buyNowFloorsForItemsExcludingSeller(@Param("itemIds") Collection<Long> itemIds, @Param("userId") Long userId)
 
     /** Which of these items are for sale only by auction. Their floor (see
      *  minPriceForItem) is a bid, so pages must not show it as a price. */

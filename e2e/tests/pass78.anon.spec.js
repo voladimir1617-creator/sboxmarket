@@ -156,7 +156,7 @@ test.describe('defect pass 78 · stall', () => {
     await signedIn(page);
     await page.route('**/api/listings/stall/9', (r) => r.fulfill(json({ seller: { id: 9, displayName: 'dave' }, count: LISTINGS.length, listings: LISTINGS })));
     await page.goto('/stall/9');
-    await page.getByRole('button', { name: /^Limited · 1/ }).click();
+    await page.getByRole('button', { name: /^Limited 1/ }).click();
     await page.getByRole('searchbox', { name: /Filter stall by item name/ }).fill('plain cap');
     const empty = page.getByText(/No .*listings match/);
     await expect(empty).toBeVisible();

@@ -149,10 +149,10 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
       expect(await names.evaluateAll((n) => n.every((e) => e.scrollHeight <= e.clientHeight + 1))).toBe(true);
     });
 
-    test('Sold: what is left stands under the gross with CSV beside it, no stray dot', async ({ page }) => {
+    test('Sold: what is left stands under the gross with Filter and More beside it, no stray dot', async ({ page }) => {
       await signedIn(page);
       await page.route('**/api/listings/my-stall', (r) => r.fulfill(json([])));
-      await page.route('**/api/listings/my-stall/sold*', (r) => r.fulfill(json([{ id: 1, price: 15903.1, status: 'SOLD', soldAt: Date.now() - DAY,
+      await page.route('**/api/listings/my-stall/sold*', (r) => r.fulfill(json([{ id: 1, price: 15903.1, status: 'SOLD', soldAt: Date.now() - 40 * DAY,
         item: { id: 1, name: 'Scientist Gloves', category: 'Gloves' } }])));
       await page.goto('/me/stall/sold');
       const bar = page.locator('.mystall-sold-summary');
@@ -161,9 +161,11 @@ for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
       expect(await net.innerText()).not.toMatch(/^\s*·/);
       const n = await box(net);
       expect(n.y).toBeGreaterThanOrEqual((await box(bar.locator('.mystall-sold-label'))).bottom);
-      const csv = await box(bar.getByRole('link', { name: /CSV/ }));
-      expect(csv.y).toBeLessThan(n.bottom);
-      expect(csv.x).toBeGreaterThanOrEqual(n.right);
+      for (const tool of [bar.getByRole('button', { name: /^Filter/ }), bar.locator('summary')]) {
+        const b = await box(tool);
+        expect(b.y).toBeLessThan(n.bottom);
+        expect(b.x).toBeGreaterThanOrEqual(n.right);
+      }
     });
 
     test('empty Notifications: the buttons start where the words do', async ({ page }) => {

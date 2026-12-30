@@ -85,11 +85,11 @@ test.describe('defect pass 79 · notifications', () => {
     await page.route((u) => u.pathname === '/api/notifications', (r) => r.fulfill(json({ items, unread: 0 })));
     await page.route('**/api/notifications/1', (r) => { items = items.filter((n) => n.id !== 1); return r.fulfill(json({ ok: true })); });
     await page.goto('/notifications');
-    await page.getByRole('button', { name: /^Trades · 2$/ }).click();
+    await page.getByRole('button', { name: /^Trades 2$/ }).click();
     await page.getByRole('button', { name: 'Delete this notification' }).first().click();
     await expect(page.getByRole('button', { name: /Open notification: Trade one/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Open notification: Trade two/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Trades · 1$/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Trades 1$/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

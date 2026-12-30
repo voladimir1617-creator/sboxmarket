@@ -88,6 +88,8 @@ test('an offer shows the payout, a counter its payout and range, and Accept the 
   await expect(page.getByTestId('counter-net')).toHaveText('Enter more than $80.00, up to your $100.00 price.');
   await page.getByRole('button', { name: 'Cancel counter' }).click();
   await page.locator('.offer-row').getByRole('button', { name: 'Accept', exact: true }).click();
+  expect(await questionText(page)).toContain('Sell "Red Hat" for $80.00? Accepting sells it to Bob now. You receive after the 2% fee $78.40');
+  await answer(page, 'Sell for $80.00');
   await expect(page.getByText(/Next: open Trades to finish the sale/).first()).toBeVisible();
 });
 

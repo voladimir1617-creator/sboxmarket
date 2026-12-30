@@ -60,9 +60,10 @@ test('a winning bid stays on its own copy through the refresh, a reload and Back
   const bid = (Math.max(...auctions.map((l) => Number(l.currentBid || l.price))) + 1).toFixed(2);
   const reread = page.waitForResponse((r) => r.url().includes(`/api/listings/item/${id}`));
   await amount(page).fill(bid);
-  await panel(page).getByRole('button', { name: 'Place Bid' }).click();
-  // A Buy Now copy may be cheaper than this bid: that question has its own test.
-  const ask = page.getByRole('button', { name: /anyway$/ });
+  await panel(page).getByRole('button', { name: /^(Place Bid|Raise my bid)$/ }).click();
+  // A Buy Now copy may be cheaper than this bid, and the demo data may already
+  // have this user in front: those questions have their own tests.
+  const ask = page.getByRole('button', { name: /anyway$|^Raise to / });
   await expect(ask.or(page.getByText(/placed\./))).toBeVisible();
   if (await ask.isVisible()) await ask.click();
   await reread;

@@ -33,7 +33,7 @@ for (const [width, height, most] of [[320, 640, 560], [390, 844, 520], [768, 102
     await page.setViewportSize({ width, height });
     await stall(page, many());
     const first = page.locator('.stall-row').first();
-    await expect(page.getByRole('button', { name: 'Slow · 4' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Slow 4' })).toBeVisible();
     expect((await first.boundingBox())?.y).toBeLessThan(most);
     // Search and Select share a line.
     const mid = async (l) => { const b = await l.boundingBox(); return b.y + b.height / 2; };
@@ -59,7 +59,7 @@ for (const [width, height, most] of [[320, 640, 560], [390, 844, 520], [768, 102
 test('the Slow chip shows only the slow ones and says what makes them slow', async ({ page }) => {
   await stall(page, [row(1), row(2, { listedAt: Date.now() - 20 * DAY })]);
   await expect(page.getByText(/Over|nobody watching/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Slow · 1' }).click();
+  await page.getByRole('button', { name: 'Slow 1' }).click();
   await expect(page.locator('.stall-row')).toHaveCount(1);
   await expect(page.locator('.stall-row')).toContainText('Skin 2');
   await expect(page.getByTestId('stall-slow')).toContainText('over 14 days, with no offers and nobody watching');

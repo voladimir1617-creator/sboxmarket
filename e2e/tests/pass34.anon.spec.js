@@ -35,7 +35,7 @@ test.describe('defect pass 34', () => {
     const btn = page.getByRole('button', { name: /Set Price Alert/ });
     await expect(btn).toBeVisible({ timeout: 20_000 });
     await btn.click();
-    await expect(page.getByText('Notify me when the floor drops to…')).toBeVisible();
+    await expect(page.getByText('Notify me when the lowest price drops to…')).toBeVisible();
     await expect(page.locator('.item-alert-panel input').first()).toBeFocused();
   });
 

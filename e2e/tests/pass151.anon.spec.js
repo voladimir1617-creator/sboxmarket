@@ -91,9 +91,9 @@ test.describe('pass151k · Support ticket form and list (real jar)', () => {
     await page.route('**/api/support/tickets', (r) => (r.request().method() === 'GET' ? r.fulfill(json([t])) : r.fallback()));
     await page.goto(`${base}/support`);
     const group = page.getByRole('group', { name: 'Ticket status' });
-    await expect(group.getByRole('button', { name: /^Open · 0$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+    await expect(group.getByRole('button', { name: /^Open 0$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
     await expect(page.getByRole('heading', { name: /No tickets in this filter/ })).toBeVisible();
-    await group.getByRole('button', { name: /^Resolved · 1$/ }).click();
+    await group.getByRole('button', { name: /^Resolved 1$/ }).click();
     await expect(page.getByRole('heading', { name: /No tickets in this filter/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Open ticket #41/ })).toBeVisible();
   });

@@ -104,7 +104,7 @@ test.describe('defect pass 83 · mark-sent', () => {
     await signedIn(page);
     await page.route(/\/api\/trades(\?.*)?$/, (r) => r.fulfill({ ...json([TRADE]), headers: { 'X-Total-Count': '1' } }));
     await page.goto('/profile/trades');
-    await page.getByRole('button', { name: /^Mark Sent for / }).click();
+    await page.getByRole('button', { name: /^Mark sent for / }).click();
     const dlg = page.getByRole('dialog', { name: 'Mark trade as sent' });
     await dlg.getByRole('textbox', { name: 'Steam offer URL' }).fill('https://example.com/not-steam');
     await dlg.getByRole('textbox', { name: 'Steam offer URL' }).press('Enter');

@@ -14,7 +14,7 @@ import {
 import { BidButton, VERIFIED_SELLER_RULE } from './cards.js?v=48';
 import { followInternalLink } from './router.js';
 import { AuctionBidPanel, AuctionCopies, EscrowLine } from './auction-panel.js';
-import { useDialogA11y, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
+import { useDialogA11y, closeX, useBackToClose, useReturnFocus, fmtDelay } from './dialog-a11y.js';
 import {
   fetchOfferThread, fetchSimilar, fetchItemVelocity, reportListing,
   fetchReportReasons, setTradeUrl, fetchItemsByIds, fetchReviewSummary, fetchRecentSales,
@@ -1278,7 +1278,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
           ? (isRestock
               ? 'Restock alert is on. We tell you when this item is listed, at any price. Click to set a price target.'
               : `Alert is on. We tell you when a listing is at ${fmt(myAlert.targetPrice)} or lower. Click to edit.`)
-          : 'Get notified when the floor price drops to your target',
+          : 'Get notified when the lowest price drops to your target',
       onClick: async () => {
         if (restockMode) {
           // Restock alerts stay one-tap — there's no amount to adjust,
@@ -1346,7 +1346,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
     },
       h('div', {
         className: 'offer-drawer-label'
-      }, 'Notify me when the floor drops to…'),
+      }, 'Notify me when the lowest price drops to…'),
       // Percent-off preset chips — csfloat-parity quick-set for "10%
       // drop / 20% drop / etc." patterns. Computes
       //   target = floor × (1 - pct/100)
@@ -1363,7 +1363,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             className: 'price-suggest-chip' + (isActive ? ' active' : ''),
             'aria-pressed': isActive,
             onClick: () => setAlertTarget(next.toFixed(2)),
-            title: `Notify me when the floor drops ${pct}% from current — that's ${fmtUsd(next)}`
+            title: `Notify me when the lowest price drops ${pct}% from current — that's ${fmtUsd(next)}`
           }, '−', pct, '%');
         })
       ),
@@ -1422,7 +1422,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
         }, '✕')
       ),
       h('div', { className: 'item-sub' + (aboveFloor ? ' is-warn' : '') },
-        isFinite(floor) && h('span', null, 'Current floor ', h('strong', null, fmtUsd(floor)), ' · '),
+        isFinite(floor) && h('span', null, 'Cheapest now ', h('strong', null, fmtUsd(floor)), ' · '),
         valid
           ? (aboveFloor
               ? 'The lowest price is already at or below this target, so the alert will come within a few minutes.'
@@ -1461,6 +1461,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
   const leadPending = leadId != null && !leadRow && !leadAuction && shownAuctionId === leadId && !gone && listings.length > 0;
   // The cheapest copy of somebody else that is not the one in front.
   const otherBuy = listings.find(l => l && l.listingType === 'BUY_NOW' && l.id && !mine(l) && (auctionOnly || l !== leadBuy));
+  // What the market asks this viewer: their own copy is no price to judge or wait for.
+  const othersAsk = !mine(leadBuy) ? askPrice : otherBuy ? parseFloat(otherBuy.price) : 0;
   // None left, and one did sell here: an item nobody ever sold is only not listed.
   const soldOut = listings.length === 0 && (velocity.lastSoldPrice != null || Number(item.totalSold) > 0);
   const otherAuctions = auctions.some(l => l.id !== panelAuctionId);
@@ -1485,7 +1487,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
       h('h2', { className: 'modal-section-title' }, auctionOver ? 'The auction you opened' : 'Another copy, up for auction'),
       h('p', { className: 'item-sub' }, auctionOver
         ? 'Bidding on this copy is over.' + (auctionOnly ? '' : ` The ${fmt(leadBuy.price)} copy above is still for sale.`)
-        : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change the ${fmt(leadBuy.price)} copy you can buy now.`)),
+        : `${copyName ? `Copy ${copyName}, sold` : 'Sold'} by ${auctionListing.sellerUserId == null ? BRAND.name : auctionListing.sellerName || 'another seller'}. Bids here do not change ${!mine(leadBuy) ? `the ${fmt(leadBuy.price)} copy you can buy now` : otherBuy ? `the ${fmt(otherBuy.price)} copy you can buy now` : `your own ${fmt(leadBuy.price)} copy`}.`)),
     otherAuctions && h(AuctionCopies, { auctions, shownId: panelAuctionId, me, onPick: pinAuction }),
     auctionListing && h(AuctionBidPanel, { key: auctionListing.id, listing: auctionListing, me, meCheck, onRetryMe, wallet, onTopUp,
       onMeChanged, onPlaced: onRefresh, onLive: noteLiveBid, copyName, buyNow: buyNowElsewhere, phoneBar: auctionOnly, bids }));
@@ -2164,21 +2166,21 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                 h('span', { className: 'modal-demand-chip-num' },
                   `${trendUp ? '+' : ''}${fmt(change30d)} (${trendUp ? '+' : ''}${changePct}%)`),
                 ' in 30 days'),
-              priceExtremes && priceExtremes.low30d != null && askPrice > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
-                const floor = askPrice;
+              priceExtremes && priceExtremes.low30d != null && othersAsk > 0 && (priceExtremes.high30d - priceExtremes.low30d) >= 0.02 && (() => {
+                const floor = othersAsk;
                 const { low30d, high30d } = priceExtremes;
                 const span = high30d - low30d;
                 if (floor < low30d) {
-                  return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor ${fmt(floor)} is below the 30-day low of ${fmt(low30d)}.` },
+                  return h('div', { className: 'modal-demand-chip signal-up', title: `The lowest price now, ${fmt(floor)}, is below the 30-day low of ${fmt(low30d)}.` },
                     'Below its 30-day low');
                 }
                 const pct = (floor - low30d) / span;
                 if (pct <= 0.25) {
-                  return h('div', { className: 'modal-demand-chip signal-up', title: `Current floor is in the bottom ${Math.round(pct * 100)}% of the 30-day range.` },
+                  return h('div', { className: 'modal-demand-chip signal-up', title: `The lowest price now is in the bottom ${Math.round(pct * 100)}% of the 30-day range.` },
                     'Good deal');
                 }
                 if (pct >= 0.75) {
-                  return h('div', { className: 'modal-demand-chip signal-down', title: `Current floor is in the top ${Math.round((1 - pct) * 100)}% of the 30-day range — consider waiting.` },
+                  return h('div', { className: 'modal-demand-chip signal-down', title: `The lowest price now is in the top ${Math.round((1 - pct) * 100)}% of the 30-day range — consider waiting.` },
                     'High price');
                 }
                 return null;
@@ -2352,7 +2354,7 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
                   : prices[mid];
                 const lo = prices[0];
                 const hi = prices[prices.length - 1];
-                const floor = askPrice;
+                const floor = othersAsk;
                 let deltaChip = null;
                 if (floor > 0 && median > 0) {
                   const pct = Math.round(((floor - median) / median) * 100);
@@ -3034,7 +3036,8 @@ export function ItemModal({ item, listings, history, historyFailed, bids, onClos
             }, buyConfirmBusy ? 'Confirming…'
                : needsTradeUrl ? `Save trade URL & buy · ${fmt(price)}`
                : `Confirm purchase · ${fmt(price)}`)
-          )
+          ),
+          closeX(() => closeBuyConfirm())
         )
       );
     })()
@@ -3186,7 +3189,8 @@ function ReportListingDrawer({ listing, reasons, onCancel, onSubmitted, meId }) 
               h('button', { className: 'btn btn-accent', 'aria-disabled': busy || undefined, onClick: submit },
                 busy ? 'Submitting…' : 'Submit report')
             )
-          )
+          ),
+      closeX(onCancel, busy)
     )
   );
 }

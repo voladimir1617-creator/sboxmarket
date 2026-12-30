@@ -1,6 +1,6 @@
 // Shared by app.js and modals.js. They live here, not in modals.js, so that
 // app.js can use them on the first screen while modals.js loads later.
-import { useEffect, useRef } from './utils.js';
+import { h, useEffect, useRef } from './utils.js';
 import { openLayer } from './router.js';
 
 export function fmtDelay(ms) {
@@ -11,6 +11,11 @@ export function fmtDelay(ms) {
   if (hours < 24) return Math.round(hours) + 'h';
   return Math.round(hours / 24) + 'd';
 }
+
+// The x in a dialog's corner. Last in the dialog's markup, so focus opens on
+// its first field or on the way out, not here.
+export const closeX = (onClick, disabled) =>
+  h('button', { type: 'button', className: 'modal-close', 'aria-label': 'Close', disabled, onClick }, '✕');
 
 // Android's Back button or gesture closes what is open instead of leaving the
 // page under it. Touch screens only: with a keyboard, Escape is the caller's.

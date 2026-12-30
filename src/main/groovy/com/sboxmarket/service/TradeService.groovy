@@ -787,7 +787,11 @@ class TradeService {
             // an SMTP hiccup never rolls back the trade open.
             try {
                 if (emailService != null && emailService.canSendTo(seller, 'TRADES')) {
-                    if (botHeld) {
+                    String note = NotificationService.actionMailNote(sellerUserId)
+                    if (note) {
+                        emailService.sendTradeOpened(seller.email, seller.displayName,
+                            itemName, buyerName, price, trade.id, sellerResponseDays, botHeld, note)
+                    } else if (botHeld) {
                         emailService.sendTradeOpened(seller.email, seller.displayName,
                             itemName, buyerName, price, trade.id, sellerResponseDays, true)
                     } else {

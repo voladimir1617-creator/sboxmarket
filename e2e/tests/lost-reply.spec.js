@@ -312,7 +312,7 @@ test('on the item page: lost signal, Close, and the next copy is not bought by p
   await page.goto(`/item/${l.item.id}`);
   await page.getByRole('button', { name: /^Buy now/ }).first().click();
   await page.getByRole('button', { name: /^Confirm purchase/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.cart-confirm-actions').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByText("can't be stopped here")).toBeVisible();
   await expect(page.locator('.sale-toast').filter({ hasText: 'check Profile › Trades' })).toBeVisible({ timeout: 25_000 });
   // Another copy, pressed while the first is still open: the first is settled, this one isn't sent.
@@ -338,7 +338,7 @@ test('a bid whose reply was lost is not raised by its own bidder', async ({ page
   await page.goto('/market');
   const net = await loseReply(page, '**/api/bids');
   const first = await call(page, 'placeBid', a.id, Number(amount), null);
-  expect(first.error).toContain('check Profile › Bids');
+  expect(first.error).toContain('check Profile › Active Bids');
   net.up();
   const higher = await call(page, 'placeBid', a.id, Number(amount) + 1, null);
   expect(higher.code).toBe('EARLIER_REQUEST_DONE');

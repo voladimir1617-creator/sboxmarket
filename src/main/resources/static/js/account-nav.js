@@ -22,6 +22,7 @@ export const PROFILE_SECTIONS = [
 // The overview is /profile itself.
 export const profilePath = (id) => id === 'overview' ? '/profile' : '/profile/' + id;
 const PAGES = [
+  { id: 'mystall',       label: 'My Stall',      href: '/me/stall' },
   { id: 'wallet',        label: 'Wallet',        href: '/wallet' },
   { id: 'notifications', label: 'Notifications', href: '/notifications' },
   { id: 'settings',      label: 'Settings',      href: '/settings' }

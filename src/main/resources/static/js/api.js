@@ -402,7 +402,7 @@ const MONEY_KINDS = [
   [/buy-orders$/, 'buy order', 'Buy Orders', '/buy-orders'],
   [/accept$/, 'acceptance of the offer', 'Profile › Trades', '/profile/trades'],
   [/offers$/, 'offer', 'Offers', '/offers'],
-  [/bids$/, 'bid', 'Profile › Bids', '/profile/bids'],
+  [/bids$/, 'bid', 'Profile › Active Bids', '/profile/autobids'],
   [/checkout$/, 'cart checkout', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades'],
   [/./, 'purchase', 'Profile › Trades and your Platform Inventory (Sell page)', '/profile/trades']
 ];
@@ -1770,6 +1770,15 @@ export async function fetchPastBids() {
 export async function cancelAutoBid(bidId) {
   return writeJson(`${API}/bids/auto/${bidId}/cancel`, {
     method: 'POST', credentials: 'same-origin'
+  });
+}
+/** The leader's cap on one auction, set or changed without a new bid. */
+export async function changeCap(listingId, maxAmount) {
+  return writeJson(`${API}/bids/auto/listing/${listingId}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ maxAmount })
   });
 }
 /** Bulk cancel every active auto-raise the user owns. */

@@ -222,7 +222,7 @@ test('the counts on the transaction filters are readable', async ({ page }) => {
   await page.route('**/api/wallet/transactions**', (r) => r.fulfill(json([{ id: 1, type: 'DEPOSIT', status: 'COMPLETED', amount: 5, createdAt: Date.now(), description: 'Deposit' }])));
   await page.goto('/profile/transactions');
   const n = page.getByRole('group', { name: 'Transaction type' }).getByRole('button', { name: /^Credits/ }).locator('span');
-  await expect(n).toHaveText('· 1', { timeout: 15_000 });
+  await expect(n).toHaveText('1', { timeout: 15_000 });
   const c = await n.evaluate((e) => ({ o: getComputedStyle(e).opacity, c: getComputedStyle(e).color, want: (() => { const s = document.createElement('i'); s.style.color = 'var(--ink-4)'; e.append(s); const v = getComputedStyle(s).color; s.remove(); return v; })() }));
   expect(c).toEqual({ o: '1', c: c.want, want: c.want });
 });

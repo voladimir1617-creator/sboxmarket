@@ -97,13 +97,13 @@ test.describe('defect pass 89 · pages', () => {
       return r.fulfill(json({ items, unread: items.length }));
     });
     await page.goto('/notifications');
-    await page.getByRole('button', { name: 'Trades · 1' }).click();
+    await page.getByRole('button', { name: 'Trades 1' }).click();
     await page.getByRole('button', { name: 'Delete this notification: Trade note 1' }).click();
     const clear = page.getByRole('button', { name: 'Clear type filter' });
     await clear.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByText('Trade note 2')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'All types · 4' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'All types 4' })).toBeFocused();
   });
 
   test('notifications: Clear read keeps keyboard focus in the toolbar', async ({ page }) => {

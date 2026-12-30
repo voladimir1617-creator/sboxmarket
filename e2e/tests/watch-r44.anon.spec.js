@@ -115,7 +115,7 @@ test('the price alert box on an item compares with buy-now copies of others', as
   await own(page);
   await page.goto('/item/2');
   await page.getByRole('button', { name: /Set price alert/i }).first().click({ timeout: 20_000 });
-  await expect(page.getByText('Current floor $1.50', { exact: false })).toBeVisible();
+  await expect(page.getByText('Cheapest now $1.50', { exact: false })).toBeVisible();
   await page.getByLabel('Price alert target (USD)').fill('1.20');
   await expect(page.getByText("We'll ping you when someone else's buy-now listing drops to $1.20 or lower.")).toBeVisible();
 });

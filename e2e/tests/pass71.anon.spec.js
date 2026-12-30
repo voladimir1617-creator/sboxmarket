@@ -93,6 +93,7 @@ test.describe('defect pass 71', () => {
     // By its own name: the cookie bar has an Accept too, drawn before the row.
     const accept = page.getByRole('button', { name: 'Accept offer' });
     await accept.click({ timeout: 20_000 });
+    await answer(page, 'Sell for $8.00');
     await expect(page.getByText(/no longer pending/).first()).toBeVisible();
     await expect(page.getByRole('main').getByRole('button', { name: /Accept/ })).toHaveCount(0);
   });

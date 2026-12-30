@@ -21,6 +21,10 @@ export function noteServerClock(serverMs, atMs = Date.now()) {
 }
 export function serverNow() { return Date.now() + clockOffset; }
 
+// Auctions whose bid panel is open (Infinity) or was: up to when it showed the
+// bidding, in the server's time. The bell's outbid message leaves those out.
+export const biddingShown = new Map();
+
 // When held money frees up, to the next whole minute: cutting the seconds off
 // named a moment at which it was still held.
 export const freeAtText = (ms) => new Date((Math.floor(ms / 60000) + 1) * 60000)

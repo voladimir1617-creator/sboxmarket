@@ -137,7 +137,7 @@ test.describe('My Stall', () => {
 
   test('hiding a listing under the Buy Now filter keeps focus in the list', async ({ page }) => {
     await myStall(page);
-    await page.getByRole('button', { name: /^Buy Now ·/ }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: /^Buy Now \d/ }).click({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Hide Red Hat' }).click();
     await expect(page.getByRole('button', { name: 'Hide Red Hat' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Hide Blue Hat' })).toBeFocused();

@@ -94,7 +94,7 @@ test.describe('pass 97: buy orders after a fill', () => {
     await signedIn(page);
     await page.route('**/api/buy-orders', (r) => r.fulfill(json([order(5, 'FILLED'), order(6, 'CANCELLED', { quantity: 1 }), order(8, 'ACTIVE', { quantity: 1, itemName: 'Blue Hat' })])));
     await page.goto('/profile/buyorders');
-    await page.getByRole('button', { name: /^All · 3$/ }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: /^All 3$/ }).click({ timeout: 15_000 });
     await expect(page.locator('.buyorder-row.active')).toContainText(/Cheapest now \$3\.50 · you offer enough/);
     await expect(page.locator('.buyorder-row.filled')).not.toContainText(/Cheapest now/);
     await expect(page.locator('.buyorder-row.cancelled')).not.toContainText(/Cheapest now/);

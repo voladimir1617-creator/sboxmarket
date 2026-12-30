@@ -105,7 +105,7 @@ test.describe('defect pass 55', () => {
     await page.goto('/sell');
     await page.locator('.inventory-item').first().click({ timeout: 20_000 });
     await page.getByRole('textbox', { name: 'Asking price' }).fill('12.00');
-    await expect(page.getByText(/other seller · floor \$10\.00/)).toBeVisible();
+    await expect(page.getByText(/other seller · cheapest now \$10\.00/)).toBeVisible();
     await expect(page.getByText('above the Steam market price ($9.00)', { exact: false })).toBeVisible();
   });
 

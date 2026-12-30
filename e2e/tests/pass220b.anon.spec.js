@@ -94,10 +94,10 @@ test.describe('pass220b · the Support link while Support is open (real jar, tic
     await expect(page.getByRole('button', { name: '← Tickets' })).toHaveCount(0);
     await expect(page.locator('tr[data-ticket-id="9711"]')).toBeVisible();
     // The Resolved filter, then the link again: the list follows the bare URL.
-    await page.getByRole('button', { name: /^Resolved · 1$/ }).click();
+    await page.getByRole('button', { name: /^Resolved 1$/ }).click();
     await expect(page).toHaveURL(/status=resolved/);
     await go(page, '/support');
-    await expect(page.getByRole('button', { name: /^Open · 1$/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: /^Open 1$/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('tr[data-ticket-id="9711"]')).toBeVisible();
   });
 });

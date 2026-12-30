@@ -45,11 +45,11 @@ class BuyOrderController {
             itemRepository.findAllById(itemIds).each { byId[it.id] = it }
         }
         // The floor an order can actually fill against: Buy Now listings
-        // only. The item's lowestPrice also counts auctions, which made an
+        // of other people only. The item's lowestPrice also counts auctions, which made an
         // auction-only item read "= floor" for an order that can never fill.
         def buyNowFloor = [:]
         if (!itemIds.isEmpty()) {
-            (listingRepository.buyNowFloorsForItems(itemIds) ?: []).each { Object[] r ->
+            (listingRepository.buyNowFloorsForItemsExcludingSeller(itemIds, uid) ?: []).each { Object[] r ->
                 buyNowFloor[(Long) r[0]] = (BigDecimal) r[1]
             }
         }

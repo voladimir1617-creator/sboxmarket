@@ -130,7 +130,7 @@ test.describe('pass118 · My Stall Analytics (real jar)', () => {
     await page.goto(`${base}/me/stall/analytics`);
     const table = page.getByRole('table', { name: 'Per-listing analytics' });
     await expect(table).toBeVisible({ timeout: 20_000 });
-    for (const col of ['Item', 'My Price', 'vs Floor', 'Views', '30d Sold']) {
+    for (const col of ['Item', 'My Price', 'vs lowest', 'Views', '30d Sold']) {
       await expect(table.getByRole('columnheader', { name: col, exact: true })).toBeVisible();
     }
     const rows = table.getByRole('row');
@@ -151,6 +151,7 @@ test.describe('pass118 · Cancel all focus on My Stall, Profile Offers and Buy O
       return r.fulfill(json(gone ? [] : [L(1, 'Red Beanie'), L(2, 'Blue Cap'), L(3, 'Green Hood')]));
     });
     await page.goto('/me/stall');
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
     const cancelAll = page.getByRole('button', { name: /Cancel all/ });
     await expect(cancelAll).toBeVisible();
     await cancelAll.focus();
@@ -170,6 +171,7 @@ test.describe('pass118 · Cancel all focus on My Stall, Profile Offers and Buy O
     await page.route('**/api/offers/outgoing', (r) => r.fulfill(json(gone ? [] : [O(2), O(3)])));
     await page.route('**/api/offers/outgoing/cancel-all', (r) => { gone = true; return r.fulfill(json({ cancelled: 2 })); });
     await page.goto('/profile/offers?view=outgoing');
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
     const btn = page.getByRole('button', { name: /Cancel all pending/ });
     await expect(btn).toBeVisible({ timeout: 20_000 });
     await btn.focus();

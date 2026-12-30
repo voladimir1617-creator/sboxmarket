@@ -26,7 +26,7 @@ test('an order says how many it bought and what was paid', async ({ page }) => {
     order(3, { status: 'FILLED', quantity: 0, spent: 2.45 }), order(4, { status: 'CANCELLED', quantity: 1, originalQuantity: 1 }),
     order(5, { status: 'FILLED', quantity: 0 })])));
   await page.goto('/buy-orders');
-  await page.getByRole('button', { name: /^All · 5/ }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: /^All 5/ }).click({ timeout: 20_000 });
   const row = (n) => page.locator('.buyorder-row').filter({ hasText: 'Order Hat ' + n });
   await expect(row(1)).toContainText('Bought 0 of 2');
   await expect(row(2)).toContainText('Bought 1 of 2');

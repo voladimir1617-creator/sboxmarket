@@ -113,6 +113,15 @@ class BidController {
         ResponseEntity.ok([id: bidId, cancelled: n])
     }
 
+    /** The leader's cap on one auction, set or changed without a new bid. */
+    @PostMapping("/auto/listing/{listingId}")
+    ResponseEntity<Map> changeCap(@PathVariable Long listingId, @RequestBody Map body, HttpServletRequest req) {
+        def uid = requireUser(req)
+        def cap = com.sboxmarket.util.MoneyParse.parse(body?.maxAmount, 'maxAmount', 'INVALID_MAX_BID')
+        def bid = bidService.changeCap(uid, listingId, cap)
+        ResponseEntity.ok([id: bid.id, amount: bid.amount, maxAmount: bid.maxAmount, status: bid.status])
+    }
+
     /** Bulk cancel all of the viewer's active auto-raises. Returns the
      *  number of rows touched. */
     @PostMapping("/auto/cancel-all")

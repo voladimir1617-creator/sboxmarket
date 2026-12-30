@@ -75,7 +75,7 @@ test.describe('pass155k · Notifications page filters (real jar)', () => {
     await devLogin(page, 2);
     await stubNotes(page);
     await page.goto(`${base}/notifications`);
-    await page.getByRole('group', { name: 'Notification type' }).getByRole('button', { name: /^Offers · 2$/ }).click({ timeout: 20_000 });
+    await page.getByRole('group', { name: 'Notification type' }).getByRole('button', { name: /^Offers 2$/ }).click({ timeout: 20_000 });
     await expect(page.getByRole('status').filter({ hasText: /^2 notifications shown$/ })).toBeAttached();
     await page.getByRole('group', { name: 'Read status' }).getByRole('button', { name: /^Unread/ }).click();
     await expect(page.getByRole('status').filter({ hasText: /^1 notification shown$/ })).toBeAttached();

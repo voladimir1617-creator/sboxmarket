@@ -38,7 +38,7 @@ for (const path of ['/buy-orders', '/profile/buyorders']) {
     const max = page.getByRole('textbox', { name: 'New max price per item in USD' });
     await max.fill('3.0');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Your max ($3.00) is at or above the current floor ($0.57) — just buy now instead.').first()).toBeVisible();
+    await expect(page.getByText('Your max ($3.00) is at or above the cheapest copy ($0.57) — just buy now instead.').first()).toBeVisible();
     await expect(max).toHaveValue('3.0');
     expect(sent).toEqual([]);
     // Under the floor it saves, and a pasted dollar sign is read.

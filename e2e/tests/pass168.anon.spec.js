@@ -32,7 +32,7 @@ const noWrites = (page) => page.route('**/api/**', (r) => {
 const devLogin = (page, id) => page.request.get(`${base}/api/auth/steam/dev-login?userId=${id}&next=/`);
 
 test.describe('link names keep their arrows out', () => {
-  test('stall "Browse all listings" is named without its arrow', async ({ page }) => {
+  test('stall "Browse all listings" has no arrow', async ({ page }) => {
     await consent(page);
     await noWrites(page);
     await page.goto(`${base}/stall/1`);
@@ -41,11 +41,11 @@ test.describe('link names keep their arrows out', () => {
     await expect(link).toBeVisible();
   });
 
-  test('an empty stall\'s "Browse marketplace" is named without its arrow', async ({ page }) => {
+  test('an empty stall\'s "Browse the market" has no arrow', async ({ page }) => {
     await signedIn(page);
     await page.route('**/api/listings/stall/9', (r) => r.fulfill(json({ seller: { id: 9, displayName: 'dave' }, listings: [], count: 0, rating: null })));
     await page.goto('/stall/9');
-    await expect(page.getByRole('link', { name: 'Browse marketplace', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Browse the market', exact: true })).toBeVisible();
   });
 });
 

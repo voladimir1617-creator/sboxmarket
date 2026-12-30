@@ -62,7 +62,7 @@ test.describe('defect pass 50', () => {
   test('a trade-offer URL over the 200-character server limit is not called valid', async ({ page }) => {
     await signedIn(page);
     await tradesPage(page, trade({}), { tradeId: 5001, protected: false, protection: null });
-    await page.getByRole('button', { name: 'Mark Sent' }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Mark sent' }).click({ timeout: 20_000 });
     const input = page.getByRole('textbox', { name: 'Steam offer URL' });
     const long = 'https://steamcommunity.com/tradeoffer/' + '1'.repeat(220) + '/';
     await input.evaluate((el, v) => {

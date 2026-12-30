@@ -92,6 +92,26 @@ class ShipReviewDbSpec extends Specification {
         told.message.contains('not cancelled')
     }
 
+    def "changing a cap as a rival bids is a conflict, and the cap stays"() {
+        given:
+        def (seller, leader) = [user(0G), user(200G)]
+        def a = auction(seller, 10G)
+        bidService.placeBid(leader.id, 'l', a.id, 10G, 150G)
+
+        when:
+        def e = failure {
+            listingRepo.findById(a.id).get()
+            inOwnTx { jdbc.update('UPDATE listings SET version = version + 1 WHERE id = ?', a.id) }
+            bidService.changeCap(leader.id, a.id, 20G)
+        }
+        def told = answer(e, 'POST', "/api/bids/auto/listing/${a.id}")
+
+        then:
+        told.status == 409
+        told.code == 'BID_CONFLICT'
+        told.message.contains('your cap was not changed')
+    }
+
     def "a bank payment that cleared days after checkout is held from the day it arrived"() {
         given: 'started 5 days ago, credited just now'
         def u = user(100G)

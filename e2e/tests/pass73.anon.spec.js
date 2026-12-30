@@ -23,8 +23,11 @@ test.describe('defect pass 73', () => {
     await page.route('**/api/offers/outgoing*', (r) => r.fulfill(json([off(1), off(2), off(3)])));
     await page.goto('/profile/offers');
     await page.getByRole('tab', { name: /Outgoing/ }).click({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: '✕ Cancel all pending' })).toBeInViewport();
+    await page.locator('summary', { hasText: /^More$/ }).click();
+    await expect(page.getByRole('button', { name: /Cancel all pending/ })).toBeInViewport();
     await expect(page.getByRole('link', { name: 'CSV' })).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Filter/ }).click();
     await expect(page.getByLabel('Sort offers')).toBeInViewport();
   });
 

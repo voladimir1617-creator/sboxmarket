@@ -94,4 +94,23 @@ class DefectPassThirtySevenSpec extends Specification {
         row.currentFloor == new BigDecimal('8.00')
         row.floorGap == new BigDecimal('2.00')
     }
+
+    def "the buyer's own copy is never the floor of their order"() {
+        given:
+        def buyer = user()
+        def it = item('2.00')
+        def alone = item('2.00')
+        listing(it, '2.00', [sellerUserId: buyer.id])
+        listing(it, '9.00')
+        listing(alone, '2.00', [sellerUserId: buyer.id])
+        [it, alone].each { i -> buyOrderRepo.save(new BuyOrder(buyerUserId: buyer.id, itemId: i.id, itemName: i.name,
+            maxPrice: new BigDecimal('6.00'), status: 'ACTIVE')) }
+
+        when:
+        def rows = buyOrderController.mine(signedIn(buyer.id)).body
+
+        then:
+        rows.find { r -> r.itemId == it.id }.currentFloor == new BigDecimal('9.00')
+        rows.find { r -> r.itemId == alone.id }.currentFloor == null
+    }
 }

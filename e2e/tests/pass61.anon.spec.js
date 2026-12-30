@@ -89,7 +89,8 @@ test.describe('defect pass 61', () => {
     const posts = await countSlow(page, '**/api/offers/outgoing/cancel-all', 'POST', { cancelled: 2 });
     await page.goto('/profile/offers');
     await page.getByRole('tab', { name: /Outgoing/ }).click({ timeout: 20_000 });
-    const btn = page.getByRole('button', { name: '✕ Cancel all pending' });
+    await page.locator('summary', { hasText: /^More$/ }).click({ timeout: 20_000 });
+    const btn = page.getByRole('button', { name: 'Cancel all pending' });
     await btn.waitFor();
     await doubleClick(btn);
     await page.waitForTimeout(800);

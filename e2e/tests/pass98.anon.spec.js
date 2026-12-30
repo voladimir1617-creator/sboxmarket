@@ -144,13 +144,13 @@ test.describe('pass 98: database page filters', () => {
     await page.route('**/api/listings/item/1', (r) => r.fulfill(json([])));
     await page.goto('/database');
     await page.getByRole('combobox', { name: 'Filter catalogue by category' }).selectOption('Hats', { timeout: 15_000 });
-    await page.getByRole('textbox', { name: 'Maximum floor price' }).fill('1');
+    await page.getByRole('textbox', { name: 'Maximum price' }).fill('1');
     await expect(page.getByRole('link', { name: /Open Crown detail/ })).toHaveCount(0);
     await page.getByRole('link', { name: /Open Police Hat detail/ }).click();
     await expect(page).toHaveURL(/\/item\/1/);
     await page.goBack();
     await expect(page.getByRole('combobox', { name: 'Filter catalogue by category' })).toHaveValue('Hats', { timeout: 15_000 });
-    await expect(page.getByRole('textbox', { name: 'Maximum floor price' })).toHaveValue('1');
+    await expect(page.getByRole('textbox', { name: 'Maximum price' })).toHaveValue('1');
     await expect(page.getByRole('link', { name: /Open Police Hat detail/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /Open Crown detail/ })).toHaveCount(0);
   });
