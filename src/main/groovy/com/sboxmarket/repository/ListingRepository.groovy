@@ -263,6 +263,20 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     """)
     BigDecimal minPriceForItem(@Param("itemId") Long itemId)
 
+    /** minPriceForItem and countActiveForItem for every item at once, as
+     *  [itemId, floor, copies] rows. An item with nothing for sale has no row. */
+    @Query("""
+        SELECT l.item.id,
+               COALESCE(MIN(CASE WHEN l.listingType = 'AUCTION' THEN NULL ELSE l.price END),
+                        MIN(COALESCE(l.currentBid, l.price))),
+               COUNT(l)
+        FROM Listing l
+        WHERE l.status = 'ACTIVE'
+          AND (l.hidden IS NULL OR l.hidden = false)
+        GROUP BY l.item.id
+    """)
+    List<Object[]> floorsOfAllItems()
+
     /** Highest visible asking price for one item, same rules as
      *  minPriceForItem (auctions at their current bid, hidden excluded).
      *  The top of the price range in the item page's AggregateOffer. */

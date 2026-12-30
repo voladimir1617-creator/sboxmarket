@@ -56,7 +56,7 @@ test.describe('pass129 · stall Reviews filter and section headings (real jar)',
     await page.goto(`${base}/stall/1`);
     await expect(page.getByRole('button', { name: 'Show 1-star reviews' })).toBeAttached({ timeout: 20_000 });
     await expect(page.getByRole('heading', { level: 2, name: /^Recent reviews \(5\)$/ })).toBeAttached();
-    await expect(page.getByRole('heading', { level: 2, name: 'Trust signals' })).toBeAttached();
+    await expect(page.getByRole('heading', { level: 2, name: 'About this seller' })).toBeAttached();
     await expect(page.getByRole('heading', { level: 2, name: 'Keep browsing' })).toBeAttached();
   });
 });

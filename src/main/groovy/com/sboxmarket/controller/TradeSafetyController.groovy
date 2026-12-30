@@ -72,11 +72,13 @@ class TradeSafetyController {
      * Machine-readable custody mode. Public and unauthenticated — it describes
      * how the product works, which is already stated on the safety page. The
      * SPA reads it so its own "non-custodial" product copy cannot outlive the
-     * config either.
+     * config either. {@code holdHours}: how long a deposited skin waits before
+     * its listing goes live, so the sell page can say it (bot mode only).
      */
     @GetMapping(['/api/custody', '/api/custody/'])
     Map custody() {
-        [custodial: custodial, mode: custodyMode()]
+        custodial ? [custodial: true, mode: custodyMode(), holdHours: Math.max(0, steamEscrowService.tradeProtectionHours)]
+                  : [custodial: false, mode: custodyMode()]
     }
 
     @GetMapping(['/legal/trade-safety.html'])

@@ -176,6 +176,15 @@ class SteamEscrowService {
     @Value('${steam.escrow.trade-protection-hours:192}')
     int tradeProtectionHours = 192
 
+    /** When a deposited listing goes on sale, in words, from the setting
+     *  above. Sellers read it before they hand the skin over. */
+    String goesLiveText() {
+        int h = tradeProtectionHours
+        if (h <= 0) return 'as soon as we have your item and Steam lets it move'
+        int n = h % 24 == 0 ? h.intdiv(24) : h
+        "${n} ${h % 24 == 0 ? 'day' : 'hour'}${n == 1 ? '' : 's'} after we receive your item".toString()
+    }
+
     /** How long a skin may be missing from the bot's inventory, across two
      *  successful reads, before the protection release sweep calls the
      *  deposit reversed. One read alone is never trusted: Steam's inventory
@@ -344,8 +353,8 @@ class SteamEscrowService {
                     lastError: 'seller has no Steam trade URL — set one in Profile to deposit'))
             holdListing(listing.id)
             log.warn("SteamEscrow: seller ${listing.sellerUserId} has no trade URL; listing ${listing.id} held PENDING_ESCROW")
-            safeNotifySeller(listing.sellerUserId, listing.id,
-                    "Your listing can't go live until you add a Steam trade URL in Profile so our bot can receive the item.")
+            notifyBatch(row, 'Add your Steam trade URL', "Your listing can't go live until you add a Steam trade URL in Profile so our bot can receive the item.",
+                    "Your listings can't go live until you add a Steam trade URL in Profile so our bot can receive the items.")
             return row
         }
 
@@ -367,8 +376,7 @@ class SteamEscrowService {
             row.lastError = null
             persist(row)
             log.info("SteamEscrow: deposit offer ${res.offerId} requested for listing ${listing.id} asset ${assetId}")
-            safeNotifySeller(listing.sellerUserId, listing.id,
-                    "Accept the Steam trade offer from our bot to deposit your item — your listing goes live automatically after a safety hold once we receive it.")
+            notifyAcceptOffer(row)
         } else {
             // Persist the row WITHOUT an offer id so a later retry can
             // re-request. Listing stays held (PENDING_ESCROW) — not buyable.
@@ -486,10 +494,14 @@ class SteamEscrowService {
             log.warn("SteamEscrow: deposit offer ${e.depositOfferId} for listing ${e.listingId} is terminal (${res.status}); listing cancelled")
             if (e.returnRequestedAt == null) {
                 String notice = "Your deposit trade offer was ${res.status}, so your listing didn't go live. Re-list to try again."
+                String notices = "Your deposit trade offers were ${res.status}, so these listings didn't go live. Re-list to try again."
                 // A decline the seller didn't make can be a script on a
                 // stolen Steam Web API key; tell them how to shut it out.
-                if (res.status == 'declined') notice += ' ' + DECLINE_API_KEY_ADVICE
-                safeNotifySeller(e.sellerUserId, e.listingId, notice)
+                if (res.status == 'declined') {
+                    notice += ' ' + DECLINE_API_KEY_ADVICE
+                    notices += ' ' + DECLINE_API_KEY_ADVICE
+                }
+                notifyBatch(e, "Steam offer ${res.status}", notice, notices)
             }
             return
         }
@@ -559,9 +571,11 @@ class SteamEscrowService {
             // listing stays cancelled and the seller is not told it is live.
             log.info("SteamEscrow: listing ${e.listingId} deposit arrived after the seller cancelled; " +
                     "IN_CUSTODY (held ${held}), queued for return")
-            safeNotifySeller(e.sellerUserId, e.listingId,
+            notifyBatch(e, 'On its way back',
                     "We received your item after you cancelled this listing, so our bot is sending it back to you. " +
-                    "Accept the Steam offer from our bot to receive it.")
+                    "Accept the Steam offer from our bot to receive it.",
+                    "We received these items after you cancelled their listings, so our bot is sending them back to you. " +
+                    "Accept each Steam offer from our bot to receive them.")
             return
         }
         // Make the listing buyable: PENDING_ESCROW -> ACTIVE.
@@ -571,7 +585,8 @@ class SteamEscrowService {
             return
         }
         log.info("SteamEscrow: listing ${e.listingId} item now IN_CUSTODY (held asset ${held}); listing activated")
-        notifyLive(e, activated, "We've received your item — your listing is now live on the marketplace.")
+        notifyLive(e, activated, "We've received your item — your listing is now live on the marketplace.",
+                "We've received your items — your listings are now live on the marketplace.")
     }
 
     /**
@@ -607,9 +622,12 @@ class SteamEscrowService {
                     "(escrow=${e.id} seller=${e.sellerUserId} releases=${release ?: 'unknown'})")
         }
         if (release != null && (firstEntry || newHold)) {
-            safeNotifySeller(e.sellerUserId, e.listingId,
+            notifyBatch(e, 'Held by Steam',
                     "Steam is holding your item until ${release} — this is Steam's trade hold, not us. " +
                     "We already have the trade; your listing goes live automatically the moment the hold ends. " +
+                    "Adding the Steam Mobile Authenticator removes this delay on future trades.",
+                    "Steam is holding these items until ${release} — this is Steam's trade hold, not us. " +
+                    "We already have the trades; your listings go live automatically the moment the hold ends. " +
                     "Adding the Steam Mobile Authenticator removes this delay on future trades.")
         }
     }
@@ -719,8 +737,9 @@ class SteamEscrowService {
                 // one) — even if the listing flip hiccups the custody row is
                 // already FAILED, so the row won't be re-swept.
                 cancelHeldListing(e.listingId)
-                safeNotifySeller(e.sellerUserId, e.listingId,
-                        "Your listing didn't go live — we never received your item within ${depositTimeoutHours}h, so the listing was cancelled and our old Steam trade offer withdrawn. Re-list and accept the new trade offer from our bot to try again.")
+                notifyBatch(e, 'Listing cancelled',
+                        "Your listing didn't go live — we never received your item within ${depositTimeoutHours}h, so the listing was cancelled and our old Steam trade offer withdrawn. Re-list and accept the new trade offer from our bot to try again.",
+                        "These listings didn't go live — we never received the items within ${depositTimeoutHours}h, so the listings were cancelled and our old Steam trade offers withdrawn. Re-list and accept the new trade offers from our bot to try again.")
             } catch (Exception ex) {
                 log.warn("SteamEscrow: stale-deposit sweep failed on escrow=${e?.id}: ${ex.message}")
             }
@@ -824,7 +843,7 @@ class SteamEscrowService {
                         "holdEnded=${release ?: 'unknown'} acceptedAt=${e.depositAcceptedAt}. " +
                         "The seller no longer has this item. Custody row left IN_ESCROW_HOLD on purpose " +
                         "(failing it would delete the only pointer to the item); manual reconciliation required.")
-                safeNotifySeller(e.sellerUserId, e.listingId,
+                notifyOne(e, 'Not received yet',
                         "Your item's Steam trade hold has ended but we haven't received it yet. " +
                         "We're looking into it — your listing is still reserved and we have a record of the trade. " +
                         "Nothing is lost; contact support if you'd like an update.")
@@ -1023,19 +1042,28 @@ class SteamEscrowService {
         if (e.returnRequestedAt != null) {
             // Cancelled before the deposit was accepted: the release sweep
             // hands it to the return sweep, so do not promise a live listing.
-            safeNotifySeller(e.sellerUserId, e.listingId, until != null
+            notifyBatch(e, 'Coming back to you', until != null
                     ? "We received your item after you cancelled this listing. Steam's Trade Protection stops our bot " +
                       "sending it until ${until}; it comes straight back to you then."
                     : "We received your item after you cancelled this listing. It comes straight back to you as soon " +
-                      "as Steam lets our bot send it.")
+                      "as Steam lets our bot send it.", until != null
+                    ? "We received these items after you cancelled their listings. Steam's Trade Protection stops our bot " +
+                      "sending them until ${until}; they come straight back to you then."
+                    : "We received these items after you cancelled their listings. They come straight back to you as soon " +
+                      "as Steam lets our bot send them.")
             return
         }
-        safeNotifySeller(e.sellerUserId, e.listingId, until != null
+        notifyBatch(e, 'Received', until != null
                 ? "We've received your item. We hold new deposits for a safety period in case the trade is reversed " +
                   "in Steam, so your listing goes live " +
                   "on ${until}, automatically."
                 : "We've received your item. Steam still marks it as trade-protected, so your listing goes live " +
-                  "automatically as soon as Steam lets it move.")
+                  "automatically as soon as Steam lets it move.", until != null
+                ? "We've received your items. We hold new deposits for a safety period in case the trades are reversed " +
+                  "in Steam, so these listings go live " +
+                  "on ${until}, automatically."
+                : "We've received your items. Steam still marks them as trade-protected, so these listings go live " +
+                  "automatically as soon as Steam lets them move.")
     }
 
     /**
@@ -1102,7 +1130,7 @@ class SteamEscrowService {
             cancelHeldListing(e.listingId)
             log.error("SteamEscrow: deposit REVERSED — escrow=${e.id} listing=${e.listingId} seller=${e.sellerUserId} " +
                     "asset=${held}: skin left the bot during Trade Protection. Listing cancelled; nothing was sold.")
-            safeNotifySeller(e.sellerUserId, e.listingId,
+            notifyOne(e, 'Deposit reversed',
                     'Your deposit trade was reversed in Steam, so the item is back with you and this listing was cancelled.')
             return
         }
@@ -1124,7 +1152,8 @@ class SteamEscrowService {
             return
         }
         log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; IN_CUSTODY (held ${held}), listing activated")
-        notifyLive(e, activated, 'Your item is out of Steam Trade Protection, and your listing is now live.')
+        notifyLive(e, activated, 'Your item is out of Steam Trade Protection, and your listing is now live.',
+                'Your items are out of Steam Trade Protection, and your listings are now live.')
     }
 
     // -----------------------------------------------------------------------
@@ -1181,10 +1210,14 @@ class SteamEscrowService {
             log.info("SteamEscrow: return requested for listing ${listingId} while its deposit is in a Steam " +
                     "trade hold (escrow=${e.id} releases=${release ?: 'unknown'}) — queued; the item goes back " +
                     "to seller ${e.sellerUserId} automatically once the hold clears (${reason})")
-            safeNotifySeller(e.sellerUserId, listingId, release != null
+            notifyBatch(e, 'Listing cancelled', release != null
                     ? "Your listing is cancelled. Steam is still holding the item until ${release}; we'll send it " +
                       "straight back to you as soon as the hold ends — you don't need to do anything."
                     : "Your listing is cancelled. Steam is still holding the item; we'll send it straight back to " +
+                      "you as soon as the hold ends — you don't need to do anything.", release != null
+                    ? "Your listings are cancelled. Steam is still holding the items until ${release}; we'll send them " +
+                      "straight back to you as soon as the hold ends — you don't need to do anything."
+                    : "Your listings are cancelled. Steam is still holding the items; we'll send them straight back to " +
                       "you as soon as the hold ends — you don't need to do anything.")
             return false
         }
@@ -1202,11 +1235,15 @@ class SteamEscrowService {
             String until = formatHoldRelease(e.protectedUntil)
             log.info("SteamEscrow: return requested for listing ${listingId} during Trade Protection " +
                     "(escrow=${e.id} until=${until ?: 'Steam says tradable'}) — queued (${reason})")
-            safeNotifySeller(e.sellerUserId, listingId, until != null
+            notifyBatch(e, 'Listing cancelled', until != null
                     ? "Your listing is cancelled. Steam's Trade Protection stops our bot sending the item until ${until}; " +
                       "it comes straight back to you then, and you don't need to do anything."
                     : "Your listing is cancelled. Steam's Trade Protection stops our bot sending the item for now; " +
-                      "it comes straight back to you as soon as Steam allows, and you don't need to do anything.")
+                      "it comes straight back to you as soon as Steam allows, and you don't need to do anything.", until != null
+                    ? "Your listings are cancelled. Steam's Trade Protection stops our bot sending the items until ${until}; " +
+                      "they come straight back to you then, and you don't need to do anything."
+                    : "Your listings are cancelled. Steam's Trade Protection stops our bot sending the items for now; " +
+                      "they come straight back to you as soon as Steam allows, and you don't need to do anything.")
             return false
         }
 
@@ -1258,9 +1295,11 @@ class SteamEscrowService {
             if (c.offerAlreadyAccepted) {
                 log.info("SteamEscrow: listing ${listingId} cancelled but deposit offer ${offerId} was already " +
                         "${c.status ?: 'accepted'} — the skin goes back to seller ${e.sellerUserId} once it lands (${reason})")
-                safeNotifySeller(e.sellerUserId, listingId,
+                notifyBatch(e, 'Listing cancelled',
                         "Your listing is cancelled. You had already accepted our bot's trade offer, so we'll send " +
-                        "the item straight back to you once it reaches us — you don't need to do anything.")
+                        "the item straight back to you once it reaches us — you don't need to do anything.",
+                        "Your listings are cancelled. You had already accepted our bot's trade offers, so we'll send " +
+                        "the items straight back to you once they reach us — you don't need to do anything.")
                 return false
             }
             if (!c.offerCancelled) {
@@ -1301,13 +1340,22 @@ class SteamEscrowService {
         String assetToSend = e.heldAssetId ?: e.assetId
         SteamBotResult res = steamTradeBotService.sendOffer(tradeUrl, [assetToSend], messageFor(e))
         if (res.ok) {
+            // A second offer for the same skin is not one more skin coming back.
+            boolean again = e.lastError?.startsWith('return offer ')
             e.returnOfferId = res.offerId
             e.custodyState = EscrowedItem.RETURNED
             e.lastError = null
             touch(e)
             log.info("SteamEscrow: returned asset ${assetToSend} to seller ${e.sellerUserId} for listing ${listingId} (offer ${res.offerId}; ${reason})")
-            safeNotifySeller(e.sellerUserId, listingId,
-                    "Your listing closed without a sale — our bot has sent your item back to you. Accept the Steam offer to receive it.")
+            if (again) {
+                notifyBatch(e, 'New Steam offer',
+                        'Our bot has sent your item back to you in a new Steam offer. Accept it to receive the item.',
+                        'Our bot has sent your items back to you in new Steam offers. Accept each one to receive them.')
+            } else {
+                notifyBatch(e, 'Sent back to you',
+                        "Your listing closed without a sale — our bot has sent your item back to you. Accept the Steam offer to receive it.",
+                        "Your listings closed without a sale — our bot has sent your items back to you. Accept each Steam offer to receive them.")
+            }
             return true
         } else {
             // Leave IN_CUSTODY. returnRequestedAt (stamped by returnToSeller
@@ -1471,8 +1519,9 @@ class SteamEscrowService {
                     if (e.returnRequestedAt == null) e.returnRequestedAt = System.currentTimeMillis()
                     touchError(e, "return offer ${failed} ${res.status}; item still held, re-sending")
                     log.warn("SteamEscrow: return offer ${failed} for listing ${e.listingId} ended ${res.status}; item back IN_CUSTODY for re-send")
-                    safeNotifySeller(e.sellerUserId, e.listingId,
-                            "The Steam offer returning your item was not accepted, so our bot still holds it. We will send you a new offer shortly.")
+                    notifyBatch(e, 'Return not accepted',
+                            "The Steam offer returning your item was not accepted, so our bot still holds it. We will send you a new offer shortly.",
+                            "The Steam offers returning your items were not accepted, so our bot still holds them. We will send you new offers shortly.")
                 }
             } catch (Exception ex) {
                 log.warn("SteamEscrow: return confirm failed on escrow=${e?.id}: ${ex.message}")
@@ -1571,8 +1620,7 @@ class SteamEscrowService {
                     fresh.lastError = null
                     touch(fresh)
                     log.info("SteamEscrow: deposit re-requested for listing ${fresh.listingId} (offer ${res.offerId})")
-                    safeNotifySeller(fresh.sellerUserId, fresh.listingId,
-                            "Accept the Steam trade offer from our bot to deposit your item — your listing goes live automatically after a safety hold once we receive it.")
+                    notifyAcceptOffer(fresh)
                 } else {
                     String why = "re-request ${res.errorCode}: ${res.message}".toString()
                     touchError(fresh, res.retryable ? why : SteamBotResult.haltNote(inputKey, why))
@@ -1683,7 +1731,7 @@ class SteamEscrowService {
                     // trade URL that was already set.
                     String err = e.lastError ?: ''
                     message = e.depositOfferId != null
-                        ? 'Waiting for you to accept our bot\'s Steam trade offer — your listing goes live automatically after a safety hold once we receive the item.'
+                        ? "Waiting for you to accept our bot's Steam trade offer — your listing goes live automatically ${goesLiveText()}.".toString()
                         : err.contains('INVENTORY_ERROR')
                         ? 'Our bot couldn\'t find this item in your Steam inventory, so no trade offer was sent. If you traded or moved it, cancel this listing; otherwise we\'ll keep trying.'
                         : err.contains('BAD_TRADE_URL')
@@ -1948,8 +1996,13 @@ class SteamEscrowService {
                 long now = System.currentTimeMillis()
                 if (l.listingType == 'AUCTION' && l.expiresAt != null && l.listedAt != null && now > l.listedAt) {
                     l.expiresAt = l.expiresAt + (now - l.listedAt)
-                    l.listedAt = now
                 }
+                // On sale from now on: with the date of the deposit request it
+                // went live "8d old", under a week of others in Newest and out
+                // of "New in 24 hours". Once per deposit: a listing put back
+                // after a check of the bot's items, shown again or repriced
+                // keeps its date.
+                l.listedAt = now
                 def saved = listingRepository.save(l)
                 // Everything a new listing sets off was skipped while it
                 // waited on the deposit. Standing buy orders first: a copy one
@@ -1982,16 +2035,20 @@ class SteamEscrowService {
         e.returnRequestedAt = System.currentTimeMillis()
         touch(e)
         log.info("SteamEscrow: listing ${e.listingId} is closed; IN_CUSTODY item queued for return (escrow=${e.id})")
-        safeNotifySeller(e.sellerUserId, e.listingId,
-                'Your listing was closed before it went live, so our bot is sending your item back to you.')
+        notifyBatch(e, 'On its way back',
+                'Your listing was closed before it went live, so our bot is sending your item back to you.',
+                'Your listings were closed before they went live, so our bot is sending your items back to you.')
     }
 
     /** Tell the seller their deposit is on sale, unless a standing buy order
      *  bought it the moment it went live: the sale has its own message, and
      *  "now live" after it was wrong. */
-    private void notifyLive(EscrowedItem e, Listing activated, String live) {
+    private void notifyLive(EscrowedItem e, Listing activated, String live, String manyLive) {
         if (listingRepository.existsByIdAndStatus(e.listingId, 'SOLD')) return
-        safeNotifySeller(e.sellerUserId, e.listingId, liveMessage(activated, live))
+        String body = liveMessage(activated, live)
+        if (body == live) notifyBatch(e, 'Now live', live, manyLive)
+        else notifyBatch(e, 'Received', body,
+                "We have your items. You're in Away Mode, so the listings stay hidden until you turn Away Mode off in My Stall.")
     }
 
     /** What the seller is told when their deposit lands: away mode keeps the
@@ -2057,15 +2114,32 @@ class SteamEscrowService {
         touch(e)
     }
 
-    private void safeNotifySeller(Long sellerUserId, Long listingId, String body) {
-        if (sellerUserId == null) return
+    private void notifyAcceptOffer(EscrowedItem e) {
+        notifyBatch(e, 'Accept our Steam offer',
+                "Accept the Steam trade offer from our bot to deposit your item — your listing goes live automatically ${goesLiveText()}.".toString(),
+                "Accept each Steam trade offer from our bot to deposit your items — your listings go live automatically ${goesLiveText().replace('your item', 'each item')}.".toString())
+    }
+
+    // Both link to My Stall, not the Trades tab: they are about a listing's skin
+    // (deposit, live, coming back), and refId is a listing id.
+
+    /** A step of a deposit. A bulk listing takes every step many times over, so
+     *  the same step of several items is one bell with their number. */
+    private void notifyBatch(EscrowedItem e, String step, String body, String manyBody) {
+        if (e.sellerUserId == null) return
         try {
-            // My Stall, not the Trades tab: these are about a listing's skin
-            // (deposit, live, coming back), which My Stall shows, and refId is
-            // a listing id, so the bell's ?highlight= on the Trades tab
-            // flashed whichever trade happened to share that number.
-            notificationService?.safePush(sellerUserId, 'TRADE_SENT',
-                    'Steam escrow', body, listingId, '/me/stall')
+            notificationService?.safePushBatched(e.sellerUserId, 'TRADE_DEPOSIT', "${step} · ${itemName(e)}".toString(), body,
+                    "${step} · %d items".toString(), manyBody, e.listingId, '/me/stall')
         } catch (Exception ignore) { /* best-effort */ }
     }
+
+    /** Something went wrong with this one skin: always its own bell. */
+    private void notifyOne(EscrowedItem e, String step, String body) {
+        if (e.sellerUserId == null) return
+        try {
+            notificationService?.safePush(e.sellerUserId, 'TRADE_SENT', "${step} · ${itemName(e)}".toString(), body, e.listingId, '/me/stall')
+        } catch (Exception ignore) { /* best-effort */ }
+    }
+
+    private static String itemName(EscrowedItem e) { e.marketHashName?.trim() ?: 'your item' }
 }

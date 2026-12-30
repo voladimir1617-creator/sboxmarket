@@ -63,6 +63,40 @@ function retryRefusedRead(r, signal, again) {
   });
 }
 
+// ── Shared reads ──────────────────────────────────────────────
+// A signed-in page opening asked for the same trades and counts from two or
+// three places within a second or two. Those now share one answer, at most a
+// few seconds old. It is let go the moment it could be out of date or someone
+// else's: a press or a key, a write (when sent and when answered), an account
+// change, and coming back to the tab or the connection.
+const SHARED_READ_MS = 5000;
+const sharedReads = new Map();
+const forgetSharedReads = () => sharedReads.clear();
+if (typeof window !== 'undefined') {
+  // Asked for before anything on the page hears the same event.
+  // (The window itself: a field taking focus says nothing.)
+  ['focus', 'online', 'sb:trades-changed'].forEach(t => window.addEventListener(t, e => { if (e.target === window) forgetSharedReads(); }, true));
+  // Another tab. The page's own such events only tell of a display setting.
+  window.addEventListener('storage', e => { if (e.isTrusted) forgetSharedReads(); }, true);
+  ['click', 'keydown', 'visibilitychange'].forEach(t => document.addEventListener(t, forgetSharedReads, true));
+  window.addEventListener('pageshow', e => { if (e.persisted) forgetSharedReads(); }, true);
+  // The Offers page also says so when it has only just opened: nothing changed then.
+  window.addEventListener('sb:offers-changed', e => { if (e.detail !== 'opening') forgetSharedReads(); }, true);
+}
+/** GET `url`, or the answer another part of the page has just asked for.
+ *  `fresh` asks again, for the others too. Rejects like fetch. */
+export async function sharedRead(url, fresh = false) {
+  let s = sharedReads.get(url);
+  if (fresh || !s || Math.abs(Date.now() - s.at) > SHARED_READ_MS) {
+    s = { at: Date.now(), p: fetchT(url, { credentials: 'same-origin' }, READ_TIMEOUT_MS) };
+    sharedReads.set(url, s);
+    // A failure is nobody else's answer.
+    const drop = () => { if (sharedReads.get(url) === s) sharedReads.delete(url); };
+    s.p.then(r => { if (!r.ok) drop(); }, drop);
+  }
+  return (await s.p).clone();
+}
+
 // ── Dropped reads ─────────────────────────────────────────────
 // On a weak phone signal one request in many is simply lost, and the page then
 // asked the visitor to press Retry. Ask once more first. Reads only: a lost
@@ -125,8 +159,10 @@ export const ACCOUNT_SWITCHED_KEY = 'sb_account_switched';
       req.headers['X-CSRF-Token'] = token;
       return native(input, req);
     };
+    const changes = isApi && isWrite && !LOOKUP_POST.test(url);
+    if (changes) forgetSharedReads();
     const p = !isApi ? native(input, req)
-      : isWrite ? native(input, req).then(newToken)
+      : isWrite ? native(input, req).then(newToken).finally(() => { if (changes) forgetSharedReads(); })
         : req.retryRefused === false ? native(input, req)
           : native(input, req).catch((e) => askAgainIfDropped(e, req.signal, () => native(input, req)))
             .then((r) => retryRefusedRead(r, req.signal, () => native(input, req)));
@@ -216,7 +252,7 @@ async function safeJson(url, opts, meta) {
   let failure = null;
   let body = null;
   try {
-    const r = await fetchT(url, opts, READ_TIMEOUT_MS);
+    const r = await (meta?.shared ? sharedRead(url) : fetchT(url, opts, READ_TIMEOUT_MS));
     if (!r.ok) {
       // Session-revoked broadcast (batch 604). Before this, a 401 on
       // a read operation (e.g. /api/profile/me after an admin force-
@@ -554,6 +590,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /** Who this page shows as signed in: a question is only ever asked for the account that sent it. */
 export function setMoneyUser(id) {
   if (moneyUser !== (id ?? null)) filedLate.clear();
+  if (shownUser !== null && shownUser !== (id ?? null)) forgetSharedReads();
   moneyUser = id ?? null;
   shownUser = moneyUser ?? shownUser;
   recheckMoney();
@@ -763,7 +800,7 @@ async function writeJsonOnce(url, opts, ms = WRITE_TIMEOUT_MS) {
 // Prime the CSRF cookie on first module load by hitting a cheap GET. If
 // a first-time visitor's first click is a POST we otherwise race the
 // server's cookie-plant.
-try { fetch('/api/wallet', { credentials: 'same-origin' }).then(readServerClock).catch(() => {}); } catch {}
+sharedRead(`${API}/wallet`).then(readServerClock).catch(() => {});
 
 // /api/wallet is never cached, so its Date header is the server's clock now.
 function readServerClock(r) {
@@ -1308,10 +1345,12 @@ export async function cancelListing(listingId) {
 }
 
 // ── Wallet ──────────────────────────────────────────────────────
-export async function fetchWallet() {
+/** `opening`: the page's first read may be the one sent above. Anything that
+ *  decides about money asks afresh. */
+export async function fetchWallet({ opening = false } = {}) {
   try {
-    const r = await fetch(`${API}/wallet`, { credentials: 'same-origin' });
-    readServerClock(r);
+    const r = await (opening ? sharedRead(`${API}/wallet`) : fetch(`${API}/wallet`, { credentials: 'same-origin' }));
+    if (!opening) readServerClock(r);
     if (!r.ok) return null;
     return await r.json();
   } catch (_) { return null; }
@@ -2668,7 +2707,7 @@ export async function checkListingsActive(ids) {
  *  Returns { incomingPending, outgoingPending } — the nav surfaces
  *  incoming (actionable for the seller) as the primary count. */
 export async function fetchOfferCounts() {
-  const data = await safeJson(`${API}/offers/counts`);
+  const data = await safeJson(`${API}/offers/counts`, undefined, { shared: true });
   return data && typeof data === 'object' ? data : null;  // null = load failed
 }
 /** Current sitewide announcement banner or null. Polled every 2 minutes
@@ -2971,7 +3010,7 @@ export async function fetchProfile() {
  *  without rendering a badge. */
 export async function fetchPendingActions() {
   try {
-    const r = await fetch(`${API}/profile/pending-actions`, { credentials: 'same-origin' });
+    const r = await sharedRead(`${API}/profile/pending-actions`);
     if (!r.ok) return null;
     return await r.json();
   } catch (_) { return null; }

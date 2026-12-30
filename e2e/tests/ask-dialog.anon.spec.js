@@ -40,7 +40,7 @@ test.describe('question box', () => {
   test('says what happens to the money and starts on the safe answer', async ({ page }) => {
     const { opener } = await openTrades(page);
     await opener.click();
-    const box = page.getByRole('alertdialog', { name: 'Cancel this trade?' });
+    const box = page.getByRole('alertdialog', { name: 'Cancel your purchase of "Ask Hat"?' });
     await expect(box).toHaveAttribute('aria-modal', 'true');
     await expect(box).toHaveAccessibleDescription(/You will be refunded\..*\$12\.50/s);
     await expect(box.getByRole('button')).toHaveText(['Keep trade', 'Cancel trade']);

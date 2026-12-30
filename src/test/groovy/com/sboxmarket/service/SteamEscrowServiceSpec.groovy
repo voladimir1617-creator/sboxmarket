@@ -142,7 +142,7 @@ class SteamEscrowServiceSpec extends Specification {
         1 * escrowRepository.save({ EscrowedItem e ->
             e.listingId == 10L && e.assetId == '555' && e.depositOfferId == '444' &&
             e.custodyState == EscrowedItem.PENDING_DEPOSIT }) >> { EscrowedItem e -> e }
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
     }
 
     def "deposit: seller without a trade URL holds the listing and records a clear error"() {
@@ -222,7 +222,7 @@ class SteamEscrowServiceSpec extends Specification {
         // listing flipped PENDING_ESCROW -> ACTIVE (now buyable)
         1 * listingRepository.findById(10L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == 'ACTIVE' })
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
     }
 
     def "confirm: accepted but asset not yet in inventory moves to IN_ESCROW_HOLD (no activation)"() {
@@ -355,7 +355,7 @@ class SteamEscrowServiceSpec extends Specification {
         then:
         1 * escrowRepository.findById(5L) >> Optional.of(e)
         1 * bot.getOfferStatus('444') >> SteamBotResult.success([ok: true, status: 'declined'])
-        1 * notificationService.safePush(1L, _, _, _, 10L, '/me/stall')
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, 10L, '/me/stall')
     }
 
     def "confirm: declined deposit offer marks custody FAILED, listing not activated"() {
@@ -372,7 +372,7 @@ class SteamEscrowServiceSpec extends Specification {
         1 * bot.getOfferStatus('444') >> SteamBotResult.success([ok: true, status: 'declined'])
         1 * escrowRepository.save({ EscrowedItem r -> r.custodyState == EscrowedItem.FAILED })
         0 * listingRepository.save(_)
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
     }
 
     // ── return-to-seller ─────────────────────────────────────────────────────
@@ -395,7 +395,7 @@ class SteamEscrowServiceSpec extends Specification {
         1 * escrowRepository.save({ EscrowedItem r ->
             r.custodyState == EscrowedItem.RETURNED && r.returnOfferId == '777' })
         ok
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
     }
 
     def "return: nothing to return when the item is not IN_CUSTODY (e.g. DELIVERED)"() {
@@ -528,7 +528,7 @@ class SteamEscrowServiceSpec extends Specification {
         1 * listingRepository.findById(10L) >> Optional.of(held)
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
         // seller told to re-list
-        1 * notificationService.safePush(1L, _, _, _, _, _)
+        1 * notificationService.safePushBatched(1L, _, _, _, _, _, _, _)
         // sweeper does NOT touch any bot network API (timed-out deposit = item
         // never reached the bot; nothing to return/poll)
         0 * bot.requestItems(_, _, _)
@@ -558,7 +558,7 @@ class SteamEscrowServiceSpec extends Specification {
         // losing path bails BEFORE any listing revert or seller notification
         0 * listingRepository.findById(_)
         0 * listingRepository.save(_)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     def "sweep: a fresh PENDING_DEPOSIT (under the timeout) is left untouched"() {
@@ -576,7 +576,7 @@ class SteamEscrowServiceSpec extends Specification {
         // no claim attempted, no listing touched, no notification fired
         0 * escrowRepository.claimTimeoutPendingDeposit(_, _, _)
         0 * listingRepository.save(_)
-        0 * notificationService.safePush(_, _, _, _, _, _)
+        0 * notificationService._
     }
 
     def "sweep: passes a cutoff of (now - depositTimeoutHours) to the finder"() {

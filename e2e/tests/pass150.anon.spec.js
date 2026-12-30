@@ -70,7 +70,7 @@ test.describe('Steam profile links (real jar)', () => {
 });
 
 test.describe('Stall trust and reviews (real jar)', () => {
-  test('Trust signals rows do not read their decorative glyphs', async ({ page }) => {
+  test('About this seller rows do not read their decorative glyphs', async ({ page }) => {
     await prep(page);
     await useStaticAssets(page);
     await page.goto(`${JAR}/stall/2`);

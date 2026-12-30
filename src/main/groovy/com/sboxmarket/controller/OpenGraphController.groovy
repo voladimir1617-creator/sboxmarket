@@ -425,17 +425,26 @@ class OpenGraphController {
      *  they are always the ones it uses. */
     static final List<String> PAGE_CODE = ['item-modal.js', 'auction-panel.js'].asImmutable()
     @Lazy
-    static volatile String pageCodeLinks = {
-        String app = OpenGraphController.getResource('/static/js/app.js')?.getText('UTF-8') ?: ''
-        PAGE_CODE.collect { f ->
-            def m = app =~ /["'`]\.\/(${java.util.regex.Pattern.quote(f)}(?:\?v=\w+)?)["'`]/
+    static volatile String pageCodeLinks = codeLinks(PAGE_CODE)
+
+    /** The same for the pages drawn from modals.js: fees, sell and the signed-in
+     *  ones (loadRouteMods, and what modals.js imports itself). */
+    static final List<String> ACCOUNT_CODE = (['modals.js', 'csfloat-modals.js', 'account-nav.js', 'trade-protection.js',
+        'seller-payouts.js'] + PAGE_CODE + ['qr.js']).asImmutable()
+    @Lazy
+    static volatile String accountCodeLinks = codeLinks(ACCOUNT_CODE)
+
+    private static String codeLinks(List<String> files) {
+        String code = ['app.js', 'modals.js'].collect { OpenGraphController.getResource('/static/js/' + it)?.getText('UTF-8') ?: '' }.join('\n')
+        files.collect { f ->
+            def m = code =~ /["'`]\.\/(${java.util.regex.Pattern.quote(f)}(?:\?v=\w+)?)["'`]/
             m.find() ? "  <link rel=\"modulepreload\" fetchpriority=\"low\" href=\"/js/${m.group(1)}\">\n" : ''
         }.join('')
-    }()
+    }
 
-    static String injectPageCode(String html) {
+    static String injectPageCode(String html, String links = pageCodeLinks) {
         int at = html == null ? -1 : html.indexOf('</head>')
-        at < 0 ? html : html.substring(0, at) + pageCodeLinks + html.substring(at)
+        at < 0 ? html : html.substring(0, at) + links + html.substring(at)
     }
 
     /** The first page of the market, asked for from the page head: app.js reads
@@ -960,6 +969,9 @@ class OpenGraphController {
         'How do I run an auction as a seller?': [
          'The item returns to your inventory automatically.',
          'If our bot holds the item, it sends it back to your Steam with a trade offer; otherwise the item returns to your inventory automatically.'],
+        'Can I sell the items I own?': [
+         'and it goes live in your stall. When',
+         'and list it. A Steam item goes live after our bot has received and held it; an item you bought from SkinBox goes live at once, and you send it yourself when it sells. When'],
         'Is my money safe?': [
          'until you confirm the item arrived, or until',
          'until you confirm the item arrived, or our bot sees its Steam offer accepted, or until']
@@ -1009,6 +1021,7 @@ class OpenGraphController {
             links + SITE_LINKS, answers))
         // The help centre's own file, or it is only asked for once app.js has run.
         if (path == '/help') out = injectHeadLink(out, '<link rel="modulepreload" href="/js/help-modal.js">')
+        if (path == '/fees') out = injectPageCode(out, accountCodeLinks)
 
         ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
@@ -1407,6 +1420,8 @@ class OpenGraphController {
                           Q('<meta name="robots" content="noindex, nofollow">'))
             // A page kept out of search must not also call itself the home page.
             .replaceFirst(/\s*<link rel="canonical" href[^>]*>/, '')
+        // Not the cart, which app.js draws itself, nor the staff panels.
+        if (!(req.requestURI ==~ '/(cart|admin|csr)/?')) out = injectPageCode(out, accountCodeLinks)
         return ResponseEntity.ok()
             .contentType(MediaType.TEXT_HTML)
             .header('Cache-Control', CorrelationIdFilter.HTML_CACHE_CONTROL)

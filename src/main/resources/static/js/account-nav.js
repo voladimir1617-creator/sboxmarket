@@ -3,6 +3,7 @@
 // The CSS that places it beside the title is in css/account.css (.acct-nav).
 import { h, useRef, useState, useEffect, useLiveRead } from './utils.js';
 import { InfoModal } from './info-modal.js';
+import { sharedRead } from './api.js';
 
 // Sections that live under /profile. ProfileModal renders these as its tabs.
 export const PROFILE_SECTIONS = [
@@ -38,7 +39,7 @@ export const waitsOnMe = (t, uid) => (t.sellerUserId === uid && (t.state === 'PE
 let lastBadges = { uid: null, counts: {} };
 const getJson = async (url) => {
   try {
-    const r = await fetch(url, { credentials: 'same-origin' });
+    const r = await sharedRead(url);
     return r.ok ? await r.json() : null;
   } catch (_) { return null; }
 };

@@ -762,10 +762,30 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
     List<Object[]> summarizeSellerEscrow(@Param("uid") Long uid)
 
     /** Oldest buyer-confirm clock among a seller's sales — the sweeper
-     *  auto-releases each one {@code trade.auto-release-days} after this. */
+     *  auto-releases each one {@code trade.auto-release-days} after this.
+     *  A sale whose latest bot offer the buyer has not accepted is left out:
+     *  the sweeper never pays that one, it hands it to staff
+     *  (TradeService.botOfferAwaitingAcceptance). */
     @Query("""
         SELECT MIN(t.updatedAt) FROM Trade t
         WHERE t.sellerUserId = :uid AND t.state = 'PENDING_BUYER_CONFIRM'
+          AND NOT EXISTS (SELECT a.id FROM SteamDeliveryAttempt a
+                          WHERE a.tradeId = t.id AND a.steamOfferId IS NOT NULL
+                            AND (a.offerState IS NULL OR LOWER(a.offerState) NOT IN ('accepted','delivered','verified'))
+                            AND NOT EXISTS (SELECT b.id FROM SteamDeliveryAttempt b
+                                            WHERE b.tradeId = t.id AND b.steamOfferId IS NOT NULL
+                                              AND b.createdAt > a.createdAt))
     """)
     Long earliestPendingConfirmForSeller(@Param("uid") Long uid)
+
+    /** Open sales of this seller that our bot delivers; same custody states as
+     *  SteamEscrowService.botDeliveredListingIds. */
+    @Query("""
+        SELECT COUNT(t) FROM Trade t
+        WHERE t.sellerUserId = :uid
+          AND t.state IN ('PENDING_SELLER_ACCEPT','PENDING_SELLER_SEND','PENDING_BUYER_CONFIRM')
+          AND EXISTS (SELECT e.id FROM EscrowedItem e
+                      WHERE e.listingId = t.listingId AND e.custodyState IN ('IN_CUSTODY','DELIVERED'))
+    """)
+    long countBotSalesOpen(@Param("uid") Long uid)
 }

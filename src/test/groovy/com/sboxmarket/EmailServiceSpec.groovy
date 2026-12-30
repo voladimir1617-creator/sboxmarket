@@ -607,6 +607,7 @@ class EmailServiceSpec extends Specification {
         1 * mailSender.send(_) >> { MimeMessage msg -> text = fields(msg).text }
         text.contains(opening)
         text.contains('been released from escrow')
+        text.contains('the date is in your wallet under Withdraw')
         text.contains('confirmed receipt') == (days == null && confirmed)
         !text.contains('business days')
 

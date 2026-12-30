@@ -722,7 +722,7 @@ export function DatabaseModal({ onClose, onPickItem, me, onWatchlistIds }) {
                     title: label,
                     'aria-label': label,
                     onClick: (e) => toggleStar(item, e)
-                  }, isStarred ? '♥' : '♡')
+                  }, h(LineIcon, { name: 'heart', size: 18, fill: isStarred }))
                 );
               })()
             ))

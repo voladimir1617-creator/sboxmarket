@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicLong
  * price change.
  */
 @SpringBootTest(properties = [
-    'spring.datasource.url=jdbc:h2:mem:order-no-money;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE'
+    'spring.datasource.url=jdbc:h2:mem:order-no-money;LOCK_TIMEOUT=10000;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE',
+    'spring.jpa.properties.hibernate.generate_statistics=true'
 ])
 @ActiveProfiles("test")
 class BuyOrderNoMoneyDbSpec extends Specification {
@@ -30,6 +31,8 @@ class BuyOrderNoMoneyDbSpec extends Specification {
     @Autowired ListingRepository listingRepo
     @Autowired BuyOrderRepository orderRepo
     @Autowired NotificationRepository notificationRepo
+    @Autowired ListingService listingService
+    @Autowired org.hibernate.SessionFactory sessions
 
     static final AtomicLong SEQ = new AtomicLong(1)
 
@@ -116,6 +119,43 @@ class BuyOrderNoMoneyDbSpec extends Specification {
 
         then:
         bells(buyer).size() == 2
+    }
+
+    /** SQL statements one price change of all these copies takes. */
+    private long statements(SteamUser seller, List<Listing> copies) {
+        sessions.statistics.clear()
+        listingService.bulkAdjustPrices(seller.id, -1G, copies*.id)
+        sessions.statistics.prepareStatementCount
+    }
+
+    def "a price change of many copies costs no more once the buyers without money were told"() {
+        given: "a shelf nobody ordered, and one that buyers without money wait for, two of them tied up in a bid"
+        def (seller, a, b) = [user(0G), item(), item()]
+        def (quiet, wanted) = [a, b].collect { i -> (1..10).collect { row(seller, i, 4G) } }
+        def buyers = (1..8).collect { user(0G) } + (1..2).collect { user(20G) }
+        buyers.takeRight(2).each {
+            def auction = row(seller, item(), 5G, [listingType: 'AUCTION', expiresAt: System.currentTimeMillis() + 3_600_000L])
+            bidService.placeBid(it.id, 'b', auction.id, 18G)
+        }
+        def orders = buyers.collect { order(it, b, 5G) }
+        long plain = statements(seller, quiet)
+
+        when: "first time"
+        long first = statements(seller, wanted)
+
+        then: "each heard once, not looked at again for every copy"
+        buyers.every { bells(it).size() == 1 }
+
+        when: "the orders were edited since, so only today's notice keeps them quiet"
+        orders.each { def o = orderRepo.findById(it.id).get(); o.updatedAt = System.currentTimeMillis() + 1000L; orderRepo.save(o) }
+        long again = statements(seller, wanted)
+        println "[price change statements] plain=$plain first=$first again=$again"
+
+        then:
+        buyers.every { bells(it).size() == 1 }
+        // Per copy: who was told, and for the two with a bid what the matcher itself reads.
+        again - plain <= wanted.size() * 14
+        first - again <= buyers.size() * 14
     }
 
     def "when another order buys, only those ahead of it are told"() {

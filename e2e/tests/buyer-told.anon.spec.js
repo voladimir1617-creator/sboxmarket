@@ -182,7 +182,8 @@ for (const [who, sellerUserId, href] of /** @type {[string, number|null, string]
     await expect(note.getByRole('link')).toHaveAttribute('href', href);
     await page.evaluate(() => scrollTo(0, 0));
     await expect.poll(() => uncovered(note)).toBe(true);
-    const price = await page.locator('.item-price').boundingBox(), box = await note.boundingBox();
+    // The won auction is in front, so the other copy's price is in the line under it.
+    const price = await page.getByTestId('cheaper-copy-note').boundingBox(), box = await note.boundingBox();
     expect(box && price && box.y < price.y).toBe(true);
     await expect(page.locator('.auction-panel').getByRole('link')).toHaveAttribute('href', href);
   });

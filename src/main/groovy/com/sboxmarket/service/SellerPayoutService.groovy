@@ -30,7 +30,8 @@ import java.time.ZoneOffset
  *   <li><b>onBids</b> — the part of the balance backing auctions the seller
  *       is winning; it may overlap held.</li>
  *   <li><b>pending</b> — sales still in escrow (seller has not sent, or the
- *       buyer has not confirmed), net of the platform fee.</li>
+ *       buyer has not confirmed), net of the platform fee; byBot counts the
+ *       ones our bot delivers.</li>
  *   <li><b>onHold</b> — sales parked as DISPUTED; staff decide those.</li>
  *   <li><b>inFlight</b> — withdrawals requested but not yet completed.</li>
  *   <li><b>paidOut</b> — every COMPLETED withdrawal, lifetime.</li>
@@ -67,6 +68,9 @@ class SellerPayoutService {
             bucket.amount = (bucket.amount as BigDecimal) + ((row[1] as BigDecimal) ?: zero)
             bucket.count  = (bucket.count as Long) + ((row[2] as Number)?.longValue() ?: 0L)
         }
+
+        // The seller marks nothing sent on these, so the card must not say so.
+        pending.byBot = (pending.count as Long) > 0L ? tradeRepository.countBotSalesOpen(sellerUserId) : 0L
 
         Long oldestConfirm = tradeRepository.earliestPendingConfirmForSeller(sellerUserId)
         Long nextReleaseAt = oldestConfirm != null ? oldestConfirm + autoReleaseDays * DAY_MS : null
@@ -118,6 +122,7 @@ class SellerPayoutService {
             // One dollar can be both held and on bids; the page needs this to say so.
             balance:               wallet.balance ?: zero,
             heldNextFreeAt:        hold?.nextFreeAt,
+            heldAllFreeAt:         hold?.allFreeAt,
             pending:               pending,
             onHold:                onHold,
             inFlight:              [amount: inFlightAmt, count: (long) inFlightRows.size()],

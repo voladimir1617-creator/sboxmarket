@@ -245,6 +245,15 @@ class NotificationService {
             steamUserRepository?.findByIdForUpdate(n.userId)
             def last = repeatOf(n)
             if (last == null) ring()
+            else if (n.kind == 'SUPPORT_REPLY' && isUrgent(n.refId)) {
+                // Never silent, and never one more line: unless this very ticket
+                // still stands unread, the line there comes back with these words.
+                if (last.read || last.refId != n.refId) {
+                    notificationRepository.reword(last.id, n.title, n.body, n.refId, n.path)
+                    notificationRepository.moveUp(last.id, n.createdAt)
+                    notificationRepository.markUnread(last.id)
+                }
+            }
             // A new ticket's subject says more to staff than the last reply.
             // The order named first is still the one that was passed over.
             else if (!(n.kind in ['SUPPORT_REPLY', 'BUY_ORDER_NO_FUNDS'])) {
@@ -255,6 +264,52 @@ class NotificationService {
                 if (n.kind == 'OFFER_RECEIVED') notificationRepository.markUnread(last.id)
             }
         }
+        lookThenRing(n, look, ring)
+    }
+
+    /**
+     * One notice for a whole batch: twenty listings deposited together are one
+     * thing to the seller. The first rings with `title` and `body`; the next
+     * ones, while it is unread and within the hour, only change it to
+     * `manyTitle` (its %d becomes the count) and `manyBody`. It keeps its place
+     * in the list, so it never pushes a sale down. Once read, the next one rings.
+     *
+     * `body` says which step it is, date included, so it must not name the item,
+     * and `manyBody` must differ from it. `manyTitle` must hold no other number
+     * before the %d.
+     */
+    void safePushBatched(Long userId, String kind, String title, String body, String manyTitle, String manyBody,
+                         Long refId = null, String path = null) {
+        if (userId == null) return
+        try {
+            def n = new Notification(userId: userId, kind: kind, title: TextSanitizer.cap(title, 200),
+                body: TextSanitizer.cap(body, 500), refId: refId, path: path)
+            String many = TextSanitizer.cap(manyBody, 500)
+            Closure ring = {
+                notificationRepository.save(n)
+                trimToCapForUser(userId)
+            }
+            Closure look = {
+                steamUserRepository?.findByIdForUpdate(userId)
+                def last = first(notificationRepository.findUnreadSaying(userId, kind, [n.body, many],
+                    System.currentTimeMillis() - REPEAT_WINDOW_MS, LAST_ONE))
+                // The same item again is a new event, not one more of a batch.
+                if (last == null || (last.body == n.body && last.refId == refId)) {
+                    ring()
+                    return
+                }
+                int before = last.body == many ? ((last.title =~ /\d+/).with { it.find() ? it.group() as Integer : 1 }) : 1
+                notificationRepository.reword(last.id, manyTitle.replace('%d', "${before + 1}"), many, last.refId, path)
+            }
+            lookThenRing(n, look, ring)
+        } catch (Exception e) {
+            log.warn("Batched notification failed for user ${userId} kind=${kind}: ${e.message}")
+        }
+    }
+
+    /** Runs `look` after the caller's commit, in a transaction of its own; if it
+     *  fails the bell rings. */
+    private void lookThenRing(Notification n, Closure look, Closure ring) {
         if (transactionManager == null) {
             look()
             return
@@ -295,7 +350,7 @@ class NotificationService {
             case 'BUY_ORDER_NO_FUNDS':
                 // One a day for all of a buyer's orders: the page it opens marks each.
                 return first(notificationRepository.findRecentOfKind(n.userId, n.kind,
-                    System.currentTimeMillis() - 24L * REPEAT_WINDOW_MS, LAST_ONE))
+                    System.currentTimeMillis() - NO_FUNDS_WINDOW_MS, LAST_ONE))
             case 'REVIEW_RECEIVED':
             case 'REVIEW_DELETED':
                 return first(notificationRepository.findRecentAboutGoneReview(n.userId, n.kind, n.title, n.body, since, LAST_ONE))
@@ -310,15 +365,36 @@ class NotificationService {
                 if (n.path == null || n.path.startsWith('/support')) return null
                 def open = notificationRepository.findUnansweredTicketNotices(n.userId, n.refId,
                     SupportService.AUTO_REPLY_NAME, since, PageRequest.of(0, 50)) ?: []
-                return open.find { it.refId == n.refId } ?:
-                    (open*.refId.unique().size() >= TICKETS_THAT_RING ? open.first() : null)
+                def own = open.find { it.refId == n.refId }
+                if (own != null || open.isEmpty()) return own
+                // Refund and account tickets have an allowance of their own, so
+                // three questions don't silence "my account was hacked".
+                if (isUrgent(n.refId)) {
+                    def ids = notificationRepository.urgentTickets(open*.refId.unique()) ?: []
+                    open = open.findAll { it.refId in ids }
+                }
+                return open*.refId.unique().size() >= TICKETS_THAT_RING ? open.first() : null
         }
         null
+    }
+
+    private boolean isUrgent(Long ticketId) {
+        ticketId != null && !(notificationRepository.urgentTickets([ticketId]) ?: []).isEmpty()
     }
 
     /** Whether this was already said about `refId` since `since`. */
     boolean saidSince(Long userId, String kind, Long refId, Long since) {
         notificationRepository.countRecentByKindAndRef(userId, kind, refId, since ?: 0L) > 0L
+    }
+
+    /** One a day for all of a buyer's orders. */
+    static final long NO_FUNDS_WINDOW_MS = 24L * REPEAT_WINDOW_MS
+
+    /** Those of `userIds` who had such a notice within its window already. */
+    Set<Long> toldOfNoFunds(Collection<Long> userIds) {
+        if (!userIds) return [] as Set
+        (notificationRepository.usersToldSince(userIds, 'BUY_ORDER_NO_FUNDS',
+            System.currentTimeMillis() - NO_FUNDS_WINDOW_MS) ?: []) as Set<Long>
     }
 
     private static Notification first(List<Notification> found) { found ? found.first() : null }
@@ -344,7 +420,7 @@ class NotificationService {
         'WATCHLIST_PRICE_DROP', 'LISTING_MATCH', 'NEW_LISTING_FROM_SELLER', 'SELLER_FOLLOWED', 'CART_ITEM_SOLD',
         'BUY_ORDER_ON_YOUR_ITEM', 'LISTING_UNDERCUT', 'AUCTION_OUTBID', 'AUCTION_LEADING', 'AUCTION_ENDING',
         'TICKET_CLOSED', 'TICKET_AUTO_RESOLVED', 'REPORT_REVIEWED', 'REPORT_ACTIONED',
-        'LOADOUT_DELETED', 'STEAM_INVENTORY', 'WELCOME']) as Set
+        'LOADOUT_DELETED', 'STEAM_INVENTORY', 'WELCOME', 'TRADE_DEPOSIT']) as Set
 
     /** Most rows one push removes. Only an account from before the cap has more. */
     private static final int TRIM_BATCH = 500

@@ -186,6 +186,8 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
           AND (u.banned IS NULL OR u.banned = false)
           AND NOT EXISTS (SELECT w.id FROM Wallet w WHERE w.username = CONCAT('steam_', u.steamId64)
                       AND (w.balance >= :price OR w.frozen = true))
+          AND NOT EXISTS (SELECT n.id FROM Notification n WHERE n.userId = b.buyerUserId AND n.kind = 'BUY_ORDER_NO_FUNDS'
+                      AND (n.createdAt >= :toldSince OR (n.refId = b.id AND n.createdAt >= b.updatedAt)))
         ORDER BY b.maxPrice DESC, b.createdAt ASC
     """)
     List<BuyOrder> findMatchingWithoutMoney(
@@ -193,6 +195,7 @@ interface BuyOrderRepository extends JpaRepository<BuyOrder, Long> {
         @Param("category") String category,
         @Param("rarity")   String rarity,
         @Param("price")    BigDecimal price,
+        @Param("toldSince") Long toldSince,
         org.springframework.data.domain.Pageable page
     )
 

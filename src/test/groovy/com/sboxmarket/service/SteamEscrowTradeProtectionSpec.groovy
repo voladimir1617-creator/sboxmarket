@@ -92,7 +92,7 @@ class SteamEscrowTradeProtectionSpec extends Specification {
         e.heldAssetId == '901'
         e.protectedUntil >= before + 8 * DAY
         l.status == 'PENDING_ESCROW'
-        1 * notificationService.safePush(1L, _, _, { it.contains('goes live on') }, 10L, _)
+        1 * notificationService.safePushBatched(1L, _, _, { it.contains('goes live on') }, _, _, 10L, _)
     }
 
     def "with no window configured, Steam's own non-tradable flag still holds the deposit"() {

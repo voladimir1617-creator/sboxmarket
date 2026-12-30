@@ -49,6 +49,14 @@ class FirstVisitWeightSpec extends Specification {
         waitsFor('item-modal.js') - named == OpenGraphController.PAGE_CODE as Set
     }
 
+    def "the account pages' code named by the server is what modals.js waits for, no more and no less"() {
+        given:
+        def named = (new File(ROOT, 'index.html').getText('UTF-8') =~ /<link rel="modulepreload" href="\/js\/([\w-]+\.js)/).collect { it[1] } as Set
+
+        expect:
+        waitsFor('modals.js') + waitsFor('csfloat-modals.js') - named == OpenGraphController.ACCOUNT_CODE as Set
+    }
+
     def "the typefaces carry only the widths and weights the site uses"() {
         given:
         def css = new File(ROOT, 'css').listFiles().findAll { it.name.endsWith('.css') && it.name != 'fonts.css' }*.text.join('\n')

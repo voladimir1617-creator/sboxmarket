@@ -57,6 +57,9 @@ import spock.lang.Specification
 @ActiveProfiles("test")
 class SideEffectTransactionIsolationIntegrationSpec extends Specification {
 
+    /** An id no user of a sibling spec in the same database reaches. */
+    static final Long NOBODY = 990_000_099L
+
     @Autowired ApplicationContext ctx
 
     NotificationService    notificationService
@@ -112,7 +115,7 @@ class SideEffectTransactionIsolationIntegrationSpec extends Specification {
             // joined the transaction and marked it rollback-only; the fix
             // defers the save to afterCommit so it runs (and fails)
             // post-commit, harmlessly.
-            notificationService.push(99L, null, 'Doomed title', 'body')
+            notificationService.push(NOBODY, null, 'Doomed title', 'body')
         }
 
         then: "the commit succeeded — no UnexpectedRollbackException"
@@ -122,7 +125,7 @@ class SideEffectTransactionIsolationIntegrationSpec extends Specification {
         itemRepository.findById(item.id).get().name == renamed
 
         and: "the doomed notification was NOT written (its deferred save failed silently)"
-        notificationRepository.findForUser(99L,
+        notificationRepository.findForUser(NOBODY,
             org.springframework.data.domain.PageRequest.of(0, 50)).isEmpty()
     }
 

@@ -286,6 +286,79 @@ class QuietBellsDbSpec extends Specification {
         bellsOf(second, 'SUPPORT_REPLY').count { it.title.startsWith('New reply') } == 3
     }
 
+    def "refund and account tickets ring past the limit for questions, on few lines that come back unread"() {
+        given: 'three questions have used up the ordinary allowance'
+        def (customer, csr) = [user(), user('CSR')]
+        3.times { supportService.create(customer.id, 'Cus', "Question ${it}", 'OTHER', 'body') }
+
+        when:
+        def t = supportService.create(customer.id, 'Cus', 'My account was hacked', 'ACCOUNT', 'body')
+
+        then:
+        bellsOf(csr, 'SUPPORT_REPLY').count { it.refId == t.id } == 1
+
+        when: 'staff have seen it, nobody answered, and the customer writes on'
+        bells.markAllRead(csr.id)
+        2.times { supportService.reply(customer.id, 'Cus', t.id, "they are selling my items ${it}") }
+
+        then: 'the same line is new again'
+        def own = bellsOf(csr, 'SUPPORT_REPLY').findAll { it.refId == t.id }
+        own.size() == 1
+        !own[0].read
+        bells.countUnread(csr.id) == 1
+
+        when: 'a flood under the urgent names'
+        def last = null
+        12.times {
+            last = supportService.create(customer.id, 'Cus', "Refund me ${it}", 'REFUND', 'body')
+            supportService.resolve(customer.id, last.id)
+        }
+
+        then: 'staff see the newest, on three lines in all'
+        bellsOf(csr, 'SUPPORT_REPLY').size() == 6
+        bellsOf(csr, 'SUPPORT_REPLY').any { it.refId == last.id && !it.read }
+
+        when: 'the site files a question to a seller under ACCOUNT: not urgent'
+        def ask = supportService.create(customer.id, 'Cus', 'Contact seller · @x', 'ACCOUNT', 'body')
+
+        then:
+        bellsOf(csr, 'SUPPORT_REPLY').every { it.refId != ask.id }
+    }
+
+    def "a batch told by twenty threads at once is one line that keeps its place under a sale"() {
+        given:
+        def u = user()
+        def tell = { String name, Long id ->
+            bells.safePushBatched(u.id, 'TRADE_DEPOSIT', "Received · ${name}", 'Your item is here, live 5 Jan.',
+                'Received · %d items', 'Your items are here, live 5 Jan.', id, '/me/stall')
+        }
+
+        when:
+        tell('Hat 7', 1L)
+        then:
+        bellsOf(u)*.title == ['Received · Hat 7']
+
+        when:
+        earlier(u, 1000L)
+        bells.push(u.id, 'TRADE_REQUESTED', 'New sale', 'x', 9L, '/x')
+        def gate = new CyclicBarrier(19)
+        def pool = Executors.newFixedThreadPool(19)
+        pool.invokeAll((2L..20L).collect { Long id -> ({ gate.await(); tell("Hat ${id}", id) } as java.util.concurrent.Callable) })*.get()
+        pool.shutdown()
+
+        then:
+        bellsOf(u)*.title == ['New sale', 'Received · 20 items']
+        bellsOf(u)[1].body == 'Your items are here, live 5 Jan.'
+
+        when: 'it was read, and one more comes'
+        bells.markAllRead(u.id)
+        tell('Hat 21', 21L)
+
+        then:
+        bellsOf(u)*.title.contains('Received · Hat 21')
+        bells.countUnread(u.id) == 1
+    }
+
     def "#kind rings every time, with the very same words"() {
         given:
         def u = user()

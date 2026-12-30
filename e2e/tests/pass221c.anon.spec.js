@@ -43,7 +43,7 @@ test.describe('pass221c · stall reviews "Show all" across Back (phone, real jar
     await page.goto(`${JAR}/stall/2`);
     await page.getByRole('button', { name: /Show all 24 reviews/ }).click({ timeout: 20_000 });
     await expect(page.locator('.stall-review')).toHaveCount(24);
-    const link = page.getByRole('link', { name: 'Open the catalogue' });
+    const link = page.getByRole('link', { name: 'Open the database' });
     await link.scrollIntoViewIfNeeded();
     const before = await link.boundingBox();
     await link.click();
@@ -62,7 +62,7 @@ test.describe('pass221c · stall reviews "Show all" across Back (phone, real jar
     await page.goto(`${JAR}/stall/2`);
     await page.getByRole('button', { name: /Show all 24 reviews/ }).click({ timeout: 20_000 });
     await expect(page.locator('.stall-review')).toHaveCount(24);
-    const link = page.getByRole('link', { name: 'Open the catalogue' });
+    const link = page.getByRole('link', { name: 'Open the database' });
     await link.scrollIntoViewIfNeeded();
     const before = await link.boundingBox();
     const again = page.waitForResponse(`${JAR}/api/reviews/user/2`);

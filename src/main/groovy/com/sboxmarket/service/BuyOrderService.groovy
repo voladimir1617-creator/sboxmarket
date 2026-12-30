@@ -1121,13 +1121,27 @@ class BuyOrderService {
      * With a `winner`, only those who stood ahead of it: the rest lost nothing.
      * One bell per order until it is changed, and one a day per buyer
      * (NotificationService.repeatOf), however often sellers move their prices.
+     * Who was told is left out by the query: a seller changing 400 prices comes
+     * here 400 times. For the same reason it runs after the match, outside any
+     * transaction: each bell is saved at once, so the next copy sees it. Rung
+     * within the match they all waited until the last copy was done.
      */
     private void tellPassedOver(Listing listing, List<BuyOrder> tiedUp, BuyOrder winner) {
+        if (transactionManager != null &&
+                org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            com.sboxmarket.config.AfterCommitWork.queue(transactionManager, { tellPassedOverNow(listing, tiedUp, winner) } as Runnable)
+        } else {
+            tellPassedOverNow(listing, tiedUp, winner)
+        }
+    }
+
+    private void tellPassedOverNow(Listing listing, List<BuyOrder> tiedUp, BuyOrder winner) {
         try {
             def broke = buyOrderRepository.findMatchingWithoutMoney(
                 listing.item?.id, listing.item?.category, listing.item?.rarity, listing.price,
+                System.currentTimeMillis() - NotificationService.NO_FUNDS_WINDOW_MS,
                 org.springframework.data.domain.PageRequest.of(0, 50)) ?: []
-            Set<Long> told = []
+            Set<Long> told = tiedUp ? new HashSet<Long>(notificationService.toldOfNoFunds(tiedUp*.buyerUserId.unique()) ?: []) : []
             (tiedUp + broke).sort { a, b -> b.maxPrice <=> a.maxPrice ?: a.createdAt <=> b.createdAt }.each { order ->
                 if (winner != null && !(order.maxPrice > winner.maxPrice ||
                         (order.maxPrice == winner.maxPrice && order.createdAt < winner.createdAt))) return
