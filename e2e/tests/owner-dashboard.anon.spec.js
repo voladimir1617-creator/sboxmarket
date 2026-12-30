@@ -95,3 +95,23 @@ test('support: the queue leads to the waiting tickets', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Tickets' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/\/csr\?tab=tickets$/);
 });
+
+for (const on of [true, false]) {
+  test(`the simulator tab is ${on ? 'there where the server lets it run' : 'left out on the real site, by link too'}`, async ({ page }) => {
+    await staff(page, 'ADMIN');
+    await page.route('**/api/admin/stats', (r) => r.fulfill(json({ ...stats(), simulator: on })));
+    await page.goto('/admin?tab=simulator');
+    await expect(page.getByRole('tab', { name: /^Tickets/ })).toHaveText('Tickets2');
+    await expect(page.getByRole('tab', { name: 'Simulator' })).toHaveCount(on ? 1 : 0);
+    await expect(page.getByRole('tab', { name: on ? 'Simulator' : 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
+  });
+}
+
+test('on PostgreSQL the Health page says who makes the backups, with no false alarm', async ({ page }) => {
+  await staff(page, 'ADMIN');
+  await page.route('**/api/admin/health', (r) => r.fulfill(json({ backup: { applies: false, state: 'stale', reason: 'no-status-file' } })));
+  await page.goto('/admin?tab=health');
+  const card = page.locator('.health-card').filter({ hasText: 'Backups are made by your database host' });
+  await expect(card).toContainText('Not checked here');
+  await expect(page.getByText(/STALE|H2 backup/)).toHaveCount(0);
+});

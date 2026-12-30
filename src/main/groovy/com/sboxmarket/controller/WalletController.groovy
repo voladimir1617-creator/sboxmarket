@@ -360,8 +360,8 @@ class WalletController {
      *  rows and the admin tools use both), so both feed one tile. Adjustments
      *  are staff corrections, not activity, and are left out. The summary
      *  query reports a REFUND with no listing (a deposit refunded to the
-     *  card, money out) as DEPOSIT_REFUND, so it no longer shows on the
-     *  Bought tile as "$X refunded". */
+     *  card, money out) as DEPOSIT_REFUND: it has its own figure, named under
+     *  Deposited and never under Paid. */
     static final Map<String, String> ACTIVITY_KIND = [
         DEPOSIT:    'deposits',
         SALE:       'sales',
@@ -369,6 +369,7 @@ class WalletController {
         WITHDRAW:   'withdrawals',
         WITHDRAWAL: 'withdrawals',
         REFUND:     'refunds',
+        DEPOSIT_REFUND: 'depositRefunds',
         // Ledger rows of type PURCHASE that buy no item: the Trade Protection
         // fee and a protection refund taken back each have their own figure.
         PROTECTION_FEE:      'protection',
@@ -418,7 +419,7 @@ class WalletController {
     }
 
     private static Map<String, Map> emptyActivity() {
-        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'protection', 'reversals'].collectEntries {
+        ['deposits', 'sales', 'purchases', 'withdrawals', 'refunds', 'depositRefunds', 'protection', 'reversals'].collectEntries {
             [(it): [amount: BigDecimal.ZERO, count: 0L]]
         }
     }

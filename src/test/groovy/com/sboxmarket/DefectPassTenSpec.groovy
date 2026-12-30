@@ -188,6 +188,53 @@ class DefectPassTenSpec extends Specification {
         offerService.outgoingWithExpiry(buyer.id)*.itemId == [it.id]
     }
 
+    def "a seller with only waiting deposits stays away, and what he lists next is hidden"() {
+        given:
+        def seller = user()
+        def held = listing(item(), '5.00', [sellerUserId: seller.id, status: 'PENDING_ESCROW'])
+
+        when:
+        listingService.setAwayMode(seller.id, true, null)
+
+        then:
+        listingRepo.findById(held.id).get().hidden
+        listingService.isAway(seller.id)
+
+        when: 'his next deposit is listed'
+        def next = new Listing(sellerUserId: seller.id, status: 'PENDING_ESCROW')
+        listingService.hideIfSellerAway(next)
+
+        then:
+        next.hidden
+
+        when:
+        listingService.setAwayMode(seller.id, false, null)
+
+        then:
+        !listingRepo.findById(held.id).get().hidden
+        !listingService.isAway(seller.id)
+    }
+
+    def "the seller's sold list marks the sale in dispute, and only that one"() {
+        given:
+        def seller = user(); def buyer = user()
+        def sales = ['DISPUTED', 'VERIFIED'].collect { state ->
+            def l = listing(item(), '15.00', [sellerUserId: seller.id, buyerUserId: buyer.id, status: 'SOLD', soldAt: System.currentTimeMillis()])
+            tradeRepo.save(new Trade(listingId: l.id, itemId: l.item.id, itemName: l.item.name, buyerUserId: buyer.id,
+                sellerUserId: seller.id, price: l.price, feeAmount: new BigDecimal('0.30'), state: state))
+            l
+        }
+        def req = anon()
+        req.session.setAttribute(SteamAuthController.SESSION_USER_ID, seller.id)
+
+        when:
+        def rows = listingController.myStallSold(req).body
+
+        then:
+        rows.find { it.id == sales[0].id }.inDispute == true
+        rows.find { it.id == sales[1].id }.inDispute == null
+    }
+
     // ── Public stall ──────────────────────────────────────────────
 
     def "the away banner counts only what away mode hid"() {

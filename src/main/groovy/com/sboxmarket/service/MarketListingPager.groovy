@@ -62,12 +62,15 @@ class MarketListingPager {
         BigDecimal budget
         /** Leave out this seller's listings: the viewer's own ("Hide mine"). */
         Long hideSellerId
+        /** Only copies that go to the buyer's Steam account ("Goes to Steam"):
+         *  a player's. One SkinBox sells itself stays on SkinBox. */
+        boolean toSteam
         /** Not a filter: the front page's picks instead of a page (see showcase()). */
         boolean showcase
         /** Not a filter: one row per item, in the asked order (see byItem()). */
         boolean byItem
 
-        boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null || hideSellerId != null }
+        boolean any() { deals || minDiscountPct > 0 || newOnly || budget != null || hideSellerId != null || toSteam }
     }
 
     static final long NEW_FOR_MS = 24L * 60L * 60L * 1000L
@@ -155,6 +158,10 @@ class MarketListingPager {
             where << ' AND (l.sellerUserId IS NULL OR l.sellerUserId <> :hideSeller)'
             params.hideSeller = quick.hideSellerId
         }
+
+        // "Has a seller", with a bound value: a query without one is taken for the
+        // whole market by byItem and showcase, which remember its order.
+        if (quick?.toSteam) { where << ' AND l.sellerUserId >= :anySeller'; params.anySeller = 0L }
 
         if (quick?.showcase) return showcase(where.toString(), params, limit)
         if (quick?.byItem) return byItem(ITEM_ORDER[sort] ? sort : 'price_asc', where.toString(), params, freshSince, offset, limit)

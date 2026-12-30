@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 // The delivery note under an item's Buy button ("Delivery is not instant…" or
-// "Delivered in-platform…") drew its 12px body text in the faintest grey on
+// "Stays on SkinBox…") drew its 12px body text in the faintest grey on
 // its raised panel, about 3.5:1, under the 4.5:1 that small text needs.
 test('the delivery note on an item page is readable on its panel', async ({ page }) => {
   await page.goto('/item/12');

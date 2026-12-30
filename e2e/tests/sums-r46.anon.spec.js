@@ -30,8 +30,7 @@ test('My Stall calls all unfinished sales "in escrow", and says what of the bala
   });
   await page.goto('/me/stall');
   const card = page.getByTestId('seller-payouts');
-  await expect(card.locator('p')).toContainText('$13,680.20 in escrow', { timeout: 20_000 });
-  await expect(card.locator('p')).toContainText('$32.44 of the total is in dispute.');
+  await expect(card.locator('p')).toHaveText('$18,409.95 ready to withdraw Also $13,680.20 in escrow, $32.44 of it in dispute.', { timeout: 20_000 });
   await card.getByRole('button', { name: 'Payout details' }).click();
   await expect(card.locator('[data-kind="pending"]')).toHaveText('In escrow$13,680.206 open sales · $32.44 of it in dispute');
   await expect(card.locator('[data-kind="available"]')).toContainText('Ready to cash out · $2,471.83 of it backs your bids');

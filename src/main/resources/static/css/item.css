@@ -17,6 +17,7 @@
 .item-note.is-warn { background:var(--warn-soft) }
 .item-note.is-warn strong { color:var(--warn) }
 .item-note.is-bad { background:var(--down-soft) }
+.item-note.is-ok { background:var(--up-soft) }
 .item-note.is-bad strong { color:var(--down) }
 
 /* quick amounts under a money field */
@@ -270,6 +271,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .cart-confirm-panel > .delivery-expectation { margin:18px 0 14px; padding-top:18px }
 .cart-confirm-panel > .item-note { margin:16px 0 0 }
 .cart-confirm-list { margin-top:18px }
+.item-note + .buy-confirm-tradeurl { margin-top:12px }
 .cart-confirm-row { display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:10px 0 }
 .cart-confirm-row > :first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .cart-confirm-row .is-warn { margin-left:8px; font-size:13px }
@@ -287,7 +289,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
 .buy-confirm-tradeurl { display:grid; gap:8px; margin:0 0 12px; padding:16px; border-radius:var(--r-md); background:var(--bg-2) }
 .buy-confirm-tradeurl-label { font-weight:650 }
 .buy-confirm-tradeurl .wallet-error { margin:0 }
-.buy-confirm-protection-note { padding:14px 0 0; color:var(--ink-3); font-size:13px }
+.delivery-expectation summary { width:fit-content; padding:8px 0 }
 .report-form { display:grid; gap:8px; padding:20px 0 0 }
 .report-form select, .report-form input { width:100% }
 .report-label { display:flex; justify-content:space-between; gap:12px; margin-top:6px; font-weight:600 }
@@ -455,3 +457,7 @@ button.modal-demand-chip:hover { color:var(--ink); text-decoration:underline; te
   .results-actions .btn span span { position:absolute; width:1px; overflow:hidden; clip-path:inset(50%) }
 }
 @media (max-width: 359px) { .results-meta { font-size:13px } .results-actions .btn > span:last-child { position:absolute; width:1px; overflow:hidden; clip-path:inset(50%) } }
+.hero-search { max-width:480px; margin-top:28px }
+@media (max-width: 860px) { .hero-search { margin-top:14px } }
+@media (max-width: 480px) { .hero-window > :first-child .plate { aspect-ratio:4 / 3 } }
+@media (max-width: 380px) { .hero-window > :first-child .plate { aspect-ratio:3 / 2 } }

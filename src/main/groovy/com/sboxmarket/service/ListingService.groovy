@@ -345,17 +345,29 @@ class ListingService {
         // hides, and coming back un-hides only those, so a listing the
         // seller hid by hand stays hidden (and doesn't read as "away").
         def active = listingRepository.findActiveBySeller(sellerUserId) ?: []
+        // Listings waiting for their bot deposit are marked too, so they go on
+        // sale hidden, and away mode stays on while nothing else is listed.
+        def waiting = listingRepository.findPendingEscrowBySeller(sellerUserId) ?: []
         def listings = hidden
             ? active.findAll {
                 !Boolean.TRUE.equals(it.hidden) &&
                 !(it.listingType == 'AUCTION' && (it.bidCount ?: 0) > 0)
               }
             : awayHiddenRows(active)
-        listings.each {
+        def held = hidden ? waiting.findAll { !Boolean.TRUE.equals(it.hidden) } : markedAway(waiting)
+        // Away without a return date is stored on the rows it hides. With none
+        // the switch turned itself off again, and what the seller listed next
+        // went on sale in public.
+        if (hidden && awayUntil == null && listings.isEmpty() && held.isEmpty() &&
+                awayHiddenRows(active).isEmpty() && markedAway(waiting).isEmpty()) {
+            throw new BadRequestException('AWAY_NEEDS_DATE',
+                'You have nothing to hide right now, so Away Mode needs a return date to stay on.')
+        }
+        (listings + held).each {
             it.hidden = hidden
             it.tradeLink = hidden ? AWAY_MARKER : null
         }
-        listingRepository.saveAll(listings)
+        listingRepository.saveAll(listings + held)
         if (!hidden) rematchUnhidden(listings)
         // Re-compute the denormalised Item.lowestPrice for every item a
         // hidden-or-unhidden listing touches. Without this, an item
@@ -364,7 +376,7 @@ class ListingService {
         def touched = new HashSet<Long>()
         listings.each { if (it.item?.id != null) touched.add(it.item.id) }
         touched.each { updateItemFloorPrice(it) }   // not caught: see bulkAdjustPrices
-        listings.size()
+        listings.size() + held.size()
     }
 
     /**
@@ -532,10 +544,14 @@ class ListingService {
      *  existed carry none: when nothing is marked and every active row is
      *  hidden, that is the old whole-stall away state, so all come back. */
     private static List<Listing> awayHiddenRows(List<Listing> active) {
-        def marked = active.findAll { Boolean.TRUE.equals(it.hidden) && it.tradeLink == AWAY_MARKER }
+        def marked = markedAway(active)
         if (!marked.isEmpty()) return marked
         if (isLegacyAwayStall(active)) return active
         []
+    }
+
+    private static List<Listing> markedAway(List<Listing> rows) {
+        rows.findAll { Boolean.TRUE.equals(it.hidden) && it.tradeLink == AWAY_MARKER }
     }
 
     /** When the away marker started being written (2026-10-09 00:00 UTC).
@@ -593,7 +609,7 @@ class ListingService {
      *  rest of the stall and comes back with it. Without this an away seller
      *  sold items nobody was there to send. */
     void hideIfSellerAway(Listing l) {
-        if (l?.sellerUserId == null || l.status != 'ACTIVE' || Boolean.TRUE.equals(l.hidden)) return
+        if (l?.sellerUserId == null || !(l.status in ['ACTIVE', 'PENDING_ESCROW']) || Boolean.TRUE.equals(l.hidden)) return
         if (!isAway(l.sellerUserId)) return
         l.hidden = true
         l.tradeLink = AWAY_MARKER
@@ -605,7 +621,7 @@ class ListingService {
         (until != null && until > System.currentTimeMillis()) || countAwayHiddenActive(sellerUserId) > 0L
     }
 
-    /** Active listings away mode is currently hiding. */
+    /** Listings away mode is currently hiding, waiting deposits included. */
     long countAwayHiddenActive(Long sellerUserId) {
         if (sellerUserId == null) return 0L
         listingRepository.countAwayHiddenActiveBySeller(sellerUserId)
@@ -648,6 +664,10 @@ class ListingService {
                     listingRepository.saveAll(listings)
                     rematchUnhidden(listings)
                 }
+                // Still waiting for their bot deposit: they go on sale in view again.
+                def held = markedAway(listingRepository.findPendingEscrowBySeller(user.id) ?: [])
+                held.each { it.hidden = false; it.tradeLink = null }
+                if (!held.isEmpty()) listingRepository.saveAll(held)
                 user.awayModeUntil = null
                 steamUserRepository.save(user)
                 // Re-compute the denormalised Item.lowestPrice / isListed

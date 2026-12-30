@@ -478,6 +478,8 @@ class WalletControllerSpec extends Specification {
             // the legacy spelling lands in the same tile
             ['WITHDRAWAL', 1L, new BigDecimal('5.00')]   as Object[],
             ['REFUND',     1L, new BigDecimal('9.99')]   as Object[],
+            // a deposit sent back to the card, named apart from purchase refunds
+            ['DEPOSIT_REFUND', 1L, new BigDecimal('5.00')] as Object[],
             // staff corrections are not activity
             ['ADJUSTMENT_CREDIT', 1L, new BigDecimal('1.00')] as Object[],
         ]
@@ -491,6 +493,7 @@ class WalletControllerSpec extends Specification {
         all.purchases   == [amount: new BigDecimal('9.99'),   count: 1L]
         all.withdrawals == [amount: new BigDecimal('25.00'),  count: 2L]
         all.refunds     == [amount: new BigDecimal('9.99'),   count: 1L]
+        all.depositRefunds == [amount: new BigDecimal('5.00'), count: 1L]
         !all.containsKey('adjustments')
     }
 

@@ -469,6 +469,8 @@ class BackupFreshnessReporter {
         }
         Map report = assess(status, now, maxAgeMinutes())
         report.statusPath = path
+        // The watched job copies an H2 file; on Postgres its verdict says nothing.
+        report.applies = !onPostgres()
         if (status != null && !status.is(UNREADABLE)) {
             // Detail that is admin-only by placement: it names the archive
             // worth stealing and the size of the money tables.
@@ -516,10 +518,12 @@ class BackupFreshnessReporter {
     @Scheduled(fixedDelay = 60L * 60L * 1000L, initialDelay = 60L * 60L * 1000L)
     void reportOnSchedule() { check() }
 
+    private boolean onPostgres() { datasourceUrl?.startsWith('jdbc:postgresql:') }
+
     private void check() {
         // The watched job copies an H2 file. On a Postgres server its banner
         // sends the operator after a Windows task that has nothing to do there.
-        if (datasourceUrl?.startsWith('jdbc:postgresql:')) {
+        if (onPostgres()) {
             if (lastLoggedState == null) {
                 log.warn('This database is Postgres, so the H2 backup check does not apply and nothing here watches its backups. ' +
                          "Turn on the database host's daily backups, or schedule deploy/backup-db.sh.")

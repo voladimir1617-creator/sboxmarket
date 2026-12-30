@@ -100,7 +100,7 @@ class SteamDeliveryService {
     boolean pollerEnabled = true
 
     /** Default trade-offer message attached to outgoing offers. */
-    @Value('${steam.delivery.offer-message:sboxmarket delivery}')
+    @Value('${steam.delivery.offer-message:SkinBox delivery}')
     String offerMessage
 
     /** Key for the buyer's delivery code. Falls back to the unsubscribe
@@ -266,8 +266,8 @@ class SteamDeliveryService {
             try { steamEscrowService?.markDelivered(trade.listingId) } catch (Exception ignore) {}
             log.warn("SteamDelivery: buyer accepted offer ${offer.steamOfferId} on DISPUTED trade ${trade.id}; " +
                     "the buyer has the item — staff must not refund it")
-            safeNotifySeller(trade,
-                "The buyer accepted the Steam trade offer for trade #${trade.id} after opening a dispute. Staff will take this into account.")
+            safeNotifySeller(trade, 'Buyer accepted the offer',
+                "The buyer accepted the Steam trade offer for ${named(trade)} after opening a dispute. Staff will take this into account.")
         } else {
             recordAttempt(trade.id, offer.steamOfferId, status, 'POLL', true, 'trade is disputed')
         }
@@ -346,8 +346,8 @@ class SteamDeliveryService {
             // Link the buyer to the bot's actual offer; their own partner
             // trade URL opened a new-trade page addressed to themselves.
             advanceMarkSent(trade, res.offerId ? "https://steamcommunity.com/tradeoffer/${res.offerId}/".toString() : tradeUrl)
-            safeNotifyBuyer(trade,
-                "A trade offer for your purchase (trade #${trade.id}) has been sent by our bot. Accept it in Steam to complete delivery.")
+            safeNotifyBuyer(trade, 'Accept our Steam offer',
+                "Our bot has sent you a Steam trade offer for ${named(trade)}. Accept it in Steam to complete delivery.")
         } else {
             // No offer id is persisted. A transient failure (rate limit / not
             // ready / transport) is retried next tick; one the sidecar marks
@@ -418,10 +418,11 @@ class SteamDeliveryService {
             // or the seller/staff can act; the existing seller-timeout / dispute
             // paths remain the money authority.
             log.warn("SteamDelivery: offer ${offer.steamOfferId} for trade ${trade.id} is terminal (${status}); leaving money state to TradeService")
-            safeNotifySeller(trade, SteamBotResult.sellerNoticeFor(status, trade.itemName))
-            String buyerNotice = "Your Steam trade offer for trade #${trade.id} was ${status}."
+            safeNotifySeller(trade, status == 'declined' ? 'Buyer declined' : 'Not delivered', SteamBotResult.sellerNoticeFor(status, trade.itemName))
+            String buyerNotice = status == 'invalid_items' ? "Our bot's Steam trade offer for ${named(trade)} ended without delivery."
+                    : "Your Steam trade offer for ${named(trade)} was ${status}."
             if (status == 'declined') buyerNotice += ' ' + SteamEscrowService.DECLINE_API_KEY_ADVICE
-            safeNotifyBuyer(trade, buyerNotice)
+            safeNotifyBuyer(trade, status == 'declined' ? 'Steam offer declined' : 'Not delivered', buyerNotice)
         } else if (res.inEscrow) {
             log.info("SteamDelivery: offer ${offer.steamOfferId} for trade ${trade.id} is in Steam escrow/hold; will keep polling until it clears")
         } else {
@@ -571,19 +572,24 @@ class SteamDeliveryService {
         }
     }
 
-    private void safeNotifyBuyer(Trade trade, String body) {
+    private static String named(Trade t) { t.itemName ? "\"${t.itemName}\"" : "trade #${t.id}" }
+
+    /** What happened, then the item: "Buyer declined · Wizard Hat". */
+    private static String titled(String step, Trade t) { "${step} · ${t.itemName ?: "trade #${t.id}"}" }
+
+    private void safeNotifyBuyer(Trade trade, String step, String body) {
         if (trade?.buyerUserId == null) return
         try {
             notificationService?.safePush(trade.buyerUserId, 'TRADE_SENT',
-                    "Steam delivery · trade #${trade.id}", body, trade.id, '/profile?tab=trades')
+                    titled(step, trade), body, trade.id, '/profile?tab=trades')
         } catch (Exception ignore) { /* best-effort */ }
     }
 
-    private void safeNotifySeller(Trade trade, String body) {
+    private void safeNotifySeller(Trade trade, String step, String body) {
         if (trade?.sellerUserId == null) return
         try {
             notificationService?.safePush(trade.sellerUserId, 'TRADE_SENT',
-                    "Steam delivery · trade #${trade.id}", body, trade.id, '/profile?tab=trades')
+                    titled(step, trade), body, trade.id, '/profile?tab=trades')
         } catch (Exception ignore) { /* best-effort */ }
     }
 }

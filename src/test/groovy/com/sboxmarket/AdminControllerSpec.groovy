@@ -154,7 +154,22 @@ class AdminControllerSpec extends Specification {
         def resp = controller.stats(req)
 
         then:
-        resp.body.is(snap)
+        resp.body == snap + [simulator: false]
+    }
+
+    def "stats() says whether the simulator may run here, so the menu can leave it out (refusal: #refusal)"() {
+        given:
+        adminSession()
+        adminService.dashboardStats() >> [users: 1]
+        controller.adminSimulatorService = Mock(com.sboxmarket.service.AdminSimulatorService) { refusalReason() >> refusal }
+
+        expect:
+        controller.stats(req).body.simulator == shown
+
+        where:
+        refusal            | shown
+        null               | true
+        'real money moves' | false
     }
 
     def "systemHealth() is admin-gated"() {

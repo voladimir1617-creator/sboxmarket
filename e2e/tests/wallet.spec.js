@@ -113,6 +113,20 @@ test('a protection refund taken back is named apart from what was bought', async
   await expect(bought).toContainText('none · $57.50 refund taken back');
 });
 
+// Staff can send a deposit back to the card: money out that is not a withdrawal.
+test('a deposit sent back to the card is named under Deposited', async ({ page }) => {
+  const b = (amount, count) => ({ amount, count });
+  const none = b(0, 0);
+  const win = { deposits: b(67.37, 2), sales: none, purchases: b(32.87, 3), withdrawals: none, refunds: b(20, 2), depositRefunds: b(5, 1) };
+  await page.route('**/api/wallet/activity', (route) => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ windows: { '7d': win, '30d': win, all: win } }),
+  }));
+  await page.goto('/wallet');
+  const tiles = page.getByTestId('wallet-activity');
+  await expect(tiles.locator('[data-kind="deposits"]')).toContainText('2 deposits · $5.00 sent back to your card', { timeout: 15_000 });
+  await expect(tiles.locator('[data-kind="purchases"]')).toContainText('$20.00 refunded');
+});
+
 // The payout-method icon was painted var(--accent) on a tile whose selected
 // background IS the accent, so "Bank Account / Stripe" showed a blank blue
 // square. The glyph must not be the colour of the tile behind it.

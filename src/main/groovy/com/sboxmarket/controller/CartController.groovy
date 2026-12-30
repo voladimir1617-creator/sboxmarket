@@ -131,10 +131,15 @@ class CartController {
                 // the expected price as the authoritative ceiling, checked
                 // against the row buy() actually charges (same as
                 // ListingController's single buy).
-                def res = com.sboxmarket.config.SaleWatch.confirm {
-                    expected != null
-                        ? purchaseService.buy(wallet.id, userId, id, expected)
-                        : purchaseService.buy(wallet.id, userId, id)
+                def res = com.sboxmarket.config.WalletRace.again(expected, {
+                    def now = listingRepository.findById(id).orElse(null)
+                    now?.status != 'ACTIVE' || com.sboxmarket.util.ListingSight.offMarket(now) ? null : now.price
+                }) {
+                    com.sboxmarket.config.SaleWatch.confirm {
+                        expected != null
+                            ? purchaseService.buy(wallet.id, userId, id, expected)
+                            : purchaseService.buy(wallet.id, userId, id)
+                    }
                 }
                 results << [listingId: id, status: 'OK', newBalance: res.newBalance]
                 successCount++
@@ -168,6 +173,9 @@ class CartController {
                     results << [listingId: id, status: 'FAILED', code: 'PRICE_CHANGED',
                                 error: "The price moved from \$${expected} to \$${now.price}. You were not charged.",
                                 expected: expected, actual: now.price]
+                } else if (now?.status == 'ACTIVE' && com.sboxmarket.config.WalletRace.lostWallet(e)) {
+                    results << [listingId: id, status: 'FAILED', code: 'WALLET_BUSY',
+                                error: com.sboxmarket.config.WalletRace.BUSY]
                 } else if (now?.status == 'ACTIVE') {
                     results << [listingId: id, status: 'FAILED', code: 'LISTING_CHANGED',
                                 error: 'This listing changed while you were buying it — try again']

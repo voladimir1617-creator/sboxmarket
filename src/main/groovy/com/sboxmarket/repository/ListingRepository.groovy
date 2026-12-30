@@ -556,9 +556,10 @@ interface ListingRepository extends JpaRepository<Listing, Long> {
     @Query("SELECT COUNT(l) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE' AND l.hidden = true")
     long countHiddenActiveBySeller(@Param("uid") Long uid)
 
-    /** Active rows that away mode hid (see ListingService.AWAY_MARKER),
-     *  as opposed to rows the seller hid one by one. */
-    @Query("SELECT COUNT(l) FROM Listing l WHERE l.sellerUserId = :uid AND l.status = 'ACTIVE' AND l.hidden = true AND l.tradeLink = 'AWAY'")
+    /** Rows that away mode hid (see ListingService.AWAY_MARKER), as opposed
+     *  to rows the seller hid one by one. One waiting for its bot deposit
+     *  counts: it keeps away mode on while nothing is on sale yet. */
+    @Query("SELECT COUNT(l) FROM Listing l WHERE l.sellerUserId = :uid AND l.status IN ('ACTIVE', 'PENDING_ESCROW') AND l.hidden = true AND l.tradeLink = 'AWAY'")
     long countAwayHiddenActiveBySeller(@Param("uid") Long uid)
 
     /** Most-recent listedAt timestamp across every ACTIVE listing the

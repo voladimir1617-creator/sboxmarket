@@ -90,6 +90,68 @@ class LostPurchaseRaceMessageSpec extends Specification {
         !e.message.contains('bought')
     }
 
+    private static ObjectOptimisticLockingFailureException lostWallet() {
+        new ObjectOptimisticLockingFailureException(Wallet, 500L)
+    }
+
+    def "a buy that only lost the buyer's own wallet is made again at the same price"() {
+        given:
+        listingService.findById(7L) >> new Listing(id: 7L, status: 'ACTIVE', price: 4G)
+
+        when:
+        def r = listings.buy(7L, [expectedPrice: '4.00'], req)
+
+        then:
+        2 * purchaseService.buy(500L, 10L, 7L, 4G) >> { throw lostWallet() } >> [transactionId: 1L, newBalance: 96G, listing: new Listing(id: 7L, price: 4G)]
+        r.body.newBalance == 96G
+    }
+
+    def "a buy is not made again when the listing is now #status at #price"() {
+        given:
+        listingService.findById(7L) >>> [new Listing(id: 7L, status: 'ACTIVE', price: 4G), new Listing(id: 7L, status: status, price: price)]
+
+        when:
+        listings.buy(7L, [expectedPrice: '4.00'], req)
+
+        then:
+        1 * purchaseService.buy(500L, 10L, 7L, 4G) >> { throw lostWallet() }
+        thrown(problem)
+
+        where:
+        status   | price | problem
+        'ACTIVE' | 3G    | BadRequestException
+        'ACTIVE' | 5G    | BadRequestException
+        'SOLD'   | 4G    | ObjectOptimisticLockingFailureException
+    }
+
+    def "a buy without an agreed price is tried once and the answer names the wallet, not the listing"() {
+        given:
+        listingService.findById(7L) >> new Listing(id: 7L, status: 'ACTIVE', price: 4G)
+
+        when:
+        listings.buy(7L, null, req)
+
+        then:
+        1 * purchaseService.buy(500L, 10L, 7L) >> { throw lostWallet() }
+        def e = thrown(ConflictException)
+        e.code == 'WALLET_BUSY'
+        !e.message.contains('listing')
+    }
+
+    def "a cart row that only lost the wallet is made again, and says so when it keeps losing"() {
+        given:
+        listingRepository.findById(_) >> { Long id -> Optional.of(new Listing(id: id, status: 'ACTIVE', price: 4G)) }
+
+        when:
+        def rows = cart.checkout([listingIds: [7L, 8L], expectedPrices: ['7': '4.00', '8': '4.00']], req).body.results
+
+        then:
+        2 * purchaseService.buy(500L, 10L, 7L, 4G) >> { throw lostWallet() } >> [newBalance: 96G, listing: new Listing(id: 7L, price: 4G)]
+        com.sboxmarket.config.WalletRace.TRIES * purchaseService.buy(500L, 10L, 8L, 4G) >> { throw lostWallet() }
+        rows*.status == ['OK', 'FAILED']
+        rows[1].code == 'WALLET_BUSY'
+    }
+
     def "buy that loses to a real sale still surfaces the lock failure (LISTING_NOT_AVAILABLE)"() {
         given:
         listingService.findById(7L) >>> [new Listing(id: 7L, status: 'ACTIVE', price: 4G),

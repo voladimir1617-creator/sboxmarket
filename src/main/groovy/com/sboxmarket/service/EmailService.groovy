@@ -1299,6 +1299,43 @@ If you believe the dispute is fraudulent or retaliatory, flag that directly in t
         send(toEmail, subject, body, 'TRADES')
     }
 
+    /** A sale put on hold for staff by the site itself, not by a dispute one
+     *  side filed. Twin of the seller's "On hold" bell. */
+    void sendSaleOnHold(String toEmail, String displayName, String itemName, String why, BigDecimal payout, Long tradeId) {
+        if (!toEmail) return
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+Your sale of ${itemName ?: 'an item'} is on hold. ${why}
+
+The buyer's payment stays in escrow while our staff decide: either you get ${usd(payout)}, or the buyer is refunded. See it under Trades:
+${publicUrl}/profile?tab=trades
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, "Sale on hold · ${itemName ?: 'trade #' + tradeId}", body, 'TRADES')
+    }
+
+    /** Listings cancelled because the seller did not accept the bot's deposit
+     *  offers in time: one email for all of them. Twin of the bell. */
+    void sendDepositsTimedOut(String toEmail, String displayName, List<String> items, String within) {
+        if (!toEmail || !items) return
+        boolean one = items.size() == 1
+        def body = """\
+Hi ${displayName ?: 'there'},
+
+Our bot did not receive ${one ? 'this item' : 'these items'} within ${within}, so ${one ? 'the listing was' : 'the listings were'} cancelled:
+
+${items.collect { '• ' + it }.join('\n')}
+
+Any Steam offer our bot had sent is withdrawn. To sell ${one ? 'it' : 'them'}, list ${one ? 'it' : 'them'} again and accept the new ${one ? 'offer' : 'offers'} in Steam within ${within}:
+${publicUrl}/sell
+
+— The SkinBox team
+""".stripIndent()
+        send(toEmail, one ? "Listing cancelled · ${items[0]}" : "${items.size()} listings cancelled", body, 'TRADES')
+    }
+
     /** Buyer-facing email when the seller marks the Steam trade offer
      *  sent (batch 565). The buyer needs to go to steamcommunity.com,
      *  accept the pending offer, and come back to click Confirm. If

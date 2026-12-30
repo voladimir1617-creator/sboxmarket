@@ -50,8 +50,9 @@ test('an empty wallet: the confirm says what is missing, the deposit is filled i
   await expect(link).toBeInViewport();
   await link.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/item/${l.item.id}(\\?|$)`));
-  await page.locator('.item-rail-actions-buy').first().click();
+  // The confirm opens again by itself, and only asks.
   await expect(page.getByTestId('buy-confirm-balance')).toContainText(`Your balance: ${usd(price)}`);
+  await expect(page.getByRole('dialog', { name: 'Confirm purchase' }).getByRole('button', { name: /^Confirm purchase/ })).toBeEnabled();
   expect(bought).toEqual([]);
   await page.goto('/wallet');
   await expect(page.locator('.wallet-hero-balance')).toBeVisible();
@@ -86,6 +87,28 @@ test('the amount filled in leaves enough after the card fee and the minimum', as
   });
   // $7.32 - $0.51 = $6.81, and $19.99 - $0.87 = $19.12, as the server counts it.
   expect(got).toEqual(['6.81', '1.00', '7.32', '5.00', '19.99', '20.01']);
+});
+
+test('the way back from the wallet to the cart opens its confirm again', async ({ page }) => {
+  const state = { balance: 0, bidsAmount: 0 };
+  const { l, price, bought } = await shop(page, state);
+  await page.addInitScript((c) => { localStorage.setItem('sb_cart', JSON.stringify(c)); localStorage.setItem('sb_cart_synced:1', '1'); },
+    [{ id: l.id, itemId: l.item.id, name: l.item.name, price: l.price, thumb: null, sellerUserId: null }]);
+  await page.route(/\/api\/cart$/, (r) => (r.request().method() === 'GET' ? r.fulfill(json([l.id])) : r.fulfill(json({}))));
+  await page.goto('/cart');
+  await page.locator('.cart-pay').click();
+  await page.getByRole('button', { name: `Add ${usd(price)}` }).click();
+  await expect(page).toHaveURL(/\/wallet$/);
+  state.balance = price;
+  await page.evaluate(() => window.dispatchEvent(new Event('sb:wallet-changed')));
+  await page.getByRole('link', { name: 'Go back and finish buying' }).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await expect(page.getByRole('button', { name: `Confirm · ${usd(price)}` })).toBeEnabled();
+  expect(bought).toEqual([]);
+  // Once: closed, it stays closed.
+  await page.locator('.cart-confirm-actions').getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('dialog', { name: 'Confirm purchase' })).toHaveCount(0);
 });
 
 test('back from Stripe on a top-up for an item lands on the way back to it', async ({ page }) => {

@@ -90,17 +90,44 @@ test('an offer on a copy SkinBox holds needs no trade URL', async ({ page }) => 
 });
 
 test('a few cents short: the button names the deposit it leads to, and why it is more', async ({ page }) => {
-  await setup(page, { balance: 3.95 });
+  const { calls } = await setup(page, { balance: 3.95 });
   await page.goto('/item/737373');
   await page.locator('.item-rail-actions-buy').first().click();
   const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
-  await expect(dialog.getByTestId('buy-confirm-short')).toContainText('$0.05 is missing. The smallest deposit is $1.00.');
-  await expect(dialog.getByRole('button', { name: 'Add $1.00' })).toBeVisible();
+  await expect(dialog.getByTestId('buy-confirm-short')).toContainText('$0.05 is missing. The smallest deposit is $1.00. $0.95 is left to spend after this purchase.');
+  // The trade URL is asked for before the money, not after it.
+  await expect(dialog.getByRole('button', { name: 'Save trade URL & add $1.00' })).toBeDisabled();
+  await expect(dialog.getByLabel('Where should the item be sent?')).toBeVisible();
   await page.goto('/cart');
   await page.locator('.cart-pay').click();
   await expect(dialog).toContainText('$0.05 is missing. The smallest deposit is $1.00.');
-  await dialog.getByRole('button', { name: 'Add $1.00' }).click();
+  const add = dialog.getByRole('button', { name: 'Save trade URL & add $1.00' });
+  await dialog.getByLabel('Where should your items be sent?').fill('https://steamcommunity.com/tradeoffer/new/?partner=2&token=x');
+  await add.click();
+  await expect(dialog.getByRole('alert')).toContainText('belongs to a different Steam account');
+  await expect(page).toHaveURL(/\/cart$/);
+  await dialog.getByLabel('Where should your items be sent?').fill(GOOD);
+  await add.click();
   await expect(page.locator('.wallet-amount-input-v2')).toHaveValue('1.00');
+  expect(calls.map((c) => c[0])).toEqual(['/api/profile/trade-url', '/api/profile/trade-url']);
+});
+
+test('one copy: the trade URL is saved on the way to the top-up, and the confirm that opens again has it', async ({ page }) => {
+  const { calls } = await setup(page, { balance: 0 });
+  await page.goto('/item/737373');
+  await page.locator('.item-rail-actions-buy').first().click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
+  await dialog.getByLabel('Where should the item be sent?').fill(GOOD);
+  await dialog.getByRole('button', { name: 'Save trade URL & add $4.00' }).click();
+  await expect(page.locator('.wallet-amount-input-v2')).toHaveValue('4.00');
+  await page.unroute(/\/api\/wallet$/);
+  const real = await (await page.request.get('/api/wallet')).json();
+  await page.route(/\/api\/wallet$/, (r) => r.fulfill(json({ ...real, depositsClosed: null, balance: 4, bidsAmount: 0 })));
+  await page.evaluate(() => window.dispatchEvent(new Event('sb:wallet-changed')));
+  await page.getByRole('link', { name: 'Go back and finish buying' }).click();
+  await expect(dialog.getByRole('button', { name: 'Confirm purchase · $4.00' })).toBeEnabled();
+  await expect(dialog.getByTestId('buy-confirm-tradeurl')).toHaveCount(0);
+  expect(calls.map((c) => c[0])).toEqual(['/api/profile/trade-url']);
 });
 
 test('an item sold in between says that nothing was charged', async ({ page }) => {

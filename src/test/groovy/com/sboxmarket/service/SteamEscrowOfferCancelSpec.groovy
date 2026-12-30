@@ -98,7 +98,7 @@ class SteamEscrowOfferCancelSpec extends Specification {
         1 * escrowRepository.claimTimeoutPendingDeposit(9L, _, _ as Long) >> 1
         1 * listingRepository.findById(11L) >> Optional.of(held())
         1 * listingRepository.save({ Listing l -> l.status == SteamEscrowService.STATUS_CANCELLED })
-        1 * notificationService.safePushBatched(1L, _, _, { String b -> b.contains('withdrawn') }, _, _, _, _)
+        1 * notificationService.safePush(1L, 'TRADE_DEPOSIT', _, { String b -> b.contains('withdrawn') }, _, _)
     }
 
     def "timeout: an offer that is already dead (declined / expired) is failed the same way"() {

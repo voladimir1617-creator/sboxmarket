@@ -351,7 +351,7 @@ test.describe('the item page answers the buying questions', () => {
       await expect(seller).toContainText(/refunded in full/i);
     } else {
       await expect(page.locator('[data-testid="delivery-expectation-platform"]'))
-        .toContainText(/Delivered in-platform/i);
+        .toContainText(/Stays on SkinBox/i);
     }
   });
 

@@ -577,6 +577,40 @@ class ListingServiceSpec extends Specification {
         1 * listingRepository.saveAll({ List<Listing> list -> list.size() == 2 })
     }
 
+    def "away mode with nothing to hide asks for a return date instead of switching itself off"() {
+        given: 'one listing hidden by hand, so away mode has nothing to mark'
+        listingRepository.findActiveBySeller(10L) >> [listingFor(id: 1L, hidden: true, listedAt: System.currentTimeMillis())]
+
+        when:
+        service.setAwayMode(10L, true)
+
+        then:
+        def e = thrown(com.sboxmarket.exception.BadRequestException)
+        e.code == 'AWAY_NEEDS_DATE'
+        0 * listingRepository.saveAll(_)
+    }
+
+    def "away mode covers listings waiting for their bot deposit, and gives them back"() {
+        given:
+        def held = listingFor(id: 1L, hidden: false, status: 'PENDING_ESCROW')
+        listingRepository.findActiveBySeller(10L) >> []
+        listingRepository.findPendingEscrowBySeller(10L) >> [held]
+
+        when:
+        service.setAwayMode(10L, true)
+
+        then:
+        held.hidden
+        held.tradeLink == ListingService.AWAY_MARKER
+
+        when:
+        service.setAwayMode(10L, false)
+
+        then:
+        !held.hidden
+        held.tradeLink == null
+    }
+
     def "setAwayMode recomputes Item.lowestPrice for every item it touched (batch 306 bug fix)"() {
         given:
         // Two listings on DIFFERENT items. Batch hide must re-run the

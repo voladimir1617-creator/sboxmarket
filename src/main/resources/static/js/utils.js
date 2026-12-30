@@ -241,6 +241,7 @@ export const fmtCompact = (n) => {
 
 let _custody = null;              // null = not yet known
 let _holdHours = null;            // how long our bot holds a deposit before it goes on sale
+let _acceptHours = null;          // how long a seller has to accept our bot's deposit offer
 let _custodyPromise = null;
 const _custodyListeners = new Set();
 
@@ -255,6 +256,7 @@ export function loadCustody() {
     .then(j => {
       if (j && typeof j.custodial === 'boolean') {
         if (Number.isInteger(j.holdHours)) _holdHours = j.holdHours;
+        if (Number.isInteger(j.acceptHours)) _acceptHours = j.acceptHours;
         _custody = j.custodial ? 'BOT_CUSTODY' : 'NON_CUSTODIAL';
         _custodyListeners.forEach(fn => { try { fn(_custody); } catch { /* a bad listener must not break the rest */ } });
       }
@@ -263,6 +265,9 @@ export function loadCustody() {
     .catch(() => null);           // stay on the mode-neutral copy
   return _custodyPromise;
 }
+
+/** " within 24 hours", from the server's setting; '' while it named none. */
+export const acceptWithin = () => (_acceptHours ? ` within ${_acceptHours} hour${_acceptHours === 1 ? '' : 's'}` : '');
 
 /** When a skin handed to our bot goes on sale: "8 days after our bot receives
  *  it", from the server's setting. No length is guessed when it named none. */
@@ -273,6 +278,9 @@ export function goesLive(it = 'it') {
     : `${n} ${_holdHours % 24 ? 'hour' : 'day'}${n === 1 ? '' : 's'} after our bot receives ${it}`;
 }
 
+/** The front page's opening line, for a buyer. OpenGraphController.FRONT_SUB is the same. */
+export const FRONT_SUB = 'Skins for your character in s&box, the game from the makers of Garry\'s Mod. Your payment is held until the item is yours. Not sent within 3 days? You get your money back in your SkinBox wallet.';
+
 /**
  * Copy that depends on whether we hold the items. Returns the mode-neutral
  * variant until the server has answered — never a claim that could be false.
@@ -282,7 +290,6 @@ export const custodyCopy = (mode = _custody) => {
     known:    true,
     tileTitle: 'Escrow Protected',
     tileBlurb: 'Skins listed from Steam sit in SkinBox escrow until they sell, then go straight to the buyer through Steam.',
-    heroSub:   'The s&box marketplace with escrow protection: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrow-protected',
     offerFrom: ' from the seller or from our escrow bot',
     buyerStep: 'accept it on Steam. If the seller sent it, press Confirm receipt on the trade (Profile → Trades) and the seller is paid; if our bot sent it, the trade completes on its own.',
@@ -294,7 +301,6 @@ export const custodyCopy = (mode = _custody) => {
     // none: claim neither. Say what every trade shares: escrow.
     tileTitle: 'Escrowed Trades',
     tileBlurb: 'Your payment sits in escrow until the item is yours. Sellers send items by Steam trade and are paid when you confirm, or 8 days after marking the item sent.',
-    heroSub:   'Escrow on every trade: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'non-custodial',
     offerFrom: ' from the seller',
     buyerStep: 'accept it on Steam, then press Confirm receipt on the trade (Profile → Trades) and the seller is paid.',
@@ -306,7 +312,6 @@ export const custodyCopy = (mode = _custody) => {
     known:    false,
     tileTitle: 'Protected Trades',
     tileBlurb: 'Your payment is held in escrow on every trade. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
-    heroSub:   'The s&box marketplace built on protected trades: your payment is held until the item is yours. The seller is paid when delivery is confirmed, or 8 days after the item is marked sent.',
     shortLabel:'escrowed',
     offerFrom: '',
     buyerStep: 'accept it on Steam, then follow the trade in Profile → Trades.',
@@ -673,7 +678,8 @@ export function toast(text, kind = 'ok') {
     el.appendChild(closeBtn);
     host.appendChild(el);
 
-    const lifetime = isErr ? 9000 : isWarn ? 7000 : 4500;
+    // A long one takes longer to read, good news or not.
+    const lifetime = isErr ? 9000 : isWarn || String(text).length > 90 ? 7000 : 4500;
     const dismiss = () => {
       if (!el.parentNode) return;
       el.classList.add('toast-out');
@@ -953,16 +959,29 @@ export function missingFor(wallet, price) {
 }
 /** The deposit that leaves at least `missing` in the wallet: never under the
  *  minimum, and with the card fee added where one is taken off. */
-export function depositFor(wallet, missing) {
-  const s = wallet && wallet.feeSchedule;
+export const depositFor = (wallet, missing) => (depositSums(wallet && wallet.feeSchedule, missing).sum / 100).toFixed(2);
+/** That deposit in cents: its sum, the card fee in it, what is left once
+ *  `missing` is paid, and whether the smallest deposit set it. */
+function depositSums(s, missing) {
   const pct = s && s.active ? parseFloat(s.depositFeePercent) || 0 : 0;
   const fixed = s && s.active ? parseFloat(s.depositFeeFixed) || 0 : 0;
   const need = cents(missing);
   // The server rounds the fee down to the cent; see feeFor in WalletModal.
-  const left = (c) => c - Math.floor(Math.round((c * pct / 100 + fixed * 100) * 1e4) / 1e4);
-  let c = Math.max(100, cents(s && s.minDeposit), need);
-  while (left(c) < need) c++;
-  return (c / 100).toFixed(2);
+  const fee = (c) => Math.floor(Math.round((c * pct / 100 + fixed * 100) * 1e4) / 1e4);
+  const min = Math.max(100, cents(s && s.minDeposit));
+  let c = Math.max(min, need);
+  while (c - fee(c) < need) c++;
+  return { sum: c, fee: fee(c), left: c - fee(c) - need, atMin: c === min };
+}
+/** What covering `missing` by card comes to, for `terms` (a fee schedule from the
+ *  server). Null where cards are off, or the sum is more than one deposit may be. */
+export function cardPriceText(terms, missing) {
+  if (!terms || !terms.active || !(cents(missing) > 0)) return null;
+  const { sum, fee, left, atMin } = depositSums(terms, missing);
+  if (terms.maxDeposit && sum > cents(terms.maxDeposit)) return null;
+  const usd = (c) => fmt(c / 100);
+  return atMin ? `By card: ${usd(sum)}, the smallest deposit. ${usd(fee)} is Stripe's fee${left > 0 ? `, ${usd(left)} is left to spend` : ''}.`
+    : `By card: ${usd(sum)}, with Stripe's ${usd(fee)} fee.`;
 }
 export const TEXT_LINK = { color: 'var(--blue-t)', fontWeight: 650, textDecoration: 'underline' };
 /** The link beside something that waits for money: the wallet page opens with
@@ -993,10 +1012,12 @@ export function orderMoneyNote(order, wallet, onTopUp) {
 }
 /** Why the deposit asked for is more than what is missing, or null when it is the same. */
 export function depositWhy(wallet, missing) {
-  const dep = depositFor(wallet, missing);
-  if (dep === (cents(missing) / 100).toFixed(2)) return null;
-  const min = Math.max(100, cents(wallet && wallet.feeSchedule && wallet.feeSchedule.minDeposit));
-  return cents(dep) > min ? `Adding ${fmt(dep)} leaves enough after the card fee.` : `The smallest deposit is ${fmt(dep)}.`;
+  const { sum, fee, left, atMin } = depositSums(wallet && wallet.feeSchedule, missing);
+  if (sum === cents(missing)) return null;
+  const usd = (c) => fmt(c / 100);
+  if (!atMin) return `With Stripe's ${usd(fee)} card fee you pay ${usd(sum)}.`;
+  const parts = [fee > 0 && `${usd(fee)} of it is Stripe's fee`, left > 0 && `${usd(left)} is left to spend after this purchase`].filter(Boolean);
+  return `The smallest deposit is ${usd(sum)}.` + (parts.length ? ` ${parts.join(' and ')}.` : '');
 }
 /** Why this account can't buy or bid right now, or null (PURCHASE_DISPUTE_HOLD, PURCHASE_CLAIM_HOLD). */
 export const purchasesPausedText = (wallet) => (wallet && wallet.disputeHoldCount > 0

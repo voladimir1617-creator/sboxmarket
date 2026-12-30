@@ -298,7 +298,7 @@ class SteamDeliveryServiceSpec extends Specification {
         1 * notificationService.safePush(1L, _, _, _, _, _)  // seller
         // buyer: the decline notice ends with the stolen-API-key advice
         1 * notificationService.safePush(2L, _, _, { String b ->
-            b.startsWith('Your Steam trade offer for trade #') && b.endsWith(SteamEscrowService.DECLINE_API_KEY_ADVICE)
+            b.startsWith('Your Steam trade offer for ') && b.endsWith(SteamEscrowService.DECLINE_API_KEY_ADVICE)
         }, _, _)
     }
 

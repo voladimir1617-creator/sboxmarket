@@ -1924,8 +1924,23 @@ class TradeService {
                 "On hold · ${t.itemName ?: 'your trade'}".toString(),
                 "The buyer's account was suspended after you sent this item. Your sale is on hold while staff review it.",
                 t.id, '/profile?tab=trades')
+            emailSaleOnHold(t, "The buyer's account was suspended after you sent this item.")
         }
         t
+    }
+
+    /** The seller's money now waits for staff, with no dispute filed by anyone:
+     *  the email that goes with the "On hold" bell. */
+    private void emailSaleOnHold(Trade t, String why) {
+        try {
+            def seller = t.sellerUserId == null ? null : steamUserRepository?.findById(t.sellerUserId)?.orElse(null)
+            if (emailService?.canSendTo(seller, 'TRADES')) {
+                emailService.sendSaleOnHold(seller.email, seller.displayName, t.itemName, why,
+                    t.price - (t.feeAmount ?: BigDecimal.ZERO), t.id)
+            }
+        } catch (Exception e) {
+            log.warn("On-hold email for trade ${t.id} failed: ${e.message}")
+        }
     }
 
     /** A commit that gives no answer: the bells and the rest are still done if
@@ -2738,6 +2753,7 @@ class TradeService {
                 "The buyer never accepted the Steam trade offer, so this sale is on hold for " +
                 "review rather than being auto-released. Your item has not left our escrow.",
                 trade.id, '/profile?tab=trades')
+        emailSaleOnHold(trade, "The buyer never accepted our bot's Steam trade offer. Your item is safe with our bot.")
         log.warn("Trade #{} held at auto-release: bot offer never accepted by buyer {} — " +
                 "seller NOT credited, item still in custody", trade.id, trade.buyerUserId)
     }

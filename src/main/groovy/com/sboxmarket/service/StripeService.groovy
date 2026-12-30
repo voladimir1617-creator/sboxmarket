@@ -171,6 +171,20 @@ class StripeService {
     }
 
     /**
+     * What a card payment costs, for a visitor who has no wallet to read it
+     * from: the wallet's own schedule, deposit side. Null when no card can be
+     * charged here, so that no page quotes a fee that does not exist.
+     */
+    Map cardTerms() {
+        def fees = passThroughFeeSchedule()
+        def day = dailyDepositCap ?: BigDecimal.ZERO
+        if (!fees.active || day <= BigDecimal.ZERO) return null
+        // One deposit is $10,000 at most (DepositRequest), and no more than the daily limit.
+        fees.subMap(['active', 'depositFeePercent', 'depositFeeFixed', 'minDeposit']) +
+            [maxDeposit: day.min(new BigDecimal('10000'))]
+    }
+
+    /**
      * The per-account monthly payout charge actually in force - zero when
      * pass-through pricing is off (dev mode creates no Transfer, so Stripe
      * bills no account) or no ledger service is wired.

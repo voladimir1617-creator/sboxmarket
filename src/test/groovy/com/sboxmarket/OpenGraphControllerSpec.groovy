@@ -817,9 +817,9 @@ class OpenGraphControllerSpec extends Specification {
         url << [null, '', '/img/x.png', 'javascript:alert(1)', 'http://cdn.example/x.png']
     }
 
-    def "the item page opens with its picture in the app's own loading frame, and nothing that can go out of date"() {
+    def "the item page opens with its picture in the app's own loading frame, with its name and price, escaped"() {
         given:
-        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Odd Hat', lowestPrice: 77.31G,
+        itemRepository.findById(7L) >> Optional.of(new Item(id: 7L, name: 'Odd <b>Hat', lowestPrice: 1077.31G,
             imageUrl: 'https://cdn.example/x"><script>'))
         def js = new File('src/main/resources/static/js/app.js').getText('UTF-8')
         controller.template = new File('src/main/resources/static/index.html').getText('UTF-8')
@@ -832,13 +832,14 @@ class OpenGraphControllerSpec extends Specification {
         root.startsWith('<div id="root" class="boot-front">')
         root.contains('src="https://cdn.example/x&quot;&gt;&lt;script&gt;"')
         !root.contains('boot-skel-main')
-        !root.contains('77.31')
-        !root.contains('Odd Hat')
+        root.contains('<div class="modal-name">Odd &lt;b&gt;Hat</div>')
+        root.contains('<div class="modal-stat-label">Listing price</div><div class="modal-stat-val accent">$1,077.31</div>')
         root.count('<div') == root.count('</div>')
 
         and: 'the same grey shapes app.js draws, so nothing moves when it takes over'
         js.contains("['tag', 'name', 'price', 'button', 'block', 'block'].map(")
-        (root =~ /item-skel-(\w+)/).collect { it[1] } == ['crumb', 'tag', 'name', 'price', 'button', 'block', 'block']
+        (root =~ /item-skel-(\w+)/).collect { it[1] } == ['crumb', 'tag', 'button', 'block', 'block']
+        js.contains("k === 'name' && name ? h('div', { key: i, className: 'modal-name' }, name)")
     }
 
     def "the item page asks for its own code from the head, at the addresses app.js uses"() {

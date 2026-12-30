@@ -76,6 +76,7 @@ class SteamEscrowService {
     @Autowired(required = false) @org.springframework.context.annotation.Lazy ListingService listingService
     @Autowired(required = false) @org.springframework.context.annotation.Lazy SteamInventoryService steamInventoryService
     @Autowired(required = false) AuditService auditService
+    @Autowired(required = false) @org.springframework.context.annotation.Lazy EmailService emailService
     /** Staff alert for deposits stuck past their Steam hold. Optional. */
     @Autowired(required = false) @org.springframework.context.annotation.Lazy OpsAlertService opsAlertService
 
@@ -86,7 +87,7 @@ class SteamEscrowService {
     boolean escrowSweepEnabled = true
 
     /** Message attached to deposit-request + return offers. */
-    @Value('${steam.escrow.offer-message:sboxmarket escrow}')
+    @Value('${steam.escrow.offer-message:SkinBox deposit}')
     String offerMessage
 
     /** Per-tick deposit-confirm candidate cap. */
@@ -184,6 +185,11 @@ class SteamEscrowService {
         int n = h % 24 == 0 ? h.intdiv(24) : h
         "${n} ${h % 24 == 0 ? 'day' : 'hour'}${n == 1 ? '' : 's'} after we receive your item".toString()
     }
+
+    /** "24 hours": the time a seller has to accept a deposit offer. */
+    String acceptWithinText() { hoursText(Math.max(1, depositTimeoutHours)) }
+
+    private static String hoursText(long h) { "${h} hour${h == 1 ? '' : 's'}".toString() }
 
     /** How long a skin may be missing from the bot's inventory, across two
      *  successful reads, before the protection release sweep calls the
@@ -307,7 +313,7 @@ class SteamEscrowService {
         if (escrowEndsAtMillis == null) return null
         return java.time.Instant.ofEpochMilli(escrowEndsAtMillis)
                 .atZone(java.time.ZoneOffset.UTC)
-                .format(java.time.format.DateTimeFormatter.ofPattern('d MMM yyyy')) + ' (UTC)'
+                .format(java.time.format.DateTimeFormatter.ofPattern('EEE, MMM d', Locale.ENGLISH)) + ' (UTC)'
     }
 
     // -----------------------------------------------------------------------
@@ -689,6 +695,7 @@ class SteamEscrowService {
         log.info("SteamEscrow: ${stale.size()} candidate stale PENDING_DEPOSIT row(s) past ${depositTimeoutHours}h; racing for claims")
 
         int failed = 0
+        Map<Long, List<EscrowedItem>> givenUp = [:]
         long now = System.currentTimeMillis()
         for (EscrowedItem e : stale) {
             try {
@@ -737,14 +744,40 @@ class SteamEscrowService {
                 // one) — even if the listing flip hiccups the custody row is
                 // already FAILED, so the row won't be re-swept.
                 cancelHeldListing(e.listingId)
-                notifyBatch(e, 'Listing cancelled',
-                        "Your listing didn't go live — we never received your item within ${depositTimeoutHours}h, so the listing was cancelled and our old Steam trade offer withdrawn. Re-list and accept the new trade offer from our bot to try again.",
-                        "These listings didn't go live — we never received the items within ${depositTimeoutHours}h, so the listings were cancelled and our old Steam trade offers withdrawn. Re-list and accept the new trade offers from our bot to try again.")
+                if (e.sellerUserId != null) givenUp.computeIfAbsent(e.sellerUserId, { [] }) << e
             } catch (Exception ex) {
                 log.warn("SteamEscrow: stale-deposit sweep failed on escrow=${e?.id}: ${ex.message}")
             }
         }
+        givenUp.each { seller, rows -> tellTimedOut(seller, rows) }
         log.info("SteamEscrow: stale-deposit sweep failed ${failed} of ${stale.size()} candidate(s) (rest claimed by sibling pods or deposited last-second)")
+    }
+
+    /** One bell and one email for everything a sweep cancelled for a seller,
+     *  naming the items: they have left My Stall, so nothing else says which
+     *  ones he has to list again. */
+    private void tellTimedOut(Long sellerUserId, List<EscrowedItem> rows) {
+        List<String> names = rows.collect { itemName(it) }
+        int n = names.size()
+        boolean one = n == 1
+        String named = one ? names[0] : n <= 5 ? names[0..-2].join(', ') + ' and ' + names[-1]
+                : names.take(4).join(', ') + " and ${n - 4} more"
+        try {
+            notificationService?.safePush(sellerUserId, 'TRADE_DEPOSIT',
+                    (one ? "Listing cancelled · ${named}" : "Listings cancelled · ${n} items").toString(),
+                    ("We did not receive ${named} within ${acceptWithinText()}, so the listing${one ? ' was' : 's were'} cancelled. " +
+                     "Any Steam offer our bot had sent is withdrawn. To try again, list ${one ? 'it' : 'them'} again and accept the new " +
+                     "Steam offer${one ? '' : 's'} in time.").toString(),
+                    rows[0].listingId, '/sell')
+        } catch (Exception ignore) { /* best-effort */ }
+        try {
+            def seller = steamUserRepository?.findById(sellerUserId)?.orElse(null)
+            if (emailService?.canSendTo(seller, 'TRADES')) {
+                emailService.sendDepositsTimedOut(seller.email, seller.displayName, names, acceptWithinText())
+            }
+        } catch (Exception ex) {
+            log.warn("SteamEscrow: timed-out email to seller ${sellerUserId} failed: ${ex.message}")
+        }
     }
 
     /**
@@ -1043,12 +1076,12 @@ class SteamEscrowService {
             // Cancelled before the deposit was accepted: the release sweep
             // hands it to the return sweep, so do not promise a live listing.
             notifyBatch(e, 'Coming back to you', until != null
-                    ? "We received your item after you cancelled this listing. Steam's Trade Protection stops our bot " +
-                      "sending it until ${until}; it comes straight back to you then."
+                    ? "We received your item after you cancelled this listing. Our safety hold " +
+                      "ends on ${until}; it comes straight back to you then."
                     : "We received your item after you cancelled this listing. It comes straight back to you as soon " +
                       "as Steam lets our bot send it.", until != null
-                    ? "We received these items after you cancelled their listings. Steam's Trade Protection stops our bot " +
-                      "sending them until ${until}; they come straight back to you then."
+                    ? "We received these items after you cancelled their listings. Our safety hold " +
+                      "ends on ${until}; they come straight back to you then."
                     : "We received these items after you cancelled their listings. They come straight back to you as soon " +
                       "as Steam lets our bot send them.")
             return
@@ -1113,6 +1146,14 @@ class SteamEscrowService {
         }
     }
 
+    /** Our own hold is over and Steam itself still says no. */
+    static final String STEAM_STILL_LOCKS = 'Steam still marks the skin trade-protected; waiting'
+
+    /** The end of our own hold, in words; null when Steam is what we wait for. */
+    private static String safetyHoldEnd(EscrowedItem e) {
+        e.lastError == STEAM_STILL_LOCKS ? null : formatHoldRelease(e.protectedUntil)
+    }
+
     private void releaseOne(EscrowedItem e, Map index, long now) {
         String held = e.heldAssetId ?: e.assetId
         boolean present = held != null && ((index.byAsset ?: [:]) as Map).containsKey(held)
@@ -1136,7 +1177,7 @@ class SteamEscrowService {
         }
         if (e.missingSince != null) e.missingSince = null
         if (isProtected(e, e.protectedUntil, index, now)) {
-            touchError(e, 'Steam still marks the skin trade-protected; waiting')
+            touchError(e, STEAM_STILL_LOCKS)
             return
         }
         e.custodyState = EscrowedItem.IN_CUSTODY
@@ -1152,8 +1193,8 @@ class SteamEscrowService {
             return
         }
         log.info("SteamEscrow: listing ${e.listingId} Trade Protection over; IN_CUSTODY (held ${held}), listing activated")
-        notifyLive(e, activated, 'Your item is out of Steam Trade Protection, and your listing is now live.',
-                'Your items are out of Steam Trade Protection, and your listings are now live.')
+        notifyLive(e, activated, 'Your item is out of its safety hold, and your listing is now live.',
+                'Your items are out of their safety hold, and your listings are now live.')
     }
 
     // -----------------------------------------------------------------------
@@ -1232,17 +1273,17 @@ class SteamEscrowService {
                 e.returnRequestedAt = System.currentTimeMillis()
                 touch(e)
             }
-            String until = formatHoldRelease(e.protectedUntil)
+            String until = safetyHoldEnd(e)
             log.info("SteamEscrow: return requested for listing ${listingId} during Trade Protection " +
                     "(escrow=${e.id} until=${until ?: 'Steam says tradable'}) — queued (${reason})")
             notifyBatch(e, 'Listing cancelled', until != null
-                    ? "Your listing is cancelled. Steam's Trade Protection stops our bot sending the item until ${until}; " +
+                    ? "Your listing is cancelled. Our safety hold on the item ends on ${until}; " +
                       "it comes straight back to you then, and you don't need to do anything."
-                    : "Your listing is cancelled. Steam's Trade Protection stops our bot sending the item for now; " +
+                    : "Your listing is cancelled. Steam still marks the item as trade-protected; " +
                       "it comes straight back to you as soon as Steam allows, and you don't need to do anything.", until != null
-                    ? "Your listings are cancelled. Steam's Trade Protection stops our bot sending the items until ${until}; " +
+                    ? "Your listings are cancelled. Our safety hold on the items ends on ${until}; " +
                       "they come straight back to you then, and you don't need to do anything."
-                    : "Your listings are cancelled. Steam's Trade Protection stops our bot sending the items for now; " +
+                    : "Your listings are cancelled. Steam still marks the items as trade-protected; " +
                       "they come straight back to you as soon as Steam allows, and you don't need to do anything.")
             return false
         }
@@ -1713,7 +1754,7 @@ class SteamEscrowService {
             String release = formatHoldRelease(e.escrowEndsAt)
             boolean holding = e.custodyState == EscrowedItem.IN_ESCROW_HOLD
             boolean protecting = e.custodyState == EscrowedItem.IN_TRADE_PROTECTION
-            String protectedOn = formatHoldRelease(e.protectedUntil)
+            String protectedOn = safetyHoldEnd(e)
             String message
             switch (e.custodyState) {
                 case EscrowedItem.IN_ESCROW_HOLD:
@@ -1776,6 +1817,9 @@ class SteamEscrowService {
                 itemLeftSeller:  e.depositAcceptedAt != null,
                 returnQueued:    e.returnRequestedAt != null,
                 offerSent:       e.depositOfferId != null,
+                // While the offer waits for the seller: when the listing is given up.
+                acceptBy:        e.custodyState == EscrowedItem.PENDING_DEPOSIT && e.depositOfferId != null &&
+                                 e.depositAcceptedAt == null && e.escrowEndsAt == null ? depositDeadlineFor(e) : null,
                 // No offer can go out until the seller sets another trade URL.
                 tradeUrlRefused: e.custodyState == EscrowedItem.PENDING_DEPOSIT && e.depositOfferId == null &&
                                  (e.lastError ?: '').contains('BAD_TRADE_URL'),
@@ -1843,12 +1887,16 @@ class SteamEscrowService {
             if (steamHolding && e.returnRequestedAt == null) continue
             String state
             String message
+            String freeOn = null
+            Long freeAt = null
             if (steamHolding) {
                 state = 'WAITING_FOR_STEAM'
-                String until = formatHoldRelease(e.custodyState == EscrowedItem.IN_ESCROW_HOLD
-                        ? e.escrowEndsAt : e.protectedUntil)
+                boolean ours = e.custodyState == EscrowedItem.IN_TRADE_PROTECTION
+                String until = ours ? safetyHoldEnd(e) : formatHoldRelease(e.escrowEndsAt)
+                freeOn = until
+                if (until) freeAt = ours ? e.protectedUntil : e.escrowEndsAt
                 message = until != null
-                    ? "Steam won't let this item move until ${until}. Our bot sends it back to you then, automatically.".toString()
+                    ? "${ours ? 'Our safety hold ends' : "Steam's trade hold on this item ends"} on ${until}. Our bot sends it back to you then, automatically.".toString()
                     : "Steam won't let this item move yet. Our bot sends it back to you as soon as Steam allows, automatically."
             } else if (e.custodyState == EscrowedItem.IN_CUSTODY) {
                 state = 'RESENDING'
@@ -1866,7 +1914,7 @@ class SteamEscrowService {
             try { item = listingRepository.findById(e.listingId).orElse(null)?.item } catch (Exception ignored) { }
             Map back = [listingId: e.listingId, name: e.marketHashName, state: state,
                         returnOfferId: e.returnOfferId, securityCode: e.securityCode,
-                        item: item, message: message,
+                        item: item, message: message, freeOn: freeOn, freeAt: freeAt,
                         at: e.returnConfirmedAt ?: e.returnRequestedAt]
             if (e.securityCode) addBotIdentity(back)
             returning << back
@@ -2115,9 +2163,12 @@ class SteamEscrowService {
     }
 
     private void notifyAcceptOffer(EscrowedItem e) {
+        // Counted from the listing, so an offer re-sent later has less time left.
+        long left = ((depositDeadlineFor(e) - System.currentTimeMillis() + 300_000L) as long).intdiv(3_600_000L)
+        String within = left < 1 ? 'the hour' : hoursText(left)
         notifyBatch(e, 'Accept our Steam offer',
-                "Accept the Steam trade offer from our bot to deposit your item — your listing goes live automatically ${goesLiveText()}.".toString(),
-                "Accept each Steam trade offer from our bot to deposit your items — your listings go live automatically ${goesLiveText().replace('your item', 'each item')}.".toString())
+                "Accept the Steam trade offer from our bot within ${within}, or the listing is cancelled. Your listing goes live automatically ${goesLiveText()}.".toString(),
+                "Accept each Steam trade offer from our bot within ${within}, or its listing is cancelled. Your listings go live automatically ${goesLiveText().replace('your item', 'each item')}.".toString())
     }
 
     // Both link to My Stall, not the Trades tab: they are about a listing's skin

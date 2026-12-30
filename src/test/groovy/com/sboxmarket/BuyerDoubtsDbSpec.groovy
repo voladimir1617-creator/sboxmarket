@@ -146,6 +146,7 @@ class BuyerDoubtsDbSpec extends Specification {
         def days = (new File('src/main/resources/application.yml').text =~ /TRADE_AUTO_RELEASE_DAYS:(\d+)/)[0][1]
 
         expect:
-        new File('src/main/resources/static/js/app.js').text.contains("open a dispute within ${days} days of it being marked sent")
+        new File('src/main/resources/static/js/app.js').text.contains("h(DeliveryBrief, { days: 3, confirmDays: ${days},")
+        new File('src/main/resources/static/js/primitives.js').text.contains('`within ${span(confirmDays)} of it being marked sent.')
     }
 }

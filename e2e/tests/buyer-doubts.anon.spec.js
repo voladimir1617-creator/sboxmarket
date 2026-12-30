@@ -103,7 +103,7 @@ test('Request refund says the seller is paid and a refund is not certain', async
     .toContainText('The seller has already been paid for this trade, so a refund is not certain.');
 });
 
-test('the buy dialog gives the Steam-hold advice and the Trade Protection catch', async ({ page }) => {
+test('the buy dialog says what is agreed to in two lines, with the Steam-hold advice behind them', async ({ page }) => {
   const item = { id: 21, name: 'Police Hat', category: 'Hats', rarity: 'Standard', lowestPrice: 4 };
   const listing = { id: 7, listingType: 'BUY_NOW', status: 'ACTIVE', price: 4, sellerUserId: 9, sellerName: 'dave', listedAt: now, item };
   await stub(page, { '/api/items/21': item, '/api/listings/item/21': [listing], '/api/wallet': { id: 1, balance: 50, loggedIn: true },
@@ -112,8 +112,12 @@ test('the buy dialog gives the Steam-hold advice and the Trade Protection catch'
   await page.getByRole('button', { name: /Buy now/i }).first().click({ timeout: 20_000 });
   const dialog = page.getByRole('dialog', { name: 'Confirm purchase' });
   await expect(dialog.getByTestId('steam-hold-advice')).toContainText('open a dispute within 8 days of it being marked sent. After that the seller is paid automatically.');
-  await expect(dialog.getByTestId('buy-confirm-protection-note')).toContainText('pauses all your purchases and withdrawals until staff decide');
-  await expect(dialog.getByTestId('buy-confirm-protection-note')).toContainText('The fee is not refunded, and it covers only this trade.');
+  // Two lines say what matters; the rest is a press away. The Trade Protection catch stands at its own button (above).
+  await expect(dialog).toContainText('Sent within 3 days, or your money back.');
+  await expect(dialog).toContainText('You have 8 days from when it is marked sent to open a dispute.');
+  await expect(dialog.getByTestId('steam-hold-advice')).toBeHidden();
+  await dialog.getByText('How this works').click();
+  await expect(dialog.getByTestId('steam-hold-advice')).toBeVisible();
 });
 
 const WALLET = { id: 1, username: 'carol', loggedIn: true, currency: 'USD', heldAmount: 0, saleHoldDays: 8, cardHoldDays: 7 };

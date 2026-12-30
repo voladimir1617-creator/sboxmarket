@@ -61,7 +61,7 @@ test('listing several says how many Steam offers come and when they go on sale',
   for (const n of [1, 2]) await page.getByRole('checkbox', { name: `Select Hat ${n} for bulk listing` }).check({ force: true });
   await page.getByRole('button', { name: 'List 2 items' }).click();
   const said = await questionText(page);
-  expect(said).toContain('Our bot sends you 2 Steam trade offers, one for each item. Accept them all: the items go on sale 8 days after our bot receives them.');
+  expect(said).toContain('Our bot sends you 2 Steam trade offers, one for each item. Accept them all: a listing whose offer you don\'t accept is cancelled. The items go on sale 8 days after our bot receives them.');
   expect(said).toContain('change its price once it is on sale');
   await answer(page, 'List 2 items');
   await expect(page.getByText('accept every Steam trade offer from our bot, one for each item. They go on sale 8 days after our bot receives them.').first()).toBeVisible();

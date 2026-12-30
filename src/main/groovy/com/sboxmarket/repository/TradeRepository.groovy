@@ -190,6 +190,10 @@ interface TradeRepository extends JpaRepository<Trade, Long> {
 
     Trade findByListingId(Long listingId)
 
+    /** Listings of this seller whose sale is in dispute. */
+    @Query("SELECT t.listingId FROM Trade t WHERE t.sellerUserId = :uid AND t.state = 'DISPUTED'")
+    List<Long> findDisputedListingIds(@Param('uid') Long uid)
+
     /** Every trade ever opened on this listing row, any state. */
     List<Trade> findAllByListingId(Long listingId)
 

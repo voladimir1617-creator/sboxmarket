@@ -424,6 +424,57 @@ class SimultaneousRequestsDbSpec extends Specification {
         !listingRepo.findById(l.id).get().hidden
     }
 
+    /** The buy button's request, as the browser sends it. */
+    private int buyNow(SteamUser u, Listing l) {
+        def mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web).build()
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/listings/${l.id}/buy")
+            .sessionAttr('steamUserId', u.id).contentType('application/json').content("""{"expectedPrice":"${l.price}"}"""))
+            .andReturn().response.status
+    }
+
+    def "three things bought at one moment are all bought, each paid once"() {
+        given:
+        def buyer = user()
+        def seller = user()
+        def rows = (1..3).collect { listing(seller, 10G) }
+
+        when:
+        def answers = together(rows.collect { l -> { -> buyNow(buyer, l) } })
+
+        then:
+        answers == [200, 200, 200]
+        wallet(buyer).balance == 70G
+        rows.every { listingRepo.findById(it.id).get().buyerUserId == buyer.id && tradeRepo.findAllByListingId(it.id).size() == 1 }
+    }
+
+    def "one thing bought three times at one moment is paid once"() {
+        given:
+        def buyer = user()
+        def l = listing(user(), 10G)
+
+        when:
+        def answers = together((1..3).collect { { -> buyNow(buyer, l) } })
+
+        then:
+        answers.count(200) == 1
+        wallet(buyer).balance == 90G
+        tradeRepo.findAllByListingId(l.id).size() == 1
+    }
+
+    def "a second purchase that the wallet can no longer pay is refused, not charged"() {
+        given:
+        def buyer = user(15G)
+        def seller = user()
+        def rows = (1..2).collect { listing(seller, 10G) }
+
+        when:
+        def answers = together(rows.collect { l -> { -> buyNow(buyer, l) } })
+
+        then:
+        answers.count(200) == 1
+        wallet(buyer).balance == 5G
+    }
+
     @Unroll
     def "losing a race on #uri says the listing changed, not that it was sold"() {
         when:
